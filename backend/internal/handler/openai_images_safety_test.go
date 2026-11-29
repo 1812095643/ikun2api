@@ -37,7 +37,7 @@ func (u *openAIImagesStaticHTTPUpstream) Do(_ *http.Request, _ string, _ int64, 
 	}, nil
 }
 
-func runOpenAIImagesWithUpstream(t *testing.T, status int, upstreamBody string) (*httptest.ResponseRecorder, *contentModerationHandlerTestRepo) {
+func runOpenAIImagesWithUpstream(t *testing.T, status int, upstreamBody string, auditConfig ...string) (*httptest.ResponseRecorder, *contentModerationHandlerTestRepo) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	groupID := int64(8992)
@@ -67,10 +67,14 @@ func runOpenAIImagesWithUpstream(t *testing.T, status int, upstreamBody string) 
 		cfg,
 	)
 	repo := &contentModerationHandlerTestRepo{}
+	moderationConfig := `{"enabled":false,"mode":"off","all_groups":true}`
+	if len(auditConfig) > 0 {
+		moderationConfig = auditConfig[0]
+	}
 	h.contentModerationService = service.NewContentModerationService(
 		&contentModerationHandlerSettingRepo{values: map[string]string{
 			service.SettingKeyRiskControlEnabled:      "true",
-			service.SettingKeyContentModerationConfig: `{"enabled":false,"mode":"off","all_groups":true}`,
+			service.SettingKeyContentModerationConfig: moderationConfig,
 		}},
 		repo, nil, nil, nil, nil, nil, nil,
 	)
@@ -121,6 +125,15 @@ func TestOpenAIGatewayHandlerImages_SafetySystemRejectionRecordedInRiskControl(t
 	require.Contains(t, log.Error, "upstream_status=400")
 	require.False(t, log.AutoBanned)
 	require.False(t, log.EmailSent)
+}
+
+func TestOpenAIGatewayHandlerImages_ExemptUpstreamKeepsRefusalWithoutAudit(t *testing.T) {
+	rec, repo := runOpenAIImagesWithUpstream(t, http.StatusBadRequest,
+		`{"error":{"message":"Your request was rejected by the safety system."}}`,
+		`{"enabled":false,"mode":"off","all_groups":true,"exempt_account_ids":[1]}`)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Contains(t, rec.Body.String(), "safety system")
+	require.Never(t, func() bool { return len(repo.logSnapshot()) > 0 }, 200*time.Millisecond, 10*time.Millisecond)
 }
 
 func TestOpenAIGatewayHandlerImages_NonSafety400NotRecorded(t *testing.T) {

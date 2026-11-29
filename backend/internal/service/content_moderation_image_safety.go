@@ -83,6 +83,7 @@ func isImageSafetyRefusalMessage(message string) bool {
 // ImageSafetyRecordInput 是一次图像上游安全拒绝的风控记录入参。
 type ImageSafetyRecordInput struct {
 	RequestID         string
+	AccountID         int64
 	UserID            int64
 	UserEmail         string
 	APIKeyID          int64
@@ -108,6 +109,10 @@ type ImageSafetyRecordInput struct {
 // group/model scope 约束，不受内容审核 Enabled/Mode/sample 约束（与
 // cyber_policy 记录一致）。
 func (s *ContentModerationService) RecordImageSafetyEvent(ctx context.Context, in ImageSafetyRecordInput) {
+	// 与现有事后风控记录一致，实际承接请求的上游账号可以免审。
+	if s.IsAccountAuditExempt(ctx, in.AccountID) {
+		return
+	}
 	if s == nil || s.repo == nil {
 		return
 	}

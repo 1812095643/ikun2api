@@ -186,14 +186,17 @@ func TestRecordImageSafetyEvent_WritesLogOnlyEvidence(t *testing.T) {
 func TestRecordImageSafetyEvent_RespectsScope(t *testing.T) {
 	groupID := int64(7)
 	tests := []struct {
-		name     string
-		config   string
-		groupID  *int64
-		wantLogs int
+		name      string
+		config    string
+		groupID   *int64
+		accountID int64
+		wantLogs  int
 	}{
 		{name: "excluded group", config: `{"all_groups":false,"group_ids":[8]}`, groupID: &groupID, wantLogs: 0},
 		{name: "excluded model", config: `{"all_groups":true,"model_filter":{"type":"include","models":["gpt-5"]}}`, groupID: &groupID, wantLogs: 0},
 		{name: "included", config: `{"all_groups":false,"group_ids":[7],"model_filter":{"type":"include","models":["gpt-image-2"]}}`, groupID: &groupID, wantLogs: 1},
+		{name: "exempt upstream account", config: `{"all_groups":true,"exempt_account_ids":[17]}`, accountID: 17, wantLogs: 0},
+		{name: "other upstream account", config: `{"all_groups":true,"exempt_account_ids":[17]}`, accountID: 18, wantLogs: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -201,7 +204,9 @@ func TestRecordImageSafetyEvent_RespectsScope(t *testing.T) {
 				SettingKeyRiskControlEnabled:      "true",
 				SettingKeyContentModerationConfig: tt.config,
 			})
-			svc.RecordImageSafetyEvent(context.Background(), imageSafetyTestInput(tt.groupID))
+			input := imageSafetyTestInput(tt.groupID)
+			input.AccountID = tt.accountID
+			svc.RecordImageSafetyEvent(context.Background(), input)
 			require.Len(t, repo.snapshotLogs(), tt.wantLogs)
 		})
 	}
