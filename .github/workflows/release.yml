@@ -239,12 +239,20 @@ jobs:
           go test -tags unit ./internal/service ./internal/repository ./internal/handler ./internal/server/middleware ./internal/server/routes
           -run 'Test(.*AccountModelAllowlist|ClaudeForwardChecksAccountModelPolicy|.*PoolModeModelNotFound|.*RejectConflicting.*|.*AlphaSearch)' -count=1 -timeout=180s
 
-      - name: 上游 0.2.25 与本地档位兼容回归
+      - name: 上游 0.2.26 与本地档位兼容回归
         working-directory: backend
         run: >-
           go test -tags unit,embed ./internal/service ./internal/repository ./internal/server ./internal/web ./internal/payment/provider ./internal/pkg/apicompat ./internal/pkg/gemini ./internal/pkg/antigravity
           -run 'Test(UsageBillingLane|SchedulerCache|SchedulerMetadata|SchedulerSnapshotKeepsOpenAIServiceTiers|OpenAIForced|OpenAIUltrafast|OpenAIGatewayService_OAuthAdditionalTools|OpenAIHTTPCapacityShed|APIContracts|FrontendServer|Vertex|Bedrock|GPT62|ChannelUltrafast|OpenAI.*StreamIdle|AnthropicCacheCreation|CacheTTLOverride)'
           -count=1 -timeout=240s
+
+      - name: 协议互转、配额冷却与余额消耗提示回归
+        run: |
+          cd backend
+          go test -tags unit ./internal/pkg/apicompat ./internal/pkg/antigravity ./internal/pkg/openai ./internal/pkg/requestmodel -count=1 -timeout=180s
+          go test -tags unit ./internal/service ./internal/handler -run 'Test(EnsureGeminiChatThoughtSignatures|AntigravityRetry|HandleSmartRetry|MessageStartOutput|HandleStreamingResponse|HandleCCStreamingFromAnthropic|HandleResponsesStreamingResponse|ToolNameStreamRestorer|ToolResponseIntegrity|ClaudeToolText|ForwardClaudeToolText|GatewayMessagesStickyWriteback|ClaudeOAuth|GetTodayStatsBatch_|GetTodayStats_Upstream|GetAccountUsageStats_|ChannelIsResponseModelExposed|ChannelService_ResponseModelExposed|IsOpenAIImagesSafetyRefusal|RecordImageSafetyEvent|ContentModeration.*Queue|StartOpenAICompactSSEKeepalive|OpenAICompactSSEKeepalive|ProxyFailureGuard)' -count=1 -timeout=240s
+          cd ../frontend
+          pnpm exec vitest run src/composables/__tests__/useBalanceActivity.spec.ts src/composables/__tests__/useTableLoader.spec.ts src/components/account/__tests__/AccountTodayStatsCell.spec.ts src/components/common/__tests__/ProxySelector.accountCount.spec.ts src/views/admin/__tests__/AccountsView.lite.spec.ts src/views/admin/__tests__/ChannelsView.exposeResponseModel.spec.ts src/components/auth/__tests__/PendingOAuthCreateAccountForm.spec.ts
 
       - name: 扣费合批与汇总并发写入回归
         working-directory: backend
@@ -340,7 +348,7 @@ jobs:
           cp deploy/MIGRATION.md dist/release/MIGRATION.md
           python3 - <<'PY'
           import json,os,pathlib
-          pathlib.Path('dist/release/release-manifest.json').write_text(json.dumps({'version':os.environ['VERSION'],'commit':os.environ['COMMIT'],'repository':'1812095643/ikun2api','upstream_baseline':'0.2.25','schema_forward_only':True,'signature':'Ed25519'},indent=2))
+          pathlib.Path('dist/release/release-manifest.json').write_text(json.dumps({'version':os.environ['VERSION'],'commit':os.environ['COMMIT'],'repository':'1812095643/ikun2api','upstream_baseline':'0.2.26','schema_forward_only':True,'signature':'Ed25519'},indent=2))
           PY
       - name: 生成并签名完整校验清单
         env:

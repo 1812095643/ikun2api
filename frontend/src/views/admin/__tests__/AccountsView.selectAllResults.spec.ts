@@ -37,7 +37,7 @@ vi.mock('@/api/admin', () => ({
       bulkUpdate: vi.fn()
     },
     proxies: {
-      getAll: getAllProxies
+      getAllWithCount: getAllProxies
     },
     groups: {
       getAll: getAllGroups
@@ -235,6 +235,7 @@ describe('admin AccountsView select all filtered results', () => {
 
     expect(wrapper.get('[data-test="selected-count"]').text()).toBe('0')
     expect(wrapper.get('[data-test="all-results-selected"]').text()).toBe('false')
+    wrapper.unmount()
   })
 
   it('keeps the original page selection when loading all results fails', async () => {

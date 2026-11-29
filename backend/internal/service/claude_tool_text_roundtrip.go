@@ -362,6 +362,10 @@ func (roundtrip *claudeToolTextRoundtrip) renderJSON(data []byte, rw *ToolNameRe
 	case "response.output_text.done":
 		text(root.Get("text"), "", true)
 		roundtrip.finish("r:" + root.Get("output_index").Raw + ":" + root.Get("content_index").Raw)
+	case "response.content_part.added", "response.content_part.done":
+		if root.Get("part.type").String() == "output_text" {
+			text(root.Get("part.text"), "", true)
+		}
 	case "response.output_item.added", "response.output_item.done":
 		if root.Get("item.type").String() == "message" {
 			content(root.Get("item.content"))

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useTableLoader } from '@/composables/useTableLoader'
+import { onUnmounted } from 'vue'
 
 // Mock @vueuse/core 的 useDebounceFn
 vi.mock('@vueuse/core', () => ({
@@ -38,6 +39,16 @@ describe('useTableLoader', () => {
   })
 
   // --- 基础加载 ---
+
+  it('页面卸载后不再执行等待中的防抖查询', async () => {
+    const fetchFn = createMockFetchFn()
+    const { debouncedReload } = useTableLoader({ fetchFn })
+    debouncedReload()
+    const dispose = vi.mocked(onUnmounted).mock.calls.at(-1)![0]
+    dispose()
+    await vi.runAllTimersAsync()
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
 
   describe('基础加载', () => {
     it('load 执行 fetchFn 并更新 items', async () => {

@@ -13,8 +13,7 @@ import (
 )
 
 // gatewayTransportErrorTempUnschedDuration is how long an account is temporarily
-// unscheduled after a durable transport failure (matches the OpenAI-side
-// openAITransportErrorTempUnschedDuration).
+// unscheduled after a durable transport failure on the Anthropic, Bedrock, or Gemini path.
 const gatewayTransportErrorTempUnschedDuration = 10 * time.Minute
 
 // 接收请求后长时间不回响应头通常是上游排队，短暂冷却即可。
@@ -75,7 +74,7 @@ func (s *GatewayService) handleUpstreamTransportError(ctx context.Context, c *gi
 	if errors.Is(err, pkghttputil.ErrStreamResponseHeaderTimeout) {
 		tempUnscheduleAccountForDuration(ctx, s.accountRepo, account, gatewayStreamHeaderTimeoutTempUnschedDuration,
 			"upstream stream response header timeout (auto temp-unschedule 1m): "+safeErr)
-	} else if classifyUpstreamTransportError(err).Persistent {
+	} else if classifyUpstreamTransportError(err) != upstreamTransportTransient {
 		s.tempUnscheduleTransportError(ctx, account, safeErr)
 	}
 

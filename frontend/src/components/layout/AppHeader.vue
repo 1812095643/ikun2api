@@ -42,7 +42,10 @@
         <!-- Balance Display -->
         <div
           v-if="user"
-          class="group relative hidden items-center gap-2 rounded-xl bg-primary-50 px-3 py-1.5 dark:bg-primary-900/20 sm:flex"
+          class="header-balance group relative hidden items-center gap-2 rounded-xl bg-primary-50 px-3 py-1.5 text-primary-500 dark:bg-primary-900/20 dark:text-primary-400 sm:flex"
+          :data-active="balanceActive || undefined"
+          :aria-label="`${balanceAvailableText} ${formatHeaderMoney(availableBalance)}`"
+          tabindex="0"
         >
           <svg
             class="h-4 w-4 text-primary-600 dark:text-primary-400"
@@ -67,7 +70,7 @@
             {{ balanceFrozenLabel }}
           </span>
           <div
-            class="pointer-events-none absolute right-0 top-full mt-2 hidden w-56 rounded-lg border border-gray-200 bg-white p-3 text-xs shadow-lg group-hover:block dark:border-dark-700 dark:bg-dark-800"
+            class="pointer-events-none absolute right-0 top-full mt-2 hidden w-56 rounded-lg border border-gray-200 bg-white p-3 text-xs shadow-lg group-hover:block group-focus-within:block dark:border-dark-700 dark:bg-dark-800"
           >
             <div class="flex items-center justify-between">
               <span class="text-gray-500 dark:text-dark-400">{{ balanceAvailableText }}</span>
@@ -234,6 +237,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveRouteMetaKeys } from '@/router/title'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
+import { useBalanceActivity } from '@/composables/useBalanceActivity'
 
 const router = useRouter()
 const route = useRoute()
@@ -246,6 +250,7 @@ const onboardingStore = useOnboardingStore()
 const navigationStore = useNavigationStore()
 
 const user = computed(() => authStore.user)
+const balanceActive = useBalanceActivity(() => authStore.user)
 const dropdownOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
 // 顶栏常驻后不再随页面重建：换页时收起下拉菜单（原来由重建完成）
@@ -368,6 +373,32 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.header-balance::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px currentColor, 0 0 8px -2px currentColor;
+  opacity: 0;
+}
+
+.header-balance[data-active]::after {
+  animation: balance-consumption 1.8s ease-in-out infinite;
+}
+
+@keyframes balance-consumption {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 0.8; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-balance[data-active]::after {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 .dropdown-enter-active,
 .dropdown-leave-active {
   transition: all 0.2s ease;

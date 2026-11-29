@@ -229,7 +229,7 @@ func (l *ProxyRequestLease) Failure(err error) error {
 	}
 	var networkErr net.Error
 	if errors.As(err, &networkErr) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) ||
-		strings.Contains(strings.ToLower(err.Error()), "proxy") || classifyUpstreamTransportError(err).Persistent ||
+		strings.Contains(strings.ToLower(err.Error()), "proxy") || classifyUpstreamTransportError(err) != upstreamTransportTransient ||
 		strings.Contains(strings.ToLower(err.Error()), "connection") || strings.Contains(strings.ToLower(err.Error()), "tls") {
 		l.guard.trip(l)
 		return fmt.Errorf("%w: proxy transport failed", ErrProxyQuarantined)

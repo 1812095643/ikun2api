@@ -163,12 +163,12 @@ func (s *GatewayService) claudeOAuthSchedulingEnabled(account *Account) bool {
 
 // BindClaudeOAuthSessionAfterSuccess is a no-op for every excluded account type.
 // The call belongs on successful forward paths, not selection or partial errors.
-func (s *GatewayService) BindClaudeOAuthSessionAfterSuccess(ctx context.Context, groupID *int64, sessionHash string, account *Account) error {
+func (s *GatewayService) BindClaudeOAuthSessionAfterSuccess(ctx context.Context, groupID *int64, sessionHash string, account *Account, replaceableAccountIDs ...int64) error {
 	if !s.claudeOAuthSchedulingEnabled(account) || sessionHash == "" {
 		return nil
 	}
 	if gatewayProfitControlGateActive(ctx) {
 		return s.BindStickySessionAfterProfitAdmission(ctx, groupID, sessionHash, account.ID)
 	}
-	return s.BindStickySession(ctx, groupID, sessionHash, account.ID)
+	return s.BindStickySessionUnlessRebound(ctx, groupID, sessionHash, account.ID, replaceableAccountIDs)
 }

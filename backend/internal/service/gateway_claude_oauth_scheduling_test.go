@@ -157,6 +157,43 @@ func TestClaudeOAuthBindingChangesOnlyAfterSuccess(t *testing.T) {
 	require.Equal(t, selected.Account.ID, base.sessionBindings["sticky"], "API Key paths cannot use this rebinding")
 }
 
+type claudeSessionCASCache struct {
+	GatewayCache
+	current int64
+}
+
+func (c *claudeSessionCASCache) CompareAndBindSessionAccountID(_ context.Context, _ int64, _ string, accountID int64, replaceable []int64, _ time.Duration) (bool, error) {
+	allowed := c.current == 0 || c.current == accountID
+	for _, id := range replaceable {
+		allowed = allowed || c.current == id
+	}
+	if allowed {
+		c.current = accountID
+	}
+	return allowed, nil
+}
+
+func TestClaudeOAuthBindingPreservesConcurrentRebind(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		current int64
+		want    int64
+	}{
+		{"observed binding can migrate", 1, 2},
+		{"concurrent binding survives", 3, 3},
+		{"expired binding can be created", 0, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, ctx := newStickyBusyTestService(50_000)
+			cache := &claudeSessionCASCache{GatewayCache: svc.cache, current: tc.current}
+			svc.cache = cache
+			account := &Account{ID: 2, Platform: PlatformAnthropic, Type: AccountTypeOAuth}
+			require.NoError(t, svc.BindClaudeOAuthSessionAfterSuccess(ctx, nil, "sticky", account, 1))
+			require.Equal(t, tc.want, cache.current)
+		})
+	}
+}
+
 func TestSlotWaitHub_CloseCannotBeReopenedByGraceTimer(t *testing.T) {
 	hub := newSlotWaitHub()
 	watcher := hub.watch()

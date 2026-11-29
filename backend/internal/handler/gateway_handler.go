@@ -681,6 +681,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	// 受限的账号被失败请求的 session hash 卡满整个空闲窗口，后续新会话全部被拒。
 	// 成功请求保持既有空闲超时语义（会话按最后活动时间过期）。
 	sessionSlotAccounts := make(map[int64]*service.Account)
+	// 本请求在利润门下实际尝试转发的账号。终值写回只覆盖其中除最终服务账号以外的 ID；
+	// fs.FailedAccountIDs 会被退避重试重置，不能用作这个集合。
+	var attemptedAccountIDs []int64
 	upstreamServedSession := false
 	defer func() {
 		if upstreamServedSession {
@@ -960,6 +963,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				// 选号按客户端模型，转发按渠道映射后的模型：模型级账号状态按选号模型记录。
 				requestCtx = service.WithGatewaySchedulingModel(requestCtx, reqModel)
 			}
+			// 只记利润门准入的账号：准入时本请求自己写过绑定，failover 后可能留在键里；
+			// 不开门时每次转发前选号都已把键写成当前账号，键里的失败账号只能是别的请求写的
+			if selection.ProfitGateActive() {
+				attemptedAccountIDs = append(attemptedAccountIDs, account.ID)
+			}
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
 			writerSizeBeforeForward := c.Writer.Size()
 			forwardStart := time.Now()
@@ -1179,20 +1187,28 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			// - 选中账号与粘性账号一致：刷新 TTL
 			// - 粘性账号因负载/RPM 被跳过、选中了其他账号：默认保留原绑定
 			// - 等待计划明确允许迁移的缓存冷会话或粘性等待，成功后绑定到实际承接账号
+			// 只允许替换本轮看见或尝试过的绑定，避免慢请求覆盖并发请求的新绑定。
+			failedOverAccountIDs := make([]int64, 0, len(attemptedAccountIDs)+1)
+			for _, attemptedAccountID := range attemptedAccountIDs {
+				if attemptedAccountID != account.ID {
+					failedOverAccountIDs = append(failedOverAccountIDs, attemptedAccountID)
+				}
+			}
 			bindCtx, cancelBind := context.WithTimeout(context.WithoutCancel(admissionCtx), 5*time.Second)
-			defer cancelBind()
 			rebindStickyFromWait := service.IsClaudeOAuthSchedulingAccount(account) && h.cfg != nil && h.cfg.Gateway.Scheduling.LoadBatchEnabled && h.cfg.Gateway.Scheduling.FallbackWaitAnyAccount
 			if rebindStickyFromWait {
-				if err := h.gatewayService.BindClaudeOAuthSessionAfterSuccess(bindCtx, currentAPIKey.GroupID, sessionKey, account); err != nil {
+				if sessionBoundAccountID > 0 && sessionBoundAccountID != account.ID {
+					failedOverAccountIDs = append(failedOverAccountIDs, sessionBoundAccountID)
+				}
+				if err := h.gatewayService.BindClaudeOAuthSessionAfterSuccess(bindCtx, currentAPIKey.GroupID, sessionKey, account, failedOverAccountIDs...); err != nil {
 					reqLog.Warn("gateway.bind_claude_oauth_session_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 				}
 			} else if sessionKey != "" && (sessionBoundAccountID == 0 || sessionBoundAccountID == account.ID) {
-				if err := h.gatewayService.BindStickySession(bindCtx, currentAPIKey.GroupID, sessionKey, account.ID); err != nil {
+				if err := h.gatewayService.BindStickySessionUnlessRebound(bindCtx, currentAPIKey.GroupID, sessionKey, account.ID, failedOverAccountIDs); err != nil {
 					reqLog.Warn("gateway.bind_sticky_session_failed", zap.Int64("account_id", account.ID), zap.Error(err))
-				} else if rebindStickyFromWait {
-					sessionBoundAccountID = account.ID
 				}
 			}
+			cancelBind()
 
 			submitForwardUsage(result)
 			// 转发成功，会话槽保持既有空闲超时语义
