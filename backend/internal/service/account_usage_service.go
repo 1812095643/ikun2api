@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/MACOS-DO/sub4api/internal/pkg/claudeweb"
 	"log"
 	"log/slog"
 	"math/rand/v2"
@@ -346,6 +347,7 @@ type ClaudeUsageFetcher interface {
 
 // AccountUsageService 账号使用量查询服务
 type AccountUsageService struct {
+	claudeWeb               *ClaudeWebService
 	accountRepo             AccountRepository
 	usageLogRepo            UsageLogRepository
 	usageFetcher            ClaudeUsageFetcher
@@ -410,6 +412,20 @@ func (s *AccountUsageService) getUsageForAccount(ctx context.Context, account *A
 		return nil, fmt.Errorf("account is required")
 	}
 	accountID := account.ID
+	if account.IsClaudeWeb() {
+		if !forceProbe {
+			var quota claudeweb.Quota
+			raw, _ := json.Marshal(account.Extra[claudeWebQuotaKey])
+			if json.Unmarshal(raw, &quota) == nil && !quota.SampledAt.IsZero() {
+				return claudeWebUsageInfo(&quota), nil
+			}
+			return &UsageInfo{Source: "web", Error: "额度尚未核实，请使用刷新按钮验证"}, nil
+		}
+		if s.claudeWeb == nil {
+			return nil, ErrClaudeWebDisabled
+		}
+		return s.claudeWeb.quota(ctx, account)
+	}
 
 	// Dedicated UI load-test accounts must remain fully interactive without ever
 	// contacting Anthropic with synthetic credentials. Reuse the same persisted

@@ -34,7 +34,7 @@
         <input
           v-model="form.name"
           type="text"
-          :required="!isGrokSSOInputMethod"
+          :required="!isGrokSSOInputMethod && accountCategory !== 'web'"
           class="input"
           :placeholder="t('admin.accounts.enterAccountName')"
           data-tour="account-form-name"
@@ -266,7 +266,8 @@
       <!-- Account Type Selection (Anthropic) -->
       <div v-if="form.platform === 'anthropic'">
         <label class="input-label">{{ t('admin.accounts.accountType') }}</label>
-        <div class="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4" data-tour="account-form-type">
+        <div class="mt-2 grid grid-cols-2 gap-3" :class="claudeWebEnabled ? 'sm:grid-cols-5' : 'sm:grid-cols-4'" data-tour="account-form-type">
+
           <button
             type="button"
             @click="accountCategory = 'oauth-based'"
@@ -382,6 +383,25 @@
               <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.vertexDesc') }}</span>
             </div>
           </button>
+          <button v-if="claudeWebEnabled" type="button" data-testid="claude-web-option"
+            class="flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all"
+            :class="accountCategory === 'web' ? 'border-orange-500 bg-orange-50 dark:bg-orange-900/20' : 'border-gray-200 hover:border-orange-300 dark:border-dark-600 dark:hover:border-orange-700'"
+            @click="accountCategory = 'web'">
+            <div
+              :class="[
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                accountCategory === 'web'
+                  ? 'bg-orange-500 text-white'
+                  : 'bg-gray-100 text-gray-500 dark:bg-dark-600 dark:text-gray-400'
+              ]"
+            >
+              <Icon name="globe" size="sm" />
+            </div>
+            <div>
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.accounts.web.label') }}</span>
+              <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.web.credentialType') }}</span>
+            </div>
+          </button>
 
         </div>
 
@@ -392,6 +412,9 @@
           <p>{{ t('admin.accounts.vertexAnthropicHint') }}</p>
         </div>
       </div>
+
+      <ClaudeWebAccountFields v-if="form.platform === 'anthropic' && accountCategory === 'web'"
+        v-model="webKeys" v-model:batch="webBatch" :results="webResults" :busy="submitting" />
 
       <!-- Account Type Selection (OpenAI) -->
       <div v-if="form.platform === 'openai'">
@@ -3857,7 +3880,9 @@
             ></path>
           </svg>
           {{
-            isOAuthFlow
+            accountCategory === 'web' && form.platform === 'anthropic'
+              ? t(submitting ? 'admin.accounts.web.checking' : webBatch ? 'admin.accounts.web.verifyBatch' : 'admin.accounts.web.verify')
+              : isOAuthFlow
               ? t('common.next')
               : submitting
                 ? t('admin.accounts.creating')
@@ -4149,6 +4174,7 @@
 
 <script setup lang="ts">
 import OpenAIBPSAccountFields from './OpenAIBPSAccountFields.vue'
+import ClaudeWebAccountFields, { type WebImportResult } from './ClaudeWebAccountFields.vue'
 import { newBPSAccountDraft, bpsCredentials } from '@/utils/openaiBps'
 import { ref, reactive, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -4445,7 +4471,7 @@ interface TempUnschedRuleForm {
 // State
 const step = ref(1)
 const submitting = ref(false)
-const accountCategory = ref<'oauth-based' | 'apikey' | 'bedrock' | 'service_account'>('oauth-based') // UI selection for account category
+const accountCategory = ref<'oauth-based' | 'apikey' | 'bedrock' | 'service_account' | 'web'>('oauth-based') // UI selection for account category
 const addMethod = ref<AddMethod>('oauth') // For oauth-based: 'oauth' or 'setup-token'
 const apiKeyBaseUrl = ref('https://api.anthropic.com')
 const apiKeyValue = ref('')
@@ -5101,6 +5127,17 @@ const tempUnschedPresets = computed(() => [
   }
 ])
 
+const claudeWebEnabled = ref(false)
+const webKeys = ref('')
+const webBatch = ref(false)
+const webResults = ref<WebImportResult[]>([])
+watch(() => props.show, async (shown) => {
+  if (!shown) { webKeys.value = ''; webResults.value = []; return }
+  try { claudeWebEnabled.value = (await adminAPI.settings.getSettings()).claude_web_enabled === true }
+  catch { claudeWebEnabled.value = false }
+  if (!claudeWebEnabled.value && accountCategory.value === 'web') accountCategory.value = 'oauth-based'
+}, { immediate: true })
+
 const bpsDraft = ref(newBPSAccountDraft())
 const bpsTestAfterSave = ref(false)
 const pendingBPSCreate = ref<{ payload: CreateAccountRequest; testAfterSave: boolean } | null>(null)
@@ -5165,7 +5202,7 @@ const canExchangeCode = computed(() => {
 })
 
 const claudeDefaultProxyId = computed(() => {
-  if (form.platform !== 'anthropic' || (form.type !== 'oauth' && form.type !== 'setup-token')) return null
+  if (form.platform !== 'anthropic' || (form.type !== 'oauth' && form.type !== 'setup-token' && form.type !== 'web')) return null
   return props.proxies.find((proxy) => proxy.claude_default)?.id ?? null
 })
 
@@ -5210,6 +5247,10 @@ watch(
     // Antigravity upstream 类型（实际创建为 apikey）
     if (form.platform === 'antigravity' && agType === 'upstream') {
       form.type = 'apikey'
+      return
+    }
+    if (form.platform === 'anthropic' && category === 'web') {
+      form.type = 'web'
       return
     }
     // Bedrock 类型
@@ -5844,6 +5885,7 @@ const resetForm = () => {
 }
 
 const handleClose = () => {
+  if (submitting.value && form.platform === 'anthropic' && accountCategory.value === 'web' && webBatch.value) return
   pendingBPSCreate.value = null
   bpsTestAfterSave.value = false
   antigravityMixedChannelConfirmed.value = false
@@ -6095,6 +6137,10 @@ const handleVertexServiceAccountDrop = async (event: DragEvent) => {
 }
 
 const handleSubmit = async () => {
+  if (form.platform === 'anthropic' && accountCategory.value === 'web') {
+    await handleWebSubmit()
+    return
+  }
   if (form.platform === 'openai_bps') {
     if (!bpsDraft.value.token.trim()) { appStore.showError(t('admin.accounts.bps.tokenRequired')); return }
     await createAccountAndFinish('openai_bps', 'oauth', bpsCredentials(bpsDraft.value))
@@ -6519,6 +6565,47 @@ const createAccountAndFinish = async (
     upstream_billing_group_sync_enabled: type === 'apikey' ? upstreamGroupSyncEnabled.value : undefined,
     auto_pause_on_expired: autoPauseOnExpired.value
   })
+}
+
+const handleWebSubmit = async () => {
+  const keys = webKeys.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean)
+  if (!keys.length) { appStore.showError(t('admin.accounts.web.keyRequired')); return }
+  if (!form.proxy_id) { appStore.showError(t('admin.accounts.web.proxyRequired')); return }
+  if (keys.length > 100 || (!webBatch.value && keys.length !== 1)) { appStore.showError(t('admin.accounts.web.tooMany')); return }
+  if (!form.name.trim()) form.name = 'Claude Web ' + new Date().toISOString().slice(0, 19).replace('T', ' ')
+  if (!webBatch.value) {
+    await createAccountAndFinish('anthropic', 'web', { session_key: keys[0] })
+    return
+  }
+  const baseName = form.name.trim()
+  webResults.value = keys.map((_, index) => ({ line: index + 1, name: keys.length > 1 ? baseName + ' #' + (index + 1) : baseName, state: 'pending' }))
+  submitting.value = true
+  try {
+    for (let index = 0; index < keys.length; index++) {
+      const row = webResults.value[index]
+      row.state = 'checking'
+      const credentials: Record<string, unknown> = { session_key: keys[index] }
+      if (!applyTempUnschedConfig(credentials)) { row.state = 'failed'; continue }
+      try {
+        const response = await adminAPI.accounts.batchCreate([{
+          name: row.name, notes: form.notes, platform: 'anthropic', type: 'web', credentials,
+          extra: withUpstreamRequestIdHeader(undefined), proxy_id: form.proxy_id, concurrency: form.concurrency,
+          priority: form.priority, rate_multiplier: form.rate_multiplier, load_factor: form.load_factor ?? undefined,
+          group_ids: [...form.group_ids], expires_at: form.expires_at, auto_pause_on_expired: autoPauseOnExpired.value
+        }])
+        const result = response.results[0]
+        row.id = result?.id
+        row.error = result?.validation_error || result?.error
+        row.state = result?.success ? result.schedulable === false ? 'paused' : 'added' : result?.error_code === 'CLAUDE_WEB_DUPLICATE' ? 'skipped' : 'failed'
+      } catch (error: any) {
+        row.state = 'failed'
+        row.error = error.response?.data?.message || error.message || t('admin.accounts.failedToCreate')
+      }
+      keys[index] = ''
+    }
+    webKeys.value = ''
+    emit('created')
+  } finally { submitting.value = false }
 }
 
 // Grok 手动 RT 批量验证和创建

@@ -33,6 +33,7 @@ func (s *GatewayService) SelectAccountForModel(ctx context.Context, groupID *int
 
 // SelectAccountForModelWithExclusions selects an account supporting the requested model while excluding specified accounts.
 func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
+	ctx = s.withClaudeWebSelectionSwitch(ctx)
 	// 优先检查 context 中的强制平台（/antigravity 路由）
 	var platform string
 	forcePlatform, hasForcePlatform := ctx.Value(ctxkey.ForcePlatform).(string)
@@ -99,6 +100,7 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 // metadataUserID: 用于客户端亲和调度，从中提取客户端 ID
 // sub2apiUserID: 系统用户 ID，用于二维亲和调度
 func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64) (routeSelection *AccountSelectionResult, routeErr error) {
+	ctx = s.withClaudeWebSelectionSwitch(ctx)
 	defer func() { recordAPIKeyRouteSelection(ctx, routeErr) }()
 	// 调试日志：记录调度入口参数
 	excludedIDsList := make([]int64, 0, len(excludedIDs))
@@ -1701,6 +1703,18 @@ func (s *GatewayService) filterAccountsBySchedulingThreshold(ctx context.Context
 }
 
 func (s *GatewayService) isAccountBlockedBySchedulingThreshold(ctx context.Context, account *Account) bool {
+	if account.IsClaudeWeb() && ctx.Value(claudeWebBindingKey{}) == nil {
+		return true
+	}
+	if account != nil {
+		if bound := claudeWebBoundAccount(ctx); bound > 0 && account.ID != bound {
+			return true
+		}
+		if account.IsClaudeWeb() && !s.claudeWebSelectionEnabled(ctx) {
+			return true
+		}
+	}
+
 	if s == nil || s.rateLimitService == nil || account == nil {
 		return false
 	}
@@ -2789,6 +2803,16 @@ func summarizeSelectionFailureStats(stats selectionFailureStats) string {
 // isModelSupportedByAccountWithContext 根据账户平台检查模型支持（带 context）
 // 对于 Antigravity 平台，会先获取映射后的最终模型名（包括 thinking 后缀）再检查支持
 func (s *GatewayService) isModelSupportedByAccountWithContext(ctx context.Context, account *Account, requestedModel string) bool {
+	if account.IsClaudeWeb() && ctx.Value(claudeWebBindingKey{}) == nil {
+		return false
+	}
+	if bound := claudeWebBoundAccount(ctx); bound > 0 && (account == nil || account.ID != bound) {
+		return false
+	}
+	if account.IsClaudeWeb() && !s.claudeWebSelectionEnabled(ctx) {
+		return false
+	}
+
 	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount {
 		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !explicitModelMappingClaims(*account, publicModel) {
 			return false
@@ -2818,6 +2842,9 @@ func (s *GatewayService) isModelSupportedByAccountWithContext(ctx context.Contex
 
 // isModelSupportedByAccount 根据账户平台检查模型支持（无 context，用于非 Antigravity 平台）
 func (s *GatewayService) isModelSupportedByAccount(account *Account, requestedModel string) bool {
+	if account.IsClaudeWeb() {
+		return account.claudeWebSupportsModel(requestedModel)
+	}
 	if account.Platform == PlatformAntigravity {
 		if strings.TrimSpace(requestedModel) == "" {
 			return true

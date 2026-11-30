@@ -89,6 +89,14 @@ jobs:
       - name: Persistent update and backup retention regression
         working-directory: backend
         run: go test -tags unit ./internal/service ./internal/handler/admin -run 'Test(UpdateService|UpdateRelease|UpdateDownload|UpdateVersion|UpdateBackup|UpdateMaintenance|UpdateExtract|UpdateJournal|UpdatePrepare|UpgradeBackups|PersistentRuntime|SystemHandler|SystemUpdate)' -count=1 -timeout=180s
+      - name: Anthropic Web 协议、账号与会话回归
+        run: |
+          cd backend
+          go test ./internal/pkg/claudeweb -count=1 -timeout=120s
+          go test -tags unit ./internal/service -run '^TestClaudeWeb' -count=1 -timeout=120s
+          go test -tags integration ./internal/repository -run '^TestAccountRepoSuite$/^TestClaudeWebEdit' -count=1 -timeout=240s
+          cd ../frontend
+          pnpm exec vitest run src/components/account/__tests__/ClaudeWebAccountFields.spec.ts src/components/account/__tests__/CreateAccountModal.spec.ts
       - name: Claude 每周窗口调度与分享链接导入回归
         working-directory: backend
         run: go test -tags unit ./internal/service ./internal/handler/admin ./internal/handler/dto ./internal/repository -run 'Test(ClaudeWeeklyReset|AdminGroupWeeklyReset|GroupRequests_WeeklyReset|GroupMapper_WeeklyReset|APIKeyAuthSnapshot_WeeklyReset|CustomMenuAcceptsPoolShare)' -count=1 -timeout=180s

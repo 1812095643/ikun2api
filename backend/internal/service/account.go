@@ -1459,6 +1459,10 @@ func (a *Account) IsInterceptWarmupEnabled() bool {
 	return false
 }
 
+func (a *Account) IsClaudeWeb() bool {
+	return a != nil && a.Platform == PlatformAnthropic && a.Type == AccountTypeWeb
+}
+
 func (a *Account) IsBedrock() bool {
 	return a.Platform == PlatformAnthropic && a.Type == AccountTypeBedrock
 }

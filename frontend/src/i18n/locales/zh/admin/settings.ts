@@ -1,5 +1,6 @@
 export default {
     settings: {
+      claudeWeb: { title: 'Anthropic Web 账号', hint: '关闭时同步关闭所有 Web 账号的调度。' },
       title: '系统设置',
       telemetry: {
         title: 'Claude 遥测',

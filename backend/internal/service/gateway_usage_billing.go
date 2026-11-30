@@ -276,7 +276,7 @@ func isForcedUsageBillingRequestID(requestID string) bool {
 	return strings.HasPrefix(id, "web_search:") ||
 		strings.HasPrefix(id, "grok-video:") ||
 		strings.HasPrefix(id, "grok_audio:") ||
-		strings.HasPrefix(id, "grok_realtime:") || strings.HasPrefix(id, GeminiCachedContentUsageRequestIDPrefix)
+		strings.HasPrefix(id, "claude_web:") || strings.HasPrefix(id, "grok_realtime:") || strings.HasPrefix(id, GeminiCachedContentUsageRequestIDPrefix)
 }
 
 // StableGrokAudioBillingRequestID is the durable usage_logs / dedup key for one
@@ -739,7 +739,7 @@ func (s *GatewayService) RecordUsage(ctx context.Context, input *RecordUsageInpu
 		UserAgent:          input.UserAgent,
 		IPAddress:          input.IPAddress,
 		SessionID:          input.SessionID,
-		RequestPayloadHash: input.RequestPayloadHash,
+		RequestPayloadHash: claudeWebBillingPayloadHash(input.Result, input.Account, input.RequestPayloadHash),
 		ForceCacheBilling:  input.ForceCacheBilling,
 		APIKeyService:      input.APIKeyService,
 		QuotaPlatform:      input.QuotaPlatform,

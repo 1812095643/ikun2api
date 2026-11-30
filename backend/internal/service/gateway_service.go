@@ -649,6 +649,8 @@ func resolveModelsListCacheTTL(cfg *config.Config) time.Duration {
 	return time.Duration(cfg.Gateway.ModelsListCacheTTLSeconds) * time.Second
 }
 
+const claudeWebModelsCacheSuffix = "|web:"
+
 func modelsListCacheKey(groupID *int64, platform string) string {
 	return fmt.Sprintf("%d|%s", derefGroupID(groupID), strings.TrimSpace(platform))
 }
@@ -1583,7 +1585,16 @@ func mixedListingModelAllowed(groupPlatform, model string) bool {
 }
 
 func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
+	platform = strings.TrimSpace(platform)
 	cacheKey := modelsListCacheKey(groupID, platform)
+	webEnabled := false
+	if platform == PlatformAnthropic || platform == "" {
+		if updatedAt, enabled := s.settingService.claudeWebSettingVersion(ctx); enabled {
+			webEnabled = true
+			// 重新开启时不能复用停调前的目录；更新时间来自数据库，各实例一致。
+			cacheKey += claudeWebModelsCacheSuffix + strconv.FormatInt(updatedAt.UnixNano(), 10)
+		}
+	}
 	if s.modelsListCache != nil {
 		if cached, found := s.modelsListCache.Get(cacheKey); found {
 			if models, ok := cached.([]string); ok {
@@ -1625,6 +1636,9 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 	hasAnyMapping := false
 
 	for _, acc := range accounts {
+		if acc.IsClaudeWeb() && !webEnabled {
+			continue
+		}
 		// Default passthrough accepts models independently of model_mapping, so a
 		// stale mapping on a passthrough account must not narrow the public list.
 		// Treat it like an unmapped account: skip its mapping here and let
@@ -1636,7 +1650,7 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 
 		mapping := acc.GetModelMapping()
 		for model := range mapping {
-			if !acc.AllowsConfiguredModel(model) {
+			if !acc.AllowsConfiguredModel(model) || !acc.claudeWebSupportsModel(model) {
 				continue
 			}
 			// Accounts pulled in through mixed scheduling only contribute the
@@ -1795,16 +1809,16 @@ func (s *GatewayService) InvalidateAvailableModelsCache(groupID *int64, platform
 	s.invalidateCompositeModelOwnershipCache(groupID)
 
 	normalizedPlatform := strings.TrimSpace(platform)
-	// 完整匹配时精准失效；否则按维度批量失效。
-	if groupID != nil && normalizedPlatform != "" {
+	// 非 Web 平台的完整匹配仍走精准失效。
+	if groupID != nil && normalizedPlatform != "" && normalizedPlatform != PlatformAnthropic {
 		s.modelsListCache.Delete(modelsListCacheKey(groupID, normalizedPlatform))
 		return
 	}
 
 	targetGroup := derefGroupID(groupID)
 	for key := range s.modelsListCache.Items() {
-		parts := strings.SplitN(key, "|", 2)
-		if len(parts) != 2 {
+		parts := strings.SplitN(key, "|", 3)
+		if len(parts) < 2 {
 			continue
 		}
 		groupPart, parseErr := strconv.ParseInt(parts[0], 10, 64)

@@ -230,6 +230,7 @@ func ProvideAccountUsageService(
 	tlsFPProfileService *TLSFingerprintProfileService,
 	openAIGatewayService *OpenAIGatewayService,
 	opsService *OpsService,
+	settingService *SettingService,
 ) *AccountUsageService {
 	service := NewAccountUsageService(
 		accountRepo,
@@ -248,6 +249,7 @@ func ProvideAccountUsageService(
 	if opsService != nil {
 		service.opsMonitoring = opsService
 	}
+	service.claudeWeb = settingService.claudeWeb
 	return service
 }
 
@@ -807,8 +809,9 @@ func ProvideOpsIngressRejectAggregator(opsRepo OpsRepository, opsService *OpsSer
 }
 
 // ProvideSettingService wires SettingService with group reader and proxy repo.
-func ProvideSettingService(scopedKeys ScopedAdminKeyRepository, settingRepo SettingRepository, groupRepo GroupRepository, proxyRepo ProxyRepository, cfg *config.Config) *SettingService {
+func ProvideSettingService(scopedKeys ScopedAdminKeyRepository, settingRepo SettingRepository, groupRepo GroupRepository, proxyRepo ProxyRepository, cfg *config.Config, db *sql.DB, accounts AccountRepository, upstream HTTPUpstream, encryptor SecretEncryptor) *SettingService {
 	svc := NewSettingService(settingRepo, cfg)
+	svc.claudeWeb = NewClaudeWebService(db, svc, accounts, proxyRepo, upstream, cfg, encryptor)
 	svc.scopedAdminKeyRepo = scopedKeys
 	svc.SetDefaultSubscriptionGroupReader(groupRepo)
 	svc.SetProxyRepository(proxyRepo)

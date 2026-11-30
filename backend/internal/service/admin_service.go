@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -414,23 +415,24 @@ type UpdateGroupInput struct {
 }
 
 type CreateAccountInput struct {
-	ProxyMode          string // 受限写入在验权后选择代理。
-	Name               string
-	Notes              *string
-	Platform           string
-	Type               string
-	Credentials        map[string]any
-	Extra              map[string]any
-	ProxyID            *int64
-	Concurrency        int
-	Priority           int
-	RateMultiplier     *float64 // 账号计费倍率（>=0，允许 0）
-	LoadFactor         *int
-	GroupIDs           []int64
-	ExpiresAt          *int64
-	AutoPauseOnExpired *bool
-	ProbeEnabled       *bool
-	GroupSyncEnabled   *bool
+	AllowUnverifiedClaudeWeb bool
+	ProxyMode                string // 受限写入在验权后选择代理。
+	Name                     string
+	Notes                    *string
+	Platform                 string
+	Type                     string
+	Credentials              map[string]any
+	Extra                    map[string]any
+	ProxyID                  *int64
+	Concurrency              int
+	Priority                 int
+	RateMultiplier           *float64 // 账号计费倍率（>=0，允许 0）
+	LoadFactor               *int
+	GroupIDs                 []int64
+	ExpiresAt                *int64
+	AutoPauseOnExpired       *bool
+	ProbeEnabled             *bool
+	GroupSyncEnabled         *bool
 	// SkipDefaultGroupBind prevents auto-binding to platform default group when GroupIDs is empty.
 	SkipDefaultGroupBind bool
 	// SkipMixedChannelCheck skips the mixed channel risk check when binding groups.
@@ -787,7 +789,7 @@ func NewAdminService(
 	proxyGuard *ProxyFailureGuard,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 ) AdminService {
-	return &adminServiceImpl{
+	svc := &adminServiceImpl{
 		cfg:                  cfg,
 		userRepo:             userRepo,
 		groupRepo:            groupRepo,
@@ -819,4 +821,21 @@ func NewAdminService(
 		channelCacheInvalidator: channelCacheInvalidator,
 		userPlatformQuotaRepo:   userPlatformQuotaRepo,
 	}
+	if settingService != nil {
+		settingService.stopClaudeWebAccounts = func(ctx context.Context) error {
+			disabled := false
+			result, err := svc.BulkUpdateAccounts(ctx, &BulkUpdateAccountsInput{
+				Filters:     &BulkUpdateAccountFilters{Platform: PlatformAnthropic, Type: AccountTypeWeb},
+				Schedulable: &disabled,
+			})
+			if err != nil {
+				return err
+			}
+			if result.Failed > 0 {
+				return fmt.Errorf("有 %d 个 Web 账号尚未停调，请重试保存", result.Failed)
+			}
+			return nil
+		}
+	}
+	return svc
 }

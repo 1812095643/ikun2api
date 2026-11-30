@@ -849,7 +849,7 @@ const buildDefaultTodayStats = (): WindowStats => ({
 
 const accountSupportsBatchUsage = (account: Account) => {
   if (account.platform === 'anthropic') {
-    return account.type === 'oauth' || account.type === 'setup-token'
+    return account.type === 'oauth' || account.type === 'setup-token' || account.type === 'web'
   }
   if (account.platform === 'gemini') return true
   if (account.platform === 'antigravity') return account.type === 'oauth'

@@ -1,5 +1,23 @@
 export default {
     accounts: {
+      web: {
+        label: 'Web',
+        credentialType: 'Setup Token/cookies',
+        addMode: 'Import mode',
+        single: 'Single',
+        batch: 'Batch',
+        sk: 'Session Key (SK)',
+        batchPlaceholder: 'One SK per line, up to 100 accounts',
+        verify: 'Verify and add',
+        verifyBatch: 'Verify and add batch',
+        checking: 'Checking quota…',
+        keyRequired: 'Paste a session key first',
+        tooMany: 'Add up to 100 accounts per batch',
+        proxyRequired: 'Select an account proxy first',
+        replace: 'Replace SK',
+        keep: 'Leave empty to keep the current SK',
+        states: { pending: 'Pending', checking: 'Checking', added: 'Added', paused: 'Saved · Scheduling off', skipped: 'Skipped', failed: 'Not added' }
+      },
       bps: {
         testInterrupted: 'The BPS test stream ended without a completion result.',
         riskTitle: "Account suspension risk",

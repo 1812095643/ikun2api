@@ -105,9 +105,13 @@ func (s *GatewayService) AccountAllowlistedModels(ctx context.Context, groupID *
 	if err != nil {
 		return []string{}, true
 	}
+	ctx = s.withClaudeWebSelectionSwitch(ctx)
+	matches := func(account Account) bool {
+		return account.Platform == platform && (!account.IsClaudeWeb() || s.claudeWebSelectionEnabled(ctx))
+	}
 	restricted := false
 	for _, a := range accounts {
-		if a.Platform != platform {
+		if !matches(a) {
 			continue
 		}
 		raw, ok := a.Extra[AccountModelAllowlistExtraKey]
@@ -125,7 +129,7 @@ func (s *GatewayService) AccountAllowlistedModels(ctx context.Context, groupID *
 	}
 	set := map[string]bool{}
 	for _, a := range accounts {
-		if a.Platform != platform {
+		if !matches(a) {
 			continue
 		}
 		source := claude.DefaultModelIDs()

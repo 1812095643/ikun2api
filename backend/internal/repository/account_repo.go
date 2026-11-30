@@ -205,6 +205,9 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 
 	created, err := builder.Save(ctx)
 	if err != nil {
+		if account.IsClaudeWeb() && strings.Contains(err.Error(), "idx_claude_web_credential_identity") {
+			return service.ErrClaudeWebDuplicate
+		}
 		return translatePersistenceError(err, service.ErrAccountNotFound, nil)
 	}
 
@@ -553,8 +556,25 @@ func (r *accountRepository) updateLockedAccount(
 		SetPriority(account.Priority).
 		SetStatus(account.Status).
 		SetErrorMessage(account.ErrorMessage).
-		SetSchedulable(schedulable).
 		SetAutoPauseOnExpired(account.AutoPauseOnExpired)
+
+	if expected := settings.ClaudeWebExpected; expected != nil {
+		// 普通编辑不写调度开关，避免把并发的手动停调或总开关停调覆盖回去。
+		builder.Where(dbaccount.PlatformEQ(service.PlatformAnthropic), dbaccount.TypeEQ(service.AccountTypeWeb))
+		if expected.ProxyID == nil {
+			builder.Where(dbaccount.ProxyIDIsNil())
+		} else {
+			builder.Where(dbaccount.ProxyIDEQ(*expected.ProxyID))
+		}
+		builder.Where(func(selector *entsql.Selector) {
+			selector.Where(sqljson.ValueEQ(dbaccount.FieldCredentials, expected.SessionCipher, sqljson.Path("session_key")))
+		})
+	} else {
+		builder.SetSchedulable(schedulable)
+	}
+	if settings.ClaudeWebExpected != nil && account.Status == service.StatusError {
+		builder.SetSchedulable(false)
+	}
 
 	if settings.SetName {
 		builder.SetName(account.Name)
@@ -623,7 +643,19 @@ func (r *accountRepository) updateLockedAccount(
 	builder.SetQuotaDimension(dbaccount.QuotaDimension(account.QuotaDimensionOrDefault()))
 	builder.SetNillableParentAccountID(account.ParentAccountID)
 
-	return builder.Save(ctx)
+	updated, err := builder.Save(ctx)
+	if settings.ClaudeWebExpected != nil {
+		if dbent.IsNotFound(err) {
+			return nil, service.ErrClaudeWebAccountChanged
+		}
+		if err != nil && strings.Contains(err.Error(), "idx_claude_web_credential_identity") {
+			return nil, service.ErrClaudeWebDuplicate
+		}
+		if err == nil {
+			account.Schedulable = updated.Schedulable
+		}
+	}
+	return updated, err
 }
 
 func lockAndMergeAccountProbeExtra(

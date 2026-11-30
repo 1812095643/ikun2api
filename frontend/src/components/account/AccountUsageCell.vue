@@ -7,7 +7,7 @@
     <template
       v-else-if="
         account.platform === 'anthropic' &&
-        (account.type === 'oauth' || account.type === 'setup-token')
+        (account.type === 'oauth' || account.type === 'setup-token' || account.type === 'web')
       "
     >
       <!-- Loading state -->
@@ -884,12 +884,12 @@ const showUsageWindows = computed(() => {
   if (isMultiProtocolApiKeyPlatform(props.account.platform)) {
     return true
   }
-  return props.account.type === 'oauth' || props.account.type === 'setup-token'
+  return props.account.type === 'oauth' || props.account.type === 'setup-token' || props.account.type === 'web'
 })
 
 const shouldFetchUsage = computed(() => {
   if (props.account.platform === 'anthropic') {
-    return props.account.type === 'oauth' || props.account.type === 'setup-token'
+    return props.account.type === 'oauth' || props.account.type === 'setup-token' || props.account.type === 'web'
   }
   if (props.account.platform === 'gemini') {
     return !isGeminiThirdPartyApiKey.value && !isGeminiVertex.value

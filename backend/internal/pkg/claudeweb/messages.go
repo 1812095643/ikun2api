@@ -1,0 +1,382 @@
+package claudeweb
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/santhosh-tekuri/jsonschema/v5"
+)
+
+type Message struct {
+	Role       string
+	Content    string
+	ToolCalls  []ToolCall
+	ToolCallID string
+	receipt    *anthropicReceipt
+}
+
+type MessagesRequest struct {
+	Model       string            `json:"model"`
+	Messages    []json.RawMessage `json:"messages"`
+	System      json.RawMessage   `json:"system"`
+	Tools       []map[string]any  `json:"tools"`
+	ToolChoice  json.RawMessage   `json:"tool_choice"`
+	MaxTokens   int               `json:"max_tokens"`
+	Temperature *float64          `json:"temperature"`
+	TopP        *float64          `json:"top_p"`
+	Stop        []string          `json:"stop_sequences"`
+	Stream      bool              `json:"stream"`
+}
+
+type PreparedMessages struct {
+	Request  MessagesRequest
+	Raw      json.RawMessage
+	History  []json.RawMessage
+	Messages []Message
+	System   string
+	Schemas  map[string]*jsonschema.Schema
+	receipts map[receiptPosition]string
+}
+
+// CanonicalMessage 将字符串正文与等价 text 块统一，保持工具 ID、正文与顺序。
+func CanonicalMessage(raw json.RawMessage) (json.RawMessage, error) {
+	var message map[string]any
+	if err := json.Unmarshal(raw, &message); err != nil {
+		return nil, err
+	}
+	if content, ok := message["content"].(string); ok {
+		message["content"] = []any{map[string]any{"type": "text", "text": content}}
+	}
+	cleanContentCacheControls(message["content"])
+	return json.Marshal(message)
+}
+
+func cleanContentCacheControls(value any) {
+	blocks, ok := value.([]any)
+	if !ok {
+		return
+	}
+	for _, item := range blocks {
+		block, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		delete(block, "cache_control")
+		if block["type"] == "tool_result" {
+			cleanContentCacheControls(block["content"])
+		}
+	}
+}
+
+func textContent(raw json.RawMessage) (string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text, nil
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return "", errors.New("正文需要是文本或文本块")
+	}
+	var parts []string
+	for _, block := range blocks {
+		if block.Type != "text" {
+			return "", fmt.Errorf("Web 暂不支持 %s 内容块", block.Type)
+		}
+		parts = append(parts, block.Text)
+	}
+	return strings.Join(parts, "\n"), nil
+}
+
+func PrepareMessages(raw []byte) (*PreparedMessages, error) {
+	p := &PreparedMessages{Raw: append([]byte(nil), raw...), Schemas: make(map[string]*jsonschema.Schema)}
+	if err := json.Unmarshal(raw, &p.Request); err != nil {
+		return nil, errors.New("请求 JSON 无法读取")
+	}
+	if len(p.Request.Messages) == 0 || p.Request.MaxTokens <= 0 {
+		return nil, errors.New("请提供 messages 和正整数 max_tokens")
+	}
+	var envelope map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &envelope)
+	for _, key := range []string{"thinking", "output_config", "context_management", "mcp_servers", "container", "speed", "service_tier"} {
+		if value := envelope[key]; len(value) > 0 && string(value) != "null" {
+			return nil, fmt.Errorf("Web 暂不支持 %s 参数", key)
+		}
+	}
+	var err error
+	p.System, err = textContent(p.Request.System)
+	if err != nil {
+		return nil, err
+	}
+	calls := map[string]bool{}
+	for messageIndex, rawMessage := range p.Request.Messages {
+		var m struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		}
+		if json.Unmarshal(rawMessage, &m) != nil || (m.Role != "user" && m.Role != "assistant") {
+			return nil, errors.New("消息角色或内容无法读取")
+		}
+		canonical, err := CanonicalMessage(rawMessage)
+		if err != nil {
+			return nil, err
+		}
+		p.History = append(p.History, canonical)
+		var text string
+		if json.Unmarshal(m.Content, &text) == nil {
+			p.Messages = append(p.Messages, Message{Role: m.Role, Content: text})
+			continue
+		}
+		var blocks []map[string]any
+		if json.Unmarshal(m.Content, &blocks) != nil {
+			return nil, errors.New("消息正文无法读取")
+		}
+		message := Message{Role: m.Role}
+		for _, block := range blocks {
+			typ, _ := block["type"].(string)
+			switch typ {
+			case "text":
+				value, ok := block["text"].(string)
+				if !ok {
+					return nil, errors.New("text 内容需要是字符串")
+				}
+				message.Content += value + "\n"
+			case "tool_use":
+				id, _ := block["id"].(string)
+				name, _ := block["name"].(string)
+				input, ok := block["input"].(map[string]any)
+				if m.Role != "assistant" || id == "" || name == "" || !ok || calls[id] {
+					return nil, errors.New("工具调用 ID、名称或参数不完整")
+				}
+				calls[id] = true
+				message.ToolCalls = append(message.ToolCalls, ToolCall{ID: id, Name: name, Arguments: argsJSON(input)})
+			case "tool_result":
+				id, _ := block["tool_use_id"].(string)
+				if m.Role != "user" || !calls[id] {
+					return nil, errors.New("工具结果没有匹配的工具调用 ID")
+				}
+				delete(calls, id)
+				value, _ := json.Marshal(block["content"])
+				content, err := textContent(value)
+				if err != nil {
+					return nil, err
+				}
+				p.Messages = append(p.Messages, Message{Role: "tool", Content: content, ToolCallID: id, receipt: messageReceipt(block, messageIndex)})
+			default:
+				return nil, fmt.Errorf("Web 暂不支持 %s 内容块", typ)
+			}
+		}
+		if message.Content != "" || len(message.ToolCalls) > 0 {
+			p.Messages = append(p.Messages, message)
+		}
+	}
+	for _, tool := range p.Request.Tools {
+		if typ, ok := tool["type"].(string); ok && typ != "" && typ != "custom" {
+			return nil, errors.New("Web 目前只支持客户端声明的工具")
+		}
+		name, _ := tool["name"].(string)
+		schema, ok := tool["input_schema"].(map[string]any)
+		if name == "" || !ok || p.Schemas[name] != nil {
+			return nil, errors.New("工具名称重复或缺少 input_schema")
+		}
+		compiler := jsonschema.NewCompiler()
+		compiler.LoadURL = func(string) (io.ReadCloser, error) { return nil, errors.New("工具 Schema 不支持远程引用") }
+		encoded, _ := json.Marshal(schema)
+		if err := compiler.AddResource("tool.json", bytes.NewReader(encoded)); err != nil {
+			return nil, errors.New("工具 Schema 无法读取")
+		}
+		compiled, err := compiler.Compile("tool.json")
+		if err != nil {
+			return nil, fmt.Errorf("工具 %s 的 Schema 需要检查", name)
+		}
+		p.Schemas[name] = compiled
+	}
+	p.receipts = linkAnthropicReceipts(p.Messages)
+	return p, nil
+}
+
+func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...bool) (Prompt, error) {
+	inherit := len(inheritConfig) > 0 && inheritConfig[0]
+	knownParent := inherit || len(inheritConfig) > 1 && inheritConfig[1]
+	logical := []Message{}
+	if !knownParent {
+		logical = append(logical, Message{Role: "system", Content: p.System})
+	}
+	offset := len(p.History) - len(messages)
+	for messageIndex, raw := range messages {
+		var message struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		}
+		if err := json.Unmarshal(raw, &message); err != nil {
+			return Prompt{}, err
+		}
+		var text string
+		if json.Unmarshal(message.Content, &text) == nil {
+			logical = append(logical, Message{Role: message.Role, Content: text})
+			continue
+		}
+		var blocks []map[string]any
+		if err := json.Unmarshal(message.Content, &blocks); err != nil {
+			return Prompt{}, err
+		}
+		normalized := Message{Role: message.Role}
+		for _, block := range blocks {
+			switch block["type"] {
+			case "text":
+				value, _ := block["text"].(string)
+				normalized.Content += value + "\n"
+			case "tool_use":
+				id, _ := block["id"].(string)
+				name, _ := block["name"].(string)
+				args, _ := block["input"].(map[string]any)
+				normalized.ToolCalls = append(normalized.ToolCalls, ToolCall{ID: id, Name: name, Arguments: argsJSON(args)})
+			case "tool_result":
+				id, _ := block["tool_use_id"].(string)
+				encoded, _ := json.Marshal(block["content"])
+				content, err := textContent(encoded)
+				if err != nil {
+					return Prompt{}, err
+				}
+				receipt := messageReceipt(block, offset+messageIndex)
+				receipt.Name = p.receipts[receiptPosition{offset + messageIndex, id}]
+				logical = append(logical, Message{Role: "tool", ToolCallID: id, Content: content, receipt: receipt})
+			}
+		}
+		if normalized.Content != "" || len(normalized.ToolCalls) > 0 {
+			logical = append(logical, normalized)
+		}
+	}
+	prompt := Prompt{RawRequest: p.Raw, MaxTokens: p.Request.MaxTokens, Temperature: p.Request.Temperature, TopP: p.Request.TopP, Stop: p.Request.Stop, HideThinking: true}
+	if len(p.Request.Tools) > 0 {
+		parallel := true
+		var choice struct {
+			Disable bool `json:"disable_parallel_tool_use"`
+		}
+		_ = json.Unmarshal(p.Request.ToolChoice, &choice)
+		parallel = !choice.Disable
+		if inherit {
+			prompt.Text = formatToolMessages("Use the tools defined earlier in this branch. Return one <tool_calls> or <final_answer> block.", logical, parallel)
+		} else {
+			prompt.Text = buildToolPrompt(logical, p.Request.Tools, parallel).Text
+		}
+		prompt.Text += toolChoiceInstruction(p.Request.ToolChoice)
+		if inherit && len(p.Request.ToolChoice) == 0 {
+			prompt.Text += "\nChoose a tool only if needed for this turn."
+		}
+		prompt.BashReceiptCount = bashReceiptEvidence(p.Messages, p.Request.Tools, p.Request.ToolChoice)
+	} else {
+		parts := []string{"No external tools are available for this turn. Return only the next assistant response as plain text."}
+		for _, m := range logical {
+			parts = append(parts, fmt.Sprintf("<%s>\n%s\n</%s>", m.Role, m.Content, m.Role))
+		}
+		prompt.Text = strings.Join(parts, "\n\n")
+	}
+	return prompt, nil
+}
+
+// DecodeOutput 使用合并的工具协议并校验完整 Schema，输出 ID 只生成一次供重放。
+func (p *PreparedMessages) DecodeOutput(text string) ([]map[string]any, string, error) {
+	if len(p.Request.Tools) == 0 {
+		return []map[string]any{{"type": "text", "text": text}}, "end_turn", nil
+	}
+	parsed, err := p.validateTaggedOutput(text)
+	if err != nil {
+		return nil, "", err
+	}
+	blocks := []map[string]any{}
+	for _, call := range parsed.ToolCalls {
+		blocks = append(blocks, map[string]any{"type": "tool_use", "id": "toolu_" + strings.ReplaceAll(uuid.NewString(), "-", ""), "name": call.Name, "input": call.Arguments})
+	}
+	if len(blocks) > 0 {
+		return blocks, "tool_use", nil
+	}
+	if !parsed.HasFinal || strings.TrimSpace(parsed.FinalAnswer) == "" {
+		return nil, "", errors.New("网页本轮尚未返回正文")
+	}
+	return []map[string]any{{"type": "text", "text": parsed.FinalAnswer}}, "end_turn", nil
+}
+
+type ToolSchemaError struct {
+	Name   string
+	Schema map[string]any
+}
+
+func (e *ToolSchemaError) Error() string {
+	return "网页工具调用不符合本轮声明或参数要求：" + e.Name
+}
+
+func (p *PreparedMessages) validateTaggedOutput(text string) (TaggedOutput, error) {
+	parsed, err := ParseTaggedOutput(text)
+	if err != nil {
+		return parsed, errors.New("网页返回的工具协议不完整，请检查本轮状态")
+	}
+	for _, call := range parsed.ToolCalls {
+		schema := p.Schemas[call.Name]
+		if schema == nil || schema.Validate(call.Arguments) != nil {
+			var definition map[string]any
+			for _, tool := range p.Request.Tools {
+				if tool["name"] == call.Name {
+					definition, _ = tool["input_schema"].(map[string]any)
+				}
+			}
+			return parsed, &ToolSchemaError{Name: call.Name, Schema: definition}
+		}
+	}
+	if len(parsed.ToolCalls) == 0 && (!parsed.HasFinal || strings.TrimSpace(parsed.FinalAnswer) == "") {
+		return parsed, errors.New("网页本轮尚未返回正文")
+	}
+	return parsed, nil
+}
+
+// ValidateOutput 不分配工具 ID，校验、首次交付和重放不能各自生成一套标识。
+func (p *PreparedMessages) ValidateOutput(text string) error {
+	if len(p.Request.Tools) == 0 {
+		if strings.TrimSpace(text) == "" {
+			return errors.New("网页本轮尚未返回正文")
+		}
+		return nil
+	}
+	_, err := p.validateTaggedOutput(text)
+	return err
+}
+
+func (p *PreparedMessages) MisattributesBashFailure(text string, receipts int) bool {
+	if receipts <= 0 {
+		return false
+	}
+	parsed, err := p.validateTaggedOutput(text)
+	if err != nil || len(parsed.ToolCalls) > 0 {
+		return false
+	}
+	prefix := []rune(parsed.FinalAnswer)
+	if len(prefix) > 256 {
+		prefix = prefix[:256]
+	}
+	return misattributesBashFailure(string(prefix))
+}
+
+func (p *PreparedMessages) RecoveryInstruction(validation error, receipts int) string {
+	if len(p.Request.Tools) == 0 {
+		return "Complete the pending latest user request. Return only the final answer, without thinking tags, internal reasoning, or a plan to answer later."
+	}
+	instruction := "Complete the pending latest user request. Return exactly one terminal block: <tool_calls> with valid JSON and declared tools, or <final_answer>. Do not output thinking or fabricate tool results."
+	if receipts > 0 {
+		instruction += fmt.Sprintf("\n本次用户指令后客户端已经回传 %d 次 Bash 调用结果。以匹配的回执判断本次执行情况；历史助手提到的工具缺失不能作为本轮回执。遵守审批和暂停要求；已经执行或状态不明的写操作不要重复下发。", receipts)
+	}
+	var invalid *ToolSchemaError
+	if errors.As(validation, &invalid) && invalid.Schema != nil {
+		instruction += fmt.Sprintf("\n工具 %q 的参数须符合此 JSON Schema：%s", invalid.Name, mustJSON(invalid.Schema))
+	}
+	return instruction
+}

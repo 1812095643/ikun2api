@@ -43,6 +43,10 @@
       <OpenAIBPSAccountFields v-if="account.platform === 'openai_bps'" v-model="bpsDraft" editing :expires-at="String(account.credentials?.expires_at ?? '')" :credential-state="account.bps_credential_state" :account-status="account.status" :schedulable="account.schedulable" />
 
       <!-- API Key fields (only for apikey type) -->
+      <div v-if="account.platform === 'anthropic' && account.type === 'web'">
+        <label for="edit-claude-web-sk" class="input-label">{{ t('admin.accounts.web.replace') }}</label>
+        <input id="edit-claude-web-sk" v-model="webSK" type="password" class="input font-mono" autocomplete="new-password" :placeholder="t('admin.accounts.web.keep')" />
+      </div>
       <div v-if="account.type === 'apikey'" class="space-y-4">
         <div v-if="!isCNApiKeyAccount || editApiProtocol !== 'adaptive'">
           <label class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
@@ -4658,6 +4662,8 @@ const mixedChannelWarningMessageText = computed(() => {
 const bpsDraft = ref(newBPSAccountDraft())
 const bpsTestAfterSave = ref(false)
 
+const webSK = ref('')
+watch(() => props.account?.id, () => { webSK.value = '' })
 const form = reactive({
   name: '',
   notes: '',
@@ -5878,6 +5884,9 @@ const handleSubmit = async () => {
 
   const updatePayload: Record<string, unknown> = { ...form }
   try {
+    if (props.account.type === 'web' && webSK.value.trim()) {
+      updatePayload.credentials = { ...props.account.credentials, session_key: webSK.value.trim() }
+    }
     // 后端期望 proxy_id: 0 表示清除代理，而不是 null
     if (updatePayload.proxy_id === null) {
       updatePayload.proxy_id = 0

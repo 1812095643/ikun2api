@@ -23,6 +23,7 @@ import (
 
 	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
+	utls "github.com/refraction-networking/utls"
 	"golang.org/x/mod/semver"
 	"golang.org/x/net/http2"
 
@@ -855,12 +856,24 @@ func (s *httpUpstreamService) getClientEntry(proxyURL string, accountID int64, a
 	}
 
 	// 缓存未命中或需要重建，创建新客户端
-	transport, err := buildUpstreamTransport(settings, parsedProxy, protocolMode)
-	if err != nil {
-		s.mu.Unlock()
-		return nil, fmt.Errorf("build transport: %w", err)
+	var client *http.Client
+	if profile == service.HTTPUpstreamProfileClaudeWeb {
+		// 浏览器握手复用现有工厂和同一有界连接池；Cookie 由单个 Web 协议客户端持有。
+		browser, err := createReqClient(proxyURL)
+		if err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+		browser.SetTLSFingerprint(utls.HelloChrome_Auto).SetTimeout(5 * time.Minute)
+		client = browser.GetClient()
+	} else {
+		transport, err := buildUpstreamTransport(settings, parsedProxy, protocolMode)
+		if err != nil {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("build transport: %w", err)
+		}
+		client = &http.Client{Transport: transport}
 	}
-	client := &http.Client{Transport: transport}
 	if s.shouldValidateResolvedIP() {
 		client.CheckRedirect = s.redirectChecker
 	}
@@ -1145,6 +1158,9 @@ func (s *httpUpstreamService) resolveOpenAIHTTP2Settings() openAIHTTP2Settings {
 }
 
 func (s *httpUpstreamService) resolveProtocolMode(profile service.HTTPUpstreamProfile, proxyKey string, parsedProxy *url.URL) string {
+	if profile == service.HTTPUpstreamProfileClaudeWeb {
+		return "claude_web_browser"
+	}
 	if profile == service.HTTPUpstreamProfileLongStream {
 		return upstreamProtocolModeLongStreamH2
 	}

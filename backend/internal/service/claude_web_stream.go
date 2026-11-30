@@ -1,0 +1,156 @@
+package service
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+type claudeWebStream struct {
+	closed  bool
+	mu      sync.Mutex
+	c       *gin.Context
+	id      string
+	model   string
+	started bool
+	opened  bool
+	err     error
+}
+
+func (s *claudeWebStream) event(name string, payload any) {
+	if s.err != nil || s.closed {
+		return
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		s.err = err
+		return
+	}
+	_, s.err = fmt.Fprintf(s.c.Writer, "event: %s\ndata: %s\n\n", name, raw)
+	if s.err == nil {
+		s.c.Writer.Flush()
+	}
+}
+
+func (s *claudeWebStream) start() {
+	if s.started {
+		return
+	}
+	s.started = true
+	s.c.Header("Content-Type", "text/event-stream")
+	s.c.Header("Cache-Control", "no-cache")
+	s.c.Header("X-Accel-Buffering", "no")
+	s.event("message_start", gin.H{"type": "message_start", "message": gin.H{"id": s.id, "type": "message", "role": "assistant", "content": []any{}, "model": s.model, "stop_reason": nil, "stop_sequence": nil, "usage": gin.H{"input_tokens": 0, "output_tokens": 0}}})
+}
+
+func (s *claudeWebStream) text(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.start()
+	if !s.opened {
+		s.opened = true
+		s.event("content_block_start", gin.H{"type": "content_block_start", "index": 0, "content_block": gin.H{"type": "text", "text": ""}})
+	}
+	s.event("content_block_delta", gin.H{"type": "content_block_delta", "index": 0, "delta": gin.H{"type": "text_delta", "text": text}})
+}
+
+func (s *claudeWebStream) fail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.start()
+	if s.opened {
+		s.event("content_block_stop", gin.H{"type": "content_block_stop", "index": 0})
+		s.opened = false
+	}
+	s.event("error", gin.H{"type": "error", "error": gin.H{"type": claudeWebErrorType(claudeWebErrorStatus(err, http.StatusBadGateway)), "message": err.Error()}})
+	s.closed = true
+}
+
+func (s *claudeWebStream) heartbeat() func() {
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				s.mu.Lock()
+				s.start()
+				s.event("ping", gin.H{"type": "ping"})
+				s.mu.Unlock()
+			}
+		}
+	}()
+	return func() { close(done); <-finished }
+}
+
+func deliverClaudeWeb(c *gin.Context, streaming bool, response map[string]any, stream *claudeWebStream) error {
+	if !streaming {
+		c.JSON(http.StatusOK, response)
+		return nil
+	}
+	if stream == nil {
+		stream = &claudeWebStream{c: c, id: fmt.Sprint(response["id"]), model: fmt.Sprint(response["model"])}
+	}
+	stream.mu.Lock()
+	defer stream.mu.Unlock()
+	stream.start()
+	if stream.opened {
+		stream.event("content_block_stop", gin.H{"type": "content_block_stop", "index": 0})
+		stream.opened = false
+	} else {
+		raw, _ := json.Marshal(response["content"])
+		var blocks []map[string]any
+		if json.Unmarshal(raw, &blocks) != nil {
+			return errors.New("Web 响应内容无法读取")
+		}
+		for index, block := range blocks {
+			start := shallowCopyMap(block)
+			if block["type"] == "text" {
+				start["text"] = ""
+			}
+			if block["type"] == "tool_use" {
+				start["input"] = map[string]any{}
+			}
+			stream.event("content_block_start", gin.H{"type": "content_block_start", "index": index, "content_block": start})
+			if block["type"] == "text" {
+				stream.event("content_block_delta", gin.H{"type": "content_block_delta", "index": index, "delta": gin.H{"type": "text_delta", "text": block["text"]}})
+			} else if block["type"] == "tool_use" {
+				input, _ := json.Marshal(block["input"])
+				stream.event("content_block_delta", gin.H{"type": "content_block_delta", "index": index, "delta": gin.H{"type": "input_json_delta", "partial_json": string(input)}})
+			}
+			stream.event("content_block_stop", gin.H{"type": "content_block_stop", "index": index})
+		}
+	}
+	stream.event("message_delta", gin.H{"type": "message_delta", "delta": gin.H{"stop_reason": response["stop_reason"], "stop_sequence": response["stop_sequence"]}, "usage": response["usage"]})
+	stream.event("message_stop", gin.H{"type": "message_stop"})
+	stream.closed = true
+	return stream.err
+}
+
+func (s *claudeWebStream) hasStarted() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.started }
+
+func (s *claudeWebStream) respondError(status int, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	payload := gin.H{"type": "error", "error": gin.H{"type": claudeWebErrorType(status), "message": message}}
+	if !s.started {
+		s.closed = true
+		s.c.JSON(status, payload)
+		return
+	}
+	s.event("error", payload)
+	s.closed = true
+}

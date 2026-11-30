@@ -34,6 +34,10 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 		return nil
 	}
 
+	if account.IsClaudeWeb() {
+		s.countTokensError(c, http.StatusNotFound, "not_found_error", "Web 暂不支持 count_tokens")
+		return nil
+	}
 	validationModel := parsed.Model
 	if account != nil {
 		if account.IsBedrock() {

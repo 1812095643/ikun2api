@@ -187,6 +187,36 @@ func (s *AccountRepoSuite) TestUpdate() {
 	s.Require().Equal("updated", got.Name)
 }
 
+func (s *AccountRepoSuite) TestClaudeWebEditPreservesStopAndChecksCredentialVersion() {
+	ctx := s.ctx
+	account := mustCreateAccount(s.T(), s.client, &service.Account{
+		Name: "web-edit", Platform: service.PlatformAnthropic, Type: service.AccountTypeWeb,
+		Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"session_key": "cipher-before"},
+	})
+	// 编辑表单读到可调度，保存前另一个请求已经完成停调。
+	edit, err := s.repo.GetByID(ctx, account.ID)
+	s.Require().NoError(err)
+	s.Require().True(edit.Schedulable)
+	s.Require().NoError(s.repo.SetSchedulable(ctx, account.ID, false))
+	settings := service.AccountBillingSettingsUpdate{
+		SetName: true, ClaudeWebExpected: &service.ClaudeWebAccountIdentity{SessionCipher: "cipher-before"},
+	}
+	edit.Name = "web-renamed"
+	s.Require().NoError(s.repo.UpdateWithAccountBillingSettings(ctx, edit, settings))
+	stored, err := s.repo.GetByID(ctx, account.ID)
+	s.Require().NoError(err)
+	s.Require().False(stored.Schedulable)
+	s.Require().Equal("web-renamed", stored.Name)
+
+	s.Require().NoError(s.repo.UpdateCredentials(ctx, account.ID, map[string]any{"session_key": "cipher-rotated"}))
+	edit.Name = "stale-edit"
+	s.Require().ErrorIs(s.repo.UpdateWithAccountBillingSettings(ctx, edit, settings), service.ErrClaudeWebAccountChanged)
+	stored, err = s.repo.GetByID(ctx, account.ID)
+	s.Require().NoError(err)
+	s.Require().Equal("cipher-rotated", stored.GetCredential("session_key"))
+	s.Require().Equal("web-renamed", stored.Name)
+}
+
 func (s *AccountRepoSuite) TestUpdate_SyncSchedulerSnapshotOnDisabled() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "sync-update", Status: service.StatusActive, Schedulable: true})
 	cacheRecorder := &schedulerCacheRecorder{}

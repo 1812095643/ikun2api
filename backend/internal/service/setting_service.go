@@ -117,6 +117,8 @@ type WebSearchManagerBuilder func(cfg *WebSearchEmulationConfig, proxyURLs map[i
 
 // SettingService 系统设置服务
 type SettingService struct {
+	claudeWeb                          *ClaudeWebService
+	stopClaudeWebAccounts              func(context.Context) error
 	openAIRequestTimezoneCache         atomic.Pointer[cachedOpenAIRequestTimezoneSettings]
 	openAIRequestTimezoneSF            singleflight.Group
 	scopedAdminKeyRepo                 ScopedAdminKeyRepository

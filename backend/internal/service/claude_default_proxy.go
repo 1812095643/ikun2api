@@ -30,7 +30,7 @@ func IsClaudeDefaultProxy(proxy *Proxy) bool {
 }
 
 func claudeAccountProxyForCreate(platform, accountType string, proxyID *int64) (*int64, error) {
-	if proxyID != nil || platform != PlatformAnthropic || (accountType != AccountTypeOAuth && accountType != AccountTypeSetupToken) {
+	if proxyID != nil || platform != PlatformAnthropic || (accountType != AccountTypeOAuth && accountType != AccountTypeSetupToken && accountType != AccountTypeWeb) {
 		return proxyID, nil
 	}
 	return claudeDefaultProxyID()

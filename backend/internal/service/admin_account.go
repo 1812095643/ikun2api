@@ -536,7 +536,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	// 绑定分组
 	groupIDs := input.GroupIDs
 	// 如果没有指定分组,自动绑定对应平台的默认分组
-	if len(groupIDs) == 0 && !input.SkipDefaultGroupBind {
+	if len(groupIDs) == 0 && !input.SkipDefaultGroupBind && input.Type != AccountTypeWeb {
 		defaultGroupName := input.Platform + "-default"
 		groups, err := s.groupRepo.ListActiveByPlatform(ctx, input.Platform)
 		if err == nil {
@@ -578,6 +578,26 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	}
 	if err := s.validateBPSGroupBindings(ctx, account.Platform, groupIDs); err != nil {
 		return nil, err
+	}
+	if account.Type == AccountTypeWeb {
+		if account.Platform != PlatformAnthropic {
+			return nil, errors.New("Web 仅支持 Anthropic 账号")
+		}
+		if s.settingService == nil || s.settingService.claudeWeb == nil {
+			return nil, ErrClaudeWebDisabled
+		}
+		web := s.settingService.claudeWeb
+		if err := web.prepareCreate(ctx, account, input.AllowUnverifiedClaudeWeb); err != nil {
+			return nil, err
+		}
+		release, err := web.switchLease(ctx, true)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if !s.settingService.IsClaudeWebEnabled(ctx) {
+			return nil, ErrClaudeWebDisabled
+		}
 	}
 	if err := s.accountRepo.Create(ctx, account); err != nil {
 		return nil, err
@@ -624,6 +644,16 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	account, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if (account.Type == AccountTypeWeb || input.Type == AccountTypeWeb) && input.Type != "" && input.Type != account.Type {
+		return nil, errors.New("Web 账号类型创建后不可转换，请新建账号")
+	}
+	var webExpected *ClaudeWebAccountIdentity
+	if account.IsClaudeWeb() {
+		webExpected = &ClaudeWebAccountIdentity{SessionCipher: account.GetCredential("session_key"), ProxyID: account.ProxyID}
+		if err := s.prepareClaudeWebAccountEdit(ctx, account, input); err != nil {
+			return nil, err
+		}
 	}
 	if account.Platform == PlatformTypeSafe && input.Type != "" && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("typesafe accounts only support apikey credentials")
@@ -1001,7 +1031,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 			ctx, account, AccountBillingSettingsUpdate{
 				ProbeEnabled: requestedProbeEnabledUpdate, RateSyncEnabled: requestedRateSyncEnabledUpdate,
 				GroupSyncEnabled: groupSyncUpdate, RateMultiplier: input.RateMultiplier,
-				SetName: input.Name != "", SetNotes: input.Notes != nil,
+				SetName: input.Name != "", SetNotes: input.Notes != nil, ClaudeWebExpected: webExpected,
 			},
 		); err != nil {
 			return nil, err
@@ -1009,6 +1039,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		billingSettingsAppliedAtomically = true
 	}
 	if !billingSettingsAppliedAtomically {
+		if webExpected != nil {
+			return nil, errors.New("Web 账号更新服务尚未就绪")
+		}
 		if err := s.accountRepo.Update(ctx, account); err != nil {
 			return nil, err
 		}
@@ -1141,7 +1174,7 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 
 	// 预取所有目标账号，供凭据守卫/代理守卫/混合渠道检查共用，避免多次 DB 查询。
 	var cachedTargets []*Account
-	if len(input.Credentials) > 0 || input.ProxyID != nil || input.GroupIDs != nil || openAISettings.any() || input.ProbeEnabled != nil || input.RateMultiplier != nil {
+	if len(input.Credentials) > 0 || input.ProxyID != nil || input.GroupIDs != nil || openAISettings.any() || input.ProbeEnabled != nil || input.RateMultiplier != nil || input.Schedulable != nil {
 		loaded, err := s.accountRepo.GetByIDs(ctx, input.AccountIDs)
 		if err != nil {
 			return nil, err
@@ -1153,6 +1186,33 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		if account != nil {
 			targetsByID[account.ID] = account
 		}
+	}
+	filteredIDs := make([]int64, 0, len(input.AccountIDs))
+	for _, id := range input.AccountIDs {
+		account := targetsByID[id]
+		var validation error
+		if account.IsClaudeWeb() {
+			if input.ProxyID != nil || len(input.Credentials) > 0 {
+				validation = errors.New("请在 Web 账号编辑页修改代理或凭据，验证后保存")
+			} else if input.Schedulable != nil && *input.Schedulable {
+				if s.settingService == nil || s.settingService.claudeWeb == nil {
+					validation = ErrClaudeWebDisabled
+				} else {
+					validation = s.settingService.claudeWeb.validateEnable(ctx, account)
+				}
+			}
+		}
+		if validation != nil {
+			result.Failed++
+			result.FailedIDs = append(result.FailedIDs, id)
+			result.Results = append(result.Results, BulkUpdateAccountResult{AccountID: id, Error: validation.Error()})
+		} else {
+			filteredIDs = append(filteredIDs, id)
+		}
+	}
+	input.AccountIDs = filteredIDs
+	if len(input.AccountIDs) == 0 {
+		return result, nil
 	}
 	if openAISettings.any() {
 		inheritedCount, err := validateBulkOpenAISettingsTargets(input, openAISettings, targetsByID)
@@ -1328,6 +1388,38 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		repoUpdates.Schedulable = input.Schedulable
 	}
 
+	if input.Schedulable != nil && *input.Schedulable {
+		hasWeb := false
+		for _, id := range input.AccountIDs {
+			if targetsByID[id].IsClaudeWeb() {
+				hasWeb = true
+				break
+			}
+		}
+		if hasWeb {
+			release, err := s.settingService.claudeWeb.switchLease(ctx, true)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
+			if !s.settingService.IsClaudeWebEnabled(ctx) {
+				ids := make([]int64, 0, len(input.AccountIDs))
+				for _, id := range input.AccountIDs {
+					if targetsByID[id].IsClaudeWeb() {
+						result.Failed++
+						result.FailedIDs = append(result.FailedIDs, id)
+						result.Results = append(result.Results, BulkUpdateAccountResult{AccountID: id, Error: ErrClaudeWebDisabled.Message})
+					} else {
+						ids = append(ids, id)
+					}
+				}
+				input.AccountIDs = ids
+				if len(ids) == 0 {
+					return result, nil
+				}
+			}
+		}
+	}
 	// Run bulk update for column/jsonb fields first.
 	if _, err := s.accountRepo.BulkUpdate(ctx, input.AccountIDs, repoUpdates); err != nil {
 		return nil, err
@@ -1508,6 +1600,29 @@ func (s *adminServiceImpl) SetAccountError(ctx context.Context, id int64, errorM
 }
 
 func (s *adminServiceImpl) SetAccountSchedulable(ctx context.Context, id int64, schedulable bool) (*Account, error) {
+	if schedulable {
+		account, err := s.accountRepo.GetByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if account.IsClaudeWeb() {
+			if s.settingService == nil || s.settingService.claudeWeb == nil {
+				return nil, ErrClaudeWebDisabled
+			}
+			if err := s.settingService.claudeWeb.validateEnable(ctx, account); err != nil {
+				return nil, infraerrors.BadRequest("CLAUDE_WEB_QUOTA_UNVERIFIED", err.Error())
+			}
+			release, err := s.settingService.claudeWeb.switchLease(ctx, true)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
+			if !s.settingService.IsClaudeWebEnabled(ctx) {
+				return nil, ErrClaudeWebDisabled
+			}
+
+		}
+	}
 	if err := s.accountRepo.SetSchedulable(ctx, id, schedulable); err != nil {
 		return nil, err
 	}

@@ -315,6 +315,16 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		UserAgent: c.GetHeader("User-Agent"),
 		APIKeyID:  apiKey.ID,
 	}
+	webCtx, webErr := h.gatewayService.PrepareClaudeWebSession(c.Request.Context(), c, parsedReq, subject.UserID)
+	if webErr != nil {
+		message := webErr.Error()
+		if errors.Is(webErr, service.ErrClaudeWebDisabled) {
+			message = service.ErrClaudeWebDisabled.Message
+		}
+		h.errorResponse(c, http.StatusConflict, "invalid_request_error", message)
+		return
+	}
+	c.Request = c.Request.WithContext(webCtx)
 	sessionHash := h.gatewayService.GenerateSessionHash(parsedReq)
 
 	// [DEBUG-STICKY] 打印会话 hash 生成结果
@@ -1267,6 +1277,17 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 
+	if platform == service.PlatformAnthropic && h.gatewayService.ClaudeWebOnlyGroup(c.Request.Context(), groupID) {
+		models := h.gatewayService.GetAvailableModels(c.Request.Context(), groupID, platform)
+		if models == nil {
+			models = []string{}
+		}
+		if apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
+			models = apiKey.Group.ModelAllowlist.FilterForListing(models)
+		}
+		writeModelsList(c, platform, models)
+		return
+	}
 	// Get available models from account configurations for the selected group platform.
 	availableModels := h.gatewayService.GetAvailableModels(c.Request.Context(), groupID, platform)
 	allowlistedModels, accountRestricted := h.gatewayService.AccountAllowlistedModels(c.Request.Context(), groupID, platform)
@@ -2300,6 +2321,10 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 	_, ok = middleware2.GetAuthSubjectFromContext(c)
 	if !ok {
 		h.errorResponse(c, http.StatusInternalServerError, "api_error", "User context not found")
+		return
+	}
+	if h.gatewayService.ClaudeWebOnlyGroup(c.Request.Context(), apiKey.GroupID) {
+		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Web 暂不支持 count_tokens")
 		return
 	}
 	reqLog := requestLogger(

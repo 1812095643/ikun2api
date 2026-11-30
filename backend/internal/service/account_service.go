@@ -136,12 +136,17 @@ type AccountDuplicateRepository interface {
 	CreateWithAccountGroups(ctx context.Context, account *Account, groups []AccountGroup) error
 }
 
-// AccountBillingSettingsUpdate carries explicit edits to fields shared with the billing probe.
-// Omitted fields retain the values in the locked row.
+// AccountBillingSettingsUpdate 携带管理员显式提交的字段及编辑前的 Web 凭据版本。
 type AccountBillingSettingsUpdate struct {
 	ProbeEnabled, RateSyncEnabled, GroupSyncEnabled *bool
 	RateMultiplier                                  *float64
 	SetName, SetNotes                               bool
+	ClaudeWebExpected                               *ClaudeWebAccountIdentity
+}
+
+type ClaudeWebAccountIdentity struct {
+	SessionCipher string
+	ProxyID       *int64
 }
 
 type AccountBillingSettingsRepository interface {
@@ -226,6 +231,9 @@ func NewAccountService(accountRepo AccountRepository, groupRepo GroupRepository)
 
 // Create 创建账号
 func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (*Account, error) {
+	if req.Type == AccountTypeWeb {
+		return nil, errors.New("请使用管理员账号添加入口验证 Web 凭据")
+	}
 	proxyID, err := claudeAccountProxyForCreate(req.Platform, req.Type, req.ProxyID)
 	if err != nil {
 		return nil, err
@@ -328,6 +336,9 @@ func (s *AccountService) Update(ctx context.Context, id int64, req UpdateAccount
 	account, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("get account: %w", err)
+	}
+	if account.IsClaudeWeb() {
+		return nil, errors.New("请在 Web 账号编辑页修改配置")
 	}
 
 	// 更新字段

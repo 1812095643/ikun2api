@@ -1,5 +1,6 @@
 export default {
     settings: {
+      claudeWeb: { title: 'Anthropic Web accounts', hint: 'Turning this off also disables scheduling for all Web accounts.' },
       title: 'System Settings',
       telemetry: {
         title: 'Claude telemetry',

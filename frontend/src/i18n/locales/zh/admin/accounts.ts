@@ -1,5 +1,23 @@
 export default {
     accounts: {
+      web: {
+        label: 'Web',
+        credentialType: 'Setup Token/cookies',
+        addMode: '添加方式',
+        single: '单个添加',
+        batch: '批量添加',
+        sk: 'Session Key（SK）',
+        batchPlaceholder: '每行粘贴一个 SK，最多 100 个',
+        verify: '验证并添加',
+        verifyBatch: '批量验证并添加',
+        checking: '正在验证额度…',
+        keyRequired: '请先粘贴 SK',
+        tooMany: '每批最多添加 100 个账号，请分批提交',
+        proxyRequired: '请先选择账号代理',
+        replace: '更新 SK',
+        keep: '留空保留当前 SK',
+        states: { pending: '等待验证', checking: '正在验证', added: '已添加', paused: '已保存 · 调度关闭', skipped: '已跳过', failed: '未添加' }
+      },
       bps: {
         testInterrupted: 'BPS 测试流已中断，未收到完成结果。',
         riskTitle: "封号风险提示",
