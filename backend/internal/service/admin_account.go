@@ -1171,10 +1171,12 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	}
 
 	needMixedChannelCheck := input.GroupIDs != nil && !input.SkipMixedChannelCheck
+	enableScheduling := input.Schedulable != nil && *input.Schedulable
+	guardWeb := enableScheduling || input.ProxyID != nil || len(input.Credentials) > 0
 
-	// 预取所有目标账号，供凭据守卫/代理守卫/混合渠道检查共用，避免多次 DB 查询。
+	// 批量停调直接复用原写入路径；只有启用调度或改代理、凭据时需要识别 Web。
 	var cachedTargets []*Account
-	if len(input.Credentials) > 0 || input.ProxyID != nil || input.GroupIDs != nil || openAISettings.any() || input.ProbeEnabled != nil || input.RateMultiplier != nil || input.Schedulable != nil {
+	if guardWeb || input.GroupIDs != nil || openAISettings.any() || input.ProbeEnabled != nil || input.RateMultiplier != nil {
 		loaded, err := s.accountRepo.GetByIDs(ctx, input.AccountIDs)
 		if err != nil {
 			return nil, err
@@ -1187,32 +1189,32 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 			targetsByID[account.ID] = account
 		}
 	}
-	filteredIDs := make([]int64, 0, len(input.AccountIDs))
-	for _, id := range input.AccountIDs {
-		account := targetsByID[id]
-		var validation error
-		if account.IsClaudeWeb() {
-			if input.ProxyID != nil || len(input.Credentials) > 0 {
-				validation = errors.New("请在 Web 账号编辑页修改代理或凭据，验证后保存")
-			} else if input.Schedulable != nil && *input.Schedulable {
-				if s.settingService == nil || s.settingService.claudeWeb == nil {
+	if guardWeb {
+		filteredIDs := make([]int64, 0, len(input.AccountIDs))
+		for _, id := range input.AccountIDs {
+			account := targetsByID[id]
+			var validation error
+			if account.IsClaudeWeb() {
+				if input.ProxyID != nil || len(input.Credentials) > 0 {
+					validation = errors.New("请在 Web 账号编辑页修改代理或凭据，验证后保存")
+				} else if s.settingService == nil || s.settingService.claudeWeb == nil {
 					validation = ErrClaudeWebDisabled
 				} else {
 					validation = s.settingService.claudeWeb.validateEnable(ctx, account)
 				}
 			}
+			if validation != nil {
+				result.Failed++
+				result.FailedIDs = append(result.FailedIDs, id)
+				result.Results = append(result.Results, BulkUpdateAccountResult{AccountID: id, Error: validation.Error()})
+			} else {
+				filteredIDs = append(filteredIDs, id)
+			}
 		}
-		if validation != nil {
-			result.Failed++
-			result.FailedIDs = append(result.FailedIDs, id)
-			result.Results = append(result.Results, BulkUpdateAccountResult{AccountID: id, Error: validation.Error()})
-		} else {
-			filteredIDs = append(filteredIDs, id)
+		input.AccountIDs = filteredIDs
+		if len(input.AccountIDs) == 0 {
+			return result, nil
 		}
-	}
-	input.AccountIDs = filteredIDs
-	if len(input.AccountIDs) == 0 {
-		return result, nil
 	}
 	if openAISettings.any() {
 		inheritedCount, err := validateBulkOpenAISettingsTargets(input, openAISettings, targetsByID)
@@ -1388,7 +1390,7 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		repoUpdates.Schedulable = input.Schedulable
 	}
 
-	if input.Schedulable != nil && *input.Schedulable {
+	if enableScheduling {
 		hasWeb := false
 		for _, id := range input.AccountIDs {
 			if targetsByID[id].IsClaudeWeb() {
