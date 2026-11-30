@@ -1,0 +1,1 @@
+ALTER TABLE claude_web_turns ALTER COLUMN state TYPE VARCHAR(24);

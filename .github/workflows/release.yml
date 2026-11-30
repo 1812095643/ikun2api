@@ -94,7 +94,7 @@ jobs:
           cd backend
           go test ./internal/pkg/claudeweb -count=1 -timeout=120s
           go test -tags unit ./internal/service -run '^TestClaudeWeb' -count=1 -timeout=120s
-          go test -tags integration ./internal/repository -run '^TestAccountRepoSuite$/^TestClaudeWebEdit' -count=1 -timeout=240s
+          go test -tags integration ./internal/repository -run '^TestAccountRepoSuite$/^TestClaudeWeb' -count=1 -timeout=240s
           cd ../frontend
           pnpm exec vitest run src/components/account/__tests__/ClaudeWebAccountFields.spec.ts src/components/account/__tests__/CreateAccountModal.spec.ts
       - name: Claude 每周窗口调度与分享链接导入回归

@@ -217,6 +217,30 @@ func (s *AccountRepoSuite) TestClaudeWebEditPreservesStopAndChecksCredentialVers
 	s.Require().Equal("web-renamed", stored.Name)
 }
 
+func (s *AccountRepoSuite) TestClaudeWebTurnPersistsParameterRejection() {
+	account := mustCreateAccount(s.T(), s.client, &service.Account{
+		Name: "web-parameter-rejection", Platform: service.PlatformAnthropic, Type: service.AccountTypeWeb,
+	})
+	const conversationID = "10000000-0000-4000-8000-000000000001"
+	const turnID = "10000000-0000-4000-8000-000000000002"
+	_, err := s.client.ExecContext(s.ctx, `INSERT INTO claude_web_conversations
+		(id, scope_hash, config_hash, account_id, org_uuid, web_uuid)
+		VALUES ($1, 'scope', 'config', $2, 'org', $1)`, conversationID, account.ID)
+	s.Require().NoError(err)
+	_, err = s.client.ExecContext(s.ctx, `INSERT INTO claude_web_turns
+		(id, conversation_id, parent_uuid, request_hash, prompt_hash, state, request_id)
+		VALUES ($1, $2, 'parent', 'request', 'prompt', 'sent', 'request-id')`, turnID, conversationID)
+	s.Require().NoError(err)
+	rows, err := s.client.QueryContext(s.ctx, `UPDATE claude_web_turns SET state='parameter_rejected'
+		WHERE id=$1 AND state='sent' RETURNING state`, turnID)
+	s.Require().NoError(err)
+	defer rows.Close()
+	s.Require().True(rows.Next())
+	var state string
+	s.Require().NoError(rows.Scan(&state))
+	s.Require().Equal("parameter_rejected", state)
+}
+
 func (s *AccountRepoSuite) TestUpdate_SyncSchedulerSnapshotOnDisabled() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "sync-update", Status: service.StatusActive, Schedulable: true})
 	cacheRecorder := &schedulerCacheRecorder{}
