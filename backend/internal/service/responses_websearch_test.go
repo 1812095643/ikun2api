@@ -124,12 +124,13 @@ func TestHostedResponsesSearchMixedCallsPreserveClientAndScopedReplay(t *testing
 	require.NoError(t, err)
 	require.Equal(t, "completed", gjson.Get(continuedRecorder.Body.String(), "status").String())
 
-	replay, err := responsesWebSearchInput(json.RawMessage("["+publicSearch+"]"), responsesWebSearchScope(c))
+	replay, changed, err := responsesWebSearchInput(json.RawMessage("["+publicSearch+"]"), responsesWebSearchScope(c))
 	require.NoError(t, err)
+	require.True(t, changed)
 	require.Equal(t, "search_mixed", gjson.GetBytes(replay[0], "call_id").String())
 	require.Contains(t, gjson.GetBytes(replay[1], "output").String(), "retained search evidence")
 	other, _ := hostedSearchTestContext(t, body, 999)
-	_, err = responsesWebSearchInput(json.RawMessage("["+publicSearch+"]"), responsesWebSearchScope(other))
+	_, _, err = responsesWebSearchInput(json.RawMessage("["+publicSearch+"]"), responsesWebSearchScope(other))
 	require.ErrorContains(t, err, "another API key")
 }
 

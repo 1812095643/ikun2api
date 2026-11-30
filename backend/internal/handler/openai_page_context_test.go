@@ -54,7 +54,7 @@ func TestNormalizeCodexPageContextFirstMessage(t *testing.T) {
 	require.Equal(t, got, again)
 }
 
-var codexTextContextNamesForTest = []string{"browser_info", "terminal_info", "goal_objective", "untrusted_context", "untrusted_content", "ide_context", "proposed_plan"}
+var codexTextContextNamesForTest = []string{"browser_info", "browser_tabs", "terminal_info", "goal_objective", "untrusted_context", "untrusted_content", "ide_context", "proposed_plan"}
 
 func TestNormalizeCodexTerminalInfoIssue8991(t *testing.T) {
 	body := []byte(`{"model":"deepseek-flash","input":[{"type":"function_call_output","namespace":"agent","name":"terminal_info","output":"retest context"}]}`)
@@ -371,5 +371,35 @@ func TestNormalizeCodexPageContextRejectsUnrelatedOrMalformedItems(t *testing.T)
 		got, changed := normalizeCodexUntrustedContext([]byte(body))
 		require.False(t, changed)
 		require.Equal(t, body, string(got))
+	}
+}
+
+func TestCodexBrowserTabsWithSearchAndDelegationAcrossCompaction(t *testing.T) {
+	for _, compact := range []bool{false, true} {
+		items := []any{
+			map[string]any{"role": "user", "content": "continue"},
+			map[string]any{"type": "web_search_call", "status": "completed", "action": map[string]any{"type": "search", "query": "release"}},
+			pageContextItem("browser_tabs", "Browser tabs:\n1. Workspace"),
+			map[string]any{"type": "function_call_output", "namespace": "codex_app", "name": "send_message_to_thread", "output": delegationEnvelope},
+		}
+		if compact {
+			items = append(items, map[string]any{"type": "compaction_trigger"})
+		}
+		body := pageContextRequest(t, items...)
+		got, changed := normalizeCodexUntrustedContext(body)
+		require.True(t, changed)
+		got, changed = normalizeCodexDelegationBootstrap(got)
+		require.True(t, changed)
+		require.JSONEq(t, gjson.GetBytes(body, "input.1").Raw, gjson.GetBytes(got, "input.1").Raw)
+		require.Equal(t, "<external_browser_tabs>Browser tabs:\n1. Workspace</external_browser_tabs>", gjson.GetBytes(got, "input.2.content.0.text").String())
+		require.Equal(t, delegationEnvelope, gjson.GetBytes(got, "input.3.content.0.text").String())
+		if compact {
+			require.Equal(t, "compaction_trigger", gjson.GetBytes(got, "input.4.type").String())
+		}
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		require.True(t, (&OpenAIGatewayHandler{}).validateFunctionCallOutputRequest(c, got, zap.NewNop()))
+		again, changed := normalizeCodexUntrustedContext(got)
+		require.False(t, changed)
+		require.Equal(t, got, again)
 	}
 }

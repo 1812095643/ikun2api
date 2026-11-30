@@ -1889,6 +1889,10 @@ func normalizeCodexCallOutputBootstrap(body []byte, isCandidate func(map[string]
 			}
 			return body, false
 		}
+		// 原生搜索是服务端工具历史，使用可选的 item ID，不使用 function call_id。
+		if allowHistoricalContext && typ == "web_search_call" {
+			continue
+		}
 		if strings.HasSuffix(typ, "_call") || isResponsesCallOutputType(typ) {
 			if allowHistoricalContext && strings.TrimSpace(stringField(item, "call_id")) != "" {
 				continue

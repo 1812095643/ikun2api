@@ -89,6 +89,8 @@ var responsesWebSearchReplay = struct {
 	bytes   int
 }{entries: make(map[string]responsesWebSearchReplayEntry)}
 
+var errResponsesWebSearchReplayNotFound = errors.New("gateway web search replay not found")
+
 func responsesWebSearchScope(c *gin.Context) string {
 	key := getAPIKeyFromContext(c)
 	if key == nil || key.ID <= 0 || key.UserID <= 0 {
@@ -193,7 +195,7 @@ func getResponsesWebSearchReplayWithoutID(scope string, item json.RawMessage) (r
 		match, found = entry, true
 	}
 	if !found {
-		return responsesWebSearchReplayEntry{}, errors.New("gateway web search history without an id is unavailable or expired for this API key; resend the original search item id or the complete search evidence as messages")
+		return responsesWebSearchReplayEntry{}, errResponsesWebSearchReplayNotFound
 	}
 	return match, nil
 }
@@ -327,7 +329,7 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 		return nil, err
 	}
 	scope := responsesWebSearchScope(c)
-	input, err := responsesWebSearchInput(request["input"], scope)
+	input, _, err := responsesWebSearchInput(request["input"], scope)
 	if err != nil {
 		writeResponsesWebSearchRequestError(c, err)
 		return nil, err
@@ -634,27 +636,28 @@ func normalizeResponsesWebSearchHistory(c *gin.Context, body []byte) ([]byte, er
 		previousID = alias.alias
 	}
 	pending, hasPending := getResponsesWebSearchReplay(scope, "pending:"+previousID)
-	ownedHistory := false
+	replayCandidate := false
 	gjson.GetBytes(body, "input").ForEach(func(_, item gjson.Result) bool {
 		if item.Get("type").String() == "web_search_call" && (item.Get("id").String() == "" || strings.HasPrefix(item.Get("id").String(), responsesWebSearchIDPrefix)) {
-			ownedHistory = true
+			replayCandidate = true
 			return false
 		}
 		return true
 	})
-	if !ownedHistory && !hasAlias && !hasPending {
+	if !replayCandidate && !hasAlias && !hasPending {
 		return body, nil
 	}
 	var request map[string]json.RawMessage
 	if err := json.Unmarshal(body, &request); err != nil || request == nil {
 		return nil, errors.New("invalid Responses request JSON")
 	}
-	input, err := responsesWebSearchInput(request["input"], scope)
+	input, changed, err := responsesWebSearchInput(request["input"], scope)
 	if err != nil {
 		return nil, err
 	}
 	if hasAlias && alias.alias != "" {
 		request["previous_response_id"] = rawResponsesSearchJSON(previousID)
+		changed = true
 	}
 	for _, result := range pending.pending {
 		callID := gjson.GetBytes(result, "call_id").String()
@@ -667,49 +670,62 @@ func normalizeResponsesWebSearchHistory(c *gin.Context, body []byte) ([]byte, er
 		}
 		if !present {
 			input = append(input, result)
+			changed = true
 		}
+	}
+	if !changed {
+		return body, nil
 	}
 	request["input"] = rawResponsesSearchJSON(input)
 	return json.Marshal(request)
 }
 
-func responsesWebSearchInput(raw json.RawMessage, scope string) ([]json.RawMessage, error) {
+func responsesWebSearchInput(raw json.RawMessage, scope string) ([]json.RawMessage, bool, error) {
 	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return []json.RawMessage{}, nil
+		return []json.RawMessage{}, false, nil
 	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
-		return []json.RawMessage{rawResponsesSearchJSON(map[string]any{"type": "message", "role": "user", "content": text})}, nil
+		return []json.RawMessage{rawResponsesSearchJSON(map[string]any{"type": "message", "role": "user", "content": text})}, false, nil
 	}
 	var input []json.RawMessage
 	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, fmt.Errorf("invalid Responses input: %w", err)
+		return nil, false, fmt.Errorf("invalid Responses input: %w", err)
 	}
+	changed := false
 	var normalized []json.RawMessage
 	for _, item := range input {
 		idValue := gjson.GetBytes(item, "id")
 		id := idValue.String()
 		kind := gjson.GetBytes(item, "type").String()
 		if kind == "web_search_call" && idValue.Exists() && idValue.Type != gjson.String {
-			return nil, errors.New("web search history id must be a string when present")
+			return nil, false, errors.New("web search history id must be a string when present")
 		}
 		if kind == "web_search_call" && id == "" {
 			entry, err := getResponsesWebSearchReplayWithoutID(scope, item)
+			if errors.Is(err, errResponsesWebSearchReplayNotFound) {
+				// Codex 原生搜索允许省略 ID。只有当前调用方的完整载荷唯一命中时，
+				// 才能认定是本网关的搜索；未命中时保留原生历史，交由对应上游回放。
+				normalized = append(normalized, item)
+				continue
+			}
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			normalized = append(normalized, entry.call, entry.result)
+			changed = true
 		} else if kind == "web_search_call" && strings.HasPrefix(id, responsesWebSearchIDPrefix) {
 			entry, ok := getResponsesWebSearchReplay(scope, id)
 			if !ok {
-				return nil, errors.New("gateway web search history is expired or belongs to another API key; resend the conversation as messages")
+				return nil, false, errors.New("gateway web search history is expired or belongs to another API key; resend the conversation as messages")
 			}
 			normalized = append(normalized, entry.call, entry.result)
+			changed = true
 		} else {
 			normalized = append(normalized, item)
 		}
 	}
-	return normalized, nil
+	return normalized, changed, nil
 }
 
 func executeResponsesWebSearch(ctx context.Context, account *Account, query string, plan *responsesWebSearchPlan) (*websearch.SearchResponse, error) {

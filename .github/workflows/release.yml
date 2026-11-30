@@ -239,7 +239,7 @@ jobs:
 
       - name: 生图计价与 Codex 上下文兼容回归
         working-directory: backend
-        run: go test -tags unit ./internal/service ./internal/handler -run 'Test(PlazaImageCount|WorkspacePlazaImagePricing|CodexContextMixedWithBothBootstraps|InvalidCodexContextReportsIndexWithoutOutputContent|MissingToolReferenceReportsUnmatchedOutput)' -count=1 -timeout=180s
+        run: go test -tags unit ./internal/service ./internal/handler -run 'Test(PlazaImageCount|WorkspacePlazaImagePricing|CodexContextMixedWithBothBootstraps|CodexBrowserTabs|NormalizeCodex|CodexCallOutputGate|ResponsesNativeSearch|HostedResponsesSearch|ResponsesSearch|OAuthWebSearchHistory|EnsureOpenAIOAuthWebSearch|OpenAIResponses_FunctionCallOutput|InvalidCodexContextReportsIndexWithoutOutputContent|MissingToolReferenceReportsUnmatchedOutput)' -count=1 -timeout=180s
 
       - name: 网关请求校验和账号模型白名单回归
         working-directory: backend
