@@ -36,14 +36,15 @@ var ErrClaudeWebAccountChanged = infraerrors.Conflict("CLAUDE_WEB_CONFIG_CHANGED
 var ErrClaudeWebDisabled = infraerrors.Forbidden("CLAUDE_WEB_DISABLED", "Anthropic Web 已关闭，请先在系统设置开启")
 
 type ClaudeWebService struct {
-	lastPrune atomic.Int64
-	db        *sql.DB
-	settings  *SettingService
-	accounts  AccountRepository
-	proxies   ProxyRepository
-	upstream  HTTPUpstream
-	encryptor SecretEncryptor
-	hashKey   []byte
+	diagnostics *claudeWebDiagnosticWriter
+	lastPrune   atomic.Int64
+	db          *sql.DB
+	settings    *SettingService
+	accounts    AccountRepository
+	proxies     ProxyRepository
+	upstream    HTTPUpstream
+	encryptor   SecretEncryptor
+	hashKey     []byte
 }
 
 func NewClaudeWebService(db *sql.DB, settings *SettingService, accounts AccountRepository, proxies ProxyRepository, upstream HTTPUpstream, cfg *config.Config, encryptor SecretEncryptor) *ClaudeWebService {
@@ -151,12 +152,16 @@ func (s *ClaudeWebService) client(ctx context.Context, account *Account, key str
 	}
 	client := claudeweb.NewClient(ctx, key, account.GetCredential("org_uuid"), func(req *http.Request) (*http.Response, error) {
 		// 使用所选账号的同一出口；此类型不允许代理故障后回退直连。
-		return s.upstream.Do(req.WithContext(WithHTTPUpstreamProfile(WithHTTPUpstreamRedirectsDisabled(req.Context()), HTTPUpstreamProfileClaudeWeb)), proxy, account.ID, account.Concurrency)
+		return claudeWebCaptureHTTP(req, func(req *http.Request) (*http.Response, error) {
+			return s.upstream.Do(req.WithContext(WithHTTPUpstreamProfile(WithHTTPUpstreamRedirectsDisabled(req.Context()), HTTPUpstreamProfileClaudeWeb)), proxy, account.ID, account.Concurrency)
+		})
 	}, account.GetCredential("email"))
 	return client, nil
 }
 
 func (s *ClaudeWebService) validate(ctx context.Context, account *Account, plainKey string) (info *claudeweb.UserInfo, quota *claudeweb.Quota, key string, err error) {
+	ctx, diagnostic := s.startDiagnostic(ctx, account, "validate")
+	defer func() { diagnostic.finish(ctx, nil, account, err) }()
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	client, err := s.client(ctx, account, plainKey)
@@ -273,7 +278,9 @@ func (s *ClaudeWebService) prepareCreate(ctx context.Context, account *Account, 
 	return nil
 }
 
-func (s *ClaudeWebService) quota(ctx context.Context, account *Account) (*UsageInfo, error) {
+func (s *ClaudeWebService) quota(ctx context.Context, account *Account) (result *UsageInfo, retErr error) {
+	ctx, diagnostic := s.startDiagnostic(ctx, account, "quota")
+	defer func() { diagnostic.finish(ctx, nil, account, retErr) }()
 	client, err := s.client(ctx, account, "")
 	if err != nil {
 		return nil, err

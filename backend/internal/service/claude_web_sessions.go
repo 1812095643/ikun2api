@@ -425,7 +425,17 @@ func (s *ClaudeWebService) pruneResponses(ctx context.Context) {
 	_, _ = s.db.ExecContext(ctx, `UPDATE claude_web_turns SET response_cipher='' WHERE expires_at<NOW() AND response_cipher<>''`)
 }
 
-func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account *Account, parsed *ParsedRequest) (*ForwardResult, error) {
+func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account *Account, parsed *ParsedRequest) (result *ForwardResult, retErr error) {
+	ctx, diagnostic := s.startDiagnostic(ctx, account, "messages")
+	defer func() { diagnostic.finish(ctx, c, account, retErr) }()
+	if diagnostic != nil {
+		diagnostic.GroupID, diagnostic.Model, diagnostic.Stream = parsed.GroupID, parsed.Model, parsed.Stream
+		if parsed.SessionContext != nil {
+			diagnostic.APIKeyID = parsed.SessionContext.APIKeyID
+		}
+		diagnostic.ClientRequest = diagnostic.body()
+		_, _ = diagnostic.ClientRequest.Write(parsed.Body.Bytes())
+	}
 	start := time.Now()
 	s.pruneResponses(ctx)
 	prepared, err := claudeweb.PrepareMessages(parsed.Body.Bytes())
@@ -527,6 +537,9 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	turn, err := s.beginTurn(ctx, b, prepared, prompt.Text, queued)
 	if err != nil {
 		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusServiceUnavailable), err)
+	}
+	if diagnostic != nil {
+		diagnostic.ConversationID, diagnostic.TurnID = b.WebID, turn.ID
 	}
 	if turn.Cipher != "" && turn.Expires.After(time.Now()) {
 		raw, err := s.encryptor.Decrypt(turn.Cipher)

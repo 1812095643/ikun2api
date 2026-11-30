@@ -83,11 +83,14 @@ func (s *ClaudeWebService) captureWebQuota(ctx context.Context, account *Account
 	_ = s.persistQuotaSnapshot(ctx, account, extra, q.FiveHour.ResetsAt)
 }
 
-func (s *AccountTestService) testClaudeWebConnection(c *gin.Context, account *Account, model, promptText string) error {
+func (s *AccountTestService) testClaudeWebConnection(c *gin.Context, account *Account, model, promptText string) (retErr error) {
 	if s.settingService == nil || s.settingService.claudeWeb == nil {
 		return s.sendErrorAndEnd(c, ErrClaudeWebDisabled.Error())
 	}
 	web := s.settingService.claudeWeb
+	ctx, diagnostic := web.startDiagnostic(c.Request.Context(), account, "account_test")
+	c.Request = c.Request.WithContext(ctx)
+	defer func() { diagnostic.finish(ctx, nil, account, retErr) }()
 	info, _, key, err := web.validate(c.Request.Context(), account, "")
 	if err != nil {
 		return s.sendErrorAndEnd(c, err.Error())

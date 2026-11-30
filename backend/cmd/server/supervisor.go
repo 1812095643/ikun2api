@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -61,17 +62,25 @@ func runSupervisor() error {
 				backupCtx, backupCancel := context.WithTimeout(context.Background(), 30*time.Minute)
 				command := exec.CommandContext(backupCtx, j.PreviousBinary, "--upgrade-backup-dir", j.BackupDirectory)
 				command.Env = os.Environ()
-				command.Stdout = os.Stdout
-				command.Stderr = os.Stderr
-				backupErr := command.Run()
+				log.Printf("Upgrade snapshot started: %s", j.BackupDirectory)
+				output, backupErr := command.CombinedOutput()
 				backupCancel()
-				if err := backupErr; err != nil {
-					if err := restorePreviousExecutable(binary, j); err != nil {
+				if len(output) > 0 {
+					_, _ = os.Stderr.Write(output)
+				}
+				if backupErr != nil {
+					detail := strings.TrimSpace(string(output))
+					if len(detail) > 2048 {
+						detail = detail[len(detail)-2048:]
+					}
+					reason := fmt.Sprintf("升级备份未完成，候选版本尚未启动：%v；%s", backupErr, detail)
+					if err := restorePreviousExecutable(binary, j, reason); err != nil {
 						return err
 					}
 					log.Println("Snapshot failed; previous executable restored before candidate startup")
 					continue
 				}
+				log.Printf("Upgrade snapshot completed: %s", j.BackupDirectory)
 			}
 		}
 		if e := child.Start(); e != nil {
@@ -157,9 +166,9 @@ func restoreSupervisedUpgrade(binary string, j *service.UpgradeJournal) error {
 	if e = command.Run(); e != nil {
 		return fmt.Errorf("database recovery failed; service remains stopped")
 	}
-	return restorePreviousExecutable(binary, j)
+	return restorePreviousExecutable(binary, j, "新版程序启动未通过，已恢复升级前的程序与数据。")
 }
-func restorePreviousExecutable(binary string, j *service.UpgradeJournal) error {
+func restorePreviousExecutable(binary string, j *service.UpgradeJournal, reason string) error {
 	data, e := os.ReadFile(j.PreviousBinary)
 	if e != nil {
 		return e
@@ -175,7 +184,7 @@ func restorePreviousExecutable(binary string, j *service.UpgradeJournal) error {
 		return e
 	}
 	_ = os.Remove(service.UpgradeJournalPath(binary) + ".ready")
-	b, _ := json.Marshal(map[string]any{"phase": "failed", "error": "新版本未能启动或备份失败，已恢复升级前的程序与数据。", "active": false})
+	b, _ := json.Marshal(map[string]any{"phase": "failed", "error": reason, "active": false})
 	_ = os.WriteFile(binary+".upgrade-result.json", b, 0600)
 	return nil
 }

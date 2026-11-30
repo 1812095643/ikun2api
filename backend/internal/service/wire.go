@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	dbent "github.com/MACOS-DO/sub4api/ent"
@@ -812,6 +813,13 @@ func ProvideOpsIngressRejectAggregator(opsRepo OpsRepository, opsService *OpsSer
 func ProvideSettingService(scopedKeys ScopedAdminKeyRepository, settingRepo SettingRepository, groupRepo GroupRepository, proxyRepo ProxyRepository, cfg *config.Config, db *sql.DB, accounts AccountRepository, upstream HTTPUpstream, encryptor SecretEncryptor) *SettingService {
 	svc := NewSettingService(settingRepo, cfg)
 	svc.claudeWeb = NewClaudeWebService(db, svc, accounts, proxyRepo, upstream, cfg, encryptor)
+	logRoot := filepath.Dir(logger.DefaultContainerLogPath)
+	if cfg.Log.Output.FilePath != "" {
+		logRoot = filepath.Dir(cfg.Log.Output.FilePath)
+	} else if dataDir := os.Getenv("DATA_DIR"); dataDir != "" {
+		logRoot = filepath.Join(dataDir, "logs")
+	}
+	svc.claudeWeb.diagnostics = newClaudeWebDiagnosticWriter(filepath.Join(logRoot, "claude-web-errors"))
 	svc.scopedAdminKeyRepo = scopedKeys
 	svc.SetDefaultSubscriptionGroupReader(groupRepo)
 	svc.SetProxyRepository(proxyRepo)

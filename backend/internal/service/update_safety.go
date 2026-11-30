@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"io"
@@ -42,10 +43,25 @@ func WriteUpgradeBackup(ctx context.Context, dumper DBDumper, dataDir, backupDir
 	if err := os.MkdirAll(backupDir, 0700); err != nil {
 		return err
 	}
+	info, err := os.Lstat(backupDir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("备份路径必须是实际目录")
+	}
+	if _, err := os.Lstat(filepath.Join(backupDir, "COMPLETE")); err == nil {
+		return fmt.Errorf("完整备份已存在，不能覆盖")
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.Chmod(backupDir, 0700); err != nil {
 		return err
 	}
-	if err := backupUpgradeConfig(dataDir, filepath.Join(backupDir, "data")); err != nil {
+	// 未完成快照不能当作完整备份复用；在独立暂存目录重做，全部校验后再替换。
+	staging, err := os.MkdirTemp(backupDir, ".snapshot-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	if err := backupUpgradeConfigContext(ctx, dataDir, filepath.Join(staging, "data")); err != nil {
 		return err
 	}
 	if dumper == nil {
@@ -53,9 +69,9 @@ func WriteUpgradeBackup(ctx context.Context, dumper DBDumper, dataDir, backupDir
 	}
 	stream, err := dumper.Dump(ctx)
 	if err != nil {
-		return fmt.Errorf("cannot start database backup")
+		return fmt.Errorf("无法开始数据库备份：%w", err)
 	}
-	target, err := os.OpenFile(filepath.Join(backupDir, "database.sql"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	target, err := os.OpenFile(filepath.Join(staging, "database.sql"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		stream.Close()
 		return err
@@ -65,15 +81,31 @@ func WriteUpgradeBackup(ctx context.Context, dumper DBDumper, dataDir, backupDir
 	closeErr := stream.Close()
 	syncErr := target.Sync()
 	fileErr := target.Close()
-	if copyErr != nil || closeErr != nil || syncErr != nil || fileErr != nil || n == 0 {
-		return fmt.Errorf("database backup incomplete; update stopped")
+	if err := errors.Join(copyErr, closeErr, syncErr, fileErr, ctx.Err()); err != nil {
+		return fmt.Errorf("数据库备份未完成，更新已停止：%w", err)
 	}
-	if err := os.WriteFile(filepath.Join(backupDir, "database.sql.sha256"), []byte(hex.EncodeToString(hash.Sum(nil))), 0600); err != nil {
+	if n == 0 {
+		return fmt.Errorf("数据库备份为空，更新已停止")
+	}
+	if err := os.WriteFile(filepath.Join(staging, "database.sql.sha256"), []byte(hex.EncodeToString(hash.Sum(nil))), 0600); err != nil {
 		return err
 	}
 	env, _ := json.Marshal(os.Environ())
-	if err := os.WriteFile(filepath.Join(backupDir, "environment.private.json"), env, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(staging, "environment.private.json"), env, 0600); err != nil {
 		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, name := range []string{"data", "database.sql", "database.sql.sha256", "environment.private.json"} {
+		// 只替换本次任务名下的未完成快照；不会移除完整备份、清单或旧程序。
+		target := filepath.Join(backupDir, name)
+		if err := os.RemoveAll(target); err != nil {
+			return err
+		}
+		if err := os.Rename(filepath.Join(staging, name), target); err != nil {
+			return err
+		}
 	}
 	return os.WriteFile(filepath.Join(backupDir, "COMPLETE"), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0600)
 }
@@ -84,15 +116,24 @@ func boundedUpgradeOutput(b []byte) string {
 	return string(b)
 }
 func backupUpgradeConfig(source, dest string) error {
-	// Copy the application data, including installed marker, TOTP/secret material,
-	// attachments and configuration. Never follow symlinks into unrelated trees.
+	return backupUpgradeConfigContext(context.Background(), source, dest)
+}
+
+func backupUpgradeConfigContext(ctx context.Context, source, dest string) error {
+	// 保留配置、密钥和用户附件；日志与可重建的运行程序由各自机制保留，避免每次重复数 GB。
 	return filepath.WalkDir(source, func(path string, d os.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			return err
 		}
 		rel, err := filepath.Rel(source, path)
 		if err != nil {
 			return err
+		}
+		if d.IsDir() && (rel == "logs" || rel == "runtime" || rel == "claude-web-errors") {
+			return filepath.SkipDir
 		}
 		if rel != "." && (d.Name() == "ikun-switch-backups" || d.Name() == "upgrade-backups" || d.Name() == "updates" || d.Name() == "backups" || d.Name() == ".git") && d.IsDir() {
 			return filepath.SkipDir
