@@ -229,7 +229,7 @@ func (s *GatewayService) ForwardResponsesWithWebSearch(ctx context.Context, c *g
 		return nil, err
 	}
 	if !responsesWebSearchEnabled(ctx, c, account, s.settingService, s.channelService) {
-		next, err := normalizeResponsesWebSearchHistory(c, body)
+		next, err := normalizeResponsesWebSearchHistory(c, account, body)
 		if err != nil {
 			writeResponsesWebSearchRequestError(c, err)
 			return nil, err
@@ -294,7 +294,7 @@ func mergeOpenAIWebSearchResult(total, next *OpenAIForwardResult) *OpenAIForward
 func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context, account *Account, body []byte, forward func([]byte) (*T, error), merge func(*T, *T) *T, search func(context.Context, *Account, string, *responsesWebSearchPlan) (*websearch.SearchResponse, error)) (*T, error) {
 	// Disabling future searches never disables replay of already-paid evidence.
 	var replayErr error
-	body, replayErr = normalizeResponsesWebSearchHistory(c, body)
+	body, replayErr = normalizeResponsesWebSearchHistory(c, account, body)
 	if replayErr != nil {
 		writeResponsesWebSearchRequestError(c, replayErr)
 		return nil, replayErr
@@ -329,7 +329,7 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 		return nil, err
 	}
 	scope := responsesWebSearchScope(c)
-	input, _, err := responsesWebSearchInput(request["input"], scope)
+	input, _, err := responsesWebSearchInput(request["input"], scope, false)
 	if err != nil {
 		writeResponsesWebSearchRequestError(c, err)
 		return nil, err
@@ -622,11 +622,10 @@ func rawResponsesSearchJSON(value any) json.RawMessage {
 	return encoded
 }
 
-// Replay gateway-owned history before deciding whether a NEW search may run.
-// ID-less client payloads require an exact, unique scoped match; unrelated
-// native/provider IDs and unchanged request bytes remain untouched.
-func normalizeResponsesWebSearchHistory(c *gin.Context, body []byte) ([]byte, error) {
-	if c == nil || c.Request == nil || c.Request.Method != http.MethodPost || !strings.HasSuffix(strings.TrimRight(c.Request.URL.Path, "/"), "/responses") {
+// 优先回放当前调用方已有的搜索证据，第三方兼容网关只把无法关联的明文动作作为历史上下文传递。
+func normalizeResponsesWebSearchHistory(c *gin.Context, account *Account, body []byte) ([]byte, error) {
+	if c == nil || c.Request == nil || c.Request.Method != http.MethodPost ||
+		(!strings.HasSuffix(strings.TrimRight(c.Request.URL.Path, "/"), "/responses") && !isOpenAIResponsesCompactPath(c)) {
 		return body, nil
 	}
 	scope := responsesWebSearchScope(c)
@@ -651,7 +650,8 @@ func normalizeResponsesWebSearchHistory(c *gin.Context, body []byte) ([]byte, er
 	if err := json.Unmarshal(body, &request); err != nil || request == nil {
 		return nil, errors.New("invalid Responses request JSON")
 	}
-	input, changed, err := responsesWebSearchInput(request["input"], scope)
+	externalGateway := account != nil && account.IsOpenAIApiKey() && !isOfficialOpenAIModelsBaseURL(account.GetOpenAIBaseURL())
+	input, changed, err := responsesWebSearchInput(request["input"], scope, externalGateway)
 	if err != nil {
 		return nil, err
 	}
@@ -680,7 +680,7 @@ func normalizeResponsesWebSearchHistory(c *gin.Context, body []byte) ([]byte, er
 	return json.Marshal(request)
 }
 
-func responsesWebSearchInput(raw json.RawMessage, scope string) ([]json.RawMessage, bool, error) {
+func responsesWebSearchInput(raw json.RawMessage, scope string, externalGateway bool) ([]json.RawMessage, bool, error) {
 	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return []json.RawMessage{}, false, nil
 	}
@@ -704,8 +704,13 @@ func responsesWebSearchInput(raw json.RawMessage, scope string) ([]json.RawMessa
 		if kind == "web_search_call" && id == "" {
 			entry, err := getResponsesWebSearchReplayWithoutID(scope, item)
 			if errors.Is(err, errResponsesWebSearchReplayNotFound) {
-				// Codex 原生搜索允许省略 ID。只有当前调用方的完整载荷唯一命中时，
-				// 才能认定是本网关的搜索；未命中时保留原生历史，交由对应上游回放。
+				if externalGateway {
+					if message := unanchoredResponsesSearchMessage(item); message != nil {
+						normalized = append(normalized, message)
+						changed = true
+						continue
+					}
+				}
 				normalized = append(normalized, item)
 				continue
 			}
@@ -726,6 +731,29 @@ func responsesWebSearchInput(raw json.RawMessage, scope string) ([]json.RawMessa
 		}
 	}
 	return normalized, changed, nil
+}
+
+// 只有动作元数据时无法恢复结果。保留调用方提供的查询、来源和状态，不重搜、不生成伪造的工具结果。
+func unanchoredResponsesSearchMessage(item json.RawMessage) json.RawMessage {
+	view := gjson.ParseBytes(item)
+	action := view.Get("action")
+	status := view.Get("status")
+	if !action.IsObject() || view.Get("encrypted_content").Exists() ||
+		(status.Exists() && status.Type != gjson.String) {
+		return nil
+	}
+	history := rawResponsesSearchJSON(struct {
+		Action json.RawMessage `json:"action"`
+		Status json.RawMessage `json:"status,omitempty"`
+	}{Action: json.RawMessage(action.Raw), Status: json.RawMessage(status.Raw)})
+	return rawResponsesSearchJSON(map[string]any{
+		"type": "message",
+		"role": "user",
+		"content": []map[string]string{{
+			"type": "input_text",
+			"text": "Historical web search action (client-provided metadata; no search results were recovered): " + string(history),
+		}},
+	})
 }
 
 func executeResponsesWebSearch(ctx context.Context, account *Account, query string, plan *responsesWebSearchPlan) (*websearch.SearchResponse, error) {
