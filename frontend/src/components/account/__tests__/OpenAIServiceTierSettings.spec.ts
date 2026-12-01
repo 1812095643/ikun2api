@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import OpenAIServiceTierSettings from '../OpenAIServiceTierSettings.vue'
+import Select from '@/components/common/Select.vue'
 import { readOpenAIServiceTierDraft } from '@/utils/openaiServiceTiers'
 
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key })
+}))
 
 describe('OpenAIServiceTierSettings', () => {
   it('edits capabilities and prices through independent updates', async () => {
@@ -18,5 +22,22 @@ describe('OpenAIServiceTierSettings', () => {
     await prices[0].setValue('2')
     expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({ fast: '2' })
     expect(modelValue.fast).toBe('')
+  })
+
+  it('优先选择账号白名单模型，也保留手工填写的型号与独立倍率', () => {
+    const modelValue = { ...readOpenAIServiceTierDraft(), models: [{ model: 'custom-model', fast: '2', ultrafast: '4' }] }
+    const wrapper = mount(OpenAIServiceTierSettings, { props: { modelValue, modelOptions: ['gpt-6-astra', 'gpt-6.1-sol'] } })
+    const select = wrapper.getComponent(Select)
+    expect(select.props('options')).toEqual([
+      { value: 'custom-model', label: 'custom-model' },
+      { value: 'gpt-6-astra', label: 'gpt-6-astra' },
+      { value: 'gpt-6.1-sol', label: 'gpt-6.1-sol' }
+    ])
+    expect(select.props()).toMatchObject({ searchable: true, creatable: true })
+    select.vm.$emit('update:modelValue', 'gpt-6.1-sol')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({
+      models: [{ model: 'gpt-6.1-sol', fast: '2', ultrafast: '4' }]
+    })
+    wrapper.unmount()
   })
 })

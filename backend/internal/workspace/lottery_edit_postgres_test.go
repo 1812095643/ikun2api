@@ -42,6 +42,7 @@ func TestLotteryPublishedEditPostgresAtomicAndDraw(t *testing.T) {
  CREATE TABLE workspace_lottery_entries(id bigserial PRIMARY KEY,lottery_id bigint,user_id bigint,evidence jsonb,signature text,joined_at timestamptz DEFAULT now());
  CREATE TABLE workspace_lottery_events(id bigserial PRIMARY KEY,lottery_id bigint,actor_id bigint,action text,detail jsonb,created_at timestamptz DEFAULT now());
  CREATE TABLE workspace_lottery_winners(id bigserial PRIMARY KEY,lottery_id bigint,entry_id bigint,user_id bigint,prize_key text,amount numeric,signature text,created_at timestamptz DEFAULT now());
+ CREATE TABLE announcements(id bigserial PRIMARY KEY,source_lottery_id bigint UNIQUE,title text,content text,status text,ends_at timestamptz,updated_at timestamptz DEFAULT now());
  CREATE TABLE users(id bigint PRIMARY KEY,balance numeric,created_at timestamptz,status text,deleted_at timestamptz);
  CREATE TABLE usage_logs(user_id bigint,created_at timestamptz,actual_cost numeric);
  CREATE TABLE redeem_codes(used_by bigint,status text,value numeric,type text,credit_source text,used_at timestamptz,code text);

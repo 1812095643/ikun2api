@@ -8,7 +8,8 @@ const {
   showInfo,
   showWarning,
   syncUpstreamModels,
-  syncUpstreamModelsPreview
+  syncUpstreamModelsPreview,
+  getAvailableModels
 } = vi.hoisted(() => ({
   copyToClipboard: vi.fn().mockResolvedValue(true),
   showError: vi.fn(),
@@ -16,7 +17,8 @@ const {
   showInfo: vi.fn(),
   showWarning: vi.fn(),
   syncUpstreamModels: vi.fn(),
-  syncUpstreamModelsPreview: vi.fn()
+  syncUpstreamModelsPreview: vi.fn(),
+  getAvailableModels: vi.fn().mockResolvedValue([])
 }))
 
 vi.mock('vue-i18n', async () => {
@@ -41,7 +43,8 @@ vi.mock('@/stores/app', () => ({
 vi.mock('@/api/admin/accounts', () => ({
   accountsAPI: {
     syncUpstreamModels,
-    syncUpstreamModelsPreview
+    syncUpstreamModelsPreview,
+    getAvailableModels
   }
 }))
 
@@ -95,6 +98,20 @@ function findModelRow(wrapper: ReturnType<typeof mountSelector>, modelId: string
 }
 
 describe('ModelWhitelistSelector', () => {
+  it('Web 复用原同步按钮，手动同步不会被先前的目录读取覆盖', async () => {
+    const old = deferred<{ id: string }[]>()
+    getAvailableModels.mockReturnValueOnce(old.promise)
+    syncUpstreamModels.mockResolvedValue({ models: ['claude-upstream-new'], discovery_source: 'upstream' })
+    const wrapper = mountSelector({ accountId: 5, platform: 'anthropic', useUpstreamCatalog: true })
+    await syncButton(wrapper).trigger('click')
+    await flushPromises()
+    old.resolve([{ id: 'claude-upstream-old' }])
+    await flushPromises()
+    await wrapper.get('.cursor-pointer').trigger('click')
+    expect(wrapper.findAll('[data-testid="model-option"]').map(row => row.text())).toEqual(['claude-upstream-new'])
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['claude-upstream-new']]])
+    wrapper.unmount()
+  })
   beforeEach(() => {
     copyToClipboard.mockClear()
     showError.mockReset()

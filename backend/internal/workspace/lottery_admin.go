@@ -163,6 +163,10 @@ func (h *Handler) lotteryTransition(c *gin.Context, action string) {
 			return
 		}
 	}
+	if err = syncLotteryAnnouncement(ctx, tx, item, map[string]string{"publish": "open", "cancel": "cancelled"}[action], action == "publish"); err != nil {
+		fail(c, err)
+		return
+	}
 	if err = lotteryAudit(ctx, tx, id, &a.ID, action, gin.H{}); err != nil {
 		fail(c, err)
 		return

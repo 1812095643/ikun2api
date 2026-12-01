@@ -708,6 +708,10 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    contextWindow: 'Context', maxOutput: 'Max output', contextTiers: 'Context tier pricing',
+    weekdayPricing: 'Weekday time pricing', timePricing: 'Time pricing', peakPricing: 'Group peak pricing',
+    billingSections: { token: 'Token billing', per_request: 'Per request', image: 'Image billing', video: 'Video billing' },
+    capabilities: { vision: 'Vision', audio_input: 'Audio input', audio_output: 'Audio output', tools: 'Tool calling', reasoning: 'Reasoning', json: 'Structured output', cache: 'Caching' },
     title: 'Model Plaza',
     description: 'Browse available models and pricing by group',
     loading: 'Loading...',

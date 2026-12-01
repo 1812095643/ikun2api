@@ -4,14 +4,13 @@ package handler
 
 import (
 	"encoding/json"
-	"math"
 	"testing"
 
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/stretchr/testify/require"
 )
 
-func TestModelPlazaOriginalDisplayDoesNotExposeChannelOverrides(t *testing.T) {
+func TestModelPlazaDisplayKeepsChargedAndReferencePricesSeparate(t *testing.T) {
 	for _, name := range []string{"claude-opus-4-6", "GPT-5.6-SOL", "openai/gpt-6-sol", "anthropic.claude-sonnet-4-5", "o3", "codex-mini"} {
 		t.Run(name, func(t *testing.T) {
 			channel := &service.ChannelModelPricing{
@@ -32,10 +31,12 @@ func TestModelPlazaOriginalDisplayDoesNotExposeChannelOverrides(t *testing.T) {
 			require.NoError(t, json.Unmarshal(raw, &data))
 			model := data["models"].([]any)[0].(map[string]any)
 			prices := model["pricing"].(map[string]any)
-			for field, expected := range map[string]float64{"input_price": 4e-6, "output_price": 20e-6, "cache_read_price": 0.4e-6, "cache_write_price": 5e-6, "cache_write_1h_price": 8e-6} {
+			for field, expected := range map[string]float64{"input_price": 91e-6, "output_price": 92e-6, "cache_read_price": 93e-6, "cache_write_price": 94e-6, "cache_write_1h_price": 95e-6} {
 				require.InDelta(t, expected, prices[field], 1e-12, field)
 			}
-			require.NotContains(t, string(raw), "PRIVATE_CHANNEL_TIER")
+			reference := model["official_pricing"].(map[string]any)
+			require.InDelta(t, 4e-6, reference["input_price"], 1e-12)
+			require.Contains(t, string(raw), "PRIVATE_CHANNEL_TIER")
 			require.Equal(t, 0.5, *dto.UserRateMultiplier)
 			require.Equal(t, 91e-6, *g.Models[0].Pricing.InputPrice, "display projection must not alter billing configuration")
 			require.Equal(t, "PRIVATE_CHANNEL_TIER", channel.Intervals[0].TierLabel)
@@ -45,21 +46,22 @@ func TestModelPlazaOriginalDisplayDoesNotExposeChannelOverrides(t *testing.T) {
 
 func TestModelPlazaOriginalDisplayMissingCachesStayMissing(t *testing.T) {
 	m := service.PlazaModel{Name: "gpt-6-sol", Pricing: &service.ChannelModelPricing{CacheWritePrice: testPtr(99e-6), CacheWrite1hPrice: testPtr(98e-6)}, OfficialPricing: &service.PlazaOfficialPricing{InputPrice: testPtr(2e-6)}}
-	display := modelPlazaDisplayModel(m, true)
-	require.Nil(t, display.Pricing.CacheWritePrice)
-	require.Nil(t, display.Pricing.CacheWrite1hPrice)
-	require.Nil(t, display.Pricing.CacheReadPrice)
+	display := toModelPlazaGroupDTO(&service.PlazaGroup{Models: []service.PlazaModel{m}}, nil).Models[0]
+	require.Equal(t, 99e-6, *display.Pricing.CacheWritePrice)
+	require.Equal(t, 98e-6, *display.Pricing.CacheWrite1hPrice)
+	require.Nil(t, display.OfficialPricing.CacheReadPrice)
+	require.Nil(t, display.OfficialPricing.CacheWritePrice)
 	require.Equal(t, 99e-6, *m.Pricing.CacheWritePrice)
 }
 
-func TestModelPlazaOriginalDisplayUsesOnlyOfficialContextTiers(t *testing.T) {
+func TestModelPlazaDisplayKeepsConfiguredContextTiers(t *testing.T) {
 	originalTiers := []service.PricingInterval{{MinTokens: 0, MaxTokens: testPtrInt(200000), InputPrice: testPtr(2e-6)}, {MinTokens: 200000, InputPrice: testPtr(4e-6)}}
 	m := service.PlazaModel{Name: "gpt-6-sol", Pricing: &service.ChannelModelPricing{Intervals: []service.PricingInterval{{TierLabel: "private"}}}, OfficialPricing: &service.PlazaOfficialPricing{InputPrice: testPtr(2e-6), Intervals: originalTiers}}
-	withTiers := modelPlazaDisplayModel(m, true)
-	require.Equal(t, originalTiers, withTiers.Pricing.Intervals)
-	require.Equal(t, service.ContextPricingBasisWholeRequest, withTiers.LongContextBasis)
-	withoutTiers := modelPlazaDisplayModel(m, false)
-	require.Empty(t, withoutTiers.Pricing.Intervals)
+	withTiers := toModelPlazaGroupDTO(&service.PlazaGroup{Models: []service.PlazaModel{m}, LongContextPricingEnabled: true}, nil).Models[0]
+	require.Equal(t, "private", withTiers.Pricing.Intervals[0].TierLabel)
+	require.Len(t, withTiers.OfficialPricing.Intervals, 2)
+	withoutTiers := toModelPlazaGroupDTO(&service.PlazaGroup{Models: []service.PlazaModel{m}}, nil).Models[0]
+	require.Equal(t, "private", withoutTiers.Pricing.Intervals[0].TierLabel)
 	require.Len(t, withoutTiers.OfficialPricing.Intervals, 2)
 	require.Equal(t, "private", m.Pricing.Intervals[0].TierLabel)
 }
@@ -74,13 +76,10 @@ func TestModelPlazaDisplayKeepsOtherFamiliesUnknownOriginalsAndMedia(t *testing.
 			if tc.original {
 				m.OfficialPricing = &service.PlazaOfficialPricing{InputPrice: testPtr(2e-6)}
 			}
-			require.Same(t, m.Pricing, modelPlazaDisplayModel(m, true).Pricing)
+			display := toModelPlazaGroupDTO(&service.PlazaGroup{Models: []service.PlazaModel{m}}, nil).Models[0]
+			require.Equal(t, 9e-6, *display.Pricing.InputPrice)
 		})
 	}
-	require.Nil(t, validPlazaPrice(testPtr(math.NaN())))
-	require.Nil(t, validPlazaPrice(testPtr(math.Inf(1))))
-	require.Nil(t, validPlazaPrice(testPtr(-1)))
-	require.Equal(t, 0.0, *validPlazaPrice(testPtr(0)))
 }
 
 func testPtrInt(value int) *int { return &value }

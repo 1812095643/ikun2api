@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
 import WorkspaceShell from '@/components/workspace/WorkspaceShell.vue'
@@ -15,6 +17,10 @@ import coverImage from '@/assets/workspace/model-cover.webp'
 const { data, loading, error, search, platform, group, mode, selected, platforms,
   platformCounts, totalModels, groups, entries, filteredGroups, load } = useModelSquare()
 const { currency } = useModelPlazaCurrency(() => data.value?.credits_per_cny)
+const { t } = useI18n()
+const billingSections = computed(() => ['token', 'per_request', 'image', 'video'].map(mode => ({
+  mode, entries: entries.value.filter(entry => (entry.billingMode || 'token') === mode)
+})).filter(section => section.entries.length))
 function selectPlatform(value: string) {
   platform.value = value
   group.value = ''
@@ -54,8 +60,13 @@ function resetFilters() {
         <div v-if="error" class="ws-error" role="alert">{{ error }}<button @click="load">重试</button></div>
         <div v-if="loading && !entries.length" class="ws-empty" role="status"><Icon name="refresh" class="ws-spin" /><p>正在读取模型…</p></div>
         <div v-else-if="!entries.length" class="ws-empty"><Icon name="search" size="lg" /><h2>没有匹配的模型</h2><button class="ws-button" @click="resetFilters">重置筛选</button></div>
-        <div v-else-if="mode === 'cards'" class="model-grid">
-          <ModelCard v-for="entry in entries" :key="entry.platform + ':' + entry.name" :entry="entry" :currency="currency" :credits-per-cny="data?.credits_per_cny" @detail="selected = entry" />
+        <div v-else-if="mode === 'cards'" class="space-y-6">
+          <section v-for="section in billingSections" :key="section.mode" :data-billing-mode="section.mode">
+            <h3 class="mb-3 text-sm font-medium">{{ t('modelPlaza.billingSections.' + section.mode) }} <span class="ml-1 text-xs text-gray-500">{{ section.entries.length }}</span></h3>
+            <div class="model-grid">
+              <ModelCard v-for="entry in section.entries" :key="entry.platform + ':' + entry.name" :entry="entry" :currency="currency" :credits-per-cny="data?.credits_per_cny" @detail="selected = entry" />
+            </div>
+          </section>
         </div>
         <div v-else class="space-y-5"><PlazaGroupSection v-for="item in filteredGroups" :key="item.id" :group="item" :currency="currency" :credits-per-cny="data?.credits_per_cny" /></div>
       </section>

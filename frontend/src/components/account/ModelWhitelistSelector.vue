@@ -167,6 +167,7 @@ const props = withDefaults(defineProps<{
   platforms?: string[]
   accountId?: number
   modelCandidates?: string[]
+  useUpstreamCatalog?: boolean
   syncCredentials?: {
     platform: string
     type: string
@@ -190,7 +191,9 @@ const searchQuery = ref('')
 const customModel = ref('')
 const isComposing = ref(false)
 const isSyncingUpstream = ref(false)
+const upstreamCatalog = ref<string[]>([])
 let upstreamSyncVersion = 0
+let catalogVersion = 0
 
 watch(
   () => props.accountId,
@@ -200,8 +203,21 @@ watch(
   }
 )
 
+watch([() => props.accountId, () => props.useUpstreamCatalog], async ([accountId, live]) => {
+  const version = ++catalogVersion
+  upstreamCatalog.value = []
+  if (!live || !accountId) return
+  try {
+    const models = await accountsAPI.getAvailableModels(accountId)
+    if (version === catalogVersion) upstreamCatalog.value = models.map(model => model.id)
+  } catch (error) {
+    if (version === catalogVersion) appStore.showError(extractApiErrorMessage(error, t('admin.accounts.web.modelCatalogUnavailable')))
+  }
+}, { immediate: true })
+
 onUnmounted(() => {
   upstreamSyncVersion += 1
+  catalogVersion += 1
 })
 
 const normalizedPlatforms = computed(() => {
@@ -233,8 +249,9 @@ const canSyncUpstream = computed(() => {
 })
 
 const availableOptions = computed(() => {
-  if (props.modelCandidates !== undefined) {
-    return [...new Set(props.modelCandidates)].map(model => ({ value: model, label: model }))
+  const candidates = props.modelCandidates ?? (props.useUpstreamCatalog ? upstreamCatalog.value : undefined)
+  if (candidates !== undefined) {
+    return [...new Set(candidates)].map(model => ({ value: model, label: model }))
   }
   if (normalizedPlatforms.value.length === 0) {
     return allModels
@@ -304,13 +321,15 @@ const handleEnter = () => {
 }
 
 const fillRelated = () => {
-  const related = props.modelCandidates ?? normalizedPlatforms.value.flatMap(platform => getModelsByPlatform(platform))
+  const related = props.modelCandidates ?? (props.useUpstreamCatalog ? upstreamCatalog.value : normalizedPlatforms.value.flatMap(platform => getModelsByPlatform(platform)))
   emit('update:modelValue', [...new Set([...props.modelValue, ...related])])
 }
 
 const syncUpstreamModels = async () => {
   if (isSyncingUpstream.value || !canSyncUpstream.value) return
 
+  // 手动同步的结果优先于打开编辑框时尚未返回的目录。
+  catalogVersion += 1
   const syncVersion = upstreamSyncVersion
   const accountId = props.accountId
   const previewCredentials = props.syncCredentials
@@ -333,6 +352,7 @@ const syncUpstreamModels = async () => {
     }
 
     const upstreamModels = result.models.map(model => model.trim()).filter(Boolean)
+    if (props.useUpstreamCatalog) upstreamCatalog.value = upstreamModels
     if (upstreamModels.length === 0) {
       appStore.showInfo(t('admin.accounts.syncUpstreamModelsEmpty'))
       return

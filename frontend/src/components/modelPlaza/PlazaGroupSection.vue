@@ -53,9 +53,10 @@
 
     <!-- 模型价格表:整行(含 hover 底色/分区底色)顶到卡片边缘,左右留白由表格首列/末列的 padding 提供 -->
     <div>
-      <PlazaModelPricingTable
-        v-if="group.models.length > 0"
-        :models="group.models"
+      <section v-for="section in billingSections" :key="section.mode" :data-billing-mode="section.mode">
+        <h4 class="border-b border-gray-100 px-5 py-2.5 text-xs font-medium text-gray-600 dark:border-dark-700 dark:text-dark-300">{{ t('modelPlaza.billingSections.' + section.mode) }}</h4>
+        <PlazaModelPricingTable
+        :models="section.models"
         :long-context-pricing-enabled="group.long_context_pricing_enabled"
         :currency="currency"
         :credits-per-cny="creditsPerCny"
@@ -68,8 +69,9 @@
         :video-rate-multiplier="group.video_rate_multiplier"
         :peak-window="peakWindow"
         :peak-rate-multiplier="group.peak_rate_multiplier"
-      />
-      <p v-else class="px-5 py-4 text-center text-sm text-gray-400 dark:text-dark-500">
+        />
+      </section>
+      <p v-if="!group.models.length" class="px-5 py-4 text-center text-sm text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.detail.noModels') }}
       </p>
     </div>
@@ -97,6 +99,9 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const billingSections = computed(() => ['token', 'per_request', 'image', 'video'].map(mode => ({
+  mode, models: props.group.models.filter(model => (model.pricing?.billing_mode || 'token') === mode)
+})).filter(section => section.models.length))
 
 /** 高峰窗口描述(含倍率与服务器时区标注);分组未启用高峰为空串。 */
 const peakWindow = computed(() => {

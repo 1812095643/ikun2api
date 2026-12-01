@@ -473,6 +473,16 @@ describe('admin UsageTable tooltip', () => {
     expect(text.includes('↳gpt-5.5-2026-01-01') || text.includes('↳ gpt-5.5-2026-01-01')).toBe(visible)
   })
 
+  it.each(['gpt-6-astra', 'gpt-6.1-sol'])('保留 %s 的真实 XHigh 档位并提供 Ultra 工作流说明', (model) => {
+    const wrapper = mount(UsageTable, {
+      props: { data: [{ request_id: 'ultra-workflow', model, reasoning_effort: 'xhigh', upstream_reasoning_effort: 'xhigh' }], loading: false, columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } }
+    })
+    expect(wrapper.get('[data-testid="reasoning-effort-cell"]').text()).toBe('XHigh')
+    expect(wrapper.find('button[aria-label="openaiServiceTiers.ultraHelp"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows requested and forwarded reasoning effort separately when they differ', () => {
     const wrapper = mount(UsageTable, {
       props: {

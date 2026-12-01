@@ -127,6 +127,7 @@
                 {{ t('modelPlaza.table.reasoningMultiplierBadge', { effort, multiplier }) }}
               </span>
             </div>
+            <ModelCapabilities v-if="!period" class="mt-2" :metadata="m.metadata" />
           </td>
 
           <!-- token 计费:输入 / 输出 / 缓存(写/读),有阶梯时每档一行;档位标签只放输入列,其余列按行对齐 -->
@@ -345,7 +346,7 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { formatScaled, resolveIntervalPrices } from '@/utils/pricing'
-import { modelPlazaBillingUnit, modelPlazaDisplayModel, modelPlazaOriginalPricing, modelPlazaPaidPrice, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
+import { modelPlazaBillingUnit, modelPlazaDisplayModel, modelPlazaPaidPrice, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
 import { platformAccentColor, platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import {
   BILLING_MODE_TOKEN,
@@ -355,6 +356,7 @@ import {
   type BillingMode
 } from '@/constants/channel'
 import type { PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
+import ModelCapabilities from './ModelCapabilities.vue'
 import type { UserPricingInterval } from '@/api/channels'
 
 function reasoningEffortMultipliers(model: PlazaModel): [string, number][] {
@@ -566,9 +568,7 @@ function sortByContext(intervals: UserPricingInterval[]): UserPricingInterval[] 
 /** token 模式的阶梯定价(内联进输入/输出/缓存列)。 */
 function tokenIntervals(m: PlazaModel): UserPricingInterval[] {
   const intervals = sortByContext(m.pricing?.intervals ?? [])
-  return intervals.length && modelPlazaOriginalPricing(m)
-    ? sortByContext(m.official_pricing?.intervals ?? [])
-    : intervals.map(iv => resolveIntervalPrices(iv, m.pricing!))
+  return intervals.map(iv => resolveIntervalPrices(iv, m.pricing!))
 }
 
 /** 参考阶梯取已选原价或渠道价，不乘倍率，也不改写实付阶梯。 */

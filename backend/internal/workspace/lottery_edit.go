@@ -139,6 +139,12 @@ func (h *Handler) saveLotteryActivity(ctx context.Context, a actor, id int64, sp
 	if _, err = tx.ExecContext(ctx, `UPDATE workspace_lotteries SET spec=$1,signature=$2 WHERE id=$3`, string(raw), item.Signature, item.ID); err != nil {
 		return item, err
 	}
+	if item.Status == "open" {
+		item.Spec = spec
+		if err = syncLotteryAnnouncement(ctx, tx, item, "open", false); err != nil {
+			return item, err
+		}
+	}
 	if audit == nil {
 		audit = map[string]any{"spec": spec}
 	}

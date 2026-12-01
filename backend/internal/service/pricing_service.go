@@ -258,7 +258,15 @@ type tokenPriceOverrides struct {
 // LiteLLMModelPricing LiteLLM价格数据结构
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
-	CacheCreationInputTokenCostExplicit bool `json:"-"`
+	MaxInputTokens                      int64 `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens                     int64 `json:"max_output_tokens,omitempty"`
+	SupportsVision                      *bool `json:"supports_vision,omitempty"`
+	SupportsFunctionCalling             *bool `json:"supports_function_calling,omitempty"`
+	SupportsReasoning                   *bool `json:"supports_reasoning,omitempty"`
+	SupportsAudioInput                  *bool `json:"supports_audio_input,omitempty"`
+	SupportsAudioOutput                 *bool `json:"supports_audio_output,omitempty"`
+	SupportsResponseSchema              *bool `json:"supports_response_schema,omitempty"`
+	CacheCreationInputTokenCostExplicit bool  `json:"-"`
 	priceOverrides                      tokenPriceOverrides
 	InputCostPerToken                   float64 `json:"input_cost_per_token"`
 	InputCostPerTokenPriority           float64 `json:"input_cost_per_token_priority"`
@@ -296,6 +304,14 @@ type PricingRemoteClient interface {
 
 // LiteLLMRawEntry 用于解析原始JSON数据
 type LiteLLMRawEntry struct {
+	MaxInputTokens                      int64    `json:"max_input_tokens"`
+	MaxOutputTokens                     int64    `json:"max_output_tokens"`
+	SupportsVision                      *bool    `json:"supports_vision"`
+	SupportsFunctionCalling             *bool    `json:"supports_function_calling"`
+	SupportsReasoning                   *bool    `json:"supports_reasoning"`
+	SupportsAudioInput                  *bool    `json:"supports_audio_input"`
+	SupportsAudioOutput                 *bool    `json:"supports_audio_output"`
+	SupportsResponseSchema              *bool    `json:"supports_response_schema"`
 	InputCostPerToken                   *float64 `json:"input_cost_per_token"`
 	InputCostPerTokenPriority           *float64 `json:"input_cost_per_token_priority"`
 	OutputCostPerToken                  *float64 `json:"output_cost_per_token"`
@@ -717,6 +733,7 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 	if err := json.Unmarshal(body, &rawData); err != nil {
 		return nil, fmt.Errorf("parse raw JSON: %w", err)
 	}
+	refreshExpiredGeminiPromotions(rawData, time.Now())
 	rawData, priceOverrides := s.applyPricingOverrides(rawData)
 
 	result := make(map[string]*LiteLLMModelPricing)
@@ -742,6 +759,10 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 		}
 
 		pricing := &LiteLLMModelPricing{
+			MaxInputTokens: entry.MaxInputTokens, MaxOutputTokens: entry.MaxOutputTokens,
+			SupportsVision: entry.SupportsVision, SupportsFunctionCalling: entry.SupportsFunctionCalling,
+			SupportsReasoning: entry.SupportsReasoning, SupportsAudioInput: entry.SupportsAudioInput,
+			SupportsAudioOutput: entry.SupportsAudioOutput, SupportsResponseSchema: entry.SupportsResponseSchema,
 			priceOverrides:        priceOverrides[modelName],
 			LiteLLMProvider:       entry.LiteLLMProvider,
 			Mode:                  entry.Mode,

@@ -21,7 +21,7 @@ export type ModelPlazaTokenPriceKey =
   | 'cache_write_price'
   | 'cache_write_1h_price'
 
-/** Known Claude/GPT originals provide the model plaza display baseline. */
+/** 已识别的 Claude/GPT 原价只用于官方参考列。 */
 export function modelPlazaOriginalPricing(model: PlazaModel): PlazaModel['official_pricing'] {
   if ((model.pricing?.billing_mode || 'token') !== 'token') return null
   const name = model.name.trim().toLowerCase().split('/').at(-1) || ''
@@ -51,31 +51,14 @@ export function modelPlazaReferencePricing(model: PlazaModel): PlazaModel['offic
   }
 }
 
-/** Plaza-only projection: known Claude/GPT prices never use channel overrides. */
-export function modelPlazaDisplayModel(model: PlazaModel, longContext = true): PlazaModel {
+/** 统一参考价来源，保留实际收费单价与阶梯。 */
+export function modelPlazaDisplayModel(model: PlazaModel, _longContext = true): PlazaModel {
   if ((model.pricing?.billing_mode || 'token') !== 'token') return model
   const original = modelPlazaOriginalPricing(model)
   if (!original) return { ...model, official_pricing: modelPlazaReferencePricing(model) }
-  const valid = (value: number | null | undefined) =>
-    value != null && Number.isFinite(value) && value >= 0 ? value : null
-  const intervals = longContext && (original.intervals?.length ?? 0) > 1 ? (original.intervals ?? []) : []
   return {
     ...model,
-    official_pricing: original,
-    pricing: {
-      ...model.pricing,
-      billing_mode: 'token',
-      input_price: valid(original.input_price),
-      output_price: valid(original.output_price),
-      cache_read_price: valid(original.cache_read_price),
-      cache_write_price: valid(original.cache_write_price),
-      cache_write_1h_price: valid(original.cache_write_1h_price),
-      image_input_price: null,
-      image_output_price: null,
-      per_request_price: null,
-      intervals
-    },
-    long_context_basis: intervals?.length ? 'whole_request' : undefined
+    official_pricing: original
   }
 }
 

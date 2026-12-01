@@ -220,7 +220,15 @@ func TestGeminiNativeModelsUsesDeclaredMappings(t *testing.T) {
 		rec := f.get(model)
 		require.Equal(t, status, rec.Code, model+": "+rec.Body.String())
 		if status == http.StatusOK {
-			require.JSONEq(t, `{"name":"models/`+model+`","supportedGenerationMethods":["generateContent","streamGenerateContent"]}`, rec.Body.String())
+			var info map[string]any
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &info))
+			require.Equal(t, "models/"+model, info["name"])
+			require.Equal(t, []any{"generateContent", "streamGenerateContent"}, info["supportedGenerationMethods"])
+			if model == "gemini-4-argon" {
+				require.Equal(t, "Gemini 4 Argon", info["displayName"])
+				require.Equal(t, float64(1048576), info["inputTokenLimit"])
+				require.Equal(t, float64(65536), info["outputTokenLimit"])
+			}
 		} else {
 			require.Contains(t, rec.Body.String(), "models/"+model+" is not found")
 		}

@@ -102,6 +102,7 @@ func TestLotteryPublishedSaveLocksAndChecksRevision(t *testing.T) {
 			if success || scenario == "audit_failure" {
 				mock.ExpectQuery("SELECT count.* FROM workspace_lottery_entries").WithArgs(old.ID).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 				mock.ExpectExec("UPDATE workspace_lotteries SET spec").WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectExec("UPDATE announcements SET title").WillReturnResult(sqlmock.NewResult(0, 1))
 				audit := mock.ExpectExec("INSERT INTO workspace_lottery_events")
 				if scenario == "audit_failure" {
 					audit.WillReturnError(errors.New("audit unavailable"))

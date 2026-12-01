@@ -362,15 +362,10 @@ describe('EditAccountModal', () => {
     updateAccountMock.mockReset().mockResolvedValue(account)
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
     const wrapper = mountModal(account)
-    const allowlist = wrapper.getComponent(ClaudeModelAllowlistField)
-    expect(allowlist.props('web')).toBe(true)
-    expect(allowlist.props('modelValue').models).toEqual(['claude-sonnet-4-6'])
-    syncUpstreamModels.mockResolvedValueOnce({ models: ['claude-sonnet-4-6', 'claude-opus-5-5', 'claude-new-from-upstream'] })
-    await wrapper.get('[data-testid="sync-web-model-catalog"]').trigger('click')
-    await flushPromises()
-    expect(syncUpstreamModels).toHaveBeenLastCalledWith(account.id)
-    expect(allowlist.props('modelValue').models).toEqual(['claude-sonnet-4-6'])
-    allowlist.vm.$emit('update:modelValue', { enabled: true, models: ['claude-opus-5-5'] })
+    expect(wrapper.findComponent(ClaudeModelAllowlistField).exists()).toBe(false)
+    const allowlist = wrapper.getComponent(ModelWhitelistSelectorStub)
+    expect(allowlist.props('modelValue')).toEqual(['claude-sonnet-4-6'])
+    allowlist.vm.$emit('update:modelValue', ['claude-opus-5-5'])
     expect(wrapper.get('[data-testid="temp-unsched-scope-model"]').attributes('aria-checked')).toBe('true')
     await wrapper.get('[data-testid="temp-unsched-scope-account"]').trigger('click')
     await wrapper.get('#edit-claude-web-sk').setValue(' replacement-session-key ')
@@ -386,12 +381,19 @@ describe('EditAccountModal', () => {
       temp_unschedulable_enabled: true,
       temp_unschedulable_rules: [{ ...scopeRule, scope: 'account' }]
     })
-    expect(payload.credentials).not.toHaveProperty('model_mapping')
+    expect(payload.credentials.model_mapping).toEqual({ 'claude-opus-5-5': 'claude-opus-5-5' })
     expect(payload.extra).toMatchObject({
-      model_allowlist: { enabled: true, models: ['claude-opus-5-5'] },
+      model_allowlist: { enabled: false, models: [] },
       claude_web_plan: 'fixture-plan',
       window_cost_limit: 18, max_sessions: 3, base_rpm: 12, user_msg_queue_mode: 'throttle'
     })
+    wrapper.unmount()
+  })
+
+  it('迁移没有旧模型映射的 Web 白名单时保留已选型号', () => {
+    const account = { ...buildAccount(), platform: 'anthropic', type: 'web', credentials: {}, extra: { model_allowlist: { enabled: true, models: ['claude-upstream-selected'] } } }
+    const wrapper = mountModal(account)
+    expect(wrapper.getComponent(ModelWhitelistSelectorStub).props('modelValue')).toEqual(['claude-upstream-selected'])
     wrapper.unmount()
   })
 

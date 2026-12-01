@@ -142,6 +142,9 @@ func (h *Handler) drawLottery(ctx context.Context, id int64) (bool, error) {
 	if _, err = tx.ExecContext(ctx, `UPDATE workspace_lotteries SET status='drawn',drawn_at=NOW(),eligible_count=$2,result_digest=$3 WHERE id=$1`, id, len(eligible), hex.EncodeToString(digest[:])); err != nil {
 		return false, err
 	}
+	if err = syncLotteryAnnouncement(ctx, tx, a, "drawn", false); err != nil {
+		return false, err
+	}
 	if err = lotteryAudit(ctx, tx, id, nil, "draw", map[string]any{"entries": count, "eligible": len(eligible), "winners": len(wins), "result_digest": hex.EncodeToString(digest[:])}); err != nil {
 		return false, err
 	}

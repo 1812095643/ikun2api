@@ -1,0 +1,25 @@
+import { describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { useModelSquare } from './useModelSquare'
+import type { ModelPlazaResponse } from '@/api/modelPlaza'
+
+const { getWorkspaceModels } = vi.hoisted(() => ({ getWorkspaceModels: vi.fn() }))
+vi.mock('@/api/modelPlaza', () => ({ getWorkspaceModels }))
+vi.mock('@/stores/navigation', () => ({ useNavigationStore: () => ({ viewed: vi.fn() }) }))
+
+describe('模型广场计费分类', () => {
+  it('同一模型的按次和 Token 报价独立聚合，同一种计费保留所有分组', async () => {
+    getWorkspaceModels.mockResolvedValue({ groups: [
+      { id: 1, platform: 'anthropic', models: [{ name: 'same-model', platform: 'anthropic', pricing: { billing_mode: 'token' } }] },
+      { id: 2, platform: 'anthropic', models: [{ name: 'same-model', platform: 'anthropic', pricing: { billing_mode: 'per_request' } }] },
+      { id: 3, platform: 'anthropic', models: [{ name: 'same-model', platform: 'anthropic', pricing: { billing_mode: 'token' } }] }
+    ] } as unknown as ModelPlazaResponse)
+    let state!: ReturnType<typeof useModelSquare>
+    const wrapper = mount({ setup() { state = useModelSquare(); return () => null } })
+    await flushPromises()
+    expect(state.entries.value).toHaveLength(2)
+    expect(state.entries.value.find(entry => entry.billingMode === 'token')?.offers.map(offer => offer.group.id)).toEqual([1, 3])
+    expect(state.entries.value.find(entry => entry.billingMode === 'per_request')?.offers.map(offer => offer.group.id)).toEqual([2])
+    wrapper.unmount()
+  })
+})

@@ -325,14 +325,14 @@ describe('PlazaModelPricingTable', () => {
     expect(cells[6].text()).not.toContain('(1h')
   })
 
-  it('Claude 实付价覆盖渠道自定义 5m 与 1h 缓存写入价', () => {
+  it('Claude 实付使用配置的缓存价，官方参考保持独立', () => {
     const model = tokenModel()
     model.pricing!.cache_write_1h_price = 7e-6
 
     const wrapper = mountTable([model], 1)
     expect(wrapper.text()).toContain('$3.75')
     expect(wrapper.text()).toContain('$6.00')
-    expect(wrapper.text()).not.toContain('$7.00')
+    expect(wrapper.text()).toContain('$7.00')
     expect(wrapper.text()).toContain('(1h')
   })
 
@@ -408,7 +408,7 @@ describe('PlazaModelPricingTable', () => {
   })
 
   it.each([['claude-sonnet-4', 'anthropic'], ['gpt-5.4', 'openai']])(
-    '%s 五项实付统一使用官方原价乘倍率，原始渠道配置保持不变', (name, platform) => {
+    '%s 五项实付使用计费配置乘倍率，官方价格增删不改变收费展示', (name, platform) => {
       const model = tokenModel({ name, platform })
       Object.assign(model.pricing!, {
         input_price: 5e-6, output_price: 21e-6, cache_read_price: 1e-6,
@@ -420,11 +420,11 @@ describe('PlazaModelPricingTable', () => {
       })
       const wrapper = mountTable([model], 2, 0.5)
       const cells = wrapper.findAll('tbody td')
-      expect(cells[1].text()).toBe('$2.00')
-      expect(cells[2].text()).toBe('$10.00')
-      expect(cells[3].text()).toContain('$0.20')
-      expect(cells[3].text()).toContain('$2.50')
-      expect(cells[3].text()).toContain('$4.00')
+      expect(cells[1].text()).toBe('$2.50')
+      expect(cells[2].text()).toBe('$10.50')
+      expect(cells[3].text()).toContain('$0.50')
+      expect(cells[3].text()).toContain('$3.00')
+      expect(cells[3].text()).toContain('$6.00')
       expect(cells[4].text()).toBe('$4.00')
       expect(cells[5].text()).toBe('$20.00')
       expect(cells[6].text()).toContain('$0.40')
@@ -436,7 +436,7 @@ describe('PlazaModelPricingTable', () => {
       const configured = structuredClone(model)
       configured.official_pricing = null
       const withoutOriginal = mountTable([configured], 2, 0.5)
-      expect(withoutOriginal.findAll('tbody td').slice(0, 4).map(cell => cell.text())).not.toEqual(paidBefore)
+      expect(withoutOriginal.findAll('tbody td').slice(0, 4).map(cell => cell.text())).toEqual(paidBefore)
       expect(withoutOriginal.findAll('tbody td')[1].text()).toBe('$2.50')
       expect(withoutOriginal.findAll('tbody td')[4].text()).toBe('$5.00')
       expect(model.official_pricing!.input_price).toBe(4e-6)
@@ -794,17 +794,17 @@ describe('PlazaModelPricingTable 长上下文阶梯', () => {
     expect(rows.map((r) => r.text().split(/\s+/)[0])).toEqual(['≤100K', '≤200K', '≤1M', '>1M'])
   })
 
-  it('Claude/GPT 两列统一使用官方阶梯，不带出渠道自定义档位', () => {
+  it('实际上下文阶梯与官方参考阶梯分别展示', () => {
     const model = ladderModel()
     model.pricing!.input_price = 9e-6
     model.pricing!.intervals = [{ ...ladderIntervals()[0], max_tokens: 100000, tier_label: '渠道档位', input_price: 9e-6 }]
     const wrapper = mountTable([model], 0.5)
     const cells = wrapper.findAll('tbody td')
-    expect(cells[1].text()).toContain('≤272K')
-    expect(cells[1].text()).toContain('$2.50')
-    expect(cells[1].text()).toContain('$5.00')
+    expect(cells[1].text()).toContain('渠道档位')
+    expect(cells[1].text()).toContain('$4.50')
+    expect(cells[1].text()).not.toContain('≤272K')
     expect(cells[4].text()).toContain('$10.00')
-    expect(wrapper.text()).not.toContain('渠道档位')
+    expect(cells[4].text()).toContain('≤272K')
     expect(model.pricing!.intervals[0].tier_label).toBe('渠道档位')
     wrapper.unmount()
   })
@@ -922,17 +922,16 @@ describe('人民币展示与原价保护', () => {
     const wrapper = mountTable([model], 0.5, null, { currency: 'cny', creditsPerCny: 10 })
     const cells = () => wrapper.findAll('tbody td')
     expect(wrapper.find('thead').text()).toContain('¥ / 1M token')
-    expect(cells()[1].text()).toBe('¥0.15')
+    expect(cells()[1].text()).toBe('¥4.85')
     expect(cells()[2].text()).toBe('¥0.75')
     expect(cells()[3].text()).toContain('¥0.1875')
-    expect(cells()[3].text()).toContain('¥0.30')
-    expect(cells()[3].text()).toContain('¥0.015')
+    expect(cells()[3].text()).toContain('¥3.95')
     expect(cells()[4].text()).toBe('$3.00')
     expect(wrapper.text()).not.toContain('97.00')
     expect(wrapper.text()).not.toContain('79.00')
     await wrapper.setProps({ currency: 'usd' })
-    expect(cells()[1].text()).toBe('$1.50')
-    expect(cells()[3].text()).toContain('$0.15')
+    expect(cells()[1].text()).toBe('$48.50')
+    expect(cells()[3].text()).toContain('$39.50')
     wrapper.unmount()
   })
 

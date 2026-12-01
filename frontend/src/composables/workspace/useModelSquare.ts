@@ -15,6 +15,7 @@ export interface ModelEntry {
   name: string
   platform: string
   offers: { group: ModelPlazaGroup; model: PlazaModel }[]
+  billingMode?: BillingMode
 }
 
 function originalTokenPricing(entry: ModelEntry): PlazaModel['official_pricing'] {
@@ -31,10 +32,9 @@ export function modelPrice(
   currency: ModelPlazaCurrency = 'usd',
   creditsPerCny = 0
 ): string {
-  const original = originalTokenPricing(entry)
   const prices = entry.offers.flatMap(({ group, model }) => {
     if ((model.pricing?.billing_mode || 'token') !== 'token') return []
-    const value = (original ?? model.pricing)?.[key]
+    const value = model.pricing?.[key]
     return value == null || !Number.isFinite(value) || value < 0 ? [] : [value * (group.user_rate_multiplier ?? group.rate_multiplier)]
   })
   return prices.length ? modelPlazaPaidPrice(Math.min(...prices), 1000000, currency, creditsPerCny) : '—'
@@ -133,10 +133,13 @@ export function useModelSquare() {
       if (group.value && String(current.id) !== group.value) continue
       for (const model of current.models) {
         if (query && !model.name.toLowerCase().includes(query)) continue
-        const key = `${model.platform}:${model.name}`
+        const billingMode = model.pricing?.billing_mode || 'token'
+        const modelPlatform = model.platform || current.platform
+        const key = `${modelPlatform}:${model.name}:${billingMode}`
         const entry = map.get(key) || {
           name: model.name,
-          platform: model.platform || current.platform,
+          platform: modelPlatform,
+          billingMode,
           offers: []
         }
         entry.offers.push({ group: current, model })

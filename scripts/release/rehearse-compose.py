@@ -47,8 +47,10 @@ def main():
             # separate disposable database, never the rehearsal's user records.
             run(['docker','exec',postgres,'psql','-X','-U','fixture','-d','fixture','-v','ON_ERROR_STOP=1','-c','CREATE DATABASE lottery_fixture OWNER fixture'])
             lotteryenv={**os.environ,'IKUN_LOTTERY_TEST_DSN':f'host=127.0.0.1 port={dbport} user=fixture password={password} dbname=lottery_fixture sslmode=disable'}
-            lottery_result=run(['go','test','./internal/workspace','-run','^TestLotteryEvidencePostgres','-count=1','-v'],cwd=ROOT/'backend',env=lotteryenv)
+            lottery_result=run(['go','test','./internal/workspace','-run','^TestLottery(EvidencePostgres|PublishedEditPostgres|AnnouncementPostgres)','-count=1','-v'],cwd=ROOT/'backend',env=lotteryenv)
             assert '--- PASS: TestLotteryEvidencePostgresMatchesExistingRules' in lottery_result
+            assert '--- PASS: TestLotteryPublishedEditPostgresAtomicAndDraw' in lottery_result
+            assert '--- PASS: TestLotteryAnnouncementPostgresLifecycle' in lottery_result
 
             # Snapshot the exact original schema/data before it is opened by either server.
             def sql(q):return run(['docker','exec',postgres,'psql','-X','-U','fixture','-d','fixture','-Atqc',q])

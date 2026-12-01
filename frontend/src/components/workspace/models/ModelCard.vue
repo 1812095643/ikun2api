@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
+import ModelCapabilities from '@/components/modelPlaza/ModelCapabilities.vue'
 import { modelPrice, modelOfficialPrice, mediaPriceRows, type ModelEntry } from '@/composables/workspace/useModelSquare'
 import { modelPlazaBillingUnit, type ModelPlazaCurrency, type ModelPlazaTokenPriceKey } from '@/utils/modelPlazaPricing'
 import { platformLabel } from '@/utils/platformColors'
@@ -10,6 +11,12 @@ const props = defineProps<{ entry: ModelEntry; currency?: ModelPlazaCurrency; cr
 const emit = defineEmits<{ detail: [] }>()
 const copied = ref(false), copyError = ref(false)
 const { t } = useI18n()
+const metadata = computed(() => props.entry.offers.find(offer => offer.model.metadata)?.model.metadata)
+const rules = computed(() => [...new Set(props.entry.offers.flatMap(({ group, model }) => [
+  ...(group.long_context_pricing_enabled && (model.pricing?.intervals?.length ?? 0) > 1 ? [t('modelPlaza.contextTiers')] : []),
+  ...(model.time_pricing?.periods.length ? [t(model.time_pricing.weekdays_only ? 'modelPlaza.weekdayPricing' : 'modelPlaza.timePricing')] : []),
+  ...(group.peak_rate_enabled ? [t('modelPlaza.peakPricing')] : [])
+]))])
 const hasTokenOffers = computed(() => !props.entry.offers.length || props.entry.offers.some(
   offer => (offer.model.pricing?.billing_mode || 'token') === 'token'
 ))
@@ -47,6 +54,10 @@ async function copy() {
       <div class="model-identity"><span>{{ platformLabel(entry.platform) }}</span><button class="model-name" @click="emit('detail')">{{ entry.name }}</button></div>
       <button class="copy-model" :aria-label="'复制模型名 ' + entry.name" @click="copy"><Icon :name="copied ? 'check' : 'copy'" size="sm" /></button>
     </header>
+    <ModelCapabilities class="mt-3" :metadata="metadata" />
+    <div v-if="rules.length" class="mt-3 flex flex-wrap gap-2 text-[10px] text-amber-600 dark:text-amber-400">
+      <button v-for="rule in rules" :key="rule" type="button" @click="emit('detail')">{{ rule }}</button>
+    </div>
     <div v-if="hasTokenOffers" class="model-prices">
       <div v-if="rows.length" class="model-price-head"><span>/ 1M</span><span>实付价格</span><span>官方价格</span></div>
       <div v-for="row in rows" :key="row.key" class="model-price-row" :data-price-field="row.key"><span>{{ row.label }}</span><strong>{{ row.paid }}</strong><span class="model-original-price">{{ row.official }}</span></div>

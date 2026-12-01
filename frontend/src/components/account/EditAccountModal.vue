@@ -897,9 +897,9 @@
         </div>
       </div>
 
-      <!-- OpenAI/Grok OAuth Model Mapping (OAuth 类型没有 apikey 容器，需要独立的模型映射区域) -->
+      <!-- OAuth 与 Web 共用账号模型白名单、映射和同步入口。 -->
       <div
-        v-if="(account.platform === 'openai' || account.platform === 'grok') && account.type === 'oauth'"
+        v-if="((account.platform === 'openai' || account.platform === 'grok') && account.type === 'oauth') || isClaudeWeb"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
         :data-testid="account.platform === 'grok' ? 'grok-model-settings' : undefined"
       >
@@ -983,6 +983,7 @@
             :model-mappings="modelMappings"
             :platform="account?.platform || 'anthropic'"
             :account-id="account?.id"
+            :use-upstream-catalog="isClaudeWeb"
             :show-sync-button="account.platform !== 'grok' || !account.id"
             @upstream-sync-finished="refreshGrokDiagnostics"
           />
@@ -3424,6 +3425,7 @@
       <OpenAIServiceTierSettings
         v-if="account.platform === 'openai' && ['oauth', 'setup-token', 'apikey'].includes(account.type)"
         v-model="openAIServiceTierDraft"
+        :model-options="[...allowedModels, ...modelMappings.map(mapping => mapping.from)]"
       />
 
       <!-- Group Selection - 仅标准模式显示 -->
@@ -3435,8 +3437,8 @@
         data-tour="account-form-groups"
       />
 
-      <ClaudeModelAllowlistField v-if="hasClaudeSchedulingControls" v-model="claudeModelAllowlist"
-        :key="account.id" :account-id="account.id" :web="isClaudeWeb" />
+      <ClaudeModelAllowlistField v-if="hasClaudeSchedulingControls && !isClaudeWeb" v-model="claudeModelAllowlist"
+        :key="account.id" :account-id="account.id" />
     </form>
 
     <template #footer>
@@ -5241,9 +5243,15 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     editBaseUrl.value = platformDefaultUrl
 
     // Load model mappings for OpenAI/Grok OAuth accounts
-    if ((newAccount.platform === 'openai' || newAccount.platform === 'grok') && newAccount.credentials) {
+    if ((newAccount.platform === 'openai' || newAccount.platform === 'grok' || (newAccount.platform === 'anthropic' && newAccount.type === 'web')) && newAccount.credentials) {
       const oauthCredentials = newAccount.credentials as Record<string, unknown>
       loadModelRestrictionFromMapping(oauthCredentials.model_mapping as Record<string, unknown> | undefined)
+      if (newAccount.type === 'web' && savedAllowlist?.enabled) {
+        const selected = new Set(savedAllowlist.models)
+        const hasMapping = Object.keys((oauthCredentials.model_mapping as Record<string, unknown>) || {}).length > 0
+        allowedModels.value = hasMapping ? allowedModels.value.filter(model => selected.has(model)) : [...selected]
+        modelMappings.value = modelMappings.value.filter(mapping => selected.has(mapping.from))
+      }
     } else {
       modelRestrictionMode.value = 'whitelist'
       modelMappings.value = []
@@ -5836,7 +5844,8 @@ const submitUpdateAccount = async (accountID: number, updatePayload: Record<stri
     if (hasClaudeSchedulingControls.value && props.account) {
       const extra: Record<string, unknown> = {
         ...((updatePayload.extra as Record<string, unknown>) || props.account.extra || {}),
-        model_allowlist: { ...claudeModelAllowlist.value, models: [...claudeModelAllowlist.value.models] }
+        model_allowlist: isClaudeWeb.value ? { enabled: false, models: [] }
+          : { ...claudeModelAllowlist.value, models: [...claudeModelAllowlist.value.models] }
       }
       if (props.account.type === 'oauth') {
         if (editClaudeSubscriptionLabel.value) {
@@ -6207,8 +6216,7 @@ const handleSubmit = async () => {
       const currentCredentials = (props.account.credentials as Record<string, unknown>) || {}
       const newCredentials: Record<string, unknown> = { ...currentCredentials }
       if (isClaudeWeb.value) {
-        // Web 的默认映射可能已在同步模型时更新，保存白名单不回写旧表单里的映射。
-        delete newCredentials.model_mapping
+        newCredentials.model_mapping = buildModelRestrictionMapping() ?? {}
         if (webSK.value.trim()) newCredentials.session_key = webSK.value.trim()
       }
 

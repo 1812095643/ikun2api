@@ -77,7 +77,8 @@ type modelPlazaModel struct {
 	// LongContextBasis 多档时的计价基准："whole_request"（整单按档）| "marginal"（仅超出部分）。
 	LongContextBasis string `json:"long_context_basis,omitempty"`
 	// TimePricing 分时倍率时段，落在时段内的请求整单乘倍率；无分时省略。
-	TimePricing *modelPlazaTimePricing `json:"time_pricing,omitempty"`
+	TimePricing *modelPlazaTimePricing      `json:"time_pricing,omitempty"`
+	Metadata    *service.PlazaModelMetadata `json:"metadata,omitempty"`
 }
 
 // modelPlazaGroup 广场分组条目（白名单字段）。
@@ -253,7 +254,7 @@ func toLocalizedModelPlazaGroups(visible []service.PlazaGroup, userRates map[int
 func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) modelPlazaGroup {
 	models := make([]modelPlazaModel, 0, len(g.Models))
 	for i := range g.Models {
-		m := modelPlazaDisplayModel(g.Models[i], g.LongContextPricingEnabled)
+		m := g.Models[i]
 		models = append(models, modelPlazaModel{
 			Name:             m.Name,
 			Platform:         m.Platform,
@@ -261,6 +262,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 			OfficialPricing:  toModelPlazaOfficialPricing(m.OfficialPricing),
 			LongContextBasis: string(m.LongContextBasis),
 			TimePricing:      toModelPlazaTimePricing(m.TimePricing),
+			Metadata:         m.Metadata,
 		})
 	}
 	dto := modelPlazaGroup{

@@ -713,6 +713,10 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    contextWindow: '上下文', maxOutput: '最大输出', contextTiers: '上下文阶梯计费',
+    weekdayPricing: '工作日分时计费', timePricing: '分时计费', peakPricing: '分组高峰计费',
+    billingSections: { token: '按 Token 计费', per_request: '按次计费', image: '图片计费', video: '视频计费' },
+    capabilities: { vision: '视觉', audio_input: '音频输入', audio_output: '音频输出', tools: '工具调用', reasoning: '推理', json: '结构化输出', cache: '缓存' },
     title: '模型广场',
     description: '按分组浏览可用模型与价格',
     loading: '加载中...',

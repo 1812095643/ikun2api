@@ -37,17 +37,17 @@ describe('模型广场展示价格', () => {
     ['claude-sonnet-5-5', 'anthropic'], ['gpt-5.5', 'openai'],
     ['gpt-5.5', 'openai_bps'], ['openai/gpt-5.5', 'openai'],
     ['anthropic.claude-sonnet-4-5', 'anthropic'], ['o3', 'openai']
-  ])('%s 五项实付均按官方原价乘个人倍率，忽略渠道改价', (name, platform) => {
+  ])('%s 实付与官方参考价分离，按计费配置乘个人倍率', (name, platform) => {
     const value = pricedModel(name, platform)
-    for (const [key, paid, original] of cases) {
+    for (const [key, , original, paid] of cases) {
       expect(modelPrice(value, key)).toBe(paid)
       expect(modelOfficialPrice(value, key)).toBe(original)
     }
-    // Projected display never mutates the billing/channel object.
+    // 展示投影不改写计费对象。
     const model = value.offers[0].model
-    expect(modelPlazaDisplayModel(model).pricing?.input_price).toBe(4e-6)
+    expect(modelPlazaDisplayModel(model).pricing?.input_price).toBe(5e-6)
     expect(model.pricing?.input_price).toBe(5e-6)
-    for (const [key, paid] of cases) expect(modelPrice(value, key, 'cny', 10)).toBe(paid.replace('$', '¥').replace(/([0-9.]+)/, amount => (Number(amount) / 10).toFixed(2)))
+    for (const [key, , , paid] of cases) expect(modelPrice(value, key, 'cny', 10)).toBe(paid.replace('$', '¥').replace(/([0-9.]+)/, amount => (Number(amount) / 10).toFixed(2)))
   })
 
   it.each([['gemini-2.5-pro', 'gemini'], ['deepseek-chat', 'deepseek'], ['glm-5.2', 'openai'], ['minimax-m3', 'anthropic']])(
@@ -65,18 +65,18 @@ describe('模型广场展示价格', () => {
     expect(modelOfficialPrice(value, 'cache_write_1h_price')).toBe('$12.00')
   })
 
-  it('已知原价缺少缓存项时两列均留空，不能补入渠道价或5m价', () => {
+  it('原价缺少缓存项时仅参考列留空，实付仍显示独立配置', () => {
     const value = pricedModel()
     value.offers[0].model.official_pricing!.cache_write_price = null
     value.offers[0].model.official_pricing!.cache_write_1h_price = null
     for (const key of ['cache_write_price', 'cache_write_1h_price'] as const) {
-      expect(modelPrice(value, key)).toBe('—')
+      expect(modelPrice(value, key)).toBe(key === 'cache_write_price' ? '$3.00' : '$6.00')
       expect(modelOfficialPrice(value, key)).toBe('—')
     }
-    expect(modelPlazaDisplayModel(value.offers[0].model).pricing?.cache_write_1h_price).toBeNull()
+    expect(modelPlazaDisplayModel(value.offers[0].model).pricing?.cache_write_1h_price).toBe(12e-6)
   })
 
-  it('跨分组取原价乘各自倍率的最低值，不被渠道价或排序影响', () => {
+  it('跨分组取各自计费配置乘倍率的最低值，参考价与排序不影响实付', () => {
     const value = pricedModel('gpt-5.5', 'openai')
     const cheaper = structuredClone(value.offers[0])
     cheaper.group.user_rate_multiplier = 0.01
@@ -84,7 +84,7 @@ describe('模型广场展示价格', () => {
     cheaper.model.official_pricing = null
     value.offers.unshift(cheaper)
     for (let i = 0; i < 2; i++) {
-      expect(modelPrice(value, 'input_price')).toBe('$0.04')
+      expect(modelPrice(value, 'input_price')).toBe('$0.01')
       expect(modelOfficialPrice(value, 'input_price')).toBe('$4.00')
       value.offers.reverse()
     }
@@ -93,13 +93,14 @@ describe('模型广场展示价格', () => {
   it('个人倍率优先，零倍率与零原价有效，缺失值不会被当成免费', () => {
     const value = pricedModel()
     delete value.offers[0].group.user_rate_multiplier
-    expect(modelPrice(value, 'input_price')).toBe('$8.00')
+    expect(modelPrice(value, 'input_price')).toBe('$10.00')
     value.offers[0].group.user_rate_multiplier = 0
     expect(modelPrice(value, 'input_price')).toBe('$0.00')
     value.offers[0].model.official_pricing!.input_price = 0
     expect(modelOfficialPrice(value, 'input_price')).toBe('$0.00')
     value.offers[0].model.official_pricing!.output_price = null
-    expect(modelPrice(value, 'output_price')).toBe('—')
+    expect(modelOfficialPrice(value, 'output_price')).toBe('—')
+    expect(modelPrice(value, 'output_price')).toBe('$0.00')
   })
 
   it('token 参考原价不用于图片计费，图片使用独立倍率及人民币换算', () => {
@@ -120,9 +121,9 @@ describe('模型广场展示价格', () => {
 
   it('人民币按照充值比例相除；切回美元及官方美元价不受影响', () => {
     const value = pricedModel()
-    expect(modelPrice(value, 'input_price', 'cny', 10)).toBe('¥0.20')
-    expect(modelPrice(value, 'input_price', 'cny', 20)).toBe('¥0.10')
-    expect(modelPrice(value, 'input_price', 'usd', 20)).toBe('$2.00')
+    expect(modelPrice(value, 'input_price', 'cny', 10)).toBe('¥0.25')
+    expect(modelPrice(value, 'input_price', 'cny', 20)).toBe('¥0.125')
+    expect(modelPrice(value, 'input_price', 'usd', 20)).toBe('$2.50')
     expect(modelOfficialPrice(value, 'input_price')).toBe('$4.00')
   })
 })

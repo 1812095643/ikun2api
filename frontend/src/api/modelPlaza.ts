@@ -45,9 +45,15 @@ export interface PlazaTimePricing {
 }
 
 export interface PlazaModel {
+  metadata?: {
+    context_window?: number
+    max_output_tokens?: number
+    capabilities: string[]
+    ultra_effort?: string
+  } | null
   name: string
   platform: string
-  /** 广场展示基价：已知 Claude/GPT 用官方原价，其余沿用渠道价；不影响实际扣费。 */
+  /** 实际计费基价与上下文阶梯，乘分组或个人倍率后展示；官方参考另列。 */
   pricing: UserSupportedModelPricing | null
   official_pricing: PlazaOfficialPricing | null
   /** 仅多档模型返回。 */

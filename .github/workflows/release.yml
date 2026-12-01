@@ -97,7 +97,7 @@ jobs:
           go test -tags unit ./internal/repository -run '^TestSchedulerCacheClaudeWeb' -count=1 -timeout=120s
           go test -tags integration ./internal/repository -run '^TestAccountRepoSuite$/^TestClaudeWeb' -count=1 -timeout=240s
           cd ../frontend
-          pnpm exec vitest run src/components/account/__tests__/ClaudeWebAccountFields.spec.ts src/components/account/__tests__/CreateAccountModal.spec.ts src/components/account/__tests__/EditAccountModal.spec.ts src/components/account/__tests__/ClaudeModelAllowlistField.spec.ts
+          pnpm exec vitest run src/components/account/__tests__/ClaudeWebAccountFields.spec.ts src/components/account/__tests__/CreateAccountModal.spec.ts src/components/account/__tests__/EditAccountModal.spec.ts src/components/account/__tests__/ClaudeModelAllowlistField.spec.ts src/components/account/__tests__/ModelWhitelistSelector.spec.ts
       - name: Claude 每周窗口调度与分享链接导入回归
         working-directory: backend
         run: go test -tags unit ./internal/service ./internal/handler/admin ./internal/handler/dto ./internal/repository -run 'Test(ClaudeWeeklyReset|AdminGroupWeeklyReset|GroupRequests_WeeklyReset|GroupMapper_WeeklyReset|APIKeyAuthSnapshot_WeeklyReset|CustomMenuAcceptsPoolShare)' -count=1 -timeout=180s
@@ -113,7 +113,7 @@ jobs:
           cd backend
           go test -tags unit ./internal/service ./internal/handler ./internal/handler/admin -run 'Test(ListPlazaGroups|WorkspacePlazaGroups|ListGroups_(TokenLadder|GeminiCatalog|GroupToken|ImageModel|CatalogMissing|TimePricing)|PlazaOriginal|PlazaUnknown|WorkspacePlazaOriginal|ToModelPlaza|ModelPlaza)' -count=1 -timeout=180s
           cd ../frontend
-          pnpm exec vitest run src/views/admin/__tests__/SettingsView.spec.ts src/composables/workspace/modelPrices.spec.ts src/components/modelPlaza/__tests__/PlazaCurrencyToggle.spec.ts src/components/workspace/models/ModelCard.spec.ts src/components/modelPlaza/__tests__/PlazaModelPricingTable.spec.ts src/components/modelPlaza/__tests__/PlazaGroupSection.spec.ts
+          pnpm exec vitest run src/views/admin/__tests__/SettingsView.spec.ts src/composables/workspace/modelPrices.spec.ts src/composables/workspace/useModelSquare.spec.ts src/components/modelPlaza/__tests__/PlazaCurrencyToggle.spec.ts src/components/workspace/models/ModelCard.spec.ts src/components/modelPlaza/__tests__/PlazaModelPricingTable.spec.ts src/components/modelPlaza/__tests__/PlazaGroupSection.spec.ts
       - name: Cross-site pool share credentials and read-only bootstrap regression
         run: |
           cd frontend
@@ -276,7 +276,7 @@ jobs:
       - name: 失效重登与新模型目录计价回归
         run: |
           cd backend
-          go test -tags unit ./internal/service ./internal/pkg/gemini ./internal/pkg/geminicli ./internal/pkg/antigravity ./internal/domain -run 'Test(OpenAIOAuth|CurrentGemini|NanoBanana21|GeminiCarbon|DefaultPricingIncludesGeminiCarbon|GeminiThinking|ResolveGeminiThinkingVariant|NewGeminiVariants|BuiltinGeminiCacheStoragePrice|ApplyGeminiCompatThinkingConfig|DefaultModels|DefaultAntigravityModelMapping|CurrentModelFallback|NeonHydrogen|CarbonGeneration|CarbonTier|CarbonTransform)' -count=1 -timeout=180s
+          go test -tags unit ./internal/service ./internal/pkg/gemini ./internal/pkg/geminicli ./internal/pkg/antigravity ./internal/domain -run 'Test(OpenAIOAuth|CurrentGemini|NanoBanana21|GeminiCarbon|GeminiPromotionExpiry|DefaultPricingIncludesGemini|GeminiThinking|ResolveGeminiThinkingVariant|NewGeminiVariants|BuiltinGeminiCacheStoragePrice|ApplyGeminiCompatThinkingConfig|DefaultModels|DefaultAntigravityModelMapping|CurrentModelFallback|NeonHydrogen|CarbonGeneration|CarbonTier|CarbonTransform)' -count=1 -timeout=180s
           cd ../frontend
           pnpm exec vitest run src/composables/__tests__/useModelWhitelist.spec.ts
 

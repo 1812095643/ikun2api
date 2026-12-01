@@ -181,6 +181,7 @@ INSERT INTO workspace_lottery_entries(lottery_id,user_id) VALUES(10,1),(10,2),(1
  CREATE TABLE workspace_lotteries(id bigserial PRIMARY KEY,spec jsonb,signature text,status text,created_by bigint,created_at timestamptz DEFAULT now(),published_at timestamptz,drawn_at timestamptz,eligible_count int DEFAULT 0,result_digest text DEFAULT '');
  CREATE TABLE workspace_lottery_events(id bigserial PRIMARY KEY,lottery_id bigint,actor_id bigint,action text,detail jsonb,created_at timestamptz DEFAULT now());
  CREATE TABLE workspace_lottery_winners(id bigserial PRIMARY KEY,lottery_id bigint,entry_id bigint,user_id bigint,prize_key text,amount numeric,signature text,created_at timestamptz DEFAULT now());
+ CREATE TABLE announcements(id bigserial PRIMARY KEY,source_lottery_id bigint UNIQUE,title text,content text,status text,ends_at timestamptz,updated_at timestamptz DEFAULT now());
  INSERT INTO usage_logs VALUES(6,'2026-10-24T00:00:00Z',1);`)
 	if err != nil {
 		t.Fatal(err)

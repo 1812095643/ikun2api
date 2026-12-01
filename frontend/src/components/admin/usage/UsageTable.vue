@@ -102,7 +102,8 @@
         </template>
 
         <template #cell-reasoning_effort="{ row }">
-          <div v-if="hasReasoningEffortMapping(row)" data-testid="reasoning-effort-cell" class="space-y-0.5 text-xs">
+          <div v-if="hasReasoningEffortMapping(row)" data-testid="reasoning-effort-cell" class="space-y-0.5 text-xs"
+            :title="usesCodexUltraEffort(row.upstream_model || row.model, row.upstream_reasoning_effort) ? t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' }) : undefined">
             <div class="font-medium text-gray-900 dark:text-white">
               {{ formatReasoningEffort(row.reasoning_effort) }}
             </div>
@@ -110,9 +111,17 @@
               <span class="mr-0.5">↳</span>{{ formatReasoningEffort(row.upstream_reasoning_effort) }}
             </div>
           </div>
-          <span v-else data-testid="reasoning-effort-cell" class="text-sm text-gray-900 dark:text-white">
+          <span v-else data-testid="reasoning-effort-cell" class="text-sm text-gray-900 dark:text-white"
+            :title="usesCodexUltraEffort(row.upstream_model || row.model, row.reasoning_effort) ? t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' }) : undefined">
             {{ formatReasoningEffort(row.reasoning_effort) }}
           </span>
+          <HelpTooltip v-if="usesCodexUltraEffort(row.upstream_model || row.model, row.upstream_reasoning_effort || row.reasoning_effort)"
+            trigger="click" :content="t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' })">
+            <template #trigger>
+              <button type="button" class="inline-flex h-6 w-6 items-center justify-center rounded text-gray-400 hover:text-primary-600 focus-visible:ring-2 focus-visible:ring-primary-500"
+                :aria-label="t('openaiServiceTiers.ultraHelp')"><Icon name="infoCircle" size="sm" /></button>
+            </template>
+          </HelpTooltip>
         </template>
 
         <template #cell-endpoint="{ row }">
@@ -508,6 +517,8 @@ import { computed, nextTick, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
+import { usesCodexUltraEffort } from '@/utils/ultraWorkflow'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import { getTooltipPosition } from '@/utils/floatingPanel'
 import { formatMultiplier } from '@/utils/formatters'
 import { formatTokenPricePerMillion } from '@/utils/usagePricing'
