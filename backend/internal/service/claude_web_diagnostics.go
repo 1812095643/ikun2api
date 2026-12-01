@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/MACOS-DO/sub4api/internal/pkg/claudeweb"
 	"github.com/MACOS-DO/sub4api/internal/pkg/ctxkey"
 	"github.com/MACOS-DO/sub4api/internal/pkg/logger"
 	"github.com/MACOS-DO/sub4api/internal/util/logredact"
@@ -278,6 +279,10 @@ func (d *claudeWebDiagnostic) finish(ctx context.Context, c *gin.Context, accoun
 	}
 	if err != nil {
 		d.Error = claudeWebDiagnosticText(err.Error())
+		var transport *claudeweb.TransportError
+		if errors.As(err, &transport) && transport.Err != nil {
+			d.Error += ": " + claudeWebDiagnosticText(sanitizeUpstreamErrorMessage(transport.Err.Error()))
+		}
 		d.ErrorType = fmt.Sprintf("%T", err)
 	}
 	if ctx.Err() != nil {

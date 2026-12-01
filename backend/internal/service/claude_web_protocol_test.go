@@ -3,9 +3,11 @@
 package service
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -266,6 +268,8 @@ func TestClaudeWebImageDownloadRejectsPrivateTargetsAndRedirects(t *testing.T) {
 type webProtocolUpstream struct {
 	t                            *testing.T
 	completionCalls, uploadCalls int
+	treeReads                    int
+	streamBody                   func(string, string) io.ReadCloser
 	conversations                map[string]*claudeweb.WebConversation
 }
 
@@ -287,6 +291,7 @@ func (u *webProtocolUpstream) Do(req *http.Request, proxy string, id int64, conc
 		u.uploadCalls++
 		body = `{"file_uuid":"image-fixture"}`
 	case req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/chat_conversations/"):
+		u.treeReads++
 		id := req.URL.Path[strings.LastIndex(req.URL.Path, "/")+1:]
 		if conversation := u.conversations[id]; conversation != nil {
 			data, _ := json.Marshal(conversation)
@@ -321,6 +326,9 @@ func (u *webProtocolUpstream) Do(req *http.Request, proxy string, id int64, conc
 				require.True(u.t, claudeWebConversationHasParent(conversation, parent))
 			}
 			conversation.Messages = append(conversation.Messages, claudeweb.WebMessage{UUID: humanID, Sender: "human", ParentUUID: parent, Text: request["prompt"].(string)}, claudeweb.WebMessage{UUID: assistantID, Sender: "assistant", ParentUUID: humanID, StopReason: "end_turn", Content: []claudeweb.WebContentBlock{{Type: "text", Text: "OK confirmed", StartTimestamp: "start", StopTimestamp: "end"}}})
+		}
+		if u.streamBody != nil {
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: u.streamBody(assistantID, humanID)}, nil
 		}
 		body = "data: {\"type\":\"message_start\",\"message\":{\"uuid\":\"" + assistantID + "\",\"parent_uuid\":\"" + humanID + "\"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"OK confirmed\"}}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"
 	default:
@@ -375,7 +383,7 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 	CREATE TABLE scheduler_outbox(id bigserial,event_type text,account_id bigint);
 	INSERT INTO accounts(id,platform,type) VALUES(1,'anthropic','web')`)
 	require.NoError(t, err)
-	for _, path := range []string{"285_anthropic_web.sql", "286_anthropic_web_turn_fixes.sql", "287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql", "290_anthropic_web_compaction.sql"} {
+	for _, path := range []string{"285_anthropic_web.sql", "286_anthropic_web_turn_fixes.sql", "287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql", "290_anthropic_web_compaction.sql", "291_claude_web_turn_context.sql"} {
 		migration, err := migrations.FS.ReadFile(path)
 		require.NoError(t, err)
 		_, err = db.Exec(string(migration))
@@ -573,6 +581,232 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 	var turns int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM claude_web_turns WHERE state='delivered'").Scan(&turns))
 	require.Equal(t, 9, turns)
+	t.Run("同一会话六轮正文工具回执切换上下文和精确重放", func(t *testing.T) {
+		session := uuid.NewString()
+		system := "system A"
+		var messages []map[string]any
+		tool := map[string]any{"name": "Read", "input_schema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}, "required": []string{"path"}}}
+		payload := func() []byte {
+			raw, err := json.Marshal(map[string]any{"model": "claude-opus-5-5", "system": system, "messages": messages, "tools": []any{tool}, "max_tokens": 160, "stream": true})
+			require.NoError(t, err)
+			return raw
+		}
+		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			c, _ := gin.CreateTestContext(w)
+			c.Request = r
+			raw, e := io.ReadAll(r.Body)
+			if e != nil {
+				t.Error(e)
+				return
+			}
+			pr, e := ParseGatewayRequest(NewRequestBodyRef(raw), PlatformAnthropic)
+			if e != nil {
+				t.Error(e)
+				return
+			}
+			pr.SessionContext = &SessionContext{APIKeyID: 31}
+			ctx, e := gateway.PrepareClaudeWebSession(r.Context(), c, pr, 42)
+			if e != nil {
+				t.Error(e)
+				return
+			}
+			c.Request = r.WithContext(ctx)
+			res, e := gateway.Forward(ctx, c, account, pr)
+			if e != nil {
+				t.Error(e)
+				return
+			}
+			if res.FirstTokenMs == nil {
+				t.Error("首段正文未计时")
+			}
+		}))
+		defer api.Close()
+		initial := upstream.completionCalls
+		reads := upstream.treeReads
+		var checkID, toolID string
+		var release chan struct{}
+		var waited chan struct{}
+		var answer string
+		upstream.streamBody = func(a, h string) io.ReadCloser {
+			r, w := io.Pipe()
+			content := answer
+			gate := release
+			ack := waited
+			go func() {
+				defer w.Close()
+				fmt.Fprintf(w, "data: {\"type\":\"message_start\",\"message\":{\"uuid\":%q,\"parent_uuid\":%q}}\n\n", a, h)
+				delta := func(v string) {
+					b, _ := json.Marshal(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "text_delta", "text": v}})
+					fmt.Fprintf(w, "data: %s\n\n", b)
+				}
+				if gate != nil {
+					delta("<final_answer>First ")
+					select {
+					case <-gate:
+					case <-time.After(3 * time.Second):
+						t.Error("等待首段正文时上游仍被整轮缓冲")
+					}
+					close(ack)
+					delta(content + "</final_answer>")
+				} else {
+					delta(content)
+				}
+				fmt.Fprint(w, "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n")
+			}()
+			return r
+		}
+		defer func() { upstream.streamBody = nil }()
+		send := func(raw []byte, gate chan struct{}) (string, string, []map[string]any) {
+			req, e := http.NewRequest("POST", api.URL+"/v1/messages", strings.NewReader(string(raw)))
+			require.NoError(t, e)
+			req.Header.Set("X-Claude-Code-Session-Id", session)
+			resp, e := api.Client().Do(req)
+			require.NoError(t, e)
+			defer resp.Body.Close()
+			require.Equal(t, 200, resp.StatusCode)
+			var id, text, arguments string
+			var blocks []map[string]any
+			stopped := false
+			scan := bufio.NewScanner(resp.Body)
+			for scan.Scan() {
+				line := scan.Text()
+				if !strings.HasPrefix(line, "data: ") {
+					continue
+				}
+				var event struct {
+					Type         string
+					Message      struct{ ID string }
+					ContentBlock map[string]any `json:"content_block"`
+					Delta        struct {
+						Text    string
+						Partial string `json:"partial_json"`
+					}
+				}
+				require.NoError(t, json.Unmarshal([]byte(line[6:]), &event))
+				switch event.Type {
+				case "message_start":
+					id = event.Message.ID
+				case "content_block_start":
+					blocks = append(blocks, event.ContentBlock)
+				case "content_block_delta":
+					if event.Delta.Text != "" {
+						text += event.Delta.Text
+						if gate != nil {
+							require.Equal(t, "First", event.Delta.Text)
+							close(gate)
+							gate = nil
+						}
+					}
+					arguments += event.Delta.Partial
+				case "message_stop":
+					stopped = true
+				case "error":
+					t.Fatal(line)
+				}
+			}
+			require.NoError(t, scan.Err())
+			require.True(t, stopped)
+			require.Len(t, blocks, 1)
+			if arguments != "" {
+				var args map[string]any
+				require.NoError(t, json.Unmarshal([]byte(arguments), &args))
+				blocks[0]["input"] = args
+			} else {
+				blocks[0]["text"] = text
+			}
+			return id, text, blocks
+		}
+		var original []byte
+		for i := 1; i <= 6; i++ {
+			var content any = fmt.Sprintf("turn %d", i)
+			if i == 4 {
+				content = []any{map[string]any{"type": "tool_result", "tool_use_id": toolID, "content": "receipt"}}
+			}
+			messages = append(messages, map[string]any{"role": "user", "content": content})
+			if i == 5 {
+				system = "system B"
+			}
+			answer = fmt.Sprintf("<final_answer>reply %d</final_answer>", i)
+			release = nil
+			if i == 2 {
+				release = make(chan struct{})
+				waited = make(chan struct{})
+				answer = "second"
+			}
+			if i == 3 {
+				answer = `<tool_call>{"name":"Read","arguments":{"path":"memo"}}</tool_call>`
+			}
+			raw := payload()
+			id, text, blocks := send(raw, release)
+			if i == 2 {
+				<-waited
+				require.Equal(t, "First second", text)
+			}
+			if i == 3 {
+				require.Equal(t, "tool_use", blocks[0]["type"])
+				toolID = blocks[0]["id"].(string)
+				require.NotEmpty(t, toolID)
+			}
+			if i == 6 {
+				original, checkID = raw, id
+			}
+			messages = append(messages, map[string]any{"role": "assistant", "content": blocks})
+		}
+		id, _, _ := send(original, nil)
+		require.Equal(t, checkID, id)
+		require.Equal(t, initial+6, upstream.completionCalls)
+		require.Equal(t, reads+1, upstream.treeReads, "只核对上下文变更的根分支")
+		var local, remote, accounts, turns int
+		require.NoError(t, db.QueryRow(`SELECT count(distinct c.id),count(distinct c.web_uuid),count(distinct c.account_id),count(*) FROM claude_web_conversations c JOIN claude_web_turns t ON t.conversation_id=c.id WHERE c.id=(SELECT conversation_id FROM claude_web_turns WHERE id=$1) AND t.state='delivered'`, strings.TrimPrefix(id, "msg_")).Scan(&local, &remote, &accounts, &turns))
+		require.Equal(t, []int{1, 1, 1, 6}, []int{local, remote, accounts, turns})
+	})
+	t.Run("带入旧历史首轮断线后读取原回复并继续", func(t *testing.T) {
+		session := uuid.NewString()
+		history := []map[string]any{{"role": "user", "content": "old question"}, {"role": "assistant", "content": "old answer"}, {"role": "user", "content": "new question"}}
+		send := func() (*ForwardResult, *httptest.ResponseRecorder, error) {
+			raw, err := json.Marshal(map[string]any{"model": "claude-opus-5-5", "messages": history, "max_tokens": 128, "stream": true})
+			require.NoError(t, err)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest("POST", "/v1/messages", strings.NewReader(string(raw)))
+			c.Request.Header.Set("X-Claude-Code-Session-Id", session)
+			pr, err := ParseGatewayRequest(NewRequestBodyRef(raw), PlatformAnthropic)
+			require.NoError(t, err)
+			pr.SessionContext = &SessionContext{APIKeyID: 41}
+			ctx, err := gateway.PrepareClaudeWebSession(c.Request.Context(), c, pr, 42)
+			if err != nil {
+				return nil, w, err
+			}
+			c.Request = c.Request.WithContext(ctx)
+			res, err := gateway.Forward(ctx, c, account, pr)
+			return res, w, err
+		}
+		before := upstream.completionCalls
+		upstream.streamBody = func(a, h string) io.ReadCloser {
+			return io.NopCloser(io.MultiReader(strings.NewReader(fmt.Sprintf("data: {\"type\":\"message_start\",\"message\":{\"uuid\":%q,\"parent_uuid\":%q}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"OK\"}}\n\n", a, h)), diagnosticFailedReader{}))
+		}
+		defer func() { upstream.streamBody = nil }()
+		_, w, err := send()
+		require.Error(t, err)
+		require.Contains(t, w.Body.String(), "event: error")
+		require.NotContains(t, w.Body.String(), "event: message_stop")
+		upstream.streamBody = nil
+		original, w, err := send()
+		require.NoError(t, err)
+		require.Contains(t, w.Body.String(), "OK confirmed")
+		require.Equal(t, before+1, upstream.completionCalls)
+		replay, _, err := send()
+		require.NoError(t, err)
+		require.Equal(t, original.RequestID, replay.RequestID)
+		history = append(history, map[string]any{"role": "assistant", "content": "OK confirmed"}, map[string]any{"role": "user", "content": "continue"})
+		_, _, err = send()
+		require.NoError(t, err)
+		require.Equal(t, before+2, upstream.completionCalls)
+		history[0]["content"] = "different history"
+		_, _, err = send()
+		require.Error(t, err)
+		require.Equal(t, before+2, upstream.completionCalls)
+	})
 	t.Run("压缩摘要在同一网页会话内开分支", func(t *testing.T) {
 		session := uuid.NewString()
 		system := "original system prompt"

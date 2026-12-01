@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/santhosh-tekuri/jsonschema/v5"
@@ -413,6 +415,67 @@ func (p *PreparedMessages) ValidateOutput(text string) error {
 	}
 	_, err := p.validateTaggedOutput(text)
 	return err
+}
+
+// FinalAnswerPreview 只输出可交付的正文。工具参数仍由完整 Schema 校验，首尾空白与完整解码保持一致。
+type FinalAnswerPreview struct {
+	parser       TaggedStreamParser
+	whitespace   strings.Builder
+	started      bool
+	checkReceipt bool
+	prefix       strings.Builder
+	prefixRunes  int
+	blocked      bool
+}
+
+func NewFinalAnswerPreview(checkReceipt bool) *FinalAnswerPreview {
+	return &FinalAnswerPreview{parser: TaggedStreamParser{textMode: BlockText, finalOnly: true}, checkReceipt: checkReceipt}
+}
+
+func (p *FinalAnswerPreview) Push(chunk string) string {
+	if p.blocked {
+		return ""
+	}
+	events, _ := p.parser.Feed(chunk)
+	var out strings.Builder
+	for _, e := range events {
+		if e.Type != EventBlockDelta || e.BlockType != BlockText {
+			continue
+		}
+		text := e.Text
+		if !p.started {
+			text = strings.TrimLeftFunc(text, unicode.IsSpace)
+		}
+		solid := strings.TrimRightFunc(text, unicode.IsSpace)
+		if solid != "" {
+			p.started = true
+			out.WriteString(p.whitespace.String())
+			p.whitespace.Reset()
+			out.WriteString(solid)
+		}
+		p.whitespace.WriteString(text[len(solid):])
+	}
+	text := out.String()
+	if !p.checkReceipt {
+		return text
+	}
+	// Bash 回执的纠错只检查正文开头 256 个字符；其余内容可以边读边发。
+	tail := text
+	for len(tail) > 0 && p.prefixRunes < 256 {
+		_, n := utf8.DecodeRuneInString(tail)
+		p.prefix.WriteString(tail[:n])
+		tail = tail[n:]
+		p.prefixRunes++
+	}
+	if p.prefixRunes < 256 && !p.parser.terminalClosed {
+		return ""
+	}
+	p.checkReceipt = false
+	p.blocked = misattributesBashFailure(p.prefix.String())
+	if p.blocked {
+		return ""
+	}
+	return p.prefix.String() + tail
 }
 
 func (p *PreparedMessages) ValidateSummary(text string) error {

@@ -252,3 +252,29 @@ func TestWebCookieJarIsPrivateAndIdentitySurvivesRotation(t *testing.T) {
 		t.Fatal("credential rotation changed the account identity")
 	}
 }
+
+func TestFinalAnswerPreviewStreamsOnlyCommittedText(t *testing.T) {
+	p := NewFinalAnswerPreview(false)
+	chunks := [][2]string{{"<thi", ""}, {"nk>hidden</think><final_an", ""}, {"swer>  首行  ", "首行"}, {"🙂 <to", "  🙂"}, {"ol_call>　", " <tool_call>"}, {"</final_", ""}, {"answer>ignore", ""}}
+	for _, c := range chunks {
+		if got := p.Push(c[0]); got != c[1] {
+			t.Fatalf("%q: got %q, want %q", c[0], got, c[1])
+		}
+	}
+	for _, raw := range []string{`<tool_call>{"arguments":{"text":"<final_answer>"}}</tool_call>`, `unclassified <final_answer>leak</final_answer>`, `<think>internal only</think>`} {
+		if got := NewFinalAnswerPreview(false).Push(raw); got != "" {
+			t.Fatalf("unexpected preview %q", got)
+		}
+	}
+	guard := NewFinalAnswerPreview(true)
+	if got := guard.Push("<final_answer>刚才调用 Bash 时返回：Tool 'Bash' not found.</final_answer>"); got != "" {
+		t.Fatalf("uncorrected receipt %q", got)
+	}
+	guard = NewFinalAnswerPreview(true)
+	if got := guard.Push("<final_answer>short"); got != "" {
+		t.Fatal(got)
+	}
+	if got := guard.Push(" answer</final_answer>"); got != "short answer" {
+		t.Fatal(got)
+	}
+}

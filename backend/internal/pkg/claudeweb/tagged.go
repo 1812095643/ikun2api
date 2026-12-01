@@ -436,6 +436,7 @@ func isTagPrefix(s string) bool {
 }
 
 type TaggedStreamParser struct {
+	finalOnly      bool
 	messageStarted bool
 	terminalClosed bool
 	pendingTag     bool
@@ -560,6 +561,12 @@ func (p *TaggedStreamParser) emitRaw(events *[]TaggedStreamEvent, text string) {
 	if text == "" {
 		return
 	}
+	if p.finalOnly && !p.inFinal {
+		if p.textMode != BlockThinking && strings.TrimSpace(text) != "" {
+			p.terminalClosed = true
+		}
+		return
+	}
 	if p.inToolJSON {
 		p.toolBuf.WriteString(text)
 		return
@@ -578,6 +585,10 @@ func (p *TaggedStreamParser) handleTag(events *[]TaggedStreamEvent, tag string) 
 	}
 	if p.textMode == BlockThinking && tag != "</think>" {
 		p.appendText(events, tag)
+		return
+	}
+	if p.finalOnly && !p.inFinal && p.textMode != BlockThinking && tag != "<think>" && tag != "<final_answer>" {
+		p.terminalClosed = true
 		return
 	}
 	switch tag {
@@ -663,6 +674,9 @@ func (p *TaggedStreamParser) ensureStarted(events *[]TaggedStreamEvent) {
 }
 
 func (p *TaggedStreamParser) appendText(events *[]TaggedStreamEvent, text string) {
+	if p.finalOnly && !p.inFinal {
+		return
+	}
 	if p.toolDecoder != nil && p.inFinal && !p.finalText && strings.TrimSpace(text) != "" {
 		p.finalText = true
 	}

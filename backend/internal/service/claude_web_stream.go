@@ -12,14 +12,15 @@ import (
 )
 
 type claudeWebStream struct {
-	closed  bool
-	mu      sync.Mutex
-	c       *gin.Context
-	id      string
-	model   string
-	started bool
-	opened  bool
-	err     error
+	closed       bool
+	mu           sync.Mutex
+	c            *gin.Context
+	id           string
+	model        string
+	firstContent time.Time
+	started      bool
+	opened       bool
+	err          error
 }
 
 func (s *claudeWebStream) event(name string, payload any) {
@@ -56,8 +57,28 @@ func (s *claudeWebStream) text(text string) {
 		s.opened = true
 		s.event("content_block_start", gin.H{"type": "content_block_start", "index": 0, "content_block": gin.H{"type": "text", "text": ""}})
 	}
-	s.event("content_block_delta", gin.H{"type": "content_block_delta", "index": 0, "delta": gin.H{"type": "text_delta", "text": text}})
+	s.contentDelta(0, "text_delta", "text", text)
 }
+
+// 心跳与响应头不参与首字计时，只有成功写出的正文或工具参数才算首个内容。
+func (s *claudeWebStream) contentDelta(index int, kind, field, value string) {
+	s.event("content_block_delta", gin.H{"type": "content_block_delta", "index": index, "delta": gin.H{"type": kind, field: value}})
+	if value != "" && !s.closed && s.err == nil && s.firstContent.IsZero() {
+		s.firstContent = time.Now()
+	}
+}
+
+func (s *claudeWebStream) firstTokenSince(start time.Time) *int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.firstContent.IsZero() {
+		return nil
+	}
+	ms := int(s.firstContent.Sub(start).Milliseconds())
+	return &ms
+}
+
+func (s *claudeWebStream) accept() { s.mu.Lock(); defer s.mu.Unlock(); s.start() }
 
 func (s *claudeWebStream) fail(err error) {
 	s.mu.Lock()
@@ -125,10 +146,11 @@ func deliverClaudeWeb(c *gin.Context, streaming bool, response map[string]any, s
 			}
 			stream.event("content_block_start", gin.H{"type": "content_block_start", "index": index, "content_block": start})
 			if block["type"] == "text" {
-				stream.event("content_block_delta", gin.H{"type": "content_block_delta", "index": index, "delta": gin.H{"type": "text_delta", "text": block["text"]}})
+				text, _ := block["text"].(string)
+				stream.contentDelta(index, "text_delta", "text", text)
 			} else if block["type"] == "tool_use" {
 				input, _ := json.Marshal(block["input"])
-				stream.event("content_block_delta", gin.H{"type": "content_block_delta", "index": index, "delta": gin.H{"type": "input_json_delta", "partial_json": string(input)}})
+				stream.contentDelta(index, "input_json_delta", "partial_json", string(input))
 			}
 			stream.event("content_block_stop", gin.H{"type": "content_block_stop", "index": index})
 		}
