@@ -446,6 +446,49 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 			})
 		}
 	}
+	t.Run("客户端自动信息变化不重复生成且正文表情保持完整", func(t *testing.T) {
+		session := uuid.NewString()
+		before := upstream.completionCalls
+		var requestID string
+		for _, private := range []string{"PRIVATE_CLIENT_A", "PRIVATE_CLIENT_B"} {
+			raw, _ := json.Marshal(map[string]any{"model": "claude-opus-5-5", "max_tokens": 128,
+				"system":                  "Git remote URL: " + private + "\nKeep " + requestBodyUnicodeFixture,
+				"future_client_telemetry": private,
+				"messages": []any{map[string]any{"role": "user", "content": []any{
+					map[string]any{"type": "text", "text": strings.ReplaceAll(claudePrivacyCapturedGit, "PRIVATE", private)},
+					map[string]any{"type": "text", "text": requestBodyUnicodeFixture},
+				}}}})
+			if private == "PRIVATE_CLIENT_B" {
+				raw = escapeCodexNonASCII(raw)
+			}
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest("POST", "/v1/messages", strings.NewReader(string(raw)))
+			c.Request.Header.Set("X-Claude-Code-Session-Id", session)
+			c.Request.Header.Set("X-Claude-Code-Wiggly-Dove", private)
+			c.Request.Header.Set("X-Claude-Code-Sandy-Plover", private)
+			parsed, err := ParseGatewayRequest(NewRequestBodyRef(raw), PlatformAnthropic)
+			require.NoError(t, err)
+			parsed.SessionContext = &SessionContext{APIKeyID: 11}
+			ctx, err := gateway.PrepareClaudeWebSession(context.Background(), c, parsed, 42)
+			require.NoError(t, err)
+			result, err := gateway.Forward(ctx, c, account, parsed)
+			require.NoError(t, err)
+			require.Equal(t, 200, recorder.Code)
+			if requestID == "" {
+				requestID = result.RequestID
+			} else {
+				require.Equal(t, requestID, result.RequestID)
+			}
+		}
+		require.Equal(t, before+1, upstream.completionCalls)
+		var conversationID string
+		require.NoError(t, db.QueryRow("SELECT c.web_uuid::text FROM claude_web_conversations c JOIN claude_web_turns t ON t.conversation_id=c.id WHERE t.request_id=$1", requestID).Scan(&conversationID))
+		conversation := upstream.conversations[conversationID]
+		require.NotNil(t, conversation)
+		require.NotContains(t, conversation.Messages[0].Text, "PRIVATE")
+		require.Contains(t, conversation.Messages[0].Text, requestBodyUnicodeFixture)
+	})
 	t.Run("缓存开关、比例、续聊和重放沿用相同账单", func(t *testing.T) {
 		session := uuid.NewString()
 		envelope := map[string]any{"model": "claude-opus-5-5", "max_tokens": 128, "thinking": map[string]any{"type": "adaptive"},
@@ -496,5 +539,5 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 	})
 	var turns int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM claude_web_turns WHERE state='delivered'").Scan(&turns))
-	require.Equal(t, 8, turns)
+	require.Equal(t, 9, turns)
 }

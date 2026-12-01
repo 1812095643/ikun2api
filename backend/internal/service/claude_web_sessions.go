@@ -134,6 +134,11 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 			return b, nil
 		}
 	}
+	clean, err := prepareClaudeWebRequest(parsed)
+	if err != nil {
+		return nil, err
+	}
+	parsed, b.Source = clean, clean
 	var envelope map[string]json.RawMessage
 	if json.Unmarshal(parsed.Body.Bytes(), &envelope) != nil {
 		return nil, nil
@@ -511,6 +516,10 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	}
 	start := time.Now()
 	s.pruneResponses(ctx)
+	parsed, err := prepareClaudeWebRequest(parsed)
+	if err != nil {
+		return nil, claudeWebResponseError(c, http.StatusBadRequest, err)
+	}
 	prepared, err := claudeweb.PrepareMessages(parsed.Body.Bytes())
 	if err != nil {
 		return nil, claudeWebResponseError(c, http.StatusBadRequest, err)

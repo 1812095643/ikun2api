@@ -19,6 +19,25 @@ type claudeWebRequestIdentity struct {
 	Legacy     string
 }
 
+func prepareClaudeWebRequest(parsed *ParsedRequest) (*ParsedRequest, error) {
+	if parsed == nil || parsed.Body == nil {
+		return nil, &claudeweb.RequestError{Message: "Request body is required."}
+	}
+	// 复用 OAuth 出站前的隐私边界；在会话指纹和提示词生成前执行，避免旁路数据进入持久会话。
+	body, err := sanitizeClaudePrivacyBody(parsed.Body.Bytes())
+	if err != nil {
+		return nil, &claudeweb.RequestError{Message: "Invalid request. Please check the request parameters.", Cause: err}
+	}
+	body = StripEmptyTextBlocks(body)
+	clean, err := parsed.CloneForBody(body)
+	if err != nil {
+		return nil, err
+	}
+	// CloneForBody 默认清理回调；这里仍是同一次转发，保留已有的并发释放契约。
+	clean.OnUpstreamAccepted = parsed.OnUpstreamAccepted
+	return clean, nil
+}
+
 // 网页不接收 max_tokens；生成身份与交付上限分开，流式和元数据变化不产生第二次生成。
 func (s *ClaudeWebService) webRequestIdentity(raw []byte, history []json.RawMessage) (claudeWebRequestIdentity, error) {
 	var envelope map[string]any

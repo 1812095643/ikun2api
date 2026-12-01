@@ -31,6 +31,11 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 		return fmt.Errorf("account model allowlist rejected count_tokens")
 	}
 	if account.IsClaudeWeb() {
+		clean, err := prepareClaudeWebRequest(parsed)
+		if err != nil {
+			return claudeWebResponseError(c, http.StatusBadRequest, err)
+		}
+		parsed = clean
 		if err := claudeweb.ValidateTokenCountRequest(parsed.Body.Bytes()); err != nil {
 			s.countTokensError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 			return err
