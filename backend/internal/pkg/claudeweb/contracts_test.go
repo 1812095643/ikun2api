@@ -1,6 +1,7 @@
 package claudeweb
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -105,6 +106,29 @@ func TestToolResultsRenderOnlyIncrementalMessages(t *testing.T) {
 	blocks, stop, err := prepared.DecodeOutput(`<tool_calls>[{"name":"Read","arguments":{"path":"a"}}]</tool_calls>`)
 	if err != nil || stop != "tool_use" || len(blocks) != 1 || blocks[0]["id"] == "" {
 		t.Fatalf("tool output: %v %s %v", blocks, stop, err)
+	}
+}
+
+func TestWebInlineSystemMessageKeepsPositionAndToolReceipt(t *testing.T) {
+	raw := []byte(`{"model":"claude-opus-5-5","max_tokens":64,"system":"base system","tools":[{"name":"Bash","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":"first user"},{"role":"system","content":[{"type":"text","text":"inline 🧪","cache_control":{"type":"ephemeral"}}],"output_config":{"effort":"medium"}},{"role":"assistant","content":[{"type":"tool_use","id":"call-one","name":"Bash","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-one","is_error":false,"content":"done"}]},{"role":"system","content":"second inline"}]}`)
+	prepared, err := PrepareMessages(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prepared.History) != 5 || !strings.Contains(string(prepared.History[1]), `"role":"system"`) || strings.Contains(string(prepared.History[1]), "cache_control") {
+		t.Fatalf("inline system was not preserved in canonical history: %s", prepared.History)
+	}
+	prompt, err := prepared.Prompt(prepared.History[1:], true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, receipt, end := strings.Index(prompt.Text, "System：inline 🧪"), strings.Index(prompt.Text, `<tool_result_json>"done"</tool_result_json>`), strings.Index(prompt.Text, "System：second inline")
+	if start < 0 || receipt <= start || end <= receipt || strings.Contains(prompt.Text, "base system") || !strings.Contains(prompt.Text, "call-one") {
+		t.Fatalf("inline system or tool receipt changed order on continuation: %s", prompt.Text)
+	}
+	invalid := bytes.Replace(raw, []byte(`"type":"text","text":"inline 🧪"`), []byte(`"type":"tool_use","id":"invalid"`), 1)
+	if _, err := PrepareMessages(invalid); err == nil {
+		t.Fatal("inline system must not accept tool calls")
 	}
 }
 

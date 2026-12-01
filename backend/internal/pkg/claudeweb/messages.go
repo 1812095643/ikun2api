@@ -118,7 +118,7 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
 		}
-		if json.Unmarshal(rawMessage, &m) != nil || (m.Role != "user" && m.Role != "assistant") {
+		if json.Unmarshal(rawMessage, &m) != nil || (m.Role != "user" && m.Role != "assistant" && m.Role != "system") {
 			return nil, errors.New("消息角色或内容无法读取")
 		}
 		canonical, err := CanonicalMessage(rawMessage)
@@ -126,6 +126,17 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 			return nil, err
 		}
 		p.History = append(p.History, canonical)
+		if m.Role == "system" {
+			// Claude Code 会在轮次中追加系统指令，保留原位置，不挪到会话开头。
+			text, err := textContent(m.Content)
+			if err != nil {
+				return nil, err
+			}
+			if text != "" {
+				p.Messages = append(p.Messages, Message{Role: m.Role, Content: text})
+			}
+			continue
+		}
 		var text string
 		if json.Unmarshal(m.Content, &text) == nil {
 			p.Messages = append(p.Messages, Message{Role: m.Role, Content: text})
@@ -402,6 +413,20 @@ func (p *PreparedMessages) ValidateOutput(text string) error {
 	}
 	_, err := p.validateTaggedOutput(text)
 	return err
+}
+
+func (p *PreparedMessages) ValidateSummary(text string) error {
+	if len(p.Request.Tools) == 0 {
+		return p.ValidateOutput(text)
+	}
+	result, err := p.validateTaggedOutput(text)
+	if err != nil {
+		return err
+	}
+	if len(result.ToolCalls) != 0 {
+		return errors.New("压缩摘要不能包含工具调用")
+	}
+	return nil
 }
 
 func (p *PreparedMessages) MisattributesBashFailure(text string, receipts int) bool {

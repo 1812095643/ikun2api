@@ -49,26 +49,28 @@ type claudeWebBinding struct {
 	Matched      int
 	ParentConfig string
 	LegacyConfig string
+	Compacted    bool
 	Identity     claudeWebRequestIdentity
 	Source       *ParsedRequest
 }
 
 type claudeWebTurn struct {
-	StopReason     string
-	ID             string
-	State          string
-	Assistant      string
-	Cipher         string
-	PromptHash     string
-	RequestID      string
-	Usage          ClaudeUsage
-	Expires        time.Time
-	Hash           string
-	Logical        string
-	Error          string
-	Detached       bool
-	RecoveryParent string
-	RecoveryHash   string
+	StopReason         string
+	ID                 string
+	State              string
+	Assistant          string
+	Cipher             string
+	PromptHash         string
+	RequestID          string
+	Usage              ClaudeUsage
+	Expires            time.Time
+	Hash               string
+	Logical            string
+	Error              string
+	Detached           bool
+	RecoveryParent     string
+	RecoveryHash       string
+	CompactSummaryHash string
 }
 
 func claudeWebBoundAccount(ctx context.Context) int64 {
@@ -159,22 +161,43 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 		return nil, err
 	}
 	b.Identity, b.Config = identity, identity.Context
+	historyConfig, historyLegacy := b.Config, identity.Legacy
 	if b.Client != "" {
-		var storedConfig string
+		var storedConfig, storedModel string
 		var closed bool
-		err := s.db.QueryRowContext(ctx, `SELECT id::text,config_hash,account_id,org_uuid,web_uuid::text,closed_at IS NOT NULL
-          FROM claude_web_conversations WHERE scope_hash=$1 AND client_hash=$2`, b.Scope, b.Client).Scan(&b.ID, &storedConfig, &b.AccountID, &b.Org, &b.WebID, &closed)
+		err := s.db.QueryRowContext(ctx, `SELECT id::text,config_hash,account_id,org_uuid,web_uuid::text,closed_at IS NOT NULL,model
+          FROM claude_web_conversations WHERE scope_hash=$1 AND client_hash=$2`, b.Scope, b.Client).Scan(&b.ID, &storedConfig, &b.AccountID, &b.Org, &b.WebID, &closed, &storedModel)
 		if err != nil && err != sql.ErrNoRows {
 			return nil, err
 		}
 		if closed {
 			return nil, errClaudeWebSessionClosed
 		}
-		if err == nil && storedConfig != identity.Context && storedConfig != identity.Legacy {
-			return nil, errors.New("这个 Web 会话的模型或系统提示已变化，或旧版配置尚未核对，请新建会话")
-		}
-		if err == nil && storedConfig != identity.Context {
-			b.LegacyConfig = storedConfig
+		if err == nil {
+			if claudeWebCodeMessages(c) {
+				if summary, marked := claudeWebCompactedSummary(parsed.Body.Bytes()); marked {
+					if summary == "" {
+						return nil, errClaudeWebCompactionUnverified
+					}
+					b.Compacted, err = s.verifyCompactContinuation(ctx, b, summary)
+					if err != nil {
+						return nil, err
+					}
+					if !b.Compacted {
+						return nil, errClaudeWebCompactionUnverified
+					}
+				}
+			}
+			switch {
+			case storedConfig == identity.Context:
+			case storedConfig == identity.Legacy:
+				b.LegacyConfig = storedConfig
+			case b.Compacted && storedModel == parsed.Model:
+				// 压缩后的原生客户端可能重建系统提示，旧分支的绑定不随之覆盖。
+				historyConfig, historyLegacy = storedConfig, storedConfig
+			default:
+				return nil, errors.New("这个 Web 会话的模型或系统提示已变化，或旧版配置尚未核对，请新建会话")
+			}
 		}
 	}
 	for count := len(messages) - 1; count > 0; count-- {
@@ -192,7 +215,7 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
             WHERE c.scope_hash=$1 AND c.config_hash IN ($2,$5) AND t.history_hash=$3
               AND t.state IN ('completed','delivered') AND ($4='' OR c.id::text=$4)
             ORDER BY t.updated_at DESC LIMIT 2`
-		rows, err := s.db.QueryContext(ctx, query, b.Scope, b.Config, s.historyHash(messages[:count]), b.ID, identity.Legacy)
+		rows, err := s.db.QueryContext(ctx, query, b.Scope, historyConfig, s.historyHash(messages[:count]), b.ID, historyLegacy)
 		if err != nil {
 			return nil, err
 		}
@@ -222,7 +245,8 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 			candidate.Scope, candidate.Config, candidate.Matched = b.Scope, b.Config, count
 			candidate.Identity = identity
 			candidate.Source = parsed
-			if storedConfig != identity.Context {
+			candidate.Compacted = b.Compacted
+			if storedConfig != identity.Context && storedConfig == identity.Legacy {
 				candidate.LegacyConfig = storedConfig
 			}
 			if detached {
@@ -231,6 +255,10 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 			}
 			return &candidate, nil
 		}
+	}
+	if b.Compacted {
+		// 摘要保留上下文，根节点断开旧长分支；账号、会话主键和网页 UUID 保持原样。
+		return b, nil
 	}
 	// 明确会话 ID 的首轮重试允许回查同一个根轮次；不能把编辑过的完整历史发进旧树。
 	if b.ID != "" && len(messages) > 1 {
@@ -476,8 +504,8 @@ func (s *ClaudeWebService) saveTurn(ctx context.Context, b *claudeWebBinding, t 
 	usageMap["metering_source"] = "kiro_weighted_v1_estimated"
 	usage, _ := json.Marshal(usageMap)
 	result, err := s.db.ExecContext(ctx, `UPDATE claude_web_turns SET state='completed',assistant_uuid=$1,response_cipher=$2,
-       history_hash=$3,usage=$4::jsonb,detached=$6,error_message='',updated_at=NOW() WHERE id=$5 AND state IN ('sent','unknown','prepared')`,
-		t.Assistant, cipher, s.historyHash(history), usage, t.ID, t.Detached)
+       history_hash=$3,usage=$4::jsonb,detached=$6,compact_summary_hash=$7,error_message='',updated_at=NOW() WHERE id=$5 AND state IN ('sent','unknown','prepared')`,
+		t.Assistant, cipher, s.historyHash(history), usage, t.ID, t.Detached, t.CompactSummaryHash)
 	if err != nil {
 		return err
 	}
@@ -526,6 +554,11 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	}
 	if err := claudeweb.ValidateParameters(strings.TrimSuffix(account.GetMappedModel(parsed.Model), "-thinking"), claudeweb.Prompt{Temperature: prepared.Request.Temperature, TopP: prepared.Request.TopP, Stop: prepared.Request.Stop}); err != nil {
 		return nil, claudeWebResponseError(c, http.StatusBadRequest, err)
+	}
+	compactRequest := claudeWebCompactionRequest(c, prepared.Raw)
+	if compactRequest {
+		// 摘要仍需要历史工具回执，但不应触发新的客户端工具操作。
+		prepared.Request.ToolChoice = json.RawMessage(`{"type":"none"}`)
 	}
 	b, _ := ctx.Value(claudeWebBindingKey{}).(*claudeWebBinding)
 	if b == nil {
@@ -603,6 +636,9 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	}()
 	model := b.sourceRequest(parsed).Model
 	if b.ID == "" {
+		if compactRequest {
+			return nil, claudeWebResponseError(c, http.StatusConflict, errClaudeWebCompactionChatMissing)
+		}
 		b.ID, b.WebID, b.AccountID, b.Org = newID, uuid.NewString(), account.ID, account.GetCredential("org_uuid")
 		if b.Org == "" {
 			return nil, claudeWebResponseError(c, http.StatusBadRequest, errors.New("Web 组织尚未核实，请更新 SK 并验证"))
@@ -627,7 +663,9 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, err)
 		}
 	}
-	prompt, err := prepared.Prompt(prepared.History[b.Matched:], b.ParentConfig != "" && b.ParentConfig == b.Identity.Definition, b.ParentConfig != "")
+	inheritDefinition := b.ParentConfig != "" && b.ParentConfig == b.Identity.Definition
+	knownParent := b.ParentConfig != "" && (!b.Compacted || inheritDefinition)
+	prompt, err := prepared.Prompt(prepared.History[b.Matched:], inheritDefinition, knownParent)
 	if err != nil {
 		return nil, claudeWebResponseError(c, http.StatusBadRequest, err)
 	}
@@ -699,11 +737,23 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		if ctx.Err() != nil {
 			return true
 		}
+		if compactRequest {
+			validationErr = prepared.ValidateSummary(text)
+			return validationErr == nil
+		}
 		validationErr = prepared.ValidateOutput(text)
 		claimCorrection = prepared.MisattributesBashFailure(text, prompt.BashReceiptCount)
 		return validationErr == nil && !claimCorrection
 	}
 	prompt.RecoveryInstruction = func() string { return prepared.RecoveryInstruction(validationErr, prompt.BashReceiptCount) }
+	if compactRequest {
+		prompt.RecoveryInstruction = func() string {
+			if len(prepared.Request.Tools) == 0 {
+				return "Complete the requested conversation summary in plain text. Do not call tools or continue the task."
+			}
+			return "Complete the requested conversation summary in one <final_answer> block. Do not call tools or continue the task."
+		}
+	}
 	prompt.ResetOutput = func() {
 		output.Reset()
 		filter = claudeweb.NewOutputFilter(prepared.Request.Stop, prepared.Request.MaxTokens)
@@ -766,6 +816,9 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		}
 		var missing *claudeweb.ConversationMissingError
 		if errors.As(readErr, &missing) {
+			if b.Compacted || compactRequest {
+				return nil, claudeWebResponseError(c, http.StatusConflict, errClaudeWebCompactionChatMissing)
+			}
 			mapped := account.GetMappedModel(parsed.Model)
 			if _, err = client.CreateConversationWithID(strings.TrimSuffix(mapped, "-thinking"), strings.HasSuffix(mapped, "-thinking"), b.WebID); err != nil {
 				return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
@@ -800,7 +853,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		_, record, err = client.SendMessage("", b.WebID, strings.TrimSuffix(account.GetMappedModel(parsed.Model), "-thinking"), prompt, attachments, files, func(text string) {
 			visible := filtered(text, false)
 			output.WriteString(visible)
-			if stream != nil && len(prepared.Request.Tools) == 0 && visible != "" {
+			if stream != nil && !compactRequest && len(prepared.Request.Tools) == 0 && visible != "" {
 				stream.text(visible)
 			}
 		})
@@ -831,7 +884,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		}
 		final := filtered("", true)
 		output.WriteString(final)
-		if stream != nil && len(prepared.Request.Tools) == 0 && final != "" {
+		if stream != nil && !compactRequest && len(prepared.Request.Tools) == 0 && final != "" {
 			stream.text(final)
 		}
 		turn.Assistant = client.LastCompletion.AssistantUUID
@@ -843,7 +896,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		_, _ = s.db.ExecContext(checkpoint, "UPDATE claude_web_turns SET state='refused',error_message=$1,updated_at=NOW() WHERE id=$2", refusal.Error(), turn.ID)
 		return nil, claudeWebResponseError(c, http.StatusBadRequest, refusal)
 	}
-	if len(prepared.Request.Tools) > 0 && prompt.BashReceiptCount > 0 &&
+	if !compactRequest && len(prepared.Request.Tools) > 0 && prompt.BashReceiptCount > 0 &&
 		(prepared.MisattributesBashFailure(output.String(), prompt.BashReceiptCount) || claimCorrection && prepared.ValidateOutput(output.String()) != nil) {
 		// 工具输出在整批校验前不会写给客户端，因此直接替换为有回执证明的事实进度。
 		progress := fmt.Sprintf("本轮客户端已回传 %d 次 Bash 调用结果。尚未收到下一条命令的执行回执，后续操作未核实。", prompt.BashReceiptCount)
@@ -862,6 +915,17 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		stop, turn.Detached = filter.StopReason(), true
 		if matched := filter.MatchedStop(); matched != "" {
 			stopSequence = matched
+		}
+	}
+	if compactRequest && err == nil {
+		upstreamStop := turn.StopReason
+		if upstreamStop == "" {
+			upstreamStop = client.LastCompletion.StopReason
+		}
+		if summary := claudeWebCompactionOutput(blocks, stop); summary != "" && (upstreamStop == "" || upstreamStop == "end_turn") {
+			turn.CompactSummaryHash = s.hash([]byte(summary))
+		} else {
+			err = errClaudeWebCompactionInvalidSummary
 		}
 	}
 

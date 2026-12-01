@@ -29,6 +29,10 @@ func prepareClaudeWebRequest(parsed *ParsedRequest) (*ParsedRequest, error) {
 		return nil, &claudeweb.RequestError{Message: "Invalid request. Please check the request parameters.", Cause: err}
 	}
 	body = StripEmptyTextBlocks(body)
+	body, err = stripClaudeWebCompactTranscript(body)
+	if err != nil {
+		return nil, &claudeweb.RequestError{Message: "Invalid request. Please check the request parameters.", Cause: err}
+	}
 	clean, err := parsed.CloneForBody(body)
 	if err != nil {
 		return nil, err

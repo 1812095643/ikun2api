@@ -313,15 +313,16 @@ func (u *webProtocolUpstream) Do(req *http.Request, proxy string, id int64, conc
 		require.NotContains(u.t, request, "max_tokens")
 		require.Equal(u.t, "claude-opus-5-5", request["model"])
 		id := strings.Split(req.URL.Path, "/")[5]
+		humanID, assistantID := uuid.NewString(), uuid.NewString()
 		u.t.Logf("completion %d", u.completionCalls)
 		if conversation := u.conversations[id]; conversation != nil {
 			parent, _ := request["parent_message_uuid"].(string)
 			if parent != claudeWebRootParent {
 				require.True(u.t, claudeWebConversationHasParent(conversation, parent))
 			}
-			conversation.Messages = append(conversation.Messages, claudeweb.WebMessage{UUID: "human-fixture", Sender: "human", ParentUUID: parent, Text: request["prompt"].(string)}, claudeweb.WebMessage{UUID: "assistant-fixture", Sender: "assistant", ParentUUID: "human-fixture", StopReason: "end_turn", Content: []claudeweb.WebContentBlock{{Type: "text", Text: "OK confirmed", StartTimestamp: "start", StopTimestamp: "end"}}})
+			conversation.Messages = append(conversation.Messages, claudeweb.WebMessage{UUID: humanID, Sender: "human", ParentUUID: parent, Text: request["prompt"].(string)}, claudeweb.WebMessage{UUID: assistantID, Sender: "assistant", ParentUUID: humanID, StopReason: "end_turn", Content: []claudeweb.WebContentBlock{{Type: "text", Text: "OK confirmed", StartTimestamp: "start", StopTimestamp: "end"}}})
 		}
-		body = "data: {\"type\":\"message_start\",\"message\":{\"uuid\":\"assistant-fixture\",\"parent_uuid\":\"human-fixture\"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"OK confirmed\"}}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"
+		body = "data: {\"type\":\"message_start\",\"message\":{\"uuid\":\"" + assistantID + "\",\"parent_uuid\":\"" + humanID + "\"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"OK confirmed\"}}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"
 	default:
 		u.t.Fatalf("未预期上游请求: %s %s", req.Method, req.URL.Path)
 	}
@@ -374,7 +375,7 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 	CREATE TABLE scheduler_outbox(id bigserial,event_type text,account_id bigint);
 	INSERT INTO accounts(id,platform,type) VALUES(1,'anthropic','web')`)
 	require.NoError(t, err)
-	for _, path := range []string{"285_anthropic_web.sql", "286_anthropic_web_turn_fixes.sql", "287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql"} {
+	for _, path := range []string{"285_anthropic_web.sql", "286_anthropic_web_turn_fixes.sql", "287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql", "290_anthropic_web_compaction.sql"} {
 		migration, err := migrations.FS.ReadFile(path)
 		require.NoError(t, err)
 		_, err = db.Exec(string(migration))
@@ -572,4 +573,83 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 	var turns int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM claude_web_turns WHERE state='delivered'").Scan(&turns))
 	require.Equal(t, 9, turns)
+	t.Run("压缩摘要在同一网页会话内开分支", func(t *testing.T) {
+		session := uuid.NewString()
+		system := "original system prompt"
+		send := func(agent string, messages []any, stream bool) (*ForwardResult, string, error) {
+			raw, err := json.Marshal(map[string]any{"model": "claude-opus-5-5", "max_tokens": 128, "stream": stream, "messages": messages, "system": system})
+			require.NoError(t, err)
+			r := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(r)
+			c.Request = httptest.NewRequest("POST", "/v1/messages", strings.NewReader(string(raw)))
+			c.Request.Header.Set("X-Claude-Code-Session-Id", session)
+			c.Request.Header.Set("User-Agent", agent)
+			parsed, err := ParseGatewayRequest(NewRequestBodyRef(raw), PlatformAnthropic)
+			require.NoError(t, err)
+			parsed.SessionContext = &SessionContext{APIKeyID: 11}
+			ctx, err := gateway.PrepareClaudeWebSession(context.Background(), c, parsed, 42)
+			if err != nil {
+				return nil, "", err
+			}
+			c.Request = c.Request.WithContext(ctx)
+			result, err := gateway.Forward(ctx, c, account, parsed)
+			return result, r.Body.String(), err
+		}
+		agent := "claude-cli/2.1.333 (external, cli)"
+		firstMessage := map[string]any{"role": "user", "content": "original conversation text"}
+		first, _, err := send(agent, []any{firstMessage}, false)
+		require.NoError(t, err)
+		var webID string
+		require.NoError(t, db.QueryRow("SELECT c.web_uuid::text FROM claude_web_conversations c JOIN claude_web_turns t ON t.conversation_id=c.id WHERE t.request_id=$1", first.RequestID).Scan(&webID))
+		convo := upstream.conversations[webID]
+		require.NotNil(t, convo)
+		reply := map[string]any{"role": "assistant", "content": "OK confirmed"}
+		originalTip := convo.Messages[1].UUID
+		compactHistory := []any{firstMessage, reply, map[string]any{"role": "user", "content": testCompactPrompt}, map[string]any{"role": "system", "content": "current compact context"}}
+		compact, stream, err := send(agent, compactHistory, true)
+		require.NoError(t, err)
+		require.Contains(t, stream, "OK confirmed")
+		require.Equal(t, originalTip, convo.Messages[2].ParentUUID)
+		var hash string
+		require.NoError(t, db.QueryRow("SELECT compact_summary_hash FROM claude_web_turns WHERE request_id=$1", compact.RequestID).Scan(&hash))
+		require.NotEmpty(t, hash)
+		replay, _, err := send(agent, compactHistory, false)
+		require.NoError(t, err)
+		require.Equal(t, compact.RequestID, replay.RequestID)
+		require.Len(t, convo.Messages, 4)
+
+		wrap := func(summary string) map[string]any {
+			return map[string]any{"role": "user", "content": []map[string]any{{"type": "text",
+				"text": claudeCodeCompactedPrefix + "\n\n<system-reminder>\n<tools-used-before-summary>Bash</tools-used-before-summary>\n</system-reminder>\n" + summary +
+					claudeCodeCompactTranscript + "/home/lab/private-transcript.jsonl" + claudeCodeCompactContinue}}}
+		}
+		next := map[string]any{"role": "user", "content": "continue only from summary"}
+		system = "refreshed system prompt after compaction"
+		_, _, err = send(agent, []any{wrap("wrong summary"), next}, false)
+		require.ErrorIs(t, err, errClaudeWebCompactionUnverified)
+		_, _, err = send("ordinary-client", []any{wrap("OK confirmed"), next}, false)
+		require.Error(t, err)
+		require.Len(t, convo.Messages, 4)
+
+		before := len(upstream.conversations)
+		_, _, err = send("claude-cli/2.1.333 (external, claude-desktop-3p)", []any{wrap("OK confirmed"), next}, false)
+		require.NoError(t, err)
+		require.Len(t, upstream.conversations, before)
+		require.Equal(t, claudeWebRootParent, convo.Messages[4].ParentUUID)
+		require.Contains(t, convo.Messages[4].Text, "OK confirmed")
+		require.Contains(t, convo.Messages[4].Text, "continue only from summary")
+		require.Contains(t, convo.Messages[4].Text, system)
+		require.NotContains(t, convo.Messages[4].Text, "original conversation text")
+		require.NotContains(t, convo.Messages[4].Text, "/home/lab/private-transcript")
+		newTip := convo.Messages[5].UUID
+		_, _, err = send(agent, []any{wrap("OK confirmed"), next, reply, map[string]any{"role": "user", "content": "third turn"}}, false)
+		require.NoError(t, err)
+		require.Equal(t, newTip, convo.Messages[6].ParentUUID)
+		require.Equal(t, originalTip, convo.Messages[1].UUID)
+
+		delete(upstream.conversations, webID)
+		_, _, err = send(agent, []any{wrap("OK confirmed"), map[string]any{"role": "user", "content": "unseen follow up"}}, false)
+		require.ErrorIs(t, err, errClaudeWebCompactionChatMissing)
+		require.NotContains(t, upstream.conversations, webID)
+	})
 }
