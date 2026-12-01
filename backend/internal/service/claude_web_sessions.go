@@ -888,11 +888,17 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	}
 	turn.Usage.InputTokens = max(0, display.InputTokens-display.CacheReadInputTokens-display.CacheCreationInputTokens)
 	turn.Usage.CacheCreationInputTokens = display.CacheCreationInputTokens
+	turn.Usage.CacheCreation5mTokens = display.CacheCreation5mTokens
+	turn.Usage.CacheCreation1hTokens = display.CacheCreation1hTokens
 	turn.Usage.CacheReadInputTokens = display.CacheReadInputTokens
 	displayUsage := map[string]any{"input_tokens": turn.Usage.InputTokens, "output_tokens": display.OutputTokens}
 	if display.CacheUsageSource == "simulated" {
 		displayUsage["cache_read_input_tokens"] = display.CacheReadInputTokens
 		displayUsage["cache_creation_input_tokens"] = display.CacheCreationInputTokens
+		displayUsage["cache_creation"] = map[string]int{
+			"ephemeral_5m_input_tokens": display.CacheCreation5mTokens,
+			"ephemeral_1h_input_tokens": display.CacheCreation1hTokens,
+		}
 	}
 	response := map[string]any{"id": "msg_" + turn.ID, "type": "message", "role": "assistant", "model": parsed.Model, "content": blocks, "stop_reason": stop, "stop_sequence": stopSequence,
 		"usage": displayUsage}

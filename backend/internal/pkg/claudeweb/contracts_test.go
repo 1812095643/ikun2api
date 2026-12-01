@@ -147,6 +147,9 @@ func TestSimulatedCacheKeepsTwoNormalTokensAndRawUsage(t *testing.T) {
 	if first.CacheCreationInputTokens <= 0 || second.CacheReadInputTokens <= 0 {
 		t.Fatal("simulated cache did not follow the prefix")
 	}
+	if first.CacheCreation5mTokens != first.CacheCreationInputTokens || first.CacheCreation1hTokens != 0 {
+		t.Fatalf("default cache writes must use the 5m tier: %+v", first)
+	}
 	if second.InputTokens != 1000 || second.InputTokens-second.CacheReadInputTokens-second.CacheCreationInputTokens < 2 {
 		t.Fatal("compatibility cache changed raw usage or violated the normal-input floor")
 	}

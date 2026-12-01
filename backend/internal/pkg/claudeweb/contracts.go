@@ -23,6 +23,8 @@ type TextUsage struct {
 	OutputTokens             int    `json:"output_tokens"`
 	ThinkingTokens           int    `json:"thinking_tokens"`
 	CacheCreationInputTokens int    `json:"cache_creation_input_tokens"`
+	CacheCreation5mTokens    int    `json:"cache_creation_5m_tokens,omitempty"`
+	CacheCreation1hTokens    int    `json:"cache_creation_1h_tokens,omitempty"`
 	CacheReadInputTokens     int    `json:"cache_read_input_tokens"`
 	CacheUsageSource         string `json:"cache_usage_source,omitempty"`
 }

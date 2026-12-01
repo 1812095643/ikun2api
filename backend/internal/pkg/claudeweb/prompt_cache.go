@@ -43,23 +43,22 @@ func MeasurePromptCache(scope, sessionID, model string, raw json.RawMessage, usa
 	if scope == "" || sessionID == "" || usage.InputTokens <= 0 {
 		return
 	}
-	if len(percent) > 0 && percent[0] <= 0 {
-		return
-	}
-	seed := []string{scope, sessionID, model}
-	prefixes := buildCachePrefixes(seed, raw)
-	read, written := simulatedPromptCache.measure(prefixes, usage.InputTokens, time.Now())
+	const minNormalInput = 2
+	limit := max(0, usage.InputTokens-minNormalInput)
 	if len(percent) > 0 {
 		pct := min(100.0, max(0.0, percent[0]))
-		limit := min(max(0, usage.InputTokens-2), int(float64(usage.InputTokens)*pct/100))
-		if read+written > limit {
-			read = min(read, limit)
-			written = min(written, limit-read)
-		}
+		limit = min(limit, int(float64(usage.InputTokens)*pct/100))
 	}
+	if limit <= 0 {
+		return
+	}
+	prefixes := buildCachePrefixes([]string{scope, sessionID, model}, raw)
+	read, write5m, write1h := simulatedPromptCache.measure(prefixes, limit, time.Now())
 	usage.CacheReadInputTokens = read
-	usage.CacheCreationInputTokens = written
-	if read+written > 0 {
+	usage.CacheCreation5mTokens = write5m
+	usage.CacheCreation1hTokens = write1h
+	usage.CacheCreationInputTokens = write5m + write1h
+	if read+usage.CacheCreationInputTokens > 0 {
 		usage.CacheUsageSource = "simulated"
 	}
 }
@@ -165,18 +164,21 @@ func cacheTTL(value any) time.Duration {
 	return 0
 }
 
-func (cache *promptCache) measure(prefixes []cachePrefix, total int, now time.Time) (read, written int) {
-	if len(prefixes) == 0 || total <= 0 {
-		return 0, 0
+func (cache *promptCache) measure(prefixes []cachePrefix, limit int, now time.Time) (read, write5m, write1h int) {
+	if len(prefixes) == 0 || limit <= 0 {
+		return 0, 0, 0
 	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	covered := 0
+	covered, longCovered := 0, 0
 	for i, prefix := range prefixes {
 		if prefix.ttl == 0 {
 			continue
 		}
 		covered = prefix.tokens
+		if prefix.ttl == time.Hour {
+			longCovered = covered
+		}
 		for candidate := i; candidate >= max(0, i-cacheLookback+1); candidate-- {
 			if hit := cache.entries[prefixes[candidate].digest]; hit != nil {
 				entry := hit.Value.(cachedPrefix)
@@ -200,6 +202,11 @@ func (cache *promptCache) measure(prefixes []cachePrefix, total int, now time.Ti
 		}
 		entry := cachedPrefix{cachePrefix: prefix, expires: now.Add(prefix.ttl)}
 		if hit := cache.entries[prefix.digest]; hit != nil {
+			// 读取时按原 TTL 续期；相同前缀的新标记不能在命中时改写 TTL。
+			if previous := hit.Value.(cachedPrefix); previous.expires.After(now) {
+				entry.ttl = previous.ttl
+				entry.expires = now.Add(previous.ttl)
+			}
 			hit.Value = entry
 			cache.lru.MoveToFront(hit)
 		} else {
@@ -211,13 +218,9 @@ func (cache *promptCache) measure(prefixes []cachePrefix, total int, now time.Ti
 			cache.entries[prefix.digest] = cache.lru.PushFront(entry)
 		}
 	}
-	return capSimulatedCacheUsage(total, covered, read)
-}
-
-func capSimulatedCacheUsage(total, covered, read int) (int, int) {
-	const minNormalInput = 2
-	// 优先缩减缓存创建量，创建量用完后再缩减缓存读取量。
-	covered = min(covered, max(0, total-minNormalInput))
+	// 最长命中之前只计读取；之后按 1h、5m 划分写入，比例封顶从末尾裁减。
+	covered = min(covered, limit)
 	read = min(read, covered)
-	return read, covered - read
+	longCovered = min(covered, max(read, longCovered))
+	return read, covered - longCovered, longCovered - read
 }

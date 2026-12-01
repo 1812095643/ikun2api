@@ -492,7 +492,10 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 	t.Run("缓存开关、比例、续聊和重放沿用相同账单", func(t *testing.T) {
 		session := uuid.NewString()
 		envelope := map[string]any{"model": "claude-opus-5-5", "max_tokens": 128, "thinking": map[string]any{"type": "adaptive"},
-			"system":   []any{map[string]any{"type": "text", "text": strings.Repeat("shared system instructions ", 1000), "cache_control": map[string]any{"type": "ephemeral"}}},
+			"system": []any{
+				map[string]any{"type": "text", "text": strings.Repeat("shared system instructions ", 1000), "cache_control": map[string]any{"type": "ephemeral", "ttl": "1h"}},
+				map[string]any{"type": "text", "text": strings.Repeat("temporary additional instructions ", 300), "cache_control": map[string]any{"type": "ephemeral", "ttl": "5m"}},
+			},
 			"messages": []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "Reply OK"}, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII="}}}}}}
 		run := func() (result *ForwardResult, response map[string]any, total int) {
 			raw, _ := json.Marshal(envelope)
@@ -509,7 +512,21 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 			c.Request = c.Request.WithContext(ctx)
 			result, err = gateway.Forward(ctx, c, account, parsed)
 			require.NoError(t, err)
-			require.NoError(t, json.Unmarshal(r.Body.Bytes(), &response))
+			if parsed.Stream {
+				for _, line := range strings.Split(r.Body.String(), "\n") {
+					if data, ok := strings.CutPrefix(line, "data: "); ok {
+						var event map[string]any
+						require.NoError(t, json.Unmarshal([]byte(data), &event))
+						if event["type"] == "message_delta" {
+							response = event
+							break
+						}
+					}
+				}
+				require.NotNil(t, response, "流式结束时必须返回用量")
+			} else {
+				require.NoError(t, json.Unmarshal(r.Body.Bytes(), &response))
+			}
 			var saved []byte
 			require.NoError(t, db.QueryRow("SELECT usage FROM claude_web_turns WHERE request_id=$1", result.RequestID).Scan(&saved))
 			var usage ClaudeUsage
@@ -519,13 +536,28 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 		}
 		settingsRepo.cache = true
 		first, response, total := run()
-		require.Positive(t, first.Usage.CacheCreationInputTokens)
+		require.Positive(t, first.Usage.CacheCreation5mTokens)
+		require.Positive(t, first.Usage.CacheCreation1hTokens)
+		require.Equal(t, first.Usage.CacheCreation5mTokens+first.Usage.CacheCreation1hTokens, first.Usage.CacheCreationInputTokens)
 		require.LessOrEqual(t, first.Usage.CacheCreationInputTokens, int(float64(total)*0.95))
 		require.Equal(t, total, first.Usage.InputTokens+first.Usage.CacheCreationInputTokens+first.Usage.CacheReadInputTokens)
+		usage := response["usage"].(map[string]any)
+		require.EqualValues(t, first.Usage.CacheCreationInputTokens, usage["cache_creation_input_tokens"])
+		require.Equal(t, map[string]any{
+			"ephemeral_5m_input_tokens": float64(first.Usage.CacheCreation5mTokens),
+			"ephemeral_1h_input_tokens": float64(first.Usage.CacheCreation1hTokens),
+		}, usage["cache_creation"])
+		billing := NewBillingService(&config.Config{}, nil)
+		cost, err := billing.CalculateCost(first.Model, first.Usage.billingUsageTokens(), 1)
+		require.NoError(t, err)
+		require.InDelta(t, float64(first.Usage.CacheCreation5mTokens)*5e-6+float64(first.Usage.CacheCreation1hTokens)*8e-6, cost.CacheCreationCost, 1e-12)
 		settingsRepo.cache = false
-		replay, _, _ := run()
+		envelope["stream"] = true
+		replay, replayResponse, _ := run()
 		require.Equal(t, first.RequestID, replay.RequestID)
 		require.Equal(t, first.Usage, replay.Usage)
+		require.Equal(t, usage, replayResponse["usage"])
+		delete(envelope, "stream")
 		messages := envelope["messages"].([]any)
 		messages = append(messages, map[string]any{"role": "assistant", "content": response["content"]}, map[string]any{"role": "user", "content": "continue"})
 		envelope["messages"] = messages
