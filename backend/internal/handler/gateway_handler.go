@@ -317,11 +317,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	}
 	webCtx, webErr := h.gatewayService.PrepareClaudeWebSession(c.Request.Context(), c, parsedReq, subject.UserID)
 	if webErr != nil {
-		message := webErr.Error()
-		if errors.Is(webErr, service.ErrClaudeWebDisabled) {
-			message = service.ErrClaudeWebDisabled.Message
-		}
-		h.errorResponse(c, http.StatusConflict, "invalid_request_error", message)
+		status, kind, message := service.ClaudeWebClientError(http.StatusConflict, webErr)
+		h.errorResponse(c, status, kind, message)
 		return
 	}
 	c.Request = c.Request.WithContext(webCtx)
@@ -2323,10 +2320,6 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 		h.errorResponse(c, http.StatusInternalServerError, "api_error", "User context not found")
 		return
 	}
-	if h.gatewayService.ClaudeWebOnlyGroup(c.Request.Context(), apiKey.GroupID) {
-		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Web 暂不支持 count_tokens")
-		return
-	}
 	reqLog := requestLogger(
 		c,
 		"handler.gateway.count_tokens",
@@ -2416,6 +2409,7 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 	sessionHash := h.gatewayService.GenerateSessionHash(parsedReq)
 
 	// 选择支持该模型的账号
+	c.Request = c.Request.WithContext(service.WithClaudeWebTokenCount(c.Request.Context()))
 	account, err := h.gatewayService.SelectAccountForModel(c.Request.Context(), apiKey.GroupID, sessionHash, parsedReq.Model)
 	if err != nil {
 		if errors.Is(err, service.ErrBridgeRequired) {

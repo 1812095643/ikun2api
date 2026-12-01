@@ -148,6 +148,9 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		return nil, fmt.Errorf("parse request: empty request")
 	}
 	if account != nil && !s.isModelSupportedForAnthropicForward(ctx, account, parsed.Model) {
+		if account.IsClaudeWeb() {
+			return nil, claudeWebResponseError(c, http.StatusForbidden, errors.New("account model allowlist rejected request"))
+		}
 		c.JSON(http.StatusForbidden, gin.H{"type": "error", "error": gin.H{"type": "permission_error", "message": "该账号的模型白名单不允许此模型"}})
 		return nil, fmt.Errorf("account model allowlist rejected request")
 	}

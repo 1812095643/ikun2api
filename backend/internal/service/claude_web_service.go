@@ -9,8 +9,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -37,20 +39,21 @@ var ErrClaudeWebAccountChanged = infraerrors.Conflict("CLAUDE_WEB_CONFIG_CHANGED
 var ErrClaudeWebDisabled = infraerrors.Forbidden("CLAUDE_WEB_DISABLED", "Anthropic Web 已关闭，请先在系统设置开启")
 
 type ClaudeWebService struct {
-	diagnostics *claudeWebDiagnosticWriter
-	lastPrune   atomic.Int64
-	db          *sql.DB
-	settings    *SettingService
-	rateLimits  *RateLimitService
-	accounts    AccountRepository
-	proxies     ProxyRepository
-	upstream    HTTPUpstream
-	encryptor   SecretEncryptor
-	hashKey     []byte
+	diagnostics       *claudeWebDiagnosticWriter
+	lastPrune         atomic.Int64
+	db                *sql.DB
+	settings          *SettingService
+	rateLimits        *RateLimitService
+	accounts          AccountRepository
+	proxies           ProxyRepository
+	upstream          HTTPUpstream
+	encryptor         SecretEncryptor
+	hashKey           []byte
+	streamIdleTimeout time.Duration
 }
 
 func NewClaudeWebService(db *sql.DB, settings *SettingService, accounts AccountRepository, proxies ProxyRepository, upstream HTTPUpstream, cfg *config.Config, encryptor SecretEncryptor) *ClaudeWebService {
-	return &ClaudeWebService{db: db, settings: settings, accounts: accounts, proxies: proxies, upstream: upstream, encryptor: encryptor, hashKey: []byte(cfg.JWT.Secret)}
+	return &ClaudeWebService{db: db, settings: settings, accounts: accounts, proxies: proxies, upstream: upstream, encryptor: encryptor, hashKey: []byte(cfg.JWT.Secret), streamIdleTimeout: time.Duration(cfg.Gateway.StreamDataIntervalTimeout) * time.Second}
 }
 
 func (s *SettingService) IsClaudeWebEnabled(ctx context.Context) bool {
@@ -59,6 +62,30 @@ func (s *SettingService) IsClaudeWebEnabled(ctx context.Context) bool {
 	}
 	value, err := s.settingRepo.GetValue(ctx, SettingKeyClaudeWebEnabled)
 	return err == nil && value == "true"
+}
+
+func (s *SettingService) IsClaudeWebSimulateCacheEnabled(ctx context.Context) bool {
+	if s == nil || s.settingRepo == nil {
+		return false
+	}
+	value, err := s.settingRepo.GetValue(ctx, SettingKeyClaudeWebSimulateCache)
+	return err == nil && value == "true"
+}
+
+func parseClaudeWebCachePercent(raw string) float64 {
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 100 {
+		return 90
+	}
+	return value
+}
+
+func (s *SettingService) ClaudeWebCachePercent(ctx context.Context) float64 {
+	if s == nil || s.settingRepo == nil {
+		return 90
+	}
+	raw, _ := s.settingRepo.GetValue(ctx, SettingKeyClaudeWebCachePercent)
+	return parseClaudeWebCachePercent(raw)
 }
 
 func (s *SettingService) claudeWebSettingVersion(ctx context.Context) (time.Time, bool) {
@@ -278,7 +305,10 @@ func (s *ClaudeWebService) prepareCreate(ctx context.Context, account *Account, 
 
 func (s *ClaudeWebService) quota(ctx context.Context, account *Account) (result *UsageInfo, retErr error) {
 	ctx, diagnostic := s.startDiagnostic(ctx, account, "quota")
-	defer func() { diagnostic.finish(ctx, nil, account, retErr) }()
+	defer func() {
+		diagnostic.finish(ctx, nil, account, retErr)
+		s.applyWebAccountError(ctx, account, "", retErr)
+	}()
 	client, err := s.client(ctx, account, "")
 	if err != nil {
 		return nil, err
@@ -360,7 +390,7 @@ func (a *Account) claudeWebSupportsModel(model string) bool {
 	}
 	target := a.GetMappedModel(model)
 	for _, candidate := range a.claudeWebModels() {
-		if candidate.ID == target {
+		if candidate.ID == target || candidate.Thinking && candidate.ID == strings.TrimSuffix(target, "-thinking") {
 			return a.IsModelSupported(model)
 		}
 	}

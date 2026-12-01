@@ -989,6 +989,16 @@ func (s *RateLimitService) GeminiCooldown(ctx context.Context, account *Account)
 
 // handleAuthError 处理认证类错误(401/403)，停止账号调度
 func (s *RateLimitService) handleAuthError(ctx context.Context, account *Account, errorMsg string) {
+	if account.IsClaudeWeb() {
+		if repo, ok := s.accountRepo.(ClaudeWebCredentialErrorRepository); ok {
+			if changed, err := repo.SetClaudeWebCredentialErrorIfMatch(ctx, account, errorMsg); err != nil {
+				slog.Warn("account_set_error_failed", "account_id", account.ID, "error", err)
+			} else if changed {
+				s.notifyAccountSchedulingBlocked(account, time.Time{}, "auth_error")
+			}
+			return
+		}
+	}
 	if IsOpenAIOAuthReloginAccount(account) {
 		if repo, ok := s.accountRepo.(OpenAIOAuthRecoveryRepository); ok {
 			if _, err := repo.PauseOpenAIOAuthIfUnchanged(ctx, account, errorMsg, true); err != nil {

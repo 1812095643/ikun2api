@@ -332,6 +332,10 @@ func claudeWebDiagnosticHeaders(source http.Header, response bool) http.Header {
 
 func claudeWebDiagnosticStage(path string) string {
 	switch {
+	case path == "/new":
+		return "warmup"
+	case strings.HasSuffix(path, "/upload"):
+		return "upload"
 	case strings.HasSuffix(path, "/completion"):
 		return "completion"
 	case strings.HasSuffix(path, "/usage"):

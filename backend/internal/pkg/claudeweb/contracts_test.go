@@ -109,7 +109,7 @@ func TestToolResultsRenderOnlyIncrementalMessages(t *testing.T) {
 }
 
 func TestUnsupportedWebContentIsRejected(t *testing.T) {
-	for _, content := range []string{`[{"type":"image","source":{"type":"url","url":"https://example.invalid/image"}}]`, `[{"type":"thinking","thinking":"private"}]`} {
+	for _, content := range []string{`[{"type":"unknown"}]`, `[{"type":"image","source":{"type":"base64"}}]`} {
 		raw := []byte(`{"model":"claude-sonnet-4-6","max_tokens":100,"messages":[{"role":"user","content":` + content + `}]}`)
 		if _, err := PrepareMessages(raw); err == nil {
 			t.Fatal("unsupported content was silently discarded")

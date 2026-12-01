@@ -1,0 +1,500 @@
+//go:build unit
+
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+	"unicode"
+
+	"github.com/MACOS-DO/sub4api/internal/config"
+	"github.com/MACOS-DO/sub4api/internal/pkg/claudeweb"
+	"github.com/MACOS-DO/sub4api/internal/pkg/ctxkey"
+	"github.com/MACOS-DO/sub4api/internal/pkg/tlsfingerprint"
+	"github.com/MACOS-DO/sub4api/migrations"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+type webPolicyRepository struct {
+	rateLimitAccountRepoStub
+	overloadCalls int
+}
+
+func (r *webPolicyRepository) SetOverloaded(context.Context, int64, time.Time) error {
+	r.overloadCalls++
+	return nil
+}
+
+func TestClaudeWebErrorsFollowSharedAccountPolicy(t *testing.T) {
+	for _, test := range []struct {
+		name                  string
+		status                int
+		body                  string
+		permanent, overloaded bool
+	}{
+		{"参数错误", 400, `{"error":{"message":"bad parameter"}}`, false, false},
+		{"组织禁用", 400, `{"error":{"message":"organization has been disabled"}}`, true, false},
+		{"需要身份验证", 400, `{"error":{"message":"identity verification is required"}}`, true, false},
+		{"凭据失效", 401, `{"error":{"message":"account_session_invalid"}}`, true, false},
+		{"支付受限", 402, `{"error":{"message":"payment required"}}`, true, false},
+		{"权限失效", 403, `{"error":{"message":"account disabled"}}`, true, false},
+		{"边缘拦截", 403, "error code: 1010", false, false},
+		{"上游故障", 500, `{"error":{"message":"internal server error"}}`, false, false},
+		{"服务过载", 529, `{"error":{"message":"overloaded"}}`, false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repo := &webPolicyRepository{}
+			limits := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+			web := &ClaudeWebService{accounts: repo, rateLimits: limits}
+			account := &Account{ID: 5, Platform: PlatformAnthropic, Type: AccountTypeWeb, Credentials: map[string]any{"session_key": "sealed"}}
+			web.applyWebAccountError(context.Background(), account, "claude-opus-5-5", &claudeweb.CompletionError{
+				StatusCode: test.status, Err: errors.New("upstream"), ResponseBody: []byte(test.body),
+			})
+			require.Equal(t, test.permanent, repo.setErrorCalls == 1)
+			require.Equal(t, test.overloaded, repo.overloadCalls == 1)
+		})
+	}
+	for _, test := range []struct {
+		name     string
+		err      error
+		canceled bool
+		pause    bool
+	}{
+		{"短暂中断", io.EOF, false, false},
+		{"代理认证", errors.New("proxy authentication required (407)"), false, true},
+		{"DNS故障", errors.New("dial tcp: lookup proxy.invalid: no such host"), false, true},
+		{"客户端取消", context.Canceled, true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repo := &transportTempUnschedRepoStub{}
+			web := &ClaudeWebService{accounts: repo}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if test.canceled {
+				cancel()
+			}
+			web.applyWebAccountError(ctx, &Account{ID: 5, Platform: PlatformAnthropic, Type: AccountTypeWeb}, "model", &claudeweb.TransportError{Err: test.err})
+			require.Equal(t, test.pause, repo.calls == 1)
+		})
+	}
+}
+
+func TestClaudeWebPublicErrorsUseEnglishWithoutChannelDetails(t *testing.T) {
+	for _, status := range []int{400, 401, 403, 404, 409, 413, 429, 500, 502, 503, 504, 529} {
+		for _, streaming := range []bool{false, true} {
+			r := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(r)
+			c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
+			if streaming {
+				stream := &claudeWebStream{c: c, id: "msg_fixture", model: "model"}
+				c.Set("claude_web_stream", stream)
+				stream.text("started")
+			}
+			err := &claudeweb.CompletionError{StatusCode: status, Err: errors.New("Web 上游 SK sessionKey=secret claude.ai proxy.invalid")}
+			claudeWebResponseError(c, status, err)
+			if streaming {
+				_, recorded := c.Get(OpsStreamErrorKey)
+				require.True(t, recorded)
+			}
+			body := r.Body.String()
+			require.Contains(t, body, claudeWebErrorType(status))
+			for _, blocked := range []string{"Web", "claude.ai", "sessionKey", "secret", "proxy.invalid"} {
+				require.NotContains(t, body, blocked)
+			}
+			for _, r := range body {
+				require.False(t, unicode.Is(unicode.Han, r))
+			}
+		}
+	}
+}
+
+func TestClaudeWebAdmissionErrorsKeepHTTPStatus(t *testing.T) {
+	for _, test := range []struct {
+		err    error
+		status int
+	}{
+		{ErrClaudeWebDisabled, 503}, {errClaudeWebSessionClosed, 409}, {ErrClaudeWebAccountChanged, 409},
+		{&claudeweb.RequestError{Message: "Invalid request."}, 400},
+	} {
+		status, _, message := ClaudeWebClientError(409, test.err)
+		require.Equal(t, test.status, status)
+		require.NotContains(t, message, "Web")
+	}
+}
+
+func TestClaudeWebBridgeHeadersUseTrustedRequestScope(t *testing.T) {
+	account := newAnthropicAPIKeyAccountForTest()
+	account.Credentials["base_url"] = "https://anthropic.example.com"
+	account.Credentials[credKeyHeaderOverrideEnabled] = true
+	account.Credentials[credKeyHeaderOverrides] = map[string]any{
+		"x-gateway-api-key-id": "{{api_key_id}}", "x-gateway-group-id": "{{group_id}}",
+		"x-gateway-request-id": "{{request_id}}", "x-ikun-api-key-id": "{{api_key_id}}",
+	}
+	group := int64(16)
+	ctx := context.WithValue(context.Background(), ctxkey.RequestID, "request-fixture")
+	ctx = WithHeaderOverrideRequestScope(ctx, 42, 11, &group)
+	c := gatewayAnthropicBaseURLContext(t)
+	for _, name := range []string{"X-Gateway-Api-Key-Id", "X-Gateway-Group-Id", "X-Gateway-Request-Id", "X-Ikun-Api-Key-Id"} {
+		c.Request.Header.Set(name, "forged")
+	}
+	gateway := &GatewayService{cfg: &config.Config{}}
+	body := []byte(`{"model":"claude-opus-5-5","max_tokens":64,"messages":[{"role":"user","content":"hello"}]}`)
+	for _, passthrough := range []bool{false, true} {
+		var request *http.Request
+		var err error
+		if passthrough {
+			request, _, err = gateway.buildUpstreamRequestAnthropicAPIKeyPassthrough(ctx, c, account, body, "fixture-key")
+		} else {
+			request, _, err = gateway.buildUpstreamRequest(ctx, c, account, body, "fixture-key", "apikey", "claude-opus-5-5", false, false)
+		}
+		require.NoError(t, err)
+		for name, want := range map[string]string{"x-gateway-api-key-id": "11", "x-gateway-group-id": "16", "x-gateway-request-id": "request-fixture", "x-ikun-api-key-id": "11"} {
+			require.Equal(t, []string{want}, headerValuesFold(request.Header, name))
+		}
+	}
+}
+
+func TestClaudeWebCacheSettingsDefaultAndPercentageValidation(t *testing.T) {
+	for _, raw := range []string{"", "NaN", "+Inf", "-1", "101", "bad"} {
+		require.Equal(t, float64(90), parseClaudeWebCachePercent(raw))
+	}
+	for _, value := range []float64{0, 70, 80, 90, 95, 87.5, 100} {
+		s := &SettingService{}
+		updates, err := s.buildSystemSettingsUpdates(context.Background(), &SystemSettings{ClaudeWebSimulateCache: true, ClaudeWebCachePercent: value})
+		require.NoError(t, err)
+		require.Equal(t, "true", updates[SettingKeyClaudeWebSimulateCache])
+		require.Equal(t, value, parseClaudeWebCachePercent(updates[SettingKeyClaudeWebCachePercent]))
+	}
+	for _, value := range []float64{-1, 101, math.NaN(), math.Inf(1)} {
+		_, err := (&SettingService{}).buildSystemSettingsUpdates(context.Background(), &SystemSettings{ClaudeWebCachePercent: value})
+		require.Error(t, err)
+	}
+	require.False(t, (&SettingService{}).IsClaudeWebSimulateCacheEnabled(context.Background()))
+}
+
+func TestClaudeWebCompatibleConversionKeepsForcedToolsAndImages(t *testing.T) {
+	for _, protocol := range []string{"chat_completions", "responses"} {
+		raw := []byte(`{"model":"claude-opus-5-5","max_output_tokens":64,"input":[{"role":"user","content":[{"type":"input_text","text":"read"},{"type":"input_image","image_url":"https://example.com/image.png"}]}],"tools":[{"type":"function","name":"Read","parameters":{"type":"object"}}],"tool_choice":{"type":"function","name":"Read"}}`)
+		if protocol == "chat_completions" {
+			raw = []byte(`{"model":"claude-opus-5-5","max_tokens":64,"messages":[{"role":"user","content":[{"type":"text","text":"read"},{"type":"image_url","image_url":{"url":"https://example.com/image.png"}}]}],"tools":[{"type":"function","function":{"name":"Read","parameters":{"type":"object"}}}],"tool_choice":{"type":"function","function":{"name":"Read"}}}`)
+		}
+		converted, _, err := (&GatewayService{}).compatMessagesBody(raw, protocol)
+		require.NoError(t, err)
+		prepared, err := claudeweb.PrepareMessages(converted)
+		require.NoError(t, err)
+		prompt, err := prepared.Prompt(prepared.History)
+		require.NoError(t, err)
+		require.True(t, prompt.ForceInline)
+		require.Equal(t, []string{"https://example.com/image.png"}, prompt.Images)
+		require.Contains(t, string(prepared.Request.ToolChoice), "Read")
+	}
+}
+
+func TestClaudeWebCountTokensUsesLocalEstimateWithoutUpstream(t *testing.T) {
+	raw := []byte(`{"model":"claude-opus-5-5","system":"short instruction","messages":[{"role":"user","content":"hello"}]}`)
+	account := &Account{Platform: PlatformAnthropic, Type: AccountTypeWeb, Extra: map[string]any{ClaudeWebModelsExtraKey: []claudeweb.AccountModel{{ID: "claude-opus-5-5"}}}}
+	parsed, err := ParseGatewayRequest(NewRequestBodyRef(raw), PlatformAnthropic)
+	require.NoError(t, err)
+	r := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(r)
+	c.Request = httptest.NewRequest("POST", "/v1/messages/count_tokens", nil)
+	gateway := &GatewayService{}
+	require.NoError(t, gateway.ForwardCountTokens(context.Background(), c, account, parsed))
+	require.Equal(t, 200, r.Code)
+	var response struct {
+		InputTokens int `json:"input_tokens"`
+	}
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &response))
+	require.Equal(t, claudeweb.EstimateRequestTokens(raw), response.InputTokens)
+	require.Positive(t, response.InputTokens)
+}
+
+func TestClaudeWebModelAliasesUseUpstreamCapabilitiesAndAllowlist(t *testing.T) {
+	models := []claudeweb.AccountModel{{ID: "model-a", Thinking: true}, {ID: "model-b", Thinking: false}}
+	account := &Account{Platform: PlatformAnthropic, Type: AccountTypeWeb, Credentials: map[string]any{"model_mapping": claudeWebIdentityMapping(models)}, Extra: map[string]any{ClaudeWebModelsExtraKey: models}}
+	require.Equal(t, []string{"model-a", "model-a-thinking", "model-b"}, account.ClaudeWebSelectableModelIDs())
+	require.True(t, account.claudeWebSupportsModel("model-a-thinking"))
+	require.False(t, account.claudeWebSupportsModel("model-b-thinking"))
+	account.Extra[AccountModelAllowlistExtraKey] = GroupModelAllowlist{Enabled: true, Models: []string{"model-b"}}
+	require.False(t, account.claudeWebSupportsModel("model-a-thinking"))
+	require.True(t, account.claudeWebSupportsModel("model-b"))
+}
+
+type webImageDownloadUpstream struct {
+	webTestUpstream
+	calls    int
+	redirect string
+}
+
+func (u *webImageDownloadUpstream) Do(req *http.Request, proxy string, id int64, concurrency int) (*http.Response, error) {
+	u.calls++
+	if proxy != "http://127.0.0.1:19876" || req.Header.Get("Cookie") != "" || req.Header.Get("Authorization") != "" {
+		return nil, errors.New("image transport scope changed")
+	}
+	if u.redirect != "" {
+		return &http.Response{StatusCode: 302, Header: http.Header{"Location": []string{u.redirect}}, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
+	}
+	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("not an image"))}, nil
+}
+
+func TestClaudeWebImageDownloadRejectsPrivateTargetsAndRedirects(t *testing.T) {
+	proxy := int64(1)
+	account := &Account{ID: 1, ProxyID: &proxy}
+	upstream := &webImageDownloadUpstream{}
+	web := &ClaudeWebService{upstream: upstream, proxies: &webTestProxies{}}
+	for _, source := range []string{"http://127.0.0.1/image", "http://10.0.0.1/image", "http://169.254.169.254/image", "https://user:pass@example.com/image", "file:///image"} {
+		_, err := web.downloadImage(context.Background(), account, source)
+		require.Error(t, err)
+	}
+	require.Zero(t, upstream.calls)
+	upstream.redirect = "http://127.0.0.1/credentials"
+	_, err := web.downloadImage(context.Background(), account, "https://example.com/image")
+	require.Error(t, err)
+	require.Equal(t, 1, upstream.calls)
+}
+
+type webProtocolUpstream struct {
+	t                            *testing.T
+	completionCalls, uploadCalls int
+	conversations                map[string]*claudeweb.WebConversation
+}
+
+func (u *webProtocolUpstream) Do(req *http.Request, proxy string, id int64, concurrency int) (*http.Response, error) {
+	u.t.Helper()
+	require.Equal(u.t, "http://127.0.0.1:19876", proxy)
+	require.EqualValues(u.t, 1, id)
+	for _, key := range []string{"X-Ikun-User-Id", "X-Ikun-Api-Key-Id", "X-Gateway-Api-Key-Id", "X-Gateway-Group-Id", "X-Gateway-Request-Id", "Authorization"} {
+		require.Empty(u.t, req.Header.Get(key))
+	}
+	cookie, err := req.Cookie("sessionKey")
+	require.NoError(u.t, err)
+	require.Equal(u.t, "fixture-session", cookie.Value)
+	status, body := 200, `{}`
+	switch {
+	case req.URL.Path == "/new":
+		body = "<html></html>"
+	case req.URL.Path == "/api/org/upload":
+		u.uploadCalls++
+		body = `{"file_uuid":"image-fixture"}`
+	case req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/chat_conversations/"):
+		id := req.URL.Path[strings.LastIndex(req.URL.Path, "/")+1:]
+		if conversation := u.conversations[id]; conversation != nil {
+			data, _ := json.Marshal(conversation)
+			body = string(data)
+		} else {
+			status, body = 404, `{"error":{"message":"not found"}}`
+		}
+	case req.Method == http.MethodPut && req.URL.Path == "/api/account":
+	case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/chat_conversations"):
+		var request map[string]any
+		require.NoError(u.t, json.NewDecoder(req.Body).Decode(&request))
+		data, _ := json.Marshal(map[string]any{"uuid": request["uuid"]})
+		body = string(data)
+		if u.conversations == nil {
+			u.conversations = make(map[string]*claudeweb.WebConversation)
+		}
+		id := request["uuid"].(string)
+		u.conversations[id] = &claudeweb.WebConversation{UUID: id}
+	case strings.HasSuffix(req.URL.Path, "/completion"):
+		u.completionCalls++
+		var request map[string]any
+		require.NoError(u.t, json.NewDecoder(req.Body).Decode(&request))
+		require.NotContains(u.t, request, "thinking")
+		require.NotContains(u.t, request, "max_tokens")
+		require.Equal(u.t, "claude-opus-5-5", request["model"])
+		id := strings.Split(req.URL.Path, "/")[5]
+		u.t.Logf("completion %d", u.completionCalls)
+		if conversation := u.conversations[id]; conversation != nil {
+			parent, _ := request["parent_message_uuid"].(string)
+			if parent != claudeWebRootParent {
+				require.True(u.t, claudeWebConversationHasParent(conversation, parent))
+			}
+			conversation.Messages = append(conversation.Messages, claudeweb.WebMessage{UUID: "human-fixture", Sender: "human", ParentUUID: parent, Text: request["prompt"].(string)}, claudeweb.WebMessage{UUID: "assistant-fixture", Sender: "assistant", ParentUUID: "human-fixture", StopReason: "end_turn", Content: []claudeweb.WebContentBlock{{Type: "text", Text: "OK confirmed", StartTimestamp: "start", StopTimestamp: "end"}}})
+		}
+		body = "data: {\"type\":\"message_start\",\"message\":{\"uuid\":\"assistant-fixture\",\"parent_uuid\":\"human-fixture\"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"OK confirmed\"}}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"
+	default:
+		u.t.Fatalf("未预期上游请求: %s %s", req.Method, req.URL.Path)
+	}
+	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func (u *webProtocolUpstream) DoWithTLS(req *http.Request, p string, id int64, c int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+	return u.Do(req, p, id, c)
+}
+
+type webProtocolSettings struct {
+	*webTestSettings
+	cache         bool
+	percent       string
+	streamTimeout string
+}
+
+func (s *webProtocolSettings) GetValue(ctx context.Context, key string) (string, error) {
+	switch key {
+	case SettingKeyClaudeWebSimulateCache:
+		if s.cache {
+			return "true", nil
+		}
+		return "false", nil
+	case SettingKeyClaudeWebCachePercent:
+		return s.percent, nil
+	case SettingKeyStreamTimeoutSettings:
+		return s.streamTimeout, nil
+	}
+	return s.webTestSettings.GetValue(ctx, key)
+}
+
+func TestClaudeWebStreamTimeoutReusesConfiguredThresholdAction(t *testing.T) {
+	for _, action := range []string{StreamTimeoutActionNone, StreamTimeoutActionTempUnsched, StreamTimeoutActionError} {
+		repo := &webPolicyRepository{}
+		configJSON, _ := json.Marshal(StreamTimeoutSettings{Enabled: true, Action: action, ThresholdCount: 1, ThresholdWindowMinutes: 10, TempUnschedMinutes: 3})
+		settings := &SettingService{settingRepo: &webProtocolSettings{webTestSettings: &webTestSettings{}, streamTimeout: string(configJSON)}}
+		limits := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+		limits.SetSettingService(settings)
+		web := &ClaudeWebService{accounts: repo, rateLimits: limits}
+		web.applyWebAccountError(context.Background(), &Account{ID: 5, Platform: PlatformAnthropic, Type: AccountTypeWeb}, "model", claudeweb.ErrStreamIdleTimeout)
+		require.Equal(t, action == StreamTimeoutActionTempUnsched, repo.tempCalls == 1)
+		require.Equal(t, action == StreamTimeoutActionError, repo.setErrorCalls == 1)
+	}
+}
+
+func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
+	_, db := scopedAdminAccountTestDB(t)
+	_, err := db.Exec(`ALTER TABLE accounts ADD COLUMN extra JSONB NOT NULL DEFAULT '{}', ADD COLUMN session_window_end TIMESTAMPTZ;
+	CREATE TABLE scheduler_outbox(id bigserial,event_type text,account_id bigint);
+	INSERT INTO accounts(id,platform,type) VALUES(1,'anthropic','web')`)
+	require.NoError(t, err)
+	for _, path := range []string{"285_anthropic_web.sql", "286_anthropic_web_turn_fixes.sql", "287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql"} {
+		migration, err := migrations.FS.ReadFile(path)
+		require.NoError(t, err)
+		_, err = db.Exec(string(migration))
+		require.NoError(t, err)
+	}
+	proxy := int64(1)
+	sealed, _ := (webTestEncryption{}).Encrypt("fixture-session")
+	account := &Account{ID: 1, Platform: PlatformAnthropic, Type: AccountTypeWeb, Status: StatusActive, Schedulable: true, ProxyID: &proxy,
+		Credentials: map[string]any{"session_key": sealed, "org_uuid": "org"}, Extra: map[string]any{ClaudeWebModelsExtraKey: []claudeweb.AccountModel{{ID: "claude-opus-5-5"}}}}
+	accounts := &webTestAccounts{current: account}
+	settingsRepo := &webProtocolSettings{webTestSettings: &webTestSettings{enabled: true}, percent: "95"}
+	settings := &SettingService{settingRepo: settingsRepo}
+	upstream := &webProtocolUpstream{t: t}
+	web := NewClaudeWebService(db, settings, accounts, &webTestProxies{}, upstream, &config.Config{}, webTestEncryption{})
+	web.hashKey = []byte("protocol-test")
+	settings.claudeWeb = web
+	gateway := &GatewayService{settingService: settings, accountRepo: accounts}
+	for _, protocol := range []string{"messages", "chat_completions", "responses"} {
+		for _, stream := range []bool{false, true} {
+			t.Run(protocol+map[bool]string{false: "完整响应", true: "流式响应"}[stream], func(t *testing.T) {
+				raw := []byte(`{"model":"claude-opus-5-5","max_tokens":128,"messages":[{"role":"user","content":"Reply OK"}]}`)
+				if protocol == "responses" {
+					raw = []byte(`{"model":"claude-opus-5-5","max_output_tokens":128,"input":[{"role":"user","content":"Reply OK"}]}`)
+				}
+				var envelope map[string]any
+				require.NoError(t, json.Unmarshal(raw, &envelope))
+				envelope["stream"] = stream
+				raw, _ = json.Marshal(envelope)
+				session := uuid.NewString()
+				var original *ForwardResult
+				before := upstream.completionCalls
+				for attempt := 0; attempt < 2; attempt++ {
+					r := httptest.NewRecorder()
+					c, _ := gin.CreateTestContext(r)
+					c.Request = httptest.NewRequest("POST", "/v1/"+protocol, strings.NewReader(string(raw)))
+					c.Request.Header.Set("X-Claude-Code-Session-Id", session)
+					parsed, err := ParseGatewayRequest(NewRequestBodyRef(raw), PlatformAnthropic)
+					require.NoError(t, err)
+					parsed.SessionContext = &SessionContext{APIKeyID: 11}
+					ctx := context.Background()
+					if protocol == "messages" {
+						ctx, err = gateway.PrepareClaudeWebSession(ctx, c, parsed, 42)
+					} else {
+						ctx, err = gateway.PrepareClaudeWebCompatibleSession(ctx, c, parsed, 42, protocol)
+					}
+					require.NoError(t, err)
+					c.Request = c.Request.WithContext(ctx)
+					var result *ForwardResult
+					if protocol == "messages" {
+						result, err = gateway.Forward(ctx, c, account, parsed)
+					} else {
+						result, err = gateway.forwardClaudeWebCompatible(ctx, c, account, raw, parsed, protocol)
+					}
+					require.NoError(t, err)
+					require.Equal(t, 200, r.Code, r.Body.String())
+					require.Contains(t, r.Body.String(), "OK confirmed")
+					require.NotContains(t, r.Body.String(), "usage_source")
+					require.NotNil(t, result)
+					require.Positive(t, result.Usage.InputTokens)
+					require.Positive(t, result.Usage.OutputTokens)
+					if attempt == 0 {
+						original = result
+					} else {
+						require.Equal(t, original.RequestID, result.RequestID)
+						require.Equal(t, original.Usage, result.Usage)
+					}
+				}
+				require.Equal(t, before+1, upstream.completionCalls)
+			})
+		}
+	}
+	t.Run("缓存开关、比例、续聊和重放沿用相同账单", func(t *testing.T) {
+		session := uuid.NewString()
+		envelope := map[string]any{"model": "claude-opus-5-5", "max_tokens": 128, "thinking": map[string]any{"type": "adaptive"},
+			"system":   []any{map[string]any{"type": "text", "text": strings.Repeat("shared system instructions ", 1000), "cache_control": map[string]any{"type": "ephemeral"}}},
+			"messages": []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "Reply OK"}, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII="}}}}}}
+		run := func() (result *ForwardResult, response map[string]any, total int) {
+			raw, _ := json.Marshal(envelope)
+			total = claudeweb.EstimateRequestTokens(raw)
+			r := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(r)
+			c.Request = httptest.NewRequest("POST", "/v1/messages", strings.NewReader(string(raw)))
+			c.Request.Header.Set("X-Claude-Code-Session-Id", session)
+			parsed, err := ParseGatewayRequest(NewRequestBodyRef(raw), PlatformAnthropic)
+			require.NoError(t, err)
+			parsed.SessionContext = &SessionContext{APIKeyID: 11}
+			ctx, err := gateway.PrepareClaudeWebSession(context.Background(), c, parsed, 42)
+			require.NoError(t, err)
+			c.Request = c.Request.WithContext(ctx)
+			result, err = gateway.Forward(ctx, c, account, parsed)
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal(r.Body.Bytes(), &response))
+			var saved []byte
+			require.NoError(t, db.QueryRow("SELECT usage FROM claude_web_turns WHERE request_id=$1", result.RequestID).Scan(&saved))
+			var usage ClaudeUsage
+			require.NoError(t, json.Unmarshal(saved, &usage))
+			require.Equal(t, result.Usage, usage)
+			return
+		}
+		settingsRepo.cache = true
+		first, response, total := run()
+		require.Positive(t, first.Usage.CacheCreationInputTokens)
+		require.LessOrEqual(t, first.Usage.CacheCreationInputTokens, int(float64(total)*0.95))
+		require.Equal(t, total, first.Usage.InputTokens+first.Usage.CacheCreationInputTokens+first.Usage.CacheReadInputTokens)
+		settingsRepo.cache = false
+		replay, _, _ := run()
+		require.Equal(t, first.RequestID, replay.RequestID)
+		require.Equal(t, first.Usage, replay.Usage)
+		messages := envelope["messages"].([]any)
+		messages = append(messages, map[string]any{"role": "assistant", "content": response["content"]}, map[string]any{"role": "user", "content": "continue"})
+		envelope["messages"] = messages
+		settingsRepo.cache = true
+		settingsRepo.percent = "70"
+		second, _, total := run()
+		require.Positive(t, second.Usage.CacheReadInputTokens)
+		require.LessOrEqual(t, second.Usage.CacheReadInputTokens+second.Usage.CacheCreationInputTokens, int(float64(total)*0.70))
+		require.Equal(t, total, second.Usage.InputTokens+second.Usage.CacheCreationInputTokens+second.Usage.CacheReadInputTokens)
+		require.Equal(t, 1, upstream.uploadCalls, "续聊和重放不得重新上传旧图片")
+	})
+	var turns int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM claude_web_turns WHERE state='delivered'").Scan(&turns))
+	require.Equal(t, 8, turns)
+}

@@ -1,0 +1,215 @@
+package claudeweb
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const regressionPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII="
+
+func TestCompatibilityOptionsAndThinkingHistoryAreAccepted(t *testing.T) {
+	raw := []byte(`{"model":"claude-opus-5-5","max_tokens":128,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"context_management":{"edits":[]},"mcp_servers":[],"container":"previous","speed":"fast","service_tier":"auto","messages":[{"role":"user","content":"question"},{"role":"assistant","content":[{"type":"thinking","thinking":"historical reasoning","signature":"opaque"},{"type":"redacted_thinking","data":"opaque"},{"type":"text","text":"answer"}]},{"role":"user","content":"continue"}]}`)
+	p, err := PrepareMessages(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := p.Prompt(p.History)
+	if err != nil || !strings.Contains(prompt.Text, "historical reasoning") || strings.Contains(prompt.Text, "opaque") {
+		t.Fatalf("历史思考或签名处理不正确: %v %s", err, prompt.Text)
+	}
+	client := NewClient(context.Background(), "fixture", "org", func(req *http.Request) (*http.Response, error) {
+		payload, _ := io.ReadAll(req.Body)
+		var body map[string]any
+		if err := json.Unmarshal(payload, &body); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"thinking", "output_config", "context_management", "mcp_servers", "container", "speed", "service_tier", "max_tokens"} {
+			if _, exists := body[key]; exists {
+				t.Fatalf("兼容字段不应发给上游: %s", key)
+			}
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("data: {\"type\":\"message_stop\"}\n\n"))}, nil
+	})
+	if _, _, err := client.SendMessage("", "chat", p.Request.Model, prompt, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIncrementalImagesAndToolResultsKeepTheirOrder(t *testing.T) {
+	raw := []byte(fmt.Sprintf(`{"model":"claude-opus-5-5","max_tokens":64,"tools":[{"name":"Read","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":%q}},{"type":"text","text":"old image"}]},{"role":"assistant","content":[{"type":"tool_use","id":"call-one","name":"Read","input":{}}]},{"role":"user","content":[{"type":"text","text":"latest instruction"},{"type":"tool_result","tool_use_id":"call-one","content":[{"type":"text","text":"receipt text"},{"type":"image","source":{"type":"url","url":"https://example.com/result.png"}}]}]}]}`, regressionPNG))
+	p, err := PrepareMessages(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := p.Prompt(p.History[2:], true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prompt.Images) != 1 || prompt.Images[0] != "https://example.com/result.png" || !prompt.ForceInline {
+		t.Fatalf("增量图片重复或丢失: %#v", prompt)
+	}
+	if strings.Index(prompt.Text, "latest instruction") > strings.Index(prompt.Text, "receipt text") || strings.Contains(prompt.Text, "old image") {
+		t.Fatal("增量正文和工具回执顺序改变，或重发了历史")
+	}
+}
+
+func TestWarmupUploadAndThinkingModeReuseCookieJar(t *testing.T) {
+	image, err := DecodeImage("data:image/png;base64," + regressionPNG)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	var modes []any
+	client := NewClient(context.Background(), "initial-session", "org", func(req *http.Request) (*http.Response, error) {
+		paths = append(paths, req.Method+" "+req.URL.Path)
+		key, err := req.Cookie("sessionKey")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := `{}`
+		headers := make(http.Header)
+		switch {
+		case req.URL.Path == "/new":
+			if !strings.Contains(req.Header.Get("Accept"), "text/html") || key.Value != "initial-session" {
+				t.Fatal("初始化请求与来源不一致")
+			}
+			headers.Add("Set-Cookie", "sessionKey=rotated-session; Path=/; Secure")
+		case req.URL.Path == "/api/org/upload":
+			if key.Value != "rotated-session" {
+				t.Fatal("上传未复用换发凭据")
+			}
+			reader, err := req.MultipartReader()
+			if err != nil {
+				t.Fatal(err)
+			}
+			part, err := reader.NextPart()
+			if err != nil || part.FormName() != "file" || part.FileName() != "image" {
+				t.Fatal("上传表单不匹配")
+			}
+			data, _ := io.ReadAll(part)
+			if !bytes.Equal(data, image) {
+				t.Fatal("上传图片改变")
+			}
+			body = `{"file_uuid":"uploaded-image"}`
+		case req.Method == http.MethodPut:
+			var payload struct {
+				Settings map[string]any `json:"settings"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+				t.Fatal(err)
+			}
+			modes = append(modes, payload.Settings["paprika_mode"])
+		default:
+			var payload map[string]any
+			if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload["model"] != "claude-opus-5-5" {
+				t.Fatal("思考别名没有还原基础模型")
+			}
+			body = fmt.Sprintf(`{"uuid":%q}`, payload["uuid"])
+		}
+		return &http.Response{StatusCode: 200, Header: headers, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	if err := client.WarmUp(); err != nil {
+		t.Fatal(err)
+	}
+	files, err := client.UploadFile([][]byte{image})
+	if err != nil || len(files) != 1 || files[0] != "uploaded-image" {
+		t.Fatalf("上传失败: %v %v", files, err)
+	}
+	for _, think := range []bool{true, false} {
+		if _, err := client.CreateConversation("claude-opus-5-5", think); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(modes) != 2 || modes[0] != "extended" || modes[1] != nil || len(paths) != 6 {
+		t.Fatalf("思考模式未切换: %v %v", modes, paths)
+	}
+}
+
+func TestHTTPAndSSEErrorsPreserveAccountPolicySignals(t *testing.T) {
+	for _, item := range []struct {
+		kind   string
+		status int
+	}{
+		{"authentication_error", 401}, {"permission_error", 403}, {"rate_limit_error", 429}, {"overloaded_error", 529}, {"invalid_request_error", 400}, {"api_error", 502},
+	} {
+		t.Run(item.kind, func(t *testing.T) {
+			body := fmt.Sprintf("data: {\"type\":\"error\",\"error\":{\"type\":%q,\"message\":\"original diagnostic\"}}\n\n", item.kind)
+			err := parseCompletionSSE(strings.NewReader(body), nil)
+			var upstream *CompletionError
+			if !errors.As(err, &upstream) || upstream.StatusCode != item.status || upstream.UpstreamStage != "stream" || !bytes.Contains(upstream.ResponseBody, []byte("original diagnostic")) {
+				t.Fatalf("流式账号错误信号丢失: %#v", err)
+			}
+		})
+	}
+	client := NewClient(context.Background(), "key", "org", func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": []string{"123"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"too many requests"}}`))}, nil
+	})
+	_, err := client.GetQuota()
+	var upstream *CompletionError
+	if !errors.As(err, &upstream) || upstream.ResponseHeaders.Get("Retry-After") != "123" || upstream.RetryAfterSeconds != 123 {
+		t.Fatalf("重试响应头丢失: %v", err)
+	}
+	broken := NewClient(context.Background(), "key", "org", func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded })
+	_, err = broken.GetQuota()
+	var transport *TransportError
+	if !errors.As(err, &transport) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("网络错误类别丢失")
+	}
+}
+
+func TestImagesRejectMalformedAndUnsupportedData(t *testing.T) {
+	for _, data := range []string{"%%%", base64.StdEncoding.EncodeToString([]byte("not an image")), "data:image/png;base64"} {
+		if _, err := DecodeImage(data); err == nil {
+			t.Fatal("接受了不可上传的图片")
+		}
+	}
+}
+
+func TestCachePercentLimitsCreationAndReadWithoutChangingTotal(t *testing.T) {
+	raw, _ := json.Marshal(map[string]any{"system": []any{map[string]any{"type": "text", "text": strings.Repeat("cached system ", 3000), "cache_control": map[string]any{"type": "ephemeral"}}}, "messages": []any{map[string]any{"role": "user", "content": "continue"}}})
+	for _, percent := range []float64{0, 70, 80, 90, 95, 100} {
+		t.Run(fmt.Sprint(percent), func(t *testing.T) {
+			first, second := TextUsage{InputTokens: 1000}, TextUsage{InputTokens: 1000}
+			scope := fmt.Sprintf("ratio-%g", percent)
+			MeasurePromptCache(scope, "conversation", "model", raw, &first, percent)
+			MeasurePromptCache(scope, "conversation", "model", raw, &second, percent)
+			want := min(998, int(1000*percent/100))
+			if first.CacheCreationInputTokens != want || first.CacheReadInputTokens != 0 || second.CacheReadInputTokens != want || second.CacheCreationInputTokens != 0 || second.InputTokens != 1000 {
+				t.Fatalf("缓存比例计量不一致: first=%+v second=%+v want=%d", first, second, want)
+			}
+		})
+	}
+}
+
+type stalledCompletionBody struct {
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (b *stalledCompletionBody) Read([]byte) (int, error) { <-b.closed; return 0, io.ErrClosedPipe }
+func (b *stalledCompletionBody) Close() error             { b.once.Do(func() { close(b.closed) }); return nil }
+
+func TestCompletionIdleTimeoutPreservesConfiguredPolicySignal(t *testing.T) {
+	body := &stalledCompletionBody{closed: make(chan struct{})}
+	client := NewClient(context.Background(), "fixture", "org", func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: body}, nil
+	})
+	timeout := 20 * time.Millisecond
+	status, record, err := client.SendMessage("", "conversation", "model", Prompt{Text: "hello", IdleTimeout: &timeout}, nil, nil, nil)
+	if status != 504 || !errors.Is(err, ErrStreamIdleTimeout) || record == nil || record.Success {
+		t.Fatalf("流超时未保留策略信号: status=%d err=%v", status, err)
+	}
+}

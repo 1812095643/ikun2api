@@ -12,24 +12,40 @@ import (
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/claudeweb"
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
+	pkghttputil "github.com/MACOS-DO/sub4api/internal/pkg/httputil"
 	"github.com/gin-gonic/gin"
 )
 
 func (s *ClaudeWebService) applyWebAccountError(ctx context.Context, account *Account, model string, err error) {
+	if account == nil || account.ID <= 0 || err == nil || isClientCanceledTransportError(ctx, err) {
+		return
+	}
+	if errors.Is(err, claudeweb.ErrStreamIdleTimeout) {
+		if s.rateLimits != nil {
+			s.rateLimits.HandleStreamTimeout(ctx, account, account.GetMappedModel(model))
+		}
+		return
+	}
+	var transport *claudeweb.TransportError
+	if errors.As(err, &transport) {
+		if s.accounts != nil {
+			safe := sanitizeUpstreamErrorMessage(transport.Err.Error())
+			if errors.Is(transport.Err, pkghttputil.ErrStreamResponseHeaderTimeout) {
+				tempUnscheduleAccountForDuration(ctx, s.accounts, account, gatewayStreamHeaderTimeoutTempUnschedDuration, "upstream stream response header timeout (auto temp-unschedule 1m): "+safe)
+			} else if classifyUpstreamTransportError(transport.Err) != upstreamTransportTransient {
+				tempUnscheduleAccountForTransportError(ctx, s.accounts, account, safe)
+			}
+		}
+		return
+	}
 	var upstream *claudeweb.CompletionError
 	if !errors.As(err, &upstream) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	// 登录失效和明确的上游用量窗口保留原处理，普通错误按管理员配置的范围停调。
-	if upstream.StatusCode != http.StatusUnauthorized && upstream.QuotaResetAt.IsZero() &&
-		s.rateLimits != nil && account.IsTempUnschedulableEnabled() &&
-		s.rateLimits.HandleTempUnschedulable(ctx, account, upstream.StatusCode,
-			[]byte(claudeWebDiagnosticText(string(upstream.ResponseBody))), account.GetMappedModel(model)) {
-		return
-	}
-	if upstream.StatusCode == http.StatusTooManyRequests {
+	// 上游明确的组织额度窗口优先，不能被短时停调规则缩短。
+	if upstream.StatusCode == http.StatusTooManyRequests && !upstream.QuotaResetAt.IsZero() {
 		until := upstream.RetryAt
 		if until.IsZero() {
 			until = time.Now().Add(10 * time.Minute)
@@ -41,16 +57,17 @@ func (s *ClaudeWebService) applyWebAccountError(ctx context.Context, account *Ac
                 AND credentials->>'org_uuid'=$2 AND $2<>'' RETURNING id
             ) INSERT INTO scheduler_outbox(event_type,account_id) SELECT $3,id FROM updated`, until, account.GetCredential("org_uuid"), SchedulerOutboxEventAccountChanged)
 		}
-	}
-	if upstream.StatusCode != http.StatusUnauthorized || s.db == nil {
 		return
 	}
-	// 只有同一版凭据的明确 401 能修改账号状态；403 不扩大成账号失效。
-	_, _ = s.db.ExecContext(ctx, `WITH updated AS (
-      UPDATE accounts SET status='error',error_message='Web 登录已失效，请更新 SK',updated_at=NOW()
-      WHERE id=$1 AND deleted_at IS NULL AND platform='anthropic' AND type='web' AND status='active'
-        AND credentials->>'session_key'=$2 RETURNING id
-    ) INSERT INTO scheduler_outbox(event_type,account_id) SELECT $3,id FROM updated`, account.ID, account.GetCredential("session_key"), SchedulerOutboxEventAccountChanged)
+	if s.rateLimits != nil {
+		body := []byte(claudeWebDiagnosticText(string(upstream.ResponseBody)))
+		// 脱敏不能抹掉已确认的边缘错误码，否则共享策略会把链路拦截误判成账号失效。
+		if isCloudflareBotBlockResponse(upstream.ResponseBody) && !isCloudflareBotBlockResponse(body) {
+			body = append(body, []byte("\nerror code: 1010")...)
+		}
+		s.rateLimits.HandleUpstreamError(ctx, account, upstream.StatusCode, upstream.ResponseHeaders,
+			body, account.GetMappedModel(model))
+	}
 }
 
 func (s *ClaudeWebService) captureWebQuota(ctx context.Context, account *Account, usage *claudeweb.AccountUsage) {
@@ -102,6 +119,7 @@ func (s *AccountTestService) testClaudeWebConnection(c *gin.Context, account *Ac
 	defer func() { diagnostic.finish(ctx, nil, account, retErr) }()
 	info, _, key, err := web.validate(c.Request.Context(), account, "")
 	if err != nil {
+		web.applyWebAccountError(ctx, account, model, err)
 		return s.sendErrorAndEnd(c, err.Error())
 	}
 	if err := web.persistSessionKey(c.Request.Context(), account, key); err != nil {
@@ -117,8 +135,14 @@ func (s *AccountTestService) testClaudeWebConnection(c *gin.Context, account *Ac
 	if err != nil {
 		return s.sendErrorAndEnd(c, err.Error())
 	}
-	conversation, err := client.CreateConversation(account.GetMappedModel(model), false)
+	if err := client.WarmUp(); err != nil {
+		web.applyWebAccountError(ctx, account, model, err)
+		return s.sendErrorAndEnd(c, err.Error())
+	}
+	mapped := account.GetMappedModel(model)
+	conversation, err := client.CreateConversation(strings.TrimSuffix(mapped, "-thinking"), strings.HasSuffix(mapped, "-thinking"))
 	if err != nil {
+		web.applyWebAccountError(ctx, account, model, err)
 		return s.sendErrorAndEnd(c, err.Error())
 	}
 	if promptText == "" {
@@ -126,7 +150,8 @@ func (s *AccountTestService) testClaudeWebConnection(c *gin.Context, account *Ac
 	}
 	s.sendEvent(c, TestEvent{Type: "test_start", Model: model})
 	prompt := claudeweb.Prompt{Text: promptText, Context: c.Request.Context(), HideThinking: true, MaxTokens: 64}
-	_, record, err := client.SendMessage("", conversation, account.GetMappedModel(model), prompt, nil, nil, func(text string) { s.sendEvent(c, TestEvent{Type: "content", Text: text}) })
+	prompt.IdleTimeout = &web.streamIdleTimeout
+	_, record, err := client.SendMessage("", conversation, strings.TrimSuffix(mapped, "-thinking"), prompt, nil, nil, func(text string) { s.sendEvent(c, TestEvent{Type: "content", Text: text}) })
 	checkpoint, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
 	defer cancel()
 	if record != nil {
@@ -240,6 +265,7 @@ func (s *adminServiceImpl) prepareClaudeWebAccountEdit(ctx context.Context, acco
 func (s *ClaudeWebService) validateEnable(ctx context.Context, account *Account) error {
 	info, quota, key, err := s.validate(ctx, account, "")
 	if err != nil {
+		s.applyWebAccountError(ctx, account, "", err)
 		return fmt.Errorf("Web 额度尚未通过验证：%w", err)
 	}
 	sealed, err := s.rotatedSessionCipher(account, key)

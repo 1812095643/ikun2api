@@ -38,6 +38,9 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	}
 
 	startTime := time.Now()
+	if account.IsClaudeWeb() {
+		return s.forwardClaudeWebCompatible(ctx, c, account, body, parsed, "chat_completions")
+	}
 
 	// 1. Parse Chat Completions request
 	var ccReq apicompat.ChatCompletionsRequest

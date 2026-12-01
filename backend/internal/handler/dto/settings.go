@@ -29,6 +29,8 @@ type CustomEndpoint struct {
 // SystemSettings represents the admin settings API response payload.
 type SystemSettings struct {
 	ClaudeWebEnabled                    bool                     `json:"claude_web_enabled"`
+	ClaudeWebSimulateCache              bool                     `json:"claude_web_simulate_cache"`
+	ClaudeWebCachePercent               float64                  `json:"claude_web_cache_percent"`
 	RegistrationEnabled                 bool                     `json:"registration_enabled"`
 	EmailVerifyEnabled                  bool                     `json:"email_verify_enabled"`
 	RegistrationEmailSuffixWhitelist    []string                 `json:"registration_email_suffix_whitelist"`

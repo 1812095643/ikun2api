@@ -7095,6 +7095,7 @@
             </div>
             <Toggle v-model="form.claude_web_enabled" />
           </section>
+          <ClaudeWebCacheSettings v-model:enabled="form.claude_web_simulate_cache" v-model:percent="form.claude_web_cache_percent" />
           <section class="card" data-testid="model-plaza-settings">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
               <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('admin.settings.features.modelPlaza.title') }}</h2>
@@ -8890,6 +8891,7 @@ import {
 } from "@/composables/useStepUp";
 import AdminAccessKeysSettings from "@/components/admin/settings/AdminAccessKeysSettings.vue";
 import ClaudeTelemetrySettings from "@/components/admin/settings/ClaudeTelemetrySettings.vue";
+import ClaudeWebCacheSettings from "@/components/admin/settings/ClaudeWebCacheSettings.vue";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSimpleUser } from "@/api/admin/affiliates";
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
@@ -9641,6 +9643,8 @@ const form = reactive<SettingsForm & { openai_request_timezone_settings: { auto_
   passkey_rp_origins: [],
   session_binding_enabled: false,
   claude_web_enabled: false,
+  claude_web_simulate_cache: false,
+  claude_web_cache_percent: 90,
   step_up_enabled: false,
   audit_log_retention_days: 180,
   login_agreement_enabled: false,
@@ -11252,6 +11256,10 @@ const siteBillingModeHint = computed(() =>
 );
 
 async function saveSettings() {
+  if (!Number.isFinite(form.claude_web_cache_percent) || form.claude_web_cache_percent < 0 || form.claude_web_cache_percent > 100) {
+    appStore.showError(t('admin.settings.claudeWeb.cachePercentInvalid'));
+    return;
+  }
   const rechargeRatio = Number(form.model_plaza_credits_per_cny);
   if (!Number.isFinite(rechargeRatio) || rechargeRatio < 0) {
     appStore.showError(t('admin.settings.features.modelPlaza.rechargeRatioInvalid'));
@@ -11450,6 +11458,8 @@ async function saveSettings() {
       passkey_enabled: form.passkey_enabled,
       session_binding_enabled: form.session_binding_enabled,
       claude_web_enabled: form.claude_web_enabled,
+      claude_web_simulate_cache: form.claude_web_simulate_cache,
+      claude_web_cache_percent: form.claude_web_cache_percent,
       step_up_enabled: form.step_up_enabled,
       // 清空数字框时 v-model.number 会得到空串，后端 int 字段解析空串会 400 拒绝整次保存；
       // 空/非法值回退默认 180（与后端 parseAuditLogRetentionDays("") 语义一致，0 仍表示永久保留）。
