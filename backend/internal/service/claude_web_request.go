@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/claudeweb"
@@ -100,25 +101,86 @@ func claudeWebTerminalError(turn *claudeWebTurn) error {
 }
 
 func claudeWebErrorType(status int) string {
-	if status == 429 {
+	switch status {
+	case http.StatusUnauthorized:
+		return "authentication_error"
+	case http.StatusForbidden:
+		return "permission_error"
+	case http.StatusNotFound:
+		return "not_found_error"
+	case http.StatusTooManyRequests:
 		return "rate_limit_error"
-	}
-	if status == 400 || status == 403 || status == 409 {
+	case http.StatusBadRequest, http.StatusConflict, http.StatusUnprocessableEntity:
 		return "invalid_request_error"
+	case http.StatusRequestEntityTooLarge:
+		return "request_too_large"
+	case 529:
+		return "overloaded_error"
+	default:
+		return "api_error"
 	}
-	return "api_error"
 }
 
 func claudeWebErrorStatus(err error, fallback int) int {
+	if errors.Is(err, claudeweb.ErrStreamIdleTimeout) {
+		return http.StatusGatewayTimeout
+	}
+	if errors.Is(err, ErrClaudeWebDisabled) {
+		return http.StatusServiceUnavailable
+	}
+	if errors.Is(err, errClaudeWebSessionClosed) || errors.Is(err, ErrClaudeWebAccountChanged) {
+		return http.StatusConflict
+	}
 	var state *claudeWebTurnError
 	if errors.As(err, &state) {
 		return state.status
 	}
+	var upstream *claudeweb.CompletionError
+	if errors.As(err, &upstream) && upstream.StatusCode >= 400 {
+		return upstream.StatusCode
+	}
 	var refusal *claudeweb.UpstreamRefusalError
-	if errors.Is(err, claudeweb.ErrUnsupportedWebParameter) || errors.As(err, &refusal) {
+	var request *claudeweb.RequestError
+	if errors.Is(err, claudeweb.ErrUnsupportedWebParameter) || errors.As(err, &refusal) || errors.As(err, &request) {
 		return 400
 	}
 	return fallback
+}
+
+func claudeWebClientMessage(status int, err error) string {
+	var parameter *claudeweb.RequestError
+	if errors.As(err, &parameter) {
+		return parameter.Error()
+	}
+	switch status {
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return "Invalid request. Please check the request parameters."
+	case http.StatusUnauthorized:
+		return "Upstream authentication failed."
+	case http.StatusForbidden:
+		return "Upstream access denied."
+	case http.StatusNotFound:
+		return "The requested resource was not found."
+	case http.StatusConflict:
+		return "The conversation could not be continued. Please retry the original request or start a new conversation."
+	case http.StatusRequestEntityTooLarge:
+		return "Request exceeds the maximum allowed size."
+	case http.StatusTooManyRequests:
+		return "Rate limit exceeded. Please retry later."
+	case 529:
+		return "Upstream is temporarily overloaded. Please retry later."
+	case http.StatusGatewayTimeout:
+		return "Upstream request timed out."
+	case http.StatusServiceUnavailable:
+		return "Service temporarily unavailable. Please retry later."
+	default:
+		return "Upstream request failed."
+	}
+}
+
+func ClaudeWebClientError(status int, err error) (int, string, string) {
+	status = claudeWebErrorStatus(err, status)
+	return status, claudeWebErrorType(status), claudeWebClientMessage(status, err)
 }
 
 func claudeWebLockIdentity(binding *claudeWebBinding) string {

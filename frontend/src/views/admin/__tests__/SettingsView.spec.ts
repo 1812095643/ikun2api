@@ -715,6 +715,34 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  it("保存模拟缓存开关与自定义百分比，关闭后保留比例", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, claude_web_simulate_cache: true, claude_web_cache_percent: 90 });
+    const wrapper = mountView();
+    await flushPromises();
+    const section = wrapper.get('[data-testid="claude-web-cache-setting"]');
+    expect((section.get('input[type="number"]').element as HTMLInputElement).value).toBe('90');
+    for (const percent of [70, 80, 90, 95, 87.5, 0, 100]) {
+      await section.get('input[type="number"]').setValue(percent);
+      await wrapper.find('form').trigger('submit.prevent');
+      await flushPromises();
+      expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ claude_web_simulate_cache: true, claude_web_cache_percent: percent }));
+    }
+    for (const invalid of [-1, 101, '']) {
+      updateSettings.mockClear();
+      await section.get('input[type="number"]').setValue(invalid);
+      await wrapper.find('form').trigger('submit.prevent');
+      await flushPromises();
+      expect(updateSettings).not.toHaveBeenCalled();
+    }
+    await section.get('input[type="number"]').setValue(95);
+    await section.get('input[type="checkbox"]').setValue(false);
+    expect(section.find('input[type="number"]').exists()).toBe(false);
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ claude_web_simulate_cache: false, claude_web_cache_percent: 95 }));
+    wrapper.unmount();
+  });
+
   it("loads, validates and saves the model plaza recharge ratio", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, model_plaza_credits_per_cny: 10 });
     const wrapper = mountView();

@@ -22,7 +22,9 @@ import (
 
 // UpdateSettingsRequest 更新设置请求
 type UpdateSettingsRequest struct {
-	ClaudeWebEnabled bool `json:"claude_web_enabled"`
+	ClaudeWebEnabled       bool    `json:"claude_web_enabled"`
+	ClaudeWebSimulateCache bool    `json:"claude_web_simulate_cache"`
+	ClaudeWebCachePercent  float64 `json:"claude_web_cache_percent"`
 	// 注册设置
 	RegistrationEnabled                 bool                         `json:"registration_enabled"`
 	EmailVerifyEnabled                  bool                         `json:"email_verify_enabled"`
@@ -1608,6 +1610,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PasskeyEnabled:                      passkeyEnabled,
 		SessionBindingEnabled:               sessionBindingEnabled,
 		ClaudeWebEnabled:                    req.ClaudeWebEnabled,
+		ClaudeWebSimulateCache:              req.ClaudeWebSimulateCache,
+		ClaudeWebCachePercent:               req.ClaudeWebCachePercent,
 		StepUpEnabled:                       stepUpEnabled,
 		AuditLogRetentionDays:               req.AuditLogRetentionDays,
 		PoolUserSyntheticCount:              req.PoolUserSyntheticCount,
@@ -2318,6 +2322,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PasskeyRPOrigins:                                       passkeyRPOrigins,
 		SessionBindingEnabled:                                  updatedSettings.SessionBindingEnabled,
 		ClaudeWebEnabled:                                       updatedSettings.ClaudeWebEnabled,
+		ClaudeWebSimulateCache:                                 updatedSettings.ClaudeWebSimulateCache,
+		ClaudeWebCachePercent:                                  updatedSettings.ClaudeWebCachePercent,
 		StepUpEnabled:                                          updatedSettings.StepUpEnabled,
 		AuditLogRetentionDays:                                  updatedSettings.AuditLogRetentionDays,
 		PoolUserSyntheticCount:                                 updatedSettings.PoolUserSyntheticCount,

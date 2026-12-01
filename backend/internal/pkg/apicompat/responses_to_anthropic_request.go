@@ -9,17 +9,24 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/pkg/claude"
 )
 
-// ResponsesToAnthropicRequest converts a Responses API request into an
-// Anthropic Messages request. This is the reverse of AnthropicToResponses and
-// enables Anthropic platform groups to accept OpenAI Responses API requests
-// by converting them to the native /v1/messages format before forwarding upstream.
-func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, error) {
+type ResponsesToAnthropicOptions struct {
+	// 文本工具适配器自行执行模型参数策略，不能套用原生 Messages 的强制工具限制。
+	SkipNativeModelPolicy bool
+	AllowImageURLs        bool
+}
+
+// ResponsesToAnthropicRequest 复用消息和工具转换；默认保留原生模型策略，调用方可显式选择文本工具适配策略。
+func ResponsesToAnthropicRequest(req *ResponsesRequest, options ...ResponsesToAnthropicOptions) (*AnthropicRequest, error) {
 	isOpus55 := claude.IsOpus55(req.Model)
 	isSonnet55 := claude.IsSonnet55(req.Model)
 	isHaiku55 := claude.IsHaiku55(req.Model)
 	isFableOrMythos52 := claude.IsFable52(req.Model) || claude.IsMythos52(req.Model)
 	isAdaptiveModel := isOpus55 || isSonnet55 || isHaiku55 || isFableOrMythos52
-	system, messages, err := convertResponsesInputToAnthropic(req.Instructions, req.Input, isAdaptiveModel)
+	if len(options) > 0 && options[0].SkipNativeModelPolicy {
+		isAdaptiveModel = false
+	}
+	allowImageURLs := len(options) > 0 && options[0].AllowImageURLs
+	system, messages, err := convertResponsesInputToAnthropic(req.Instructions, req.Input, isAdaptiveModel, allowImageURLs)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +191,8 @@ func mapResponsesEffortToAnthropic(effort string) string {
 // convertResponsesInputToAnthropic extracts system prompt and messages from
 // a Responses API instructions + input array. Returns the system as raw JSON
 // (for Anthropic's polymorphic system field) and a list of Anthropic messages.
-func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMessage, preserveThinking bool) (json.RawMessage, []AnthropicMessage, error) {
+func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMessage, preserveThinking bool, imageURLs ...bool) (json.RawMessage, []AnthropicMessage, error) {
+	allowImageURLs := len(imageURLs) > 0 && imageURLs[0]
 	var systemParts []string
 	if strings.TrimSpace(instructions) != "" {
 		systemParts = append(systemParts, strings.TrimSpace(instructions))
@@ -236,7 +244,7 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 
 		case item.Type == "function_call_output":
 			// function_call_output → user message with tool_result block
-			contentJSON := responsesFunctionOutputToAnthropicContent(item)
+			contentJSON := responsesFunctionOutputToAnthropicContent(item, allowImageURLs)
 			block := AnthropicContentBlock{
 				Type:      "tool_result",
 				ToolUseID: fromResponsesCallIDToAnthropic(item.CallID),
@@ -271,7 +279,7 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 			}
 
 		case item.Role == "user":
-			content, err := convertResponsesUserToAnthropicContent(item.Content)
+			content, err := convertResponsesUserToAnthropicContent(item.Content, allowImageURLs)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -309,7 +317,7 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 			if item.Content == nil {
 				continue
 			}
-			content, err := convertResponsesUserToAnthropicContent(item.Content)
+			content, err := convertResponsesUserToAnthropicContent(item.Content, allowImageURLs)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -340,7 +348,8 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 	return system, messages, nil
 }
 
-func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem) json.RawMessage {
+func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem, imageURLs ...bool) json.RawMessage {
+	allowImageURLs := len(imageURLs) > 0 && imageURLs[0]
 	if len(item.outputRaw) == 0 {
 		output := item.Output
 		if output == "" {
@@ -360,7 +369,7 @@ func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem) json.Raw
 					blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: part.Text})
 				}
 			case "input_image":
-				if source := dataURIToAnthropicImageSource(part.ImageURL); source != nil {
+				if source := responsesImageToAnthropicSource(part.ImageURL, allowImageURLs); source != nil {
 					blocks = append(blocks, AnthropicContentBlock{Type: "image", Source: source})
 				}
 			}
@@ -547,7 +556,8 @@ func anthropicContentIsOnlyBlankText(content json.RawMessage) bool {
 	return true
 }
 
-func convertResponsesUserToAnthropicContent(raw json.RawMessage) (json.RawMessage, error) {
+func convertResponsesUserToAnthropicContent(raw json.RawMessage, imageURLs ...bool) (json.RawMessage, error) {
+	allowImageURLs := len(imageURLs) > 0 && imageURLs[0]
 	if len(raw) == 0 {
 		return json.Marshal("") // empty string content
 	}
@@ -576,7 +586,7 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage) (json.RawMessag
 				})
 			}
 		case "input_image":
-			src := dataURIToAnthropicImageSource(p.ImageURL)
+			src := responsesImageToAnthropicSource(p.ImageURL, allowImageURLs)
 			if src != nil {
 				blocks = append(blocks, AnthropicContentBlock{
 					Type:   "image",
@@ -652,6 +662,14 @@ func fromResponsesCallIDToAnthropic(id string) string {
 		return "toolu_" + id
 	}
 	return id
+}
+
+// 远程图片只在适配器显式启用时保留，由实际下载层验证目标和重定向。
+func responsesImageToAnthropicSource(value string, allowImageURLs bool) *AnthropicImageSource {
+	if allowImageURLs && (strings.HasPrefix(value, "https://") || strings.HasPrefix(value, "http://")) {
+		return &AnthropicImageSource{Type: "url", URL: value}
+	}
+	return dataURIToAnthropicImageSource(value)
 }
 
 // dataURIToAnthropicImageSource parses a data URI into an AnthropicImageSource.

@@ -13,6 +13,9 @@ func claudeWebIdentityMapping(models []claudeweb.AccountModel) map[string]any {
 	mapping := make(map[string]any, len(models))
 	for _, model := range models {
 		mapping[model.ID] = model.ID
+		if model.Thinking && !strings.HasSuffix(model.ID, "-thinking") {
+			mapping[model.ID+"-thinking"] = model.ID + "-thinking"
+		}
 	}
 	return mapping
 }
@@ -27,11 +30,17 @@ func (a *Account) hasDefaultClaudeWebModelMapping() bool {
 		return false
 	}
 	models := a.claudeWebModels()
-	if len(mapping) != len(models) {
+	expected := claudeWebIdentityMapping(models)
+	if len(mapping) != len(models) && len(mapping) != len(expected) {
 		return false
 	}
 	for _, model := range models {
 		if target, ok := mapping[model.ID].(string); !ok || target != model.ID {
+			return false
+		}
+	}
+	for source, target := range mapping {
+		if target != source || expected[source] == nil {
 			return false
 		}
 	}
@@ -45,6 +54,10 @@ func (a *Account) ClaudeWebSelectableModelIDs() []string {
 	for _, model := range a.claudeWebModels() {
 		upstream[model.ID] = true
 		candidates = append(candidates, model.ID)
+		if model.Thinking && !strings.HasSuffix(model.ID, "-thinking") {
+			upstream[model.ID+"-thinking"] = true
+			candidates = append(candidates, model.ID+"-thinking")
+		}
 	}
 	mapping := a.GetModelMapping()
 	for model := range mapping {
@@ -64,7 +77,10 @@ func (a *Account) ClaudeWebSelectableModelIDs() []string {
 
 func (s *ClaudeWebService) syncModelCatalog(ctx context.Context, account *Account) (catalog *UpstreamModelCatalog, retErr error) {
 	ctx, diagnostic := s.startDiagnostic(ctx, account, "sync_models")
-	defer func() { diagnostic.finish(ctx, nil, account, retErr) }()
+	defer func() {
+		diagnostic.finish(ctx, nil, account, retErr)
+		s.applyWebAccountError(ctx, account, "", retErr)
+	}()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 

@@ -38,6 +38,9 @@ func (s *GatewayService) ForwardAsResponses(
 	if err := CheckAccountContentModeration(ctx, c, account); err != nil {
 		return nil, err
 	}
+	if account.IsClaudeWeb() {
+		return s.forwardClaudeWebCompatible(ctx, c, account, body, parsed, "responses")
+	}
 
 	if !s.isModelSupportedForAnthropicForward(ctx, account, gjson.GetBytes(body, "model").String()) {
 		writeResponsesError(c, http.StatusForbidden, "permission_error", "该账号的模型白名单不允许此模型")

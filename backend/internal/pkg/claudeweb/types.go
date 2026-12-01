@@ -3,6 +3,8 @@ package claudeweb
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -85,6 +87,7 @@ type SseEvent struct {
 		StopReason  string `json:"stop_reason"`
 	} `json:"delta"`
 	Error struct {
+		Type    string `json:"type"`
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -103,6 +106,7 @@ type Prompt struct {
 	TopP                *float64
 	Stop                []string
 	Context             context.Context
+	IdleTimeout         *time.Duration
 	ParentUUID          string
 	Session             *SessionInput
 	HideThinking        bool
@@ -189,7 +193,8 @@ func (*UpstreamRefusalError) Error() string {
 type CompletionError struct {
 	StatusCode        int
 	Err               error
-	ResponseBody      []byte `json:"-"`
+	ResponseBody      []byte      `json:"-"`
+	ResponseHeaders   http.Header `json:"-"`
 	RetryAfterSeconds int
 	UpstreamStage     string
 	RetryAt           time.Time
@@ -198,3 +203,10 @@ type CompletionError struct {
 
 func (e *CompletionError) Error() string { return e.Err.Error() }
 func (e *CompletionError) Unwrap() error { return e.Err }
+
+type TransportError struct{ Err error }
+
+func (e *TransportError) Error() string { return "upstream connection failed" }
+func (e *TransportError) Unwrap() error { return e.Err }
+
+var ErrStreamIdleTimeout = errors.New("upstream stream data interval timeout")

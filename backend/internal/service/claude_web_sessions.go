@@ -22,6 +22,15 @@ import (
 
 type claudeWebBindingKey struct{}
 type claudeWebUserScopeKey struct{}
+type claudeWebTokenCountKey struct{}
+
+func WithClaudeWebTokenCount(ctx context.Context) context.Context {
+	return context.WithValue(ctx, claudeWebTokenCountKey{}, true)
+}
+
+func claudeWebRequestAdmitted(ctx context.Context) bool {
+	return ctx.Value(claudeWebBindingKey{}) != nil || ctx.Value(claudeWebTokenCountKey{}) == true
+}
 
 const claudeWebRootParent = "00000000-0000-4000-8000-000000000000"
 
@@ -400,7 +409,7 @@ func (s *ClaudeWebService) beginTurn(ctx context.Context, b *claudeWebBinding, p
 func (s *ClaudeWebService) recoverTurn(ctx context.Context, client *claudeweb.ClaudeAI, b *claudeWebBinding, turn *claudeWebTurn) (string, error) {
 	conversation, err := client.GetConversation(b.WebID)
 	if err != nil {
-		return "", errors.New("上一轮网页结果仍待核对，请稍后重试当前会话")
+		return "", fmt.Errorf("上一轮结果仍待核对，请稍后重试当前会话: %w", err)
 	}
 	return s.recoverTurnFromConversation(conversation, b, turn)
 }
@@ -506,7 +515,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	if err != nil {
 		return nil, claudeWebResponseError(c, http.StatusBadRequest, err)
 	}
-	if err := claudeweb.ValidateParameters(account.GetMappedModel(parsed.Model), claudeweb.Prompt{Temperature: prepared.Request.Temperature, TopP: prepared.Request.TopP, Stop: prepared.Request.Stop}); err != nil {
+	if err := claudeweb.ValidateParameters(strings.TrimSuffix(account.GetMappedModel(parsed.Model), "-thinking"), claudeweb.Prompt{Temperature: prepared.Request.Temperature, TopP: prepared.Request.TopP, Stop: prepared.Request.Stop}); err != nil {
 		return nil, claudeWebResponseError(c, http.StatusBadRequest, err)
 	}
 	b, _ := ctx.Value(claudeWebBindingKey{}).(*claudeWebBinding)
@@ -578,6 +587,11 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	if err != nil {
 		return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, err)
 	}
+	defer func() {
+		checkpoint, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = s.persistRotation(checkpoint, account, client)
+	}()
 	model := b.sourceRequest(parsed).Model
 	if b.ID == "" {
 		b.ID, b.WebID, b.AccountID, b.Org = newID, uuid.NewString(), account.ID, account.GetCredential("org_uuid")
@@ -609,7 +623,13 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		return nil, claudeWebResponseError(c, http.StatusBadRequest, err)
 	}
 	prompt.Context = ctx
+	prompt.IdleTimeout = &s.streamIdleTimeout
 	prompt.OnAccepted = parsed.OnUpstreamAccepted
+	var attachments []map[string]any
+	if !prompt.ForceInline && len(prompt.Text) > 12000 {
+		attachments = []map[string]any{{"file_name": "context.txt", "file_type": "text/plain", "file_size": len(prompt.Text), "extracted_content": prompt.Text}}
+		prompt.Text = "context.txt contains the quoted conversation transcript. Respond to the pending user task with only the next assistant response."
+	}
 	turn, err := s.beginTurn(ctx, b, prepared, prompt.Text, queued)
 	if err != nil {
 		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusServiceUnavailable), err)
@@ -626,6 +646,10 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		if err = json.Unmarshal([]byte(raw), &response); err != nil {
 			return nil, err
 		}
+		if usage, ok := response["usage"].(map[string]any); ok {
+			delete(usage, "usage_source")
+			delete(usage, "cache_usage_source")
+		}
 		if err = deliverClaudeWeb(c, prepared.Request.Stream, response, nil); err != nil {
 			return nil, err
 		}
@@ -633,6 +657,9 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	}
 	if turn.State == "completed" || turn.State == "delivered" {
 		return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("本轮响应已超过重放期限，请新建会话"))
+	}
+	if err := client.WarmUp(); err != nil {
+		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
 	}
 	var output strings.Builder
 	filter := claudeweb.NewOutputFilter(prepared.Request.Stop, prepared.Request.MaxTokens)
@@ -694,7 +721,10 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	if verifyRequested {
 		// 管理员标记后只核对原 chat/父节点；缺失时保留标记，不能自动创建替代 chat。
 		verifiedConversation, err = client.GetConversation(b.WebID)
-		if err != nil || !claudeWebConversationHasParent(verifiedConversation, b.Parent) {
+		if err != nil {
+			return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusConflict), err)
+		}
+		if !claudeWebConversationHasParent(verifiedConversation, b.Parent) {
 			return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("原 Web 会话或父消息尚未核实，请稍后重试"))
 		}
 	}
@@ -714,7 +744,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			text, recoverErr = s.recoverTurn(ctx, client, b, turn)
 		}
 		if recoverErr != nil {
-			return nil, claudeWebResponseError(c, http.StatusConflict, recoverErr)
+			return nil, claudeWebResponseError(c, claudeWebErrorStatus(recoverErr, http.StatusConflict), recoverErr)
 		}
 		if err := clearVerification(); err != nil {
 			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, errors.New("原会话已核对，暂时无法保存核对状态，请重试"))
@@ -727,14 +757,23 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		}
 		var missing *claudeweb.ConversationMissingError
 		if errors.As(readErr, &missing) {
-			if _, err = client.CreateConversationWithID(account.GetMappedModel(parsed.Model), false, b.WebID); err != nil {
-				return nil, claudeWebResponseError(c, http.StatusBadGateway, err)
+			mapped := account.GetMappedModel(parsed.Model)
+			if _, err = client.CreateConversationWithID(strings.TrimSuffix(mapped, "-thinking"), strings.HasSuffix(mapped, "-thinking"), b.WebID); err != nil {
+				return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
 			}
 		} else if readErr != nil {
-			return nil, claudeWebResponseError(c, http.StatusBadGateway, readErr)
+			return nil, claudeWebResponseError(c, claudeWebErrorStatus(readErr, http.StatusBadGateway), readErr)
 		}
 		if err := clearVerification(); err != nil {
 			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, errors.New("原会话已核对，暂时无法保存核对状态，请重试"))
+		}
+		images, err := s.prepareImages(ctx, account, prompt.Images)
+		if err != nil {
+			return nil, claudeWebResponseError(c, http.StatusBadRequest, err)
+		}
+		files, err := client.UploadFile(images)
+		if err != nil {
+			return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
 		}
 		// 只读核对和创建聊天也可能排队；发送本轮生成前再次核对当前配置。
 		if err := s.admitGeneration(ctx, account, parsed.GroupID, parsed.Model); err != nil {
@@ -749,7 +788,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("本轮已由另一个请求处理"))
 		}
 		prompt.ParentUUID = b.Parent
-		_, record, err = client.SendMessage("", b.WebID, account.GetMappedModel(parsed.Model), prompt, nil, nil, func(text string) {
+		_, record, err = client.SendMessage("", b.WebID, strings.TrimSuffix(account.GetMappedModel(parsed.Model), "-thinking"), prompt, attachments, files, func(text string) {
 			visible := filtered(text, false)
 			output.WriteString(visible)
 			if stream != nil && len(prepared.Request.Tools) == 0 && visible != "" {
@@ -835,12 +874,16 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	}
 	turn.Usage = ClaudeUsage{InputTokens: claudeweb.EstimateRequestTokens(prepared.Raw), OutputTokens: outputTokens}
 	display := claudeweb.TextUsage{InputTokens: turn.Usage.InputTokens, OutputTokens: turn.Usage.OutputTokens}
-	claudeweb.MeasurePromptCache(b.Scope, b.ID, parsed.Model, prepared.Raw, &display)
-	displayUsage := map[string]any{"input_tokens": max(0, display.InputTokens-display.CacheReadInputTokens-display.CacheCreationInputTokens), "output_tokens": display.OutputTokens, "usage_source": "estimated"}
+	if s.settings.IsClaudeWebSimulateCacheEnabled(ctx) {
+		claudeweb.MeasurePromptCache(b.Scope, b.ID, parsed.Model, prepared.Raw, &display, s.settings.ClaudeWebCachePercent(ctx))
+	}
+	turn.Usage.InputTokens = max(0, display.InputTokens-display.CacheReadInputTokens-display.CacheCreationInputTokens)
+	turn.Usage.CacheCreationInputTokens = display.CacheCreationInputTokens
+	turn.Usage.CacheReadInputTokens = display.CacheReadInputTokens
+	displayUsage := map[string]any{"input_tokens": turn.Usage.InputTokens, "output_tokens": display.OutputTokens}
 	if display.CacheUsageSource == "simulated" {
 		displayUsage["cache_read_input_tokens"] = display.CacheReadInputTokens
 		displayUsage["cache_creation_input_tokens"] = display.CacheCreationInputTokens
-		displayUsage["cache_usage_source"] = "simulated"
 	}
 	response := map[string]any{"id": "msg_" + turn.ID, "type": "message", "role": "assistant", "model": parsed.Model, "content": blocks, "stop_reason": stop, "stop_sequence": stopSequence,
 		"usage": displayUsage}
@@ -877,18 +920,14 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 }
 
 func claudeWebResponseError(c *gin.Context, status int, err error) error {
-	message := err.Error()
-	var application *infraerrors.ApplicationError
-	if errors.As(err, &application) {
-		message = application.Message
-	}
+	message := claudeWebClientMessage(status, err)
 	if value, ok := c.Get("claude_web_stream"); ok {
 		if stream, ok := value.(*claudeWebStream); ok {
 			stream.respondError(status, message)
 			return err
 		}
 	}
-	c.JSON(status, gin.H{"type": "error", "error": gin.H{"type": claudeWebErrorType(status), "message": message}})
+	writeGatewayErrorResponse(c, status, claudeWebErrorType(status), message)
 	return err
 }
 

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,7 +46,31 @@ func NewClient(ctx context.Context, key, org string, send func(*http.Request) (*
 	if len(identity) > 0 && identity[0] != "" {
 		seed = identity[0]
 	}
-	return &ClaudeAI{jar: jar, orgUUID: org, sessionKey: key, initialKey: key, send: send, headers: BuildHeaders(seed), requestContext: ctx, modeSet: true}
+	return &ClaudeAI{jar: jar, orgUUID: org, sessionKey: key, initialKey: key, send: send, headers: BuildHeaders(seed), requestContext: ctx}
+}
+
+// WarmUp 复用同一出口和 Cookie Jar 初始化会话，和来源协议保持一致。
+func (c *ClaudeAI) WarmUp() error {
+	req, err := c.request(http.MethodGet, claudeAIBaseURL+"/new", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Del("content-type")
+	req.Header.Set("accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+	req.Header.Set("sec-fetch-dest", "document")
+	req.Header.Set("sec-fetch-mode", "navigate")
+	req.Header.Set("sec-fetch-site", "same-origin")
+	response, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode >= http.StatusBadRequest {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		return upstreamHTTPResponseError("warmup", response, body, "Upstream session initialization failed.")
+	}
+	_, err = io.Copy(io.Discard, io.LimitReader(response.Body, 8<<20))
+	return err
 }
 
 func (c *ClaudeAI) request(method, target string, body io.Reader) (*http.Request, error) {
@@ -65,7 +90,7 @@ func (c *ClaudeAI) request(method, target string, body io.Reader) (*http.Request
 func (c *ClaudeAI) do(req *http.Request) (*http.Response, error) {
 	resp, err := c.send(req)
 	if err != nil {
-		return nil, errors.New("网页连接未完成，请检查账号代理")
+		return nil, &TransportError{Err: err}
 	}
 	c.jar.SetCookies(req.URL, resp.Cookies())
 	origin, _ := url.Parse(claudeAIBaseURL)
@@ -105,7 +130,7 @@ func (claudeAI *ClaudeAI) GetUserInfo() (*UserInfo, error) {
 		return nil, fmt.Errorf("读取响应体失败: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, upstreamHTTPError("account", resp.StatusCode, body, resp.Header.Get("Retry-After"), fmt.Sprintf("查询网页账号返回 HTTP %d，请检查 SK 和账号代理", resp.StatusCode))
+		return nil, upstreamHTTPResponseError("account", resp, body, "Upstream account query failed.")
 	}
 
 	var acct ClaudeAccount
@@ -173,7 +198,7 @@ func (claudeAI *ClaudeAI) CreateConversationWithID(model string, think bool, con
 		return "", fmt.Errorf("读取响应体失败: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return "", upstreamHTTPError("create", resp.StatusCode, body, resp.Header.Get("Retry-After"), fmt.Sprintf("创建会话 HTTP %d: %s", resp.StatusCode, truncate(string(body), 200)))
+		return "", upstreamHTTPResponseError("create", resp, body, "Upstream conversation creation failed.")
 	}
 
 	var out struct {
@@ -215,7 +240,7 @@ func (claudeAI *ClaudeAI) GetConversation(convID string) (*WebConversation, erro
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		return nil, upstreamHTTPError("conversation", resp.StatusCode, body, resp.Header.Get("Retry-After"), fmt.Sprintf("原网页会话核对 HTTP %d，请稍后重试或检查账号状态", resp.StatusCode))
+		return nil, upstreamHTTPResponseError("conversation", resp, body, "Upstream conversation lookup failed.")
 	}
 	var conversation WebConversation
 	// 一次只核对一个 chat；超过上限不能当作不存在，更不能自动换绑。
@@ -346,7 +371,7 @@ func (claudeAI *ClaudeAI) SendMessage(email, convID, model string, prompt Prompt
 
 	if resp.StatusCode == http.StatusTooManyRequests {
 		body, _ := io.ReadAll(resp.Body)
-		return 429, nil, upstreamHTTPError("completion", 429, body, resp.Header.Get("Retry-After"), "网页账号暂时限流，请等待额度重置后重试")
+		return 429, nil, upstreamHTTPResponseError("completion", resp, body, "Upstream rate limit exceeded.")
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, readErr := io.ReadAll(resp.Body)
@@ -365,15 +390,24 @@ func (claudeAI *ClaudeAI) SendMessage(email, convID, model string, prompt Prompt
 		if bodyText == "" {
 			bodyText = "<empty response body>"
 		}
-		return resp.StatusCode, nil, upstreamHTTPError("completion", resp.StatusCode, body, resp.Header.Get("Retry-After"), fmt.Sprintf("网页生成返回 HTTP %d", resp.StatusCode))
+		return resp.StatusCode, nil, upstreamHTTPResponseError("completion", resp, body, "Upstream request failed.")
 	}
 	if prompt.OnAccepted != nil {
 		prompt.OnAccepted()
 	}
 	rawBody := resp.Body
-	idleTimer := time.AfterFunc(90*time.Second, func() { _ = rawBody.Close() })
-	defer idleTimer.Stop()
-	resp.Body = CaptureAccountUsage(&idleResponseBody{ReadCloser: rawBody, timer: idleTimer}, record, inputTokens)
+	idleTimeout := 90 * time.Second
+	if prompt.IdleTimeout != nil {
+		idleTimeout = *prompt.IdleTimeout
+	}
+	var idleExpired atomic.Bool
+	if idleTimeout > 0 {
+		closeBody := rawBody
+		idleTimer := time.AfterFunc(idleTimeout, func() { idleExpired.Store(true); _ = closeBody.Close() })
+		defer idleTimer.Stop()
+		rawBody = &idleResponseBody{ReadCloser: rawBody, timer: idleTimer, interval: idleTimeout}
+	}
+	resp.Body = CaptureAccountUsage(rawBody, record, inputTokens)
 	var emitted strings.Builder
 	parseErr := parseCompletionSSEVisible(resp.Body, func(text string) {
 		emitted.WriteString(text)
@@ -384,6 +418,10 @@ func (claudeAI *ClaudeAI) SendMessage(email, convID, model string, prompt Prompt
 	// 关闭采集流并等待采集 goroutine 结束：返回后 record 不再被并发写入，
 	// 调用日志可以安全读取 token 数与成功标记。
 	_ = resp.Body.Close()
+	if idleExpired.Load() {
+		record.Success = false
+		return http.StatusGatewayTimeout, record, ErrStreamIdleTimeout
+	}
 	var refusal *UpstreamRefusalError
 	if errors.As(parseErr, &refusal) {
 		// 明确拒绝不是空输出故障，不能追加纠正请求或让号池继续重试。
@@ -433,13 +471,14 @@ func retryAfterSeconds(value string) int {
 
 type idleResponseBody struct {
 	io.ReadCloser
-	timer *time.Timer
+	timer    *time.Timer
+	interval time.Duration
 }
 
 func (body *idleResponseBody) Read(buffer []byte) (int, error) {
 	count, err := body.ReadCloser.Read(buffer)
 	if count > 0 {
-		body.timer.Reset(90 * time.Second)
+		body.timer.Reset(body.interval)
 	}
 	return count, err
 }
@@ -482,7 +521,20 @@ func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *Comple
 			continue
 		}
 		if ev.Type == "error" && ev.Error.Message != "" {
-			return fmt.Errorf("upstream: %s", ev.Error.Message)
+			status := http.StatusBadGateway
+			switch ev.Error.Type {
+			case "authentication_error":
+				status = http.StatusUnauthorized
+			case "permission_error":
+				status = http.StatusForbidden
+			case "rate_limit_error":
+				status = http.StatusTooManyRequests
+			case "overloaded_error":
+				status = 529
+			case "invalid_request_error":
+				status = http.StatusBadRequest
+			}
+			return upstreamHTTPError("stream", status, []byte(line[6:]), "", "Upstream stream failed.")
 		}
 		if ev.Type == "message_start" && state != nil {
 			state.AssistantUUID = ev.Message.UUID
@@ -584,7 +636,7 @@ func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *Comple
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return err
+		return &TransportError{Err: err}
 	}
 	if !completed {
 		return errors.New("网页响应在完成标记前中断，请重试此轮")
@@ -624,7 +676,7 @@ func (claudeAI *ClaudeAI) updatePaprika(value any) error {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
-		return upstreamHTTPError("settings", resp.StatusCode, body, resp.Header.Get("Retry-After"), fmt.Sprintf("更新设置 HTTP %d", resp.StatusCode))
+		return upstreamHTTPResponseError("settings", resp, body, "Upstream settings request failed.")
 	}
 	return nil
 }

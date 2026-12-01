@@ -428,6 +428,8 @@ export interface SystemSettings {
   passkey_rp_origins: string[];
   session_binding_enabled: boolean; // 会话 IP/UA 绑定
   claude_web_enabled: boolean;
+  claude_web_simulate_cache: boolean;
+  claude_web_cache_percent: number;
   step_up_enabled: boolean; // 敏感操作 step-up 2FA
   audit_log_retention_days: number; // 审计日志保留天数
   pool_user_synthetic_count: number; // 号池用户视图合成账号数量（0 关闭）
@@ -802,6 +804,8 @@ export interface UpdateSettingsRequest {
   passkey_enabled?: boolean;
   session_binding_enabled?: boolean; // 会话 IP/UA 绑定
   claude_web_enabled?: boolean;
+  claude_web_simulate_cache?: boolean;
+  claude_web_cache_percent?: number;
   step_up_enabled?: boolean; // 敏感操作 step-up 2FA
   audit_log_retention_days?: number; // 审计日志保留天数
   pool_user_synthetic_count?: number; // 号池用户视图合成账号数量（0 关闭）

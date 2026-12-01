@@ -39,13 +39,24 @@ func newPromptCache(capacity int) *promptCache {
 	return &promptCache{entries: make(map[[sha256.Size]byte]*list.Element), capacity: capacity}
 }
 
-func MeasurePromptCache(scope, sessionID, model string, raw json.RawMessage, usage *TextUsage) {
+func MeasurePromptCache(scope, sessionID, model string, raw json.RawMessage, usage *TextUsage, percent ...float64) {
 	if scope == "" || sessionID == "" || usage.InputTokens <= 0 {
+		return
+	}
+	if len(percent) > 0 && percent[0] <= 0 {
 		return
 	}
 	seed := []string{scope, sessionID, model}
 	prefixes := buildCachePrefixes(seed, raw)
 	read, written := simulatedPromptCache.measure(prefixes, usage.InputTokens, time.Now())
+	if len(percent) > 0 {
+		pct := min(100.0, max(0.0, percent[0]))
+		limit := min(max(0, usage.InputTokens-2), int(float64(usage.InputTokens)*pct/100))
+		if read+written > limit {
+			read = min(read, limit)
+			written = min(written, limit-read)
+		}
+	}
 	usage.CacheReadInputTokens = read
 	usage.CacheCreationInputTokens = written
 	if read+written > 0 {

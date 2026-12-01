@@ -67,7 +67,9 @@ func (s *claudeWebStream) fail(err error) {
 		s.event("content_block_stop", gin.H{"type": "content_block_stop", "index": 0})
 		s.opened = false
 	}
-	s.event("error", gin.H{"type": "error", "error": gin.H{"type": claudeWebErrorType(claudeWebErrorStatus(err, http.StatusBadGateway)), "message": err.Error()}})
+	status := claudeWebErrorStatus(err, http.StatusBadGateway)
+	MarkOpsStreamError(s.c, claudeWebErrorType(status), claudeWebClientMessage(status, err), status)
+	s.event("error", gin.H{"type": "error", "error": gin.H{"type": claudeWebErrorType(status), "message": claudeWebClientMessage(status, err)}})
 	s.closed = true
 }
 
@@ -151,6 +153,7 @@ func (s *claudeWebStream) respondError(status int, message string) {
 		s.c.JSON(status, payload)
 		return
 	}
+	MarkOpsStreamError(s.c, claudeWebErrorType(status), message, status)
 	s.event("error", payload)
 	s.closed = true
 }

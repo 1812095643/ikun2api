@@ -195,6 +195,17 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		UserAgent: c.GetHeader("User-Agent"),
 		APIKeyID:  apiKey.ID,
 	}
+	parsedReq.GroupID = apiKey.GroupID
+	webCtx, webErr := c.Request.Context(), error(nil)
+	if effectiveAPIKeyPlatform(c, apiKey) == service.PlatformAnthropic {
+		webCtx, webErr = h.gatewayService.PrepareClaudeWebCompatibleSession(webCtx, c, parsedReq, subject.UserID, "chat_completions")
+	}
+	if webErr != nil {
+		status, kind, message := service.ClaudeWebClientError(http.StatusConflict, webErr)
+		h.chatCompletionsErrorResponse(c, status, kind, message)
+		return
+	}
+	c.Request = c.Request.WithContext(webCtx)
 	sessionHash := h.gatewayService.GenerateSessionHash(parsedReq)
 	groupPlatform := effectiveAPIKeyPlatform(c, apiKey)
 	selectionSessionHash := sessionHash

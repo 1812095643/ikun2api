@@ -202,6 +202,18 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		UserAgent: c.GetHeader("User-Agent"),
 		APIKeyID:  apiKey.ID,
 	}
+	parsedReq.GroupID = apiKey.GroupID
+	webCtx, webErr := requestCtx, error(nil)
+	if effectiveAPIKeyPlatform(c, apiKey) == service.PlatformAnthropic {
+		webCtx, webErr = h.gatewayService.PrepareClaudeWebCompatibleSession(webCtx, c, parsedReq, subject.UserID, "responses")
+	}
+	if webErr != nil {
+		status, kind, message := service.ClaudeWebClientError(http.StatusConflict, webErr)
+		h.responsesErrorResponse(c, status, kind, message)
+		return
+	}
+	requestCtx = webCtx
+	c.Request = c.Request.WithContext(webCtx)
 	sessionHash := h.gatewayService.GenerateSessionHash(parsedReq)
 
 	// 3. Account selection + failover loop

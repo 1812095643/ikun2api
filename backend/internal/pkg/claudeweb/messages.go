@@ -106,13 +106,7 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 	if len(p.Request.Messages) == 0 || p.Request.MaxTokens <= 0 {
 		return nil, errors.New("请提供 messages 和正整数 max_tokens")
 	}
-	var envelope map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &envelope)
-	for _, key := range []string{"thinking", "output_config", "context_management", "mcp_servers", "container", "speed", "service_tier"} {
-		if value := envelope[key]; len(value) > 0 && string(value) != "null" {
-			return nil, fmt.Errorf("Web 暂不支持 %s 参数", key)
-		}
-	}
+	// 与来源适配器保持一致：兼容层参数不直接发给上游，也不额外拒绝客户端请求。
 	var err error
 	p.System, err = textContent(p.Request.System)
 	if err != nil {
@@ -142,6 +136,7 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 			return nil, errors.New("消息正文无法读取")
 		}
 		message := Message{Role: m.Role}
+		var toolResults []Message
 		for _, block := range blocks {
 			typ, _ := block["type"].(string)
 			switch typ {
@@ -151,6 +146,16 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 					return nil, errors.New("text 内容需要是字符串")
 				}
 				message.Content += value + "\n"
+			case "thinking":
+				if value, ok := block["thinking"].(string); ok {
+					message.Content += value + "\n"
+				}
+			case "redacted_thinking":
+				// 不把不透明签名或加密思考伪装成可见文本。
+			case "image":
+				if _, err := imageSource(block); err != nil {
+					return nil, err
+				}
 			case "tool_use":
 				id, _ := block["id"].(string)
 				name, _ := block["name"].(string)
@@ -167,11 +172,11 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 				}
 				delete(calls, id)
 				value, _ := json.Marshal(block["content"])
-				content, err := textContent(value)
+				content, _, err := toolResultContent(value)
 				if err != nil {
 					return nil, err
 				}
-				p.Messages = append(p.Messages, Message{Role: "tool", Content: content, ToolCallID: id, receipt: messageReceipt(block, messageIndex)})
+				toolResults = append(toolResults, Message{Role: "tool", Content: content, ToolCallID: id, receipt: messageReceipt(block, messageIndex)})
 			default:
 				return nil, fmt.Errorf("Web 暂不支持 %s 内容块", typ)
 			}
@@ -179,6 +184,7 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 		if message.Content != "" || len(message.ToolCalls) > 0 {
 			p.Messages = append(p.Messages, message)
 		}
+		p.Messages = append(p.Messages, toolResults...)
 	}
 	for _, tool := range p.Request.Tools {
 		if typ, ok := tool["type"].(string); ok && typ != "" && typ != "custom" {
@@ -209,6 +215,7 @@ func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...b
 	inherit := len(inheritConfig) > 0 && inheritConfig[0]
 	knownParent := inherit || len(inheritConfig) > 1 && inheritConfig[1]
 	logical := []Message{}
+	var images []string
 	if !knownParent {
 		logical = append(logical, Message{Role: "system", Content: p.System})
 	}
@@ -231,11 +238,22 @@ func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...b
 			return Prompt{}, err
 		}
 		normalized := Message{Role: message.Role}
+		var results []Message
 		for _, block := range blocks {
 			switch block["type"] {
 			case "text":
 				value, _ := block["text"].(string)
 				normalized.Content += value + "\n"
+			case "thinking":
+				value, _ := block["thinking"].(string)
+				normalized.Content += value + "\n"
+			case "redacted_thinking":
+			case "image":
+				source, err := imageSource(block)
+				if err != nil {
+					return Prompt{}, err
+				}
+				images = append(images, source)
 			case "tool_use":
 				id, _ := block["id"].(string)
 				name, _ := block["name"].(string)
@@ -244,20 +262,24 @@ func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...b
 			case "tool_result":
 				id, _ := block["tool_use_id"].(string)
 				encoded, _ := json.Marshal(block["content"])
-				content, err := textContent(encoded)
+				content, resultImages, err := toolResultContent(encoded)
 				if err != nil {
 					return Prompt{}, err
 				}
 				receipt := messageReceipt(block, offset+messageIndex)
 				receipt.Name = p.receipts[receiptPosition{offset + messageIndex, id}]
-				logical = append(logical, Message{Role: "tool", ToolCallID: id, Content: content, receipt: receipt})
+				images = append(images, resultImages...)
+				results = append(results, Message{Role: "tool", ToolCallID: id, Content: content, receipt: receipt})
 			}
 		}
 		if normalized.Content != "" || len(normalized.ToolCalls) > 0 {
 			logical = append(logical, normalized)
 		}
+		logical = append(logical, results...)
 	}
 	prompt := Prompt{RawRequest: p.Raw, MaxTokens: p.Request.MaxTokens, Temperature: p.Request.Temperature, TopP: p.Request.TopP, Stop: p.Request.Stop, HideThinking: true}
+	prompt.Images = images
+	prompt.ForceInline = len(p.Request.Tools) > 0
 	if len(p.Request.Tools) > 0 {
 		parallel := true
 		var choice struct {
@@ -283,6 +305,37 @@ func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...b
 		prompt.Text = strings.Join(parts, "\n\n")
 	}
 	return prompt, nil
+}
+
+func toolResultContent(raw json.RawMessage) (string, []string, error) {
+	var text string
+	if json.Unmarshal(raw, &text) == nil || len(raw) == 0 || string(raw) == "null" {
+		return text, nil, nil
+	}
+	var blocks []map[string]any
+	if json.Unmarshal(raw, &blocks) != nil {
+		return "", nil, &RequestError{Message: "Tool result content must be text or content blocks."}
+	}
+	var parts, images []string
+	for _, block := range blocks {
+		switch block["type"] {
+		case "text":
+			value, ok := block["text"].(string)
+			if !ok {
+				return "", nil, &RequestError{Message: "Text content must be a string."}
+			}
+			parts = append(parts, value)
+		case "image":
+			source, err := imageSource(block)
+			if err != nil {
+				return "", nil, err
+			}
+			images = append(images, source)
+		default:
+			return "", nil, &RequestError{Message: "Unsupported tool result content type."}
+		}
+	}
+	return strings.Join(parts, "\n"), images, nil
 }
 
 // DecodeOutput 使用合并的工具协议并校验完整 Schema，输出 ID 只生成一次供重放。

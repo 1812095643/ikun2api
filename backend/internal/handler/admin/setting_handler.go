@@ -149,6 +149,8 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		PasskeyRPOrigins:                                       passkeyRPOrigins,
 		SessionBindingEnabled:                                  settings.SessionBindingEnabled,
 		ClaudeWebEnabled:                                       settings.ClaudeWebEnabled,
+		ClaudeWebSimulateCache:                                 settings.ClaudeWebSimulateCache,
+		ClaudeWebCachePercent:                                  settings.ClaudeWebCachePercent,
 		StepUpEnabled:                                          settings.StepUpEnabled,
 		AuditLogRetentionDays:                                  settings.AuditLogRetentionDays,
 		PoolUserSyntheticCount:                                 settings.PoolUserSyntheticCount,

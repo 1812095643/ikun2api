@@ -1,6 +1,6 @@
 export default {
     settings: {
-      claudeWeb: { title: 'Anthropic Web accounts', hint: 'Turning this off also disables scheduling for all Web accounts.' },
+      claudeWeb: { title: 'Anthropic Web accounts', hint: 'Turning this off also disables scheduling for all Web accounts.', simulateCache: 'Messages cache simulation', simulateCacheHint: 'Estimates cache reads and writes from cache_control, with a configurable percentage cap. When disabled, all input uses regular input metering.', cachePercent: 'Simulated cache percentage cap (%)', cachePercentInvalid: 'Enter a percentage between 0 and 100.' },
       title: 'System Settings',
       telemetry: {
         title: 'Claude telemetry',

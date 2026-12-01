@@ -100,7 +100,7 @@ func (c *ClaudeAI) GetQuota() (*Quota, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		return nil, upstreamHTTPError("usage", resp.StatusCode, body, resp.Header.Get("Retry-After"), fmt.Sprintf("额度查询返回 HTTP %d，请检查 SK、订阅和账号代理", resp.StatusCode))
+		return nil, upstreamHTTPResponseError("usage", resp, body, "Upstream quota query failed.")
 	}
 	var q Quota
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&q); err != nil {
@@ -123,4 +123,10 @@ func upstreamHTTPError(stage string, status int, body []byte, retryAfter, messag
 		e.RetryAfterSeconds = retryAfterSeconds(retryAfter)
 	}
 	return e
+}
+
+func upstreamHTTPResponseError(stage string, response *http.Response, body []byte, message string) *CompletionError {
+	err := upstreamHTTPError(stage, response.StatusCode, body, response.Header.Get("Retry-After"), message)
+	err.ResponseHeaders = response.Header.Clone()
+	return err
 }

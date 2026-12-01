@@ -13,6 +13,8 @@ func firstNonEmpty(values ...string) string {
 
 type SystemSettings struct {
 	ClaudeWebEnabled                    bool
+	ClaudeWebSimulateCache              bool
+	ClaudeWebCachePercent               float64
 	RegistrationEnabled                 bool
 	EmailVerifyEnabled                  bool
 	RegistrationEmailSuffixWhitelist    []string
