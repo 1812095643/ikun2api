@@ -74,7 +74,7 @@ async function copy() {
     <footer class="model-footer">
       <span v-if="copied" class="copy-feedback" role="status">模型名已复制</span>
       <span v-else-if="copyError" class="copy-feedback" role="alert">请手动复制模型名</span>
-      <span v-else class="model-offers">{{ entry.offers.length }} 个分组<span class="price-caption"> · 最低实付价</span></span>
+      <span v-else class="model-offers">{{ entry.offers.length }} 个分组<span class="price-caption"> · {{ rules.length ? '基础报价' : '最低实付价' }}</span></span>
       <button @click="emit('detail')">计价详情<Icon name="arrowRight" size="xs" /></button>
     </footer>
   </article>

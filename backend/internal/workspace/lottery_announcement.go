@@ -6,14 +6,16 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func lotteryAnnouncementContent(item lotteryActivity, status string, now time.Time) (string, string, *time.Time) {
-	title := strings.TrimSpace(item.Spec.Title)
-	if runes := []rune(title); len(runes) > 170 {
-		title = string(runes[:170])
+	title := "抽奖活动 · " + strings.TrimSpace(item.Spec.Title)
+	// 公告编辑接口按 200 字节校验，裁剪时保留完整字符。
+	for len(title) > 200 {
+		_, size := utf8.DecodeLastRuneInString(title)
+		title = title[:len(title)-size]
 	}
-	title = "抽奖活动 · " + title
 	content := "新一轮抽奖已发布，请及时前往「幸运抽奖」报名。开奖后记得查看结果，中奖后主动领取奖励。"
 	var endsAt *time.Time
 	if item.Spec.DrawAt != nil {

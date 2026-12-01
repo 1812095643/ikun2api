@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 )
@@ -25,7 +26,8 @@ func TestLotteryAnnouncementUsesDrawDayAndClaimReminder(t *testing.T) {
 	_, content, end = lotteryAnnouncementContent(item, "open", time.Now())
 	require.Nil(t, end)
 	require.Contains(t, content, "自动开奖")
-	item.Spec.Title = strings.Repeat("奖", 300)
+	item.Spec.Title = strings.Repeat("奖🎁", 40)
 	title, _, _ = lotteryAnnouncementContent(item, "open", time.Now())
-	require.LessOrEqual(t, len([]rune(title)), 200)
+	require.LessOrEqual(t, len(title), 200)
+	require.True(t, utf8.ValidString(title))
 }
