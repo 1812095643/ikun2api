@@ -63,6 +63,7 @@ func ProvideAdminHandlers(
 	accountHandler.SetOllamaCloudUsageService(ollamaCloudUsage)
 	accountHandler.SetOpenCodeGoUsageService(opencodeGoUsage)
 	accountHandler.SetCodexTicketSettings(settingService)
+	accountHandler.SetClaudeWebSessions(settingService.ClaudeWebSessionStore())
 	accountHandler.SetCodexTicketGateway(openAIGatewayService)
 	proxyHandler.SetCodexTicketSettings(settingService)
 	accountHandler.SetClaudeResetCreditService(claudeResetCredits)

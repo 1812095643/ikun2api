@@ -197,7 +197,7 @@ func poolCapacityFromAccount(acc *Account) PoolCapacity {
 	capacity.QuotaWeeklyLimit = poolExtraFloat(acc.Extra, "quota_weekly_limit")
 	capacity.QuotaWeeklyUsed = poolExtraFloat(acc.Extra, "quota_weekly_used")
 	capacity.SupportsQuota = acc.SupportsAccountQuota()
-	capacity.SupportsWindowCost = acc.IsAnthropicOAuthOrSetupToken()
+	capacity.SupportsWindowCost = acc.SupportsAnthropicSchedulingControls()
 	return capacity
 }
 
@@ -504,8 +504,8 @@ func poolQuotaWarning(acc *Account, item PoolAccount) string {
 	if acc.SupportsAccountQuota() && acc.IsQuotaExceeded() {
 		return "quota_exceeded_but_schedulable"
 	}
-	// 2. 5h 窗口费用已达上限（仅 Anthropic oauth / setup_token 会真的拦截）。
-	if acc.IsAnthropicOAuthOrSetupToken() {
+	// 2. 5h 窗口费用已达上限。
+	if acc.SupportsAnthropicSchedulingControls() {
 		if limit := acc.GetWindowCostLimit(); limit > 0 && item.Capacity.WindowCostUsed >= limit {
 			return "window_cost_exceeded_but_schedulable"
 		}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
 	gocache "github.com/patrickmn/go-cache"
+	"github.com/stretchr/testify/require"
 )
 
 type webTestSettings struct {
@@ -229,7 +231,7 @@ func TestClaudeWebEnableRevalidatesMissingAccountMetadata(t *testing.T) {
 		"email": "test@example.invalid", "org_uuid": "org-test", "session_key": rotated,
 		"model_mapping": map[string]any{"claude-sonnet-4-6": "claude-sonnet-4-6"},
 	})
-	mock.ExpectExec("UPDATE accounts SET extra").WithArgs(sqlmock.AnyArg(), nil, account.ID, original, proxy, SchedulerOutboxEventAccountChanged, want).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE accounts SET extra").WithArgs(sqlmock.AnyArg(), nil, account.ID, original, proxy, SchedulerOutboxEventAccountChanged, want, []byte("null")).WillReturnResult(sqlmock.NewResult(0, 1))
 	if err := web.validateEnable(context.Background(), account); err != nil {
 		t.Fatal(err)
 	}
@@ -255,6 +257,54 @@ func TestClaudeWebScopeWithoutHistorySkipsProtocolParsing(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestClaudeWebSyncModelCatalogRefreshesDefaultMappingWithoutTouchingAllowlist(t *testing.T) {
+	for _, custom := range []bool{false, true} {
+		t.Run(map[bool]string{false: "默认目录", true: "手工映射"}[custom], func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			upstream := &webTestUpstream{t: t}
+			settings := &SettingService{settingRepo: &webTestSettings{enabled: true}}
+			web := NewClaudeWebService(db, settings, nil, &webTestProxies{}, upstream, &config.Config{}, webTestEncryption{})
+			settings.claudeWeb = web
+			proxy := int64(1)
+			sealed, _ := web.encryptor.Encrypt("original")
+			previous := []claudeweb.AccountModel{{ID: "claude-old"}}
+			mapping := claudeWebIdentityMapping(previous)
+			want := []string{"claude-sonnet-4-6"}
+			if custom {
+				mapping = map[string]any{"private-alias": "claude-sonnet-4-6"}
+				want = []string{"private-alias"}
+			}
+			account := &Account{
+				ID: 15, Platform: PlatformAnthropic, Type: AccountTypeWeb, ProxyID: &proxy,
+				Credentials: map[string]any{"session_key": sealed, "org_uuid": "org-test", "model_mapping": mapping},
+				Extra: map[string]any{
+					"claude_web_models":           previous,
+					AccountModelAllowlistExtraKey: GroupModelAllowlist{Enabled: true, Models: []string{"claude-old"}},
+				},
+			}
+			expectedExtra, _ := json.Marshal(map[string]any{"claude_web_models": []claudeweb.AccountModel{{ID: "claude-sonnet-4-6", Name: "Sonnet"}}})
+			if custom {
+				mock.ExpectExec("UPDATE accounts SET extra").
+					WithArgs(expectedExtra, nil, account.ID, sealed, proxy, SchedulerOutboxEventAccountChanged, []byte("{}")).
+					WillReturnResult(sqlmock.NewResult(0, 1))
+			} else {
+				expectedMapping, _ := json.Marshal(map[string]any{"model_mapping": map[string]any{"claude-sonnet-4-6": "claude-sonnet-4-6"}})
+				oldMapping, _ := json.Marshal(mapping)
+				mock.ExpectExec("UPDATE accounts SET extra").
+					WithArgs(expectedExtra, nil, account.ID, sealed, proxy, SchedulerOutboxEventAccountChanged, expectedMapping, oldMapping).
+					WillReturnResult(sqlmock.NewResult(0, 1))
+			}
+			catalog, err := (&AccountTestService{settingService: settings}).SyncUpstreamModelCatalog(context.Background(), account)
+			require.NoError(t, err)
+			require.Equal(t, want, catalog.Models)
+			require.Equal(t, 1, upstream.calls, "手动同步只查询目录，不探测额度或生成消息")
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
 	}
 }
 
@@ -289,6 +339,136 @@ func TestClaudeWebGenerationAdmissionRechecksSettingsAndIdentity(t *testing.T) {
 	check(http.StatusConflict)
 	current.Credentials, current.GroupIDs = account.Credentials, nil
 	check(http.StatusForbidden)
+	current.GroupIDs = account.GroupIDs
+	pausedUntil := time.Now().Add(time.Minute)
+	current.TempUnschedulableUntil = &pausedUntil
+	check(http.StatusServiceUnavailable)
+	current.TempUnschedulableUntil = nil
+	current.Extra = map[string]any{
+		"claude_web_models": account.Extra["claude_web_models"],
+		"model_rate_limits": map[string]any{
+			model: map[string]any{"rate_limit_reset_at": pausedUntil.Format(time.RFC3339)},
+		},
+	}
+	check(http.StatusTooManyRequests)
+	delete(current.Extra, "model_rate_limits")
+	current.Extra[AccountModelAllowlistExtraKey] = GroupModelAllowlist{Enabled: true, Models: []string{"claude-opus-5-5"}}
+	check(http.StatusForbidden)
+}
+
+func TestClaudeWebUpstreamErrorUsesExistingTempUnschedScopes(t *testing.T) {
+	for _, scope := range []string{TempUnschedScopeModel, TempUnschedScopeAccount} {
+		t.Run(scope, func(t *testing.T) {
+			repo := &tempUnschedScopeRepoStub{}
+			account := newTempUnschedScopeAccount(scope, map[string]any{"error_code": float64(http.StatusTooManyRequests)})
+			account.Platform, account.Type = PlatformAnthropic, AccountTypeWeb
+			model := "claude-opus-5-5"
+			account.Credentials["org_uuid"] = "fixture-org"
+			account.Credentials["model_mapping"] = map[string]any{"alias": model}
+			svc := &ClaudeWebService{rateLimits: &RateLimitService{accountRepo: repo}}
+			svc.applyWebAccountError(context.Background(), account, "alias", &claudeweb.CompletionError{
+				StatusCode: http.StatusTooManyRequests, Err: errors.New("HTTP 429"),
+				ResponseBody: []byte(`{"error":{"message":"temporarily unavailable"},"session_key":"secret-not-for-storage"}`),
+			})
+			var reason string
+			if scope == TempUnschedScopeModel {
+				require.Zero(t, repo.tempCalls)
+				require.Len(t, repo.modelRateLimitCalls, 1)
+				require.Equal(t, model, repo.modelRateLimitCalls[0].scope)
+				reason = repo.modelRateLimitCalls[0].reason
+			} else {
+				require.Empty(t, repo.modelRateLimitCalls)
+				require.Equal(t, 1, repo.tempCalls)
+				reason = repo.tempReasons[0]
+			}
+			var state TempUnschedState
+			require.NoError(t, json.Unmarshal([]byte(reason), &state))
+			require.Equal(t, scope, state.Scope)
+			require.Equal(t, "unavailable", state.MatchedKeyword)
+			require.NotContains(t, reason, "secret-not-for-storage")
+		})
+	}
+}
+
+func TestClaudeWebQuotaExhaustionKeepsOrganizationCooldown(t *testing.T) {
+	repo := &tempUnschedScopeRepoStub{}
+	account := newTempUnschedScopeAccount(TempUnschedScopeModel, map[string]any{"error_code": float64(http.StatusTooManyRequests)})
+	account.Platform, account.Type = PlatformAnthropic, AccountTypeWeb
+	account.Credentials["org_uuid"] = "fixture-org"
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	svc := &ClaudeWebService{db: db, rateLimits: &RateLimitService{accountRepo: repo}}
+	until := time.Now().Add(time.Hour)
+	mock.ExpectExec("UPDATE accounts SET rate_limited_at").
+		WithArgs(until, "fixture-org", SchedulerOutboxEventAccountChanged).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	svc.applyWebAccountError(context.Background(), account, "claude-opus-5-5", &claudeweb.CompletionError{
+		StatusCode: http.StatusTooManyRequests, Err: errors.New("HTTP 429"),
+		ResponseBody: []byte(`{"error":{"message":"temporarily unavailable"}}`),
+		RetryAt:      until, QuotaResetAt: until,
+	})
+	require.Empty(t, repo.modelRateLimitCalls)
+	require.Zero(t, repo.tempCalls)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestClaudeWebEditClearsTempUnschedWithoutReplacingSessionKey(t *testing.T) {
+	account := &Account{Platform: PlatformAnthropic, Type: AccountTypeWeb, Credentials: map[string]any{
+		"session_key": "existing-sealed-key", "temp_unschedulable_enabled": true,
+	}}
+	input := &UpdateAccountInput{Credentials: map[string]any{}}
+	require.NoError(t, (&adminServiceImpl{}).prepareClaudeWebAccountEdit(context.Background(), account, input))
+	require.Equal(t, map[string]any{"session_key": "existing-sealed-key"}, input.Credentials)
+}
+
+type webSchedulingSessionCache struct {
+	SessionLimitCache
+	active string
+}
+
+func (c *webSchedulingSessionCache) RegisterSession(_ context.Context, _ int64, id string, max int, _ time.Duration) (bool, error) {
+	if max != 1 || (c.active != "" && c.active != id) {
+		return false, nil
+	}
+	c.active = id
+	return true, nil
+}
+
+func (c *webSchedulingSessionCache) UnregisterSession(_ context.Context, _ int64, id string) error {
+	if c.active == id {
+		c.active = ""
+	}
+	return nil
+}
+
+func TestClaudeWebSharedSchedulingControls(t *testing.T) {
+	ctx := context.Background()
+	account := &Account{ID: 5, Platform: PlatformAnthropic, Type: AccountTypeWeb,
+		Extra: map[string]any{"max_sessions": 1, "base_rpm": 3, "rpm_sticky_buffer": 1, "window_cost_limit": 10, "window_cost_sticky_reserve": 2}}
+	s := &GatewayService{sessionLimitCache: &webSchedulingSessionCache{}}
+	windowEnd := time.Now().Add(time.Hour)
+	account.SessionWindowEnd = &windowEnd
+	require.Equal(t, windowEnd.Add(-5*time.Hour), account.GetCurrentWindowStartTime())
+	capped := context.WithValue(ctx, windowCostPrefetchContextKey, map[int64]float64{account.ID: 11})
+	require.False(t, s.isAccountSchedulableForWindowCost(capped, account, false))
+	require.True(t, s.isAccountSchedulableForWindowCost(capped, account, true))
+	bound := context.WithValue(capped, claudeWebBindingKey{}, &claudeWebBinding{AccountID: account.ID})
+	require.True(t, s.isAccountSchedulableForWindowCost(bound, account, false))
+	capped = context.WithValue(ctx, rpmPrefetchContextKey, map[int64]int{account.ID: 4})
+	require.False(t, s.isAccountSchedulableForRPM(capped, account, true))
+
+	firstBinding := &claudeWebBinding{Client: "scoped-session"}
+	firstBinding.NewID = firstBinding.newConversationID()
+	require.Equal(t, firstBinding.NewID, (&claudeWebBinding{Client: "scoped-session"}).newConversationID())
+	first := context.WithValue(ctx, claudeWebBindingKey{}, firstBinding)
+	replay := context.WithValue(ctx, claudeWebBindingKey{}, &claudeWebBinding{ID: firstBinding.NewID})
+	second := context.WithValue(ctx, claudeWebBindingKey{}, &claudeWebBinding{NewID: "another-chat"})
+	require.True(t, s.checkAndRegisterSession(first, account, "first-message-hash"))
+	require.True(t, s.checkAndRegisterSession(replay, account, "follow-up-message-hash"))
+	require.False(t, s.checkAndRegisterSession(second, account, "new-chat-hash"))
+	s.ReleaseAccountSession(context.WithoutCancel(first), account, "")
+	require.True(t, s.checkAndRegisterSession(second, account, "new-chat-hash"))
 }
 
 func TestClaudeWebModelsCacheFollowsFeatureSwitch(t *testing.T) {

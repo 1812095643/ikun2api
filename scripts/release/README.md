@@ -4,7 +4,7 @@
 2. 修改 `backend/cmd/server/VERSION`、`frontend/package.json`，补充 `changelog/<版本>/CHANGELOG.md`。
 3. 运行更新、迁移、认证与现有功能回归。
 4. 提交并推送 main，创建匹配的 `vX.Y.Z` 标签并推送。
-5. GitHub Actions 自动构建前端、五个平台二进制、双架构容器与完整源码；用仓库 Secret `IKUN_RELEASE_SIGNING_KEY` 签名后发布 Release。
+5. GitHub Actions 自动构建前端、Linux amd64 和 arm64 的二进制与容器镜像，附带完整源码；用仓库 Secret `IKUN_RELEASE_SIGNING_KEY` 签名后发布 Release。
 
 ```bash
 git tag -a v1.3.17 -m "IKUN2api 1.3.17"

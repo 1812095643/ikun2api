@@ -23,9 +23,10 @@ import (
 const claudeWebSwitchLock int64 = 6173946301
 const claudeWebQuotaKey = "claude_web_usage"
 const claudeWebIdentityKey = "claude_web_credential_hash"
+const ClaudeWebModelsExtraKey = "claude_web_models"
 
 var claudeWebManagedExtraKeys = []string{
-	claudeWebQuotaKey, claudeWebIdentityKey, "claude_web_models", "claude_web_plan",
+	claudeWebQuotaKey, claudeWebIdentityKey, ClaudeWebModelsExtraKey, "claude_web_plan",
 	"claude_web_validation_error", "claude_web_metering_source",
 	"passive_usage_sampled_at", "session_window_utilization", "passive_usage_7d_utilization", "passive_usage_7d_reset",
 }
@@ -40,6 +41,7 @@ type ClaudeWebService struct {
 	lastPrune   atomic.Int64
 	db          *sql.DB
 	settings    *SettingService
+	rateLimits  *RateLimitService
 	accounts    AccountRepository
 	proxies     ProxyRepository
 	upstream    HTTPUpstream
@@ -190,18 +192,14 @@ func claudeWebExtra(account *Account, info *claudeweb.UserInfo, quota *claudeweb
 	}
 	delete(account.Extra, "claude_web_validation_error")
 	if info != nil {
+		if account.hasDefaultClaudeWebModelMapping() {
+			account.Credentials["model_mapping"] = claudeWebIdentityMapping(info.Models)
+		}
 		account.Credentials["org_uuid"] = info.OrgUUID
-		account.Extra["claude_web_models"] = info.Models
+		account.Extra[ClaudeWebModelsExtraKey] = info.Models
 		account.Extra["claude_web_plan"] = info.SubscriptionPlan
 		if info.Email != "" {
 			account.Credentials["email"] = info.Email
-		}
-		if _, exists := account.Credentials["model_mapping"]; !exists {
-			mapping := map[string]any{}
-			for _, model := range info.Models {
-				mapping[model.ID] = model.ID
-			}
-			account.Credentials["model_mapping"] = mapping
 		}
 	}
 	account.Extra["claude_web_metering_source"] = "kiro_weighted_v1_estimated"
@@ -361,12 +359,7 @@ func (a *Account) claudeWebSupportsModel(model string) bool {
 		return true
 	}
 	target := a.GetMappedModel(model)
-	raw, _ := json.Marshal(a.Extra["claude_web_models"])
-	var models []claudeweb.AccountModel
-	if json.Unmarshal(raw, &models) != nil {
-		return false
-	}
-	for _, candidate := range models {
+	for _, candidate := range a.claudeWebModels() {
 		if candidate.ID == target {
 			return a.IsModelSupported(model)
 		}
@@ -374,11 +367,27 @@ func (a *Account) claudeWebSupportsModel(model string) bool {
 	return false
 }
 
+func (a *Account) claudeWebModels() []claudeweb.AccountModel {
+	if models, ok := a.Extra[ClaudeWebModelsExtraKey].([]claudeweb.AccountModel); ok {
+		return models
+	}
+	raw, _ := json.Marshal(a.Extra[ClaudeWebModelsExtraKey])
+	var models []claudeweb.AccountModel
+	if json.Unmarshal(raw, &models) != nil {
+		return nil
+	}
+	return models
+}
+
 func (s *ClaudeWebService) persistQuotaSnapshot(ctx context.Context, account *Account, updates map[string]any, end *time.Time) error {
 	return s.persistWebAccountSnapshot(ctx, account, updates, nil, end)
 }
 
 func (s *ClaudeWebService) persistWebAccountSnapshot(ctx context.Context, account *Account, extra, credentials map[string]any, end *time.Time) error {
+	return s.persistWebAccountSnapshotChecked(ctx, account, extra, credentials, end, false)
+}
+
+func (s *ClaudeWebService) persistWebAccountSnapshotChecked(ctx context.Context, account *Account, extra, credentials map[string]any, end *time.Time, checkModelMapping bool) error {
 	if s.db == nil {
 		return errors.New("Web 数据库尚未就绪")
 	}
@@ -391,14 +400,26 @@ func (s *ClaudeWebService) persistWebAccountSnapshot(ctx context.Context, accoun
 		return err
 	}
 	// 只更新当前凭据和代理版本，避免较早的探测或请求覆盖管理员刚保存的配置。
-	result, err := s.db.ExecContext(ctx, `WITH updated AS (
+	query := `WITH updated AS (
       UPDATE accounts SET extra=COALESCE(extra,'{}'::jsonb)||$1::jsonb,
         credentials=credentials||COALESCE(NULLIF($7::jsonb,'null'::jsonb),'{}'::jsonb),
         session_window_end=COALESCE($2,session_window_end),updated_at=NOW()
       WHERE id=$3 AND deleted_at IS NULL AND platform='anthropic' AND type='web'
-        AND credentials->>'session_key'=$4 AND proxy_id IS NOT DISTINCT FROM $5
+        AND credentials->>'session_key'=$4 AND proxy_id IS NOT DISTINCT FROM $5`
+	args := []any{rawExtra, end, account.ID, account.GetCredential("session_key"), account.ProxyID, SchedulerOutboxEventAccountChanged, rawCredentials}
+	if checkModelMapping {
+		previous, err := json.Marshal(account.Credentials["model_mapping"])
+		if err != nil {
+			return err
+		}
+		// 同步期间保存的手工映射必须保留。
+		query += " AND COALESCE(credentials->'model_mapping','null'::jsonb)=$8::jsonb"
+		args = append(args, previous)
+	}
+	query += `
       RETURNING id
-    ) INSERT INTO scheduler_outbox(event_type,account_id) SELECT $6,id FROM updated`, rawExtra, end, account.ID, account.GetCredential("session_key"), account.ProxyID, SchedulerOutboxEventAccountChanged, rawCredentials)
+    ) INSERT INTO scheduler_outbox(event_type,account_id) SELECT $6,id FROM updated`
+	result, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}

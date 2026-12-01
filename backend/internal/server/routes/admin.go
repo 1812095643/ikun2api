@@ -423,6 +423,9 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.POST("/codex-ticket-fingerprint/refresh", h.Admin.Account.RefreshCodexFingerprint)
 		accounts.POST("/:id/codex-ticket-diagnostic", h.Admin.Account.DiagnoseCodexModels)
 		accounts.GET("/:id/claude/reset-credits", h.Admin.Account.ClaudeResetCredits)
+		accounts.GET("/:id/claude-web/sessions", h.Admin.Account.ListClaudeWebSessions)
+		accounts.GET("/:id/claude-web/sessions/:session_id/turns", h.Admin.Account.ListClaudeWebSessionTurns)
+		accounts.POST("/:id/claude-web/sessions/actions", h.Admin.Account.UpdateClaudeWebSessions)
 		// Same protection as the Codex reset-quota route (admin auth, audit, compliance guard).
 		accounts.POST("/:id/claude/reset-credits/redeem", h.Admin.Account.RedeemClaudeResetCredit)
 		accounts.POST("", h.Admin.Account.Create)

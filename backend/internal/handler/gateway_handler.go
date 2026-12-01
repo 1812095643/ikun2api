@@ -604,7 +604,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			// RPM 计数递增（Forward 成功后）
 			// 注意：TOCTOU 竞态是已知且可接受的设计权衡，与 WindowCost 一致的 soft-limit 模式。
 			// 在高并发下可能短暂超出 RPM 限制，但不会导致请求失败。
-			if account.IsAnthropicOAuthOrSetupToken() && account.GetBaseRPM() > 0 {
+			if account.SupportsAnthropicSchedulingControls() && account.GetBaseRPM() > 0 {
 				if err := h.gatewayService.IncrementAccountRPM(c.Request.Context(), account.ID); err != nil {
 					reqLog.Warn("gateway.rpm_increment_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 				}
@@ -685,7 +685,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	// 是否单账号分组在 antigravity 账号遇到 503 或模型限流预检查时才判定。
 	c.Request = c.Request.WithContext(h.gatewayService.WithSingleAntigravityAccountGroupProbe(c.Request.Context(), currentAPIKey.GroupID))
 
-	// 会话槽失败释放：failover 链上每个选中的 Anthropic OAuth 账号都注册过同一会话
+	// 会话槽失败释放：支持会话限制的 Anthropic 账号在选号时注册会话
 	// （checkAndRegisterSession）。若请求最终失败（转发失败/客户端中断/换号耗尽），
 	// 须立即释放本次会话注册——上游从未真正服务该会话，继续占槽会让 max_sessions
 	// 受限的账号被失败请求的 session hash 卡满整个空闲窗口，后续新会话全部被拒。
@@ -701,7 +701,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		}
 		// 客户端可能已断开、请求 ctx 已取消，用独立 ctx 执行释放
 		for _, acc := range sessionSlotAccounts {
-			h.gatewayService.ReleaseAccountSession(context.Background(), acc, sessionKey)
+			h.gatewayService.ReleaseAccountSession(context.WithoutCancel(c.Request.Context()), acc, sessionKey)
 		}
 	}()
 
@@ -874,7 +874,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					return
 				}
 				// 尝试被否决（从未转发），立即释放该账号的会话注册
-				h.gatewayService.ReleaseAccountSession(context.Background(), account, sessionKey)
+				h.gatewayService.ReleaseAccountSession(context.WithoutCancel(c.Request.Context()), account, sessionKey)
 				delete(sessionSlotAccounts, account.ID)
 				continue
 			}
@@ -1118,7 +1118,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						retryWithFallback = true
 						// 原分组账号已确定性失败（prompt too long），先释放其会话注册再走兜底分组
 						for _, acc := range sessionSlotAccounts {
-							h.gatewayService.ReleaseAccountSession(context.Background(), acc, sessionKey)
+							h.gatewayService.ReleaseAccountSession(context.WithoutCancel(c.Request.Context()), acc, sessionKey)
 						}
 						sessionSlotAccounts = make(map[int64]*service.Account)
 						break
@@ -1137,7 +1137,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					switch action {
 					case FailoverContinue:
 						// 本次尝试已确定性失败，立即释放该账号的会话注册
-						h.gatewayService.ReleaseAccountSession(context.Background(), account, sessionKey)
+						h.gatewayService.ReleaseAccountSession(context.WithoutCancel(c.Request.Context()), account, sessionKey)
 						delete(sessionSlotAccounts, account.ID)
 						continue
 					case FailoverExhausted:
@@ -1186,7 +1186,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			// RPM 计数递增（Forward 成功后）
 			// 注意：TOCTOU 竞态是已知且可接受的设计权衡，与 WindowCost 一致的 soft-limit 模式。
 			// 在高并发下可能短暂超出 RPM 限制，但不会导致请求失败。
-			if account.IsAnthropicOAuthOrSetupToken() && account.GetBaseRPM() > 0 {
+			if account.SupportsAnthropicSchedulingControls() && account.GetBaseRPM() > 0 {
 				if err := h.gatewayService.IncrementAccountRPM(c.Request.Context(), account.ID); err != nil {
 					reqLog.Warn("gateway.rpm_increment_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 				}
@@ -2830,8 +2830,7 @@ func (h *GatewayHandler) getUserMsgQueueMode(account *service.Account, parsed *s
 	if h.userMsgQueueHelper == nil {
 		return ""
 	}
-	// 仅适用于 Anthropic OAuth/SetupToken 账号
-	if !account.IsAnthropicOAuthOrSetupToken() {
+	if !account.SupportsAnthropicSchedulingControls() {
 		return ""
 	}
 	if !service.IsRealUserMessage(parsed) {

@@ -328,6 +328,46 @@ func TestBuildSchedulerMetadataAccount_KeepsOpenAIWSFlags(t *testing.T) {
 	require.Nil(t, got.Extra["unused_large_field"])
 }
 
+func TestSchedulerCacheClaudeWebModelsSurviveSnapshotRebuild(t *testing.T) {
+	ctx := context.Background()
+	cache := newSchedulerCacheUnit(t)
+	models := []any{
+		map[string]any{"id": "claude-opus-5-5", "name": "Claude Opus 5.5"},
+		map[string]any{"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5"},
+	}
+	web := service.Account{ID: 56, Platform: service.PlatformAnthropic, Type: service.AccountTypeWeb,
+		Extra:       map[string]any{"claude_web_models": models, "claude_web_credential_hash": "not-needed-for-selection"},
+		Credentials: map[string]any{"session_key": "ciphertext", "model_mapping": map[string]any{"public-opus": "claude-opus-5-5"}},
+	}
+	missing := service.Account{ID: 57, Platform: service.PlatformAnthropic, Type: service.AccountTypeWeb}
+	oauth := service.Account{ID: 58, Platform: service.PlatformAnthropic, Type: service.AccountTypeOAuth,
+		Extra: map[string]any{"claude_web_models": models}}
+	bucket := service.SchedulerBucket{GroupID: 16, Platform: service.PlatformAnthropic, Mode: service.SchedulerModeSingle}
+	token, err := cache.CaptureBucketWriteToken(ctx, bucket)
+	require.NoError(t, err)
+	// 模拟升级时 Redis 里原先没有 Web 模型的旧投影。
+	legacy := web
+	legacy.Extra = nil
+	require.NoError(t, cache.SetSnapshot(ctx, bucket, token, []service.Account{legacy, missing, oauth}))
+	snapshot, hit, err := cache.GetSnapshot(ctx, bucket)
+	require.NoError(t, err)
+	require.True(t, hit)
+	require.Len(t, snapshot, 3)
+	require.NotContains(t, snapshot[0].Extra, "claude_web_models")
+
+	require.NoError(t, cache.SetSnapshot(ctx, bucket, token, []service.Account{web, missing, oauth}))
+	snapshot, hit, err = cache.GetSnapshot(ctx, bucket)
+	require.NoError(t, err)
+	require.True(t, hit)
+	require.Len(t, snapshot, 3)
+	require.Equal(t, models, snapshot[0].Extra["claude_web_models"])
+	require.Equal(t, "claude-opus-5-5", snapshot[0].GetMappedModel("public-opus"))
+	require.Empty(t, snapshot[0].GetCredential("session_key"))
+	require.NotContains(t, snapshot[0].Extra, "claude_web_credential_hash")
+	require.NotContains(t, snapshot[1].Extra, "claude_web_models")
+	require.NotContains(t, snapshot[2].Extra, "claude_web_models")
+}
+
 func TestBuildSchedulerMetadataAccount_KeepsGrokMediaEligibility(t *testing.T) {
 	t.Run("explicit override", func(t *testing.T) {
 		account := service.Account{

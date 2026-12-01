@@ -105,6 +105,15 @@ describe('ModelWhitelistSelector', () => {
     syncUpstreamModelsPreview.mockReset()
   })
 
+  it('一键填充只使用指定账号的可用模型', async () => {
+    const wrapper = mountSelector({ platform: 'anthropic', modelCandidates: ['claude-opus-5-5', 'claude-web-local-alias'] })
+    const fill = wrapper.findAll('button').find(button => button.text() === 'admin.accounts.fillRelatedModels')
+    expect(fill).toBeDefined()
+    await fill!.trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['claude-opus-5-5', 'claude-web-local-alias']]])
+    wrapper.unmount()
+  })
+
   it.each(['claude-*', '*', 'gpt-*-mini'])(
     'rejects wildcard whitelist entry %s without clearing the input', async (model) => {
       const wrapper = mountSelector({ modelValue: ['gpt-5'] })

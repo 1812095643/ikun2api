@@ -222,6 +222,12 @@ func (s *AccountTestService) FetchUpstreamSupportedModels(ctx context.Context, a
 // snapshot. When no model is complete, the existing account snapshot is left
 // untouched.
 func (s *AccountTestService) SyncUpstreamModelCatalog(ctx context.Context, account *Account) (*UpstreamModelCatalog, error) {
+	if account.IsClaudeWeb() {
+		if s.settingService == nil || s.settingService.claudeWeb == nil {
+			return nil, newUpstreamModelSyncConfigError(ErrClaudeWebDisabled.Message, ErrClaudeWebDisabled)
+		}
+		return s.settingService.claudeWeb.syncModelCatalog(ctx, account)
+	}
 	fetched, err := s.fetchUpstreamModelListWithObservation(ctx, account)
 	var (
 		models          []string

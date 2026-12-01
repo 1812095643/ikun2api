@@ -1156,12 +1156,67 @@ export async function getOpenAIRequestTimezones(): Promise<{ default: string; ti
   return data
 }
 
+export interface ClaudeWebSession {
+  id: string
+  web_id: string
+  model: string
+  turn_count: number
+  pending_count: number
+  created_at: string
+  last_activity_at: string
+  verify_requested_at?: string
+  closed_at?: string
+}
+
+export interface ClaudeWebSessionTurn {
+  id: string
+  state: string
+  created_at: string
+  updated_at: string
+}
+
+export type ClaudeWebSessionAction = 'verify' | 'close'
+export type ClaudeWebSessionActionStatus = 'updated' | 'closed' | 'busy' | 'not_found'
+
+export async function listClaudeWebSessions(
+  accountId: number, page: number, pageSize: number, search: string, state: string, signal?: AbortSignal
+): Promise<PaginatedResponse<ClaudeWebSession>> {
+  const { data } = await apiClient.get<PaginatedResponse<ClaudeWebSession>>(`/admin/accounts/${accountId}/claude-web/sessions`, {
+    params: { page, page_size: pageSize, search, state },
+    signal
+  })
+  return data
+}
+
+export async function listClaudeWebSessionTurns(
+  accountId: number, sessionId: string, page: number, pageSize: number, signal?: AbortSignal
+): Promise<PaginatedResponse<ClaudeWebSessionTurn>> {
+  const { data } = await apiClient.get<PaginatedResponse<ClaudeWebSessionTurn>>(
+    `/admin/accounts/${accountId}/claude-web/sessions/${sessionId}/turns`,
+    { params: { page, page_size: pageSize }, signal }
+  )
+  return data
+}
+
+export async function updateClaudeWebSessions(
+  accountId: number, action: ClaudeWebSessionAction, ids: string[]
+): Promise<{ id: string; status: ClaudeWebSessionActionStatus }[]> {
+  const { data } = await apiClient.post<{ id: string; status: ClaudeWebSessionActionStatus }[]>(
+    `/admin/accounts/${accountId}/claude-web/sessions/actions`,
+    { action, ids }
+  )
+  return data
+}
+
 export const accountsAPI = {
   list,
   listWithEtag,
   getOpenAIRequestTimezones,
   getUpstreamBillingRatesWithEtag,
   getById,
+  listClaudeWebSessions,
+  listClaudeWebSessionTurns,
+  updateClaudeWebSessions,
   create,
   duplicate,
   update,

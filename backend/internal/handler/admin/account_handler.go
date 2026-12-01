@@ -59,6 +59,7 @@ type AccountHandler struct {
 	rateLimitService        *service.RateLimitService
 	accountUsageService     *service.AccountUsageService
 	accountTestService      *service.AccountTestService
+	claudeWebSessions       *service.ClaudeWebService
 	concurrencyService      *service.ConcurrencyService
 	crsSyncService          *service.CRSSyncService
 	sessionLimitCache       service.SessionLimitCache
@@ -408,7 +409,7 @@ func (h *AccountHandler) buildAccountResponseWithRuntime(ctx context.Context, ac
 		}
 	}
 
-	if account.IsAnthropicOAuthOrSetupToken() {
+	if account.SupportsAnthropicSchedulingControls() {
 		if h.accountUsageService != nil && account.GetWindowCostLimit() > 0 {
 			startTime := account.GetCurrentWindowStartTime()
 			if stats, err := h.accountUsageService.GetAccountWindowStats(ctx, account.ID, startTime); err == nil && stats != nil {
@@ -759,14 +760,14 @@ func (h *AccountHandler) List(c *gin.Context) {
 		}
 	}
 
-	// 识别需要查询窗口费用、会话数和 RPM 的账号（Anthropic OAuth/SetupToken 且启用了相应功能）
+	// 只查询启用了相应限制的 Anthropic 订阅账号。
 	windowCostAccountIDs := make([]int64, 0)
 	sessionLimitAccountIDs := make([]int64, 0)
 	rpmAccountIDs := make([]int64, 0)
 	sessionIdleTimeouts := make(map[int64]time.Duration) // 各账号的会话空闲超时配置
 	for i := range accounts {
 		acc := &accounts[i]
-		if acc.IsAnthropicOAuthOrSetupToken() {
+		if acc.SupportsAnthropicSchedulingControls() {
 			if acc.GetWindowCostLimit() > 0 {
 				windowCostAccountIDs = append(windowCostAccountIDs, acc.ID)
 			}
@@ -805,7 +806,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 
 		for i := range accounts {
 			acc := &accounts[i]
-			if !acc.IsAnthropicOAuthOrSetupToken() || acc.GetWindowCostLimit() <= 0 {
+			if !acc.SupportsAnthropicSchedulingControls() || acc.GetWindowCostLimit() <= 0 {
 				continue
 			}
 			accCopy := acc // 闭包捕获
@@ -2899,10 +2900,9 @@ func (h *AccountHandler) GetAvailableModels(c *gin.Context) {
 func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service.Account) {
 	if account.IsClaudeWeb() {
 		models := make([]openai.Model, 0)
-		for id := range account.GetModelMapping() {
+		for _, id := range account.ClaudeWebSelectableModelIDs() {
 			models = append(models, openai.Model{ID: id, Object: "model", Type: "model", DisplayName: id})
 		}
-		sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 		response.Success(c, models)
 		return
 	}

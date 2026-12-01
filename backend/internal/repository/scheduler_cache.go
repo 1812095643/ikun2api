@@ -1428,6 +1428,12 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 		if extra == nil {
 			extra = make(map[string]any)
 		}
+		if account.IsClaudeWeb() {
+			// 分组选号用精简快照核对 Web 模型，不能丢掉账号已验证的模型列表。
+			if models := account.Extra[service.ClaudeWebModelsExtraKey]; models != nil {
+				extra[service.ClaudeWebModelsExtraKey] = models
+			}
+		}
 		if _, exists := extra[service.AccountModelAllowlistExtraKey]; !exists {
 			extra[service.AccountModelAllowlistExtraKey] = service.GroupModelAllowlist{}
 		}

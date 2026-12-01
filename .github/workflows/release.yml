@@ -94,9 +94,10 @@ jobs:
           cd backend
           go test ./internal/pkg/claudeweb -count=1 -timeout=120s
           go test -tags unit ./internal/service -run '^TestClaudeWeb' -count=1 -timeout=120s
+          go test -tags unit ./internal/repository -run '^TestSchedulerCacheClaudeWeb' -count=1 -timeout=120s
           go test -tags integration ./internal/repository -run '^TestAccountRepoSuite$/^TestClaudeWeb' -count=1 -timeout=240s
           cd ../frontend
-          pnpm exec vitest run src/components/account/__tests__/ClaudeWebAccountFields.spec.ts src/components/account/__tests__/CreateAccountModal.spec.ts
+          pnpm exec vitest run src/components/account/__tests__/ClaudeWebAccountFields.spec.ts src/components/account/__tests__/CreateAccountModal.spec.ts src/components/account/__tests__/EditAccountModal.spec.ts
       - name: Claude 每周窗口调度与分享链接导入回归
         working-directory: backend
         run: go test -tags unit ./internal/service ./internal/handler/admin ./internal/handler/dto ./internal/repository -run 'Test(ClaudeWeeklyReset|AdminGroupWeeklyReset|GroupRequests_WeeklyReset|GroupMapper_WeeklyReset|APIKeyAuthSnapshot_WeeklyReset|CustomMenuAcceptsPoolShare)' -count=1 -timeout=180s
@@ -201,7 +202,7 @@ jobs:
           cd ../frontend
           pnpm exec vitest run src/utils/__tests__/openaiServiceTiers.spec.ts src/components/usage/UsageServiceTierBadge.spec.ts src/components/account/__tests__/OpenAIServiceTierSettings.spec.ts src/components/account/__tests__/OpenAIRequestTimezoneField.spec.ts src/components/account/__tests__/EditAccountModal.spec.ts src/views/user/__tests__/KeysView.spec.ts src/views/admin/__tests__/groupsOpenAIFast.spec.ts src/components/admin/business/__tests__/BusinessFlows.spec.ts
 
-      - name: 记账补录、重登分组与支付手续费回归
+      - name: 记账补录、重登分组、支付手续费与 Web 会话数据库回归
         run: |
           set -euo pipefail
           docker run -d --name ikun-release-business -e POSTGRES_USER=ikun_test -e POSTGRES_PASSWORD=fixture-only -e POSTGRES_DB=ikun_business_fixture -p 127.0.0.1:19984:5432 postgres:17-alpine
@@ -217,6 +218,7 @@ jobs:
           export IKUN_RELOGIN_TEST_DSN="$IKUN_BUSINESS_TEST_DSN"
           export IKUN_UNIVERSAL_TEST_DSN="$IKUN_BUSINESS_TEST_DSN"
           cd backend
+          SCOPED_ADMIN_TEST_DSN="$IKUN_BUSINESS_TEST_DSN" go test -tags unit ./internal/service -run '^TestClaudeWebSessionAdminPostgres$' -count=1 -timeout=60s
           go test -tags unit ./internal/service ./internal/workspace ./internal/handler/admin -run 'Test(AdminReceivables|ManualReceivables|ValidateReceivable|OnAccount|BusinessAdmin|Downstream|Relogin|AutomaticRelogin|UpstreamBalance|PaymentFee|PaymentMethodLimitsExpose|CreateOrderInTxKeepsMethod|GetAvailableMethodLimits|UpdatePaymentConfig|ParsePaymentConfig|GetPaymentConfig|CalculateCreateOrder)' -count=1 -timeout=180s
           go test -tags unit ./internal/repository -run 'Test(UsageBillingBatchPostgres|OpenAIServiceTierPostgresPersistence|SchedulerMetadata|SchedulerSnapshotKeepsOpenAIServiceTiers|OpenAIRecoveryPostgres)' -count=1 -timeout=180s
           docker exec -e PGPASSWORD=fixture-only ikun-release-business createdb -h 127.0.0.1 -U ikun_test ikun_monitor_fixture
@@ -278,7 +280,7 @@ jobs:
           cd ../frontend
           pnpm exec vitest run src/composables/__tests__/useModelWhitelist.spec.ts
 
-      # ---------------- 五个平台二进制 ----------------
+      # ---------------- Linux 双架构二进制 ----------------
 
       - name: 释放 runner 磁盘空间
         run: |
@@ -291,13 +293,13 @@ jobs:
           sudo docker builder prune -af || true
           df -h /
 
-      - name: 编译五个平台二进制
+      - name: 编译 Linux amd64 和 arm64 二进制
         env:
           VERSION: ${{ steps.version.outputs.version }}
           COMMIT: ${{ steps.version.outputs.commit }}
         run: |
           set -euo pipefail
-          for TARGET in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64 windows_amd64; do
+          for TARGET in linux_amd64 linux_arm64; do
             echo "::group::build $TARGET"
             python3 scripts/release/build.py --target "$TARGET" --version "$VERSION" --commit "$COMMIT"
             go clean -cache || true

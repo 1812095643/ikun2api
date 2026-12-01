@@ -198,6 +198,7 @@ func (s *AccountRepoSuite) TestClaudeWebEditPreservesStopAndChecksCredentialVers
 	s.Require().NoError(err)
 	s.Require().True(edit.Schedulable)
 	s.Require().NoError(s.repo.SetSchedulable(ctx, account.ID, false))
+	s.Require().NoError(s.repo.SetModelRateLimit(ctx, account.ID, "claude-sonnet-4-6", time.Now().Add(time.Minute)))
 	settings := service.AccountBillingSettingsUpdate{
 		SetName: true, ClaudeWebExpected: &service.ClaudeWebAccountIdentity{SessionCipher: "cipher-before"},
 	}
@@ -206,7 +207,20 @@ func (s *AccountRepoSuite) TestClaudeWebEditPreservesStopAndChecksCredentialVers
 	stored, err := s.repo.GetByID(ctx, account.ID)
 	s.Require().NoError(err)
 	s.Require().False(stored.Schedulable)
+	s.Require().Positive(stored.GetModelRateLimitRemainingTime("claude-sonnet-4-6"))
 	s.Require().Equal("web-renamed", stored.Name)
+
+	s.Require().NoError(s.repo.UpdateExtra(ctx, account.ID, map[string]any{
+		service.ClaudeWebModelsExtraKey: []any{map[string]any{"id": "claude-new"}},
+	}))
+	edit.Name = "stale-directory-edit"
+	s.Require().ErrorIs(s.repo.UpdateWithAccountBillingSettings(ctx, edit, settings), service.ErrClaudeWebAccountChanged)
+	stored, err = s.repo.GetByID(ctx, account.ID)
+	s.Require().NoError(err)
+	s.Require().Contains(stored.Extra, service.ClaudeWebModelsExtraKey)
+	s.Require().Equal("web-renamed", stored.Name)
+	settings.ClaudeWebExpected.ModelCatalog = stored.Extra[service.ClaudeWebModelsExtraKey]
+	edit = stored
 
 	s.Require().NoError(s.repo.UpdateCredentials(ctx, account.ID, map[string]any{"session_key": "cipher-rotated"}))
 	edit.Name = "stale-edit"

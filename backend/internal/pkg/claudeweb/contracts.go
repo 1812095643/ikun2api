@@ -1,6 +1,7 @@
 package claudeweb
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,8 +114,12 @@ var errNoChatSubscription = errors.New("未找到可用的网页订阅组织，�
 
 func upstreamHTTPError(stage string, status int, body []byte, retryAfter, message string) *CompletionError {
 	e := &CompletionError{StatusCode: status, UpstreamStage: stage, Err: errors.New(message)}
+	// 临时停调按上游关键词匹配，详情仍由独立诊断日志采集。
+	e.ResponseBody = bytes.Clone(body[:min(len(body), 64<<10)])
 	if status == 429 {
-		e.RetryAt = rateLimitUntil(body, retryAfter, time.Now().UTC())
+		now := time.Now().UTC()
+		e.QuotaResetAt = explicitRateLimitReset(body, now)
+		e.RetryAt = rateLimitUntil(e.QuotaResetAt, retryAfter, now)
 		e.RetryAfterSeconds = retryAfterSeconds(retryAfter)
 	}
 	return e

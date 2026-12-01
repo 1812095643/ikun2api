@@ -22,8 +22,14 @@ import (
 
 type claudeWebBindingKey struct{}
 type claudeWebUserScopeKey struct{}
+
+const claudeWebRootParent = "00000000-0000-4000-8000-000000000000"
+
+var errClaudeWebSessionClosed = infraerrors.Conflict("CLAUDE_WEB_SESSION_CLOSED", "此 Web 会话已结束，请在客户端新建会话")
+
 type claudeWebBinding struct {
 	ID           string
+	NewID        string
 	Scope        string
 	Client       string
 	Config       string
@@ -63,6 +69,28 @@ func claudeWebBoundAccount(ctx context.Context) int64 {
 	return 0
 }
 
+func claudeWebSchedulingSessionID(ctx context.Context) string {
+	b, _ := ctx.Value(claudeWebBindingKey{}).(*claudeWebBinding)
+	if b == nil {
+		return ""
+	}
+	if b.ID != "" {
+		return "claude-web:" + b.ID
+	}
+	if b.NewID != "" {
+		return "claude-web:" + b.NewID
+	}
+	return ""
+}
+
+func (b *claudeWebBinding) newConversationID() string {
+	if b.Client != "" {
+		// 同一显式会话的并发首轮用同一个候选主键；后续即使只带历史也占同一个会话槽。
+		return uuid.NewSHA1(uuid.NameSpaceOID, []byte("ikun:claude-web:"+b.Client)).String()
+	}
+	return uuid.NewString()
+}
+
 func (s *ClaudeWebService) historyHash(history []json.RawMessage) string {
 	encoded, _ := json.Marshal(history)
 	return s.hash(encoded)
@@ -72,7 +100,7 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 	if parsed.SessionContext == nil || parsed.SessionContext.APIKeyID <= 0 {
 		return nil, nil
 	}
-	b := &claudeWebBinding{Parent: "00000000-0000-4000-8000-000000000000", Source: parsed}
+	b := &claudeWebBinding{Parent: claudeWebRootParent, Source: parsed}
 	userID, _ := ctx.Value(claudeWebUserScopeKey{}).(int64)
 	b.Scope = s.hash([]byte(fmt.Sprintf("%d:%d:%d", userID, parsed.SessionContext.APIKeyID, derefGroupID(parsed.GroupID))))
 	client := ClaudeCodeSessionIDFromHeader(c)
@@ -119,10 +147,14 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 	b.Identity, b.Config = identity, identity.Context
 	if b.Client != "" {
 		var storedConfig string
-		err := s.db.QueryRowContext(ctx, `SELECT id::text,config_hash,account_id,org_uuid,web_uuid::text
-          FROM claude_web_conversations WHERE scope_hash=$1 AND client_hash=$2`, b.Scope, b.Client).Scan(&b.ID, &storedConfig, &b.AccountID, &b.Org, &b.WebID)
+		var closed bool
+		err := s.db.QueryRowContext(ctx, `SELECT id::text,config_hash,account_id,org_uuid,web_uuid::text,closed_at IS NOT NULL
+          FROM claude_web_conversations WHERE scope_hash=$1 AND client_hash=$2`, b.Scope, b.Client).Scan(&b.ID, &storedConfig, &b.AccountID, &b.Org, &b.WebID, &closed)
 		if err != nil && err != sql.ErrNoRows {
 			return nil, err
+		}
+		if closed {
+			return nil, errClaudeWebSessionClosed
 		}
 		if err == nil && storedConfig != identity.Context && storedConfig != identity.Legacy {
 			return nil, errors.New("这个 Web 会话的模型或系统提示已变化，或旧版配置尚未核对，请新建会话")
@@ -140,7 +172,8 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 			continue
 		}
 		var candidate claudeWebBinding
-		query := `SELECT c.id::text,c.account_id,c.org_uuid,c.web_uuid::text,t.assistant_uuid,t.config_hash,t.detached,c.config_hash
+		query := `SELECT c.id::text,c.account_id,c.org_uuid,c.web_uuid::text,t.assistant_uuid,t.config_hash,t.detached,c.config_hash,
+			c.client_hash,c.closed_at IS NOT NULL
             FROM claude_web_conversations c JOIN claude_web_turns t ON t.conversation_id=c.id
             WHERE c.scope_hash=$1 AND c.config_hash IN ($2,$5) AND t.history_hash=$3
               AND t.state IN ('completed','delivered') AND ($4='' OR c.id::text=$4)
@@ -150,11 +183,11 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 			return nil, err
 		}
 		matches := 0
-		detached := false
+		var detached, closed bool
 		var storedConfig string
 		for rows.Next() {
 			matches++
-			if err := rows.Scan(&candidate.ID, &candidate.AccountID, &candidate.Org, &candidate.WebID, &candidate.Parent, &candidate.ParentConfig, &detached, &storedConfig); err != nil {
+			if err := rows.Scan(&candidate.ID, &candidate.AccountID, &candidate.Org, &candidate.WebID, &candidate.Parent, &candidate.ParentConfig, &detached, &storedConfig, &candidate.Client, &closed); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -168,7 +201,11 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 			return nil, errors.New("找到了多个相同历史的 Web 会话，请提供会话 ID")
 		}
 		if matches == 1 {
-			candidate.Scope, candidate.Client, candidate.Config, candidate.Matched = b.Scope, b.Client, b.Config, count
+			if closed {
+				return nil, errClaudeWebSessionClosed
+			}
+			// 用持久绑定的会话键加锁，即使客户端这次只发了历史。
+			candidate.Scope, candidate.Config, candidate.Matched = b.Scope, b.Config, count
 			candidate.Identity = identity
 			candidate.Source = parsed
 			if storedConfig != identity.Context {
@@ -176,7 +213,7 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 			}
 			if detached {
 				// 事实进度与网页原文不同：在同一 chat 新建分支，完整携带客户端已见历史。
-				candidate.Parent, candidate.ParentConfig, candidate.Matched = "00000000-0000-4000-8000-000000000000", "", 0
+				candidate.Parent, candidate.ParentConfig, candidate.Matched = claudeWebRootParent, "", 0
 			}
 			return &candidate, nil
 		}
@@ -203,7 +240,31 @@ func (s *GatewayService) PrepareClaudeWebSession(ctx context.Context, c *gin.Con
 	if b.AccountID > 0 && !s.settingService.IsClaudeWebEnabled(ctx) {
 		return ctx, ErrClaudeWebDisabled
 	}
+	// 首轮会话槽直接使用即将写入的会话主键，续聊不会另占一个槽。
+	if b.ID == "" {
+		b.NewID = b.newConversationID()
+	}
 	return context.WithValue(ctx, claudeWebBindingKey{}, b), nil
+}
+
+func claudeWebAdvisoryKey(identity string) int64 {
+	sum := sha256.Sum256([]byte("claude-web:" + identity))
+	return int64(binary.BigEndian.Uint64(sum[:8]))
+}
+
+func claudeWebConversationHasParent(conversation *claudeweb.WebConversation, parent string) bool {
+	if conversation == nil {
+		return false
+	}
+	if parent == claudeWebRootParent {
+		return true
+	}
+	for _, message := range conversation.Messages {
+		if message.UUID == parent && message.Sender == "assistant" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *ClaudeWebService) conversationLease(ctx context.Context, identity string) (func(), bool, error) {
@@ -215,8 +276,7 @@ func (s *ClaudeWebService) conversationLease(ctx context.Context, identity strin
 		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		_ = conn.Close()
 	}
-	sum := sha256.Sum256([]byte("claude-web:" + identity))
-	key := int64(binary.BigEndian.Uint64(sum[:8]))
+	key := claudeWebAdvisoryKey(identity)
 	waitCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	var acquired bool
@@ -342,6 +402,10 @@ func (s *ClaudeWebService) recoverTurn(ctx context.Context, client *claudeweb.Cl
 	if err != nil {
 		return "", errors.New("上一轮网页结果仍待核对，请稍后重试当前会话")
 	}
+	return s.recoverTurnFromConversation(conversation, b, turn)
+}
+
+func (s *ClaudeWebService) recoverTurnFromConversation(conversation *claudeweb.WebConversation, b *claudeWebBinding, turn *claudeWebTurn) (string, error) {
 	humans := map[string]bool{}
 	parent, promptHash := b.Parent, turn.PromptHash
 	if turn.RecoveryParent != "" {
@@ -451,18 +515,27 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	}
 	copyBinding := *b
 	b = &copyBinding
+	newID := b.NewID
+	if b.ID == "" && newID == "" {
+		newID = b.newConversationID()
+	}
 	if b.AccountID > 0 && b.AccountID != account.ID {
 		return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("这个 Web 会话需要由原账号继续"))
 	}
 	identity := claudeWebLockIdentity(b)
 	if identity == "" {
-		identity = uuid.NewString()
+		identity = newID
 	}
 	release, queued, err := s.conversationLease(ctx, identity)
 	if err != nil {
 		return nil, claudeWebResponseError(c, http.StatusConflict, err)
 	}
 	defer release()
+	defer func() {
+		if retErr != nil {
+			s.applyWebAccountError(ctx, account, parsed.Model, retErr)
+		}
+	}()
 	if b.Client != "" || b.Config == "" {
 		// 锁内补齐新范围的请求身份，并重读首轮并发刚建立的绑定。
 		// 渠道模型映射会改写转发体，绑定重读仍使用原客户端请求的身份。
@@ -473,54 +546,57 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		if latestBinding == nil {
 			return nil, claudeWebResponseError(c, http.StatusBadRequest, errors.New("无法识别当前 Web 消息会话"))
 		}
+		if latestBinding.ID != "" && claudeWebLockIdentity(latestBinding) != identity {
+			return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("Web 会话绑定刚刚更新，请重试当前请求"))
+		}
 		if latestBinding.ID != "" || b.Config == "" {
 			b = latestBinding
 		}
 	}
+	var verifyRequested, fillModel bool
+	if b.ID != "" {
+		var closed bool
+		err := s.db.QueryRowContext(ctx, `SELECT closed_at IS NOT NULL,verify_requested_at IS NOT NULL,model=''
+			FROM claude_web_conversations WHERE id=$1 AND account_id=$2`, b.ID, account.ID).Scan(&closed, &verifyRequested, &fillModel)
+		if closed {
+			return nil, claudeWebResponseError(c, http.StatusConflict, errClaudeWebSessionClosed)
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("Web 会话绑定已变化，请重试当前请求"))
+		}
+		if err != nil {
+			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, errors.New("暂时无法读取 Web 会话状态，请重试"))
+		}
+	}
 	// 排队后重新核对总开关、持久停调和原分组资格，旧调度快照不能放行。
-	latest, err := s.accounts.GetByID(ctx, account.ID)
+	latest, err := s.eligibleGenerationAccount(ctx, account.ID, parsed.GroupID, parsed.Model)
 	if err != nil {
-		return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, err)
-	}
-	if !s.settings.IsClaudeWebEnabled(ctx) {
-		return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, ErrClaudeWebDisabled)
-	}
-	if !latest.IsClaudeWeb() || !latest.IsSchedulable() {
-		return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, errors.New("Web 原账号当前不可调度"))
-	}
-	if parsed.GroupID != nil {
-		allowed := false
-		for _, id := range latest.GroupIDs {
-			if id == *parsed.GroupID {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			return nil, claudeWebResponseError(c, http.StatusForbidden, errors.New("Web 原账号已不属于当前分组"))
-		}
+		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusServiceUnavailable), err)
 	}
 	account = latest
-	if !account.claudeWebSupportsModel(parsed.Model) {
-		return nil, claudeWebResponseError(c, http.StatusForbidden, errors.New("Web 账号当前不支持此模型"))
-	}
 	client, err := s.client(ctx, account, "")
 	if err != nil {
 		return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, err)
 	}
+	model := b.sourceRequest(parsed).Model
 	if b.ID == "" {
-		b.ID, b.WebID, b.AccountID, b.Org = uuid.NewString(), uuid.NewString(), account.ID, account.GetCredential("org_uuid")
+		b.ID, b.WebID, b.AccountID, b.Org = newID, uuid.NewString(), account.ID, account.GetCredential("org_uuid")
 		if b.Org == "" {
 			return nil, claudeWebResponseError(c, http.StatusBadRequest, errors.New("Web 组织尚未核实，请更新 SK 并验证"))
 		}
-		_, err = s.db.ExecContext(ctx, `INSERT INTO claude_web_conversations(id,scope_hash,client_hash,config_hash,account_id,org_uuid,web_uuid)
-              VALUES($1,$2,$3,$4,$5,$6,$7)`, b.ID, b.Scope, b.Client, b.Config, b.AccountID, b.Org, b.WebID)
+		_, err = s.db.ExecContext(ctx, `INSERT INTO claude_web_conversations(id,scope_hash,client_hash,config_hash,account_id,org_uuid,web_uuid,model)
+              VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, b.ID, b.Scope, b.Client, b.Config, b.AccountID, b.Org, b.WebID, model)
 		if err != nil {
 			return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("Web 会话绑定未保存，请重试"))
 		}
 	}
 	if b.AccountID != account.ID || b.Org != account.GetCredential("org_uuid") {
 		return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("原账号或组织已变化，请在原会话核对"))
+	}
+	if fillModel {
+		if _, err := s.db.ExecContext(ctx, `UPDATE claude_web_conversations SET model=$2 WHERE id=$1 AND model=''`, b.ID, model); err != nil {
+			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, errors.New("暂时无法更新 Web 会话，请重试"))
+		}
 	}
 	if b.LegacyConfig != "" {
 		if _, err := s.db.ExecContext(ctx, `UPDATE claude_web_conversations SET config_hash=$1,updated_at=NOW()
@@ -614,14 +690,41 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		turn.RecoveryParent, turn.RecoveryHash = parent, s.hash([]byte(text))
 		return nil
 	}
+	var verifiedConversation *claudeweb.WebConversation
+	if verifyRequested {
+		// 管理员标记后只核对原 chat/父节点；缺失时保留标记，不能自动创建替代 chat。
+		verifiedConversation, err = client.GetConversation(b.WebID)
+		if err != nil || !claudeWebConversationHasParent(verifiedConversation, b.Parent) {
+			return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("原 Web 会话或父消息尚未核实，请稍后重试"))
+		}
+	}
+	clearVerification := func() error {
+		if !verifyRequested {
+			return nil
+		}
+		_, err := s.db.ExecContext(ctx, `UPDATE claude_web_conversations SET verify_requested_at=NULL WHERE id=$1`, b.ID)
+		return err
+	}
 	if turn.State == "sent" || turn.State == "unknown" {
-		text, recoverErr := s.recoverTurn(ctx, client, b, turn)
+		var text string
+		var recoverErr error
+		if verifiedConversation != nil {
+			text, recoverErr = s.recoverTurnFromConversation(verifiedConversation, b, turn)
+		} else {
+			text, recoverErr = s.recoverTurn(ctx, client, b, turn)
+		}
 		if recoverErr != nil {
 			return nil, claudeWebResponseError(c, http.StatusConflict, recoverErr)
 		}
+		if err := clearVerification(); err != nil {
+			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, errors.New("原会话已核对，暂时无法保存核对状态，请重试"))
+		}
 		output.WriteString(filtered(text, true))
 	} else {
-		_, readErr := client.GetConversation(b.WebID)
+		var readErr error
+		if verifiedConversation == nil {
+			_, readErr = client.GetConversation(b.WebID)
+		}
 		var missing *claudeweb.ConversationMissingError
 		if errors.As(readErr, &missing) {
 			if _, err = client.CreateConversationWithID(account.GetMappedModel(parsed.Model), false, b.WebID); err != nil {
@@ -629,6 +732,9 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			}
 		} else if readErr != nil {
 			return nil, claudeWebResponseError(c, http.StatusBadGateway, readErr)
+		}
+		if err := clearVerification(); err != nil {
+			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, errors.New("原会话已核对，暂时无法保存核对状态，请重试"))
 		}
 		// 只读核对和创建聊天也可能排队；发送本轮生成前再次核对当前配置。
 		if err := s.admitGeneration(ctx, account, parsed.GroupID, parsed.Model); err != nil {
@@ -666,7 +772,6 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			}
 			_, _ = s.db.ExecContext(cleanup, "UPDATE claude_web_turns SET state=$1,error_message=$3,updated_at=NOW() WHERE id=$2 AND state='sent'", nextState, turn.ID, err.Error())
 			_ = s.persistRotation(cleanup, account, client)
-			s.applyWebAccountError(cleanup, account, err)
 			if stream != nil && stream.hasStarted() {
 				stream.fail(err)
 				return nil, err

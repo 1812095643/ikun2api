@@ -15,12 +15,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func (s *ClaudeWebService) applyWebAccountError(ctx context.Context, account *Account, err error) {
+func (s *ClaudeWebService) applyWebAccountError(ctx context.Context, account *Account, model string, err error) {
 	var upstream *claudeweb.CompletionError
 	if !errors.As(err, &upstream) {
 		return
 	}
-	if upstream.StatusCode == 429 {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	// 登录失效和明确的上游用量窗口保留原处理，普通错误按管理员配置的范围停调。
+	if upstream.StatusCode != http.StatusUnauthorized && upstream.QuotaResetAt.IsZero() &&
+		s.rateLimits != nil && account.IsTempUnschedulableEnabled() &&
+		s.rateLimits.HandleTempUnschedulable(ctx, account, upstream.StatusCode,
+			[]byte(claudeWebDiagnosticText(string(upstream.ResponseBody))), account.GetMappedModel(model)) {
+		return
+	}
+	if upstream.StatusCode == http.StatusTooManyRequests {
 		until := upstream.RetryAt
 		if until.IsZero() {
 			until = time.Now().Add(10 * time.Minute)
@@ -125,7 +134,7 @@ func (s *AccountTestService) testClaudeWebConnection(c *gin.Context, account *Ac
 	}
 	_ = web.persistRotation(checkpoint, account, client)
 	if err != nil {
-		web.applyWebAccountError(checkpoint, account, err)
+		web.applyWebAccountError(checkpoint, account, model, err)
 		return s.sendErrorAndEnd(c, err.Error())
 	}
 	if !client.LastCompletion.Completed {
@@ -168,8 +177,13 @@ func (s *adminServiceImpl) prepareClaudeWebAccountEdit(ctx context.Context, acco
 		}
 	}
 	candidate := *account
-	if len(input.Credentials) > 0 {
+	if input.Credentials != nil {
 		candidate.Credentials = MergePreservingSensitiveCreds(account.Credentials, input.Credentials)
+		if _, provided := input.Credentials["model_mapping"]; !provided {
+			if mapping, ok := account.Credentials["model_mapping"]; ok {
+				candidate.Credentials["model_mapping"] = mapping
+			}
+		}
 		for _, key := range []string{"session_key", "org_uuid", "email"} {
 			delete(candidate.Credentials, key)
 			if value, ok := account.Credentials[key]; ok {
@@ -233,14 +247,12 @@ func (s *ClaudeWebService) validateEnable(ctx context.Context, account *Account)
 		return err
 	}
 	// 批量导入可能连账号资料都未读到，重新启用时一起补齐组织和模型目录。
+	updateDefault := account.hasDefaultClaudeWebModelMapping()
 	snapshot := *account
 	snapshot.Credentials = make(map[string]any)
-	if mapping, exists := account.Credentials["model_mapping"]; exists {
-		snapshot.Credentials["model_mapping"] = mapping
-	}
 	snapshot.Extra = make(map[string]any)
 	claudeWebExtra(&snapshot, info, quota, nil)
-	if _, exists := account.Credentials["model_mapping"]; exists {
+	if !updateDefault {
 		delete(snapshot.Credentials, "model_mapping")
 	}
 	snapshot.Extra["claude_web_validation_error"] = nil
@@ -248,37 +260,49 @@ func (s *ClaudeWebService) validateEnable(ctx context.Context, account *Account)
 		snapshot.Credentials["session_key"] = sealed
 		snapshot.Extra[claudeWebIdentityKey] = s.hash([]byte(key))
 	}
-	return s.persistWebAccountSnapshot(ctx, account, snapshot.Extra, snapshot.Credentials, snapshot.SessionWindowEnd)
+	return s.persistWebAccountSnapshotChecked(ctx, account, snapshot.Extra, snapshot.Credentials, snapshot.SessionWindowEnd, updateDefault)
 }
 
-// 首次生成与自动纠正共用发送准入，关闭总开关、换代理或换凭据后不再发出第二次请求。
-func (s *ClaudeWebService) admitGeneration(ctx context.Context, account *Account, groupID *int64, model string) error {
-	current, err := s.accounts.GetByID(ctx, account.ID)
+// 队列可能持有旧快照，转发前读最新白名单与账号级、模型级停调。
+func (s *ClaudeWebService) eligibleGenerationAccount(ctx context.Context, accountID int64, groupID *int64, model string) (*Account, error) {
+	current, err := s.accounts.GetByID(ctx, accountID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !s.settings.IsClaudeWebEnabled(ctx) {
-		return &claudeWebTurnError{status: http.StatusServiceUnavailable, message: ErrClaudeWebDisabled.Message}
+		return nil, &claudeWebTurnError{status: http.StatusServiceUnavailable, message: ErrClaudeWebDisabled.Message}
 	}
 	if !current.IsClaudeWeb() || !current.IsSchedulable() {
-		return &claudeWebTurnError{status: http.StatusServiceUnavailable, message: "Web 原账号当前不可调度"}
+		return nil, &claudeWebTurnError{status: http.StatusServiceUnavailable, message: "Web 原账号当前不可调度"}
+	}
+	if !current.claudeWebSupportsModel(model) {
+		return nil, &claudeWebTurnError{status: http.StatusForbidden, message: "Web 账号当前不支持此模型"}
+	}
+	if current.isModelRateLimitedWithContext(ctx, model) {
+		return nil, &claudeWebTurnError{status: http.StatusTooManyRequests, message: "Web 原账号的此模型暂时不可调度"}
+	}
+	if groupID != nil {
+		for _, id := range current.GroupIDs {
+			if id == *groupID {
+				return current, nil
+			}
+		}
+		return nil, &claudeWebTurnError{status: http.StatusForbidden, message: "Web 原账号已不属于当前分组"}
+	}
+	return current, nil
+}
+
+// 首次生成与自动纠正都重新检查账号身份，旧客户端不会在换凭据或换代理后继续发送。
+func (s *ClaudeWebService) admitGeneration(ctx context.Context, account *Account, groupID *int64, model string) error {
+	current, err := s.eligibleGenerationAccount(ctx, account.ID, groupID, model)
+	if err != nil {
+		return err
 	}
 	if current.GetCredential("session_key") != account.GetCredential("session_key") ||
 		current.GetCredential("org_uuid") != account.GetCredential("org_uuid") ||
 		!sameClaudeWebProxy(current.ProxyID, account.ProxyID) ||
 		current.GetMappedModel(model) != account.GetMappedModel(model) {
 		return &claudeWebTurnError{status: http.StatusConflict, message: "账号配置已变更，请重试当前请求"}
-	}
-	if !current.claudeWebSupportsModel(model) || !current.AllowsConfiguredModel(model) {
-		return &claudeWebTurnError{status: http.StatusForbidden, message: "Web 账号当前不支持此模型"}
-	}
-	if groupID != nil {
-		for _, id := range current.GroupIDs {
-			if id == *groupID {
-				return nil
-			}
-		}
-		return &claudeWebTurnError{status: http.StatusForbidden, message: "Web 原账号已不属于当前分组"}
 	}
 	return nil
 }

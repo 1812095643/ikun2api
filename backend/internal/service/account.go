@@ -2576,10 +2576,14 @@ const (
 	WindowCostNotSchedulable
 )
 
-// IsAnthropicOAuthOrSetupToken 判断是否为 Anthropic OAuth 或 SetupToken 类型账号
-// 仅这两类账号支持 5h 窗口额度控制和会话数量控制
+// IsAnthropicOAuthOrSetupToken 判断账号是否走 Anthropic OAuth/Setup Token 协议。
 func (a *Account) IsAnthropicOAuthOrSetupToken() bool {
 	return a.Platform == PlatformAnthropic && (a.Type == AccountTypeOAuth || a.Type == AccountTypeSetupToken)
+}
+
+// SupportsAnthropicSchedulingControls 判断是否支持窗口费用、活跃会话与 RPM 等站内调度限制。
+func (a *Account) SupportsAnthropicSchedulingControls() bool {
+	return a != nil && (a.IsAnthropicOAuthOrSetupToken() || a.IsClaudeWeb())
 }
 
 // IsTLSFingerprintEnabled 检查是否启用 TLS 指纹伪装
@@ -3391,6 +3395,11 @@ func (a *Account) CheckWindowCostSchedulability(currentWindowCost float64) Windo
 // 2. 否则（窗口过期或未设置），使用新的预测窗口开始时间（从当前整点开始）
 func (a *Account) GetCurrentWindowStartTime() time.Time {
 	now := time.Now()
+
+	// Web 额度接口只提供重置时间，活跃窗口的起点由该时间倒推。
+	if a.IsClaudeWeb() && a.SessionWindowEnd != nil && a.SessionWindowEnd.After(now) {
+		return a.SessionWindowEnd.Add(-5 * time.Hour)
+	}
 
 	// 窗口未过期，使用记录的窗口开始时间
 	if a.SessionWindowStart != nil && a.SessionWindowEnd != nil && now.Before(*a.SessionWindowEnd) {

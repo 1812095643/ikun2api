@@ -1700,6 +1700,9 @@
           </div>
           <button
             type="button"
+            role="switch"
+            :aria-label="t('admin.accounts.tempUnschedulable.title')"
+            :aria-checked="tempUnschedEnabled"
             @click="tempUnschedEnabled = !tempUnschedEnabled"
             :class="[
               'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
@@ -2986,9 +2989,9 @@
         </div>
       </div>
 
-      <!-- 配额控制 (Anthropic OAuth/SetupToken: 亲和 + 窗口费用 + 会话 + RPM 等) -->
+      <!-- Anthropic 订阅账号的通用调度控制 -->
       <div
-        v-if="account?.platform === 'anthropic' && (account?.type === 'oauth' || account?.type === 'setup-token')"
+        v-if="hasClaudeSchedulingControls"
         class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4"
       >
         <div class="mb-3">
@@ -3229,7 +3232,7 @@
         </div>
 
         <!-- TLS Fingerprint -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
+        <div v-if="!isClaudeWeb" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
           <div class="flex items-center justify-between">
             <div>
               <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.tlsFingerprint.label') }}</label>
@@ -3264,7 +3267,7 @@
         </div>
 
         <!-- Session ID Masking -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
+        <div v-if="!isClaudeWeb" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
           <div class="flex items-center justify-between">
             <div>
               <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.sessionIdMasking.label') }}</label>
@@ -3291,7 +3294,7 @@
         </div>
 
         <!-- Cache TTL Override -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
+        <div v-if="!isClaudeWeb" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
           <div class="flex items-center justify-between">
             <div>
               <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.cacheTTLOverride.label') }}</label>
@@ -3331,7 +3334,7 @@
         </div>
 
         <!-- Custom Base URL Relay -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
+        <div v-if="!isClaudeWeb" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
           <div class="flex items-center justify-between">
             <div>
               <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.customBaseUrl.label') }}</label>
@@ -3432,7 +3435,8 @@
         data-tour="account-form-groups"
       />
 
-      <ClaudeModelAllowlistField v-if="account?.platform === 'anthropic' && (account?.type === 'oauth' || account?.type === 'setup-token')" v-model="claudeModelAllowlist" :account-id="account?.id" />
+      <ClaudeModelAllowlistField v-if="hasClaudeSchedulingControls" v-model="claudeModelAllowlist"
+        :key="account.id" :account-id="account.id" :web="isClaudeWeb" />
     </form>
 
     <template #footer>
@@ -3630,6 +3634,14 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+const isClaudeWeb = computed(() => props.account?.platform === 'anthropic' && props.account.type === 'web')
+const hasClaudeSchedulingControls = computed(() => supportsClaudeSchedulingControls(props.account))
+
+function supportsClaudeSchedulingControls(account: Account | null): boolean {
+  return account?.platform === 'anthropic' &&
+    (account.type === 'oauth' || account.type === 'setup-token' || account.type === 'web')
+}
+
 const emit = defineEmits<{
   close: []
   test: [account: Account]
@@ -4260,7 +4272,7 @@ const mixedChannelWarningRawMessage = ref('')
 const mixedChannelWarningAction = ref<(() => Promise<void>) | null>(null)
 const antigravityMixedChannelConfirmed = ref(false)
 
-// Quota control state (Anthropic OAuth/SetupToken only)
+// Anthropic 订阅账号配额设置
 const windowCostEnabled = ref(false)
 const windowCostLimit = ref<number | null>(null)
 const windowCostStickyReserve = ref<number | null>(null)
@@ -5026,7 +5038,6 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     antigravityModelMappings.value = []
   }
 
-  // Load quota control settings (Anthropic OAuth/SetupToken only)
   loadQuotaControlSettings(newAccount)
 
   loadTempUnschedRules(credentials)
@@ -5580,7 +5591,6 @@ function loadTempUnschedRules(credentials?: Record<string, unknown>) {
   })
 }
 
-// Load quota control settings from account (Anthropic OAuth/SetupToken only)
 function loadQuotaControlSettings(account: Account) {
   // Reset all quota control state first
   windowCostEnabled.value = false
@@ -5602,13 +5612,7 @@ function loadQuotaControlSettings(account: Account) {
   customBaseUrlEnabled.value = false
   customBaseUrl.value = ''
 
-  // Remaining quota control settings only apply to Anthropic accounts
-  if (account.platform !== 'anthropic') {
-    return
-  }
-
-  // Window cost / session limit only apply to Anthropic OAuth/SetupToken accounts
-  if (account.type !== 'oauth' && account.type !== 'setup-token') {
+  if (!supportsClaudeSchedulingControls(account)) {
     return
   }
 
@@ -5635,6 +5639,7 @@ function loadQuotaControlSettings(account: Account) {
 
   // UMQ mode（独立于 RPM 加载，防止编辑无 RPM 账号时丢失已有配置）
   userMsgQueueMode.value = account.user_msg_queue_mode ?? ''
+  if (account.type === 'web') return
 
   // Load TLS fingerprint setting
   if (account.enable_tls_fingerprint === true) {
@@ -5828,7 +5833,7 @@ const persistGrokMediaEligibility = async (accountID: number, updatedAccount: Ac
 const submitUpdateAccount = async (accountID: number, updatePayload: Record<string, unknown>) => {
   submitting.value = true
   try {
-    if (props.account?.platform === 'anthropic' && (props.account?.type === 'oauth' || props.account?.type === 'setup-token')) {
+    if (hasClaudeSchedulingControls.value && props.account) {
       const extra: Record<string, unknown> = {
         ...((updatePayload.extra as Record<string, unknown>) || props.account.extra || {}),
         model_allowlist: { ...claudeModelAllowlist.value, models: [...claudeModelAllowlist.value.models] }
@@ -5884,9 +5889,6 @@ const handleSubmit = async () => {
 
   const updatePayload: Record<string, unknown> = { ...form }
   try {
-    if (props.account.type === 'web' && webSK.value.trim()) {
-      updatePayload.credentials = { ...props.account.credentials, session_key: webSK.value.trim() }
-    }
     // 后端期望 proxy_id: 0 表示清除代理，而不是 null
     if (updatePayload.proxy_id === null) {
       updatePayload.proxy_id = 0
@@ -6204,6 +6206,11 @@ const handleSubmit = async () => {
       // For oauth/setup-token types, only update intercept_warmup_requests if changed
       const currentCredentials = (props.account.credentials as Record<string, unknown>) || {}
       const newCredentials: Record<string, unknown> = { ...currentCredentials }
+      if (isClaudeWeb.value) {
+        // Web 的默认映射可能已在同步模型时更新，保存白名单不回写旧表单里的映射。
+        delete newCredentials.model_mapping
+        if (webSK.value.trim()) newCredentials.session_key = webSK.value.trim()
+      }
 
       applyInterceptWarmup(newCredentials, interceptWarmupRequests.value, 'edit')
       applyAccountSchedulingThresholdOverridePatch(newCredentials, currentCredentials)
@@ -6333,8 +6340,7 @@ const handleSubmit = async () => {
       updatePayload.extra = newExtra
     }
 
-    // For Anthropic OAuth/SetupToken accounts, handle quota control settings in extra
-    if (props.account.platform === 'anthropic' && (props.account.type === 'oauth' || props.account.type === 'setup-token')) {
+    if (hasClaudeSchedulingControls.value) {
       const currentExtra = (updatePayload.extra as Record<string, unknown>) || (props.account.extra as Record<string, unknown>) || {}
       const newExtra: Record<string, unknown> = { ...currentExtra }
 
@@ -6381,7 +6387,11 @@ const handleSubmit = async () => {
         delete newExtra.user_msg_queue_mode
       }
       delete newExtra.user_msg_queue_enabled  // 清理旧字段
+      updatePayload.extra = newExtra
+    }
 
+    if (hasClaudeSchedulingControls.value && !isClaudeWeb.value) {
+      const newExtra = updatePayload.extra as Record<string, unknown>
       // TLS fingerprint setting
       if (tlsFingerprintEnabled.value) {
         newExtra.enable_tls_fingerprint = true

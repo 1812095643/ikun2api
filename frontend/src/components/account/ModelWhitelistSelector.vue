@@ -166,6 +166,7 @@ const props = withDefaults(defineProps<{
   platform?: string
   platforms?: string[]
   accountId?: number
+  modelCandidates?: string[]
   syncCredentials?: {
     platform: string
     type: string
@@ -232,6 +233,9 @@ const canSyncUpstream = computed(() => {
 })
 
 const availableOptions = computed(() => {
+  if (props.modelCandidates !== undefined) {
+    return [...new Set(props.modelCandidates)].map(model => ({ value: model, label: model }))
+  }
   if (normalizedPlatforms.value.length === 0) {
     return allModels
   }
@@ -300,15 +304,8 @@ const handleEnter = () => {
 }
 
 const fillRelated = () => {
-  const newModels = [...props.modelValue]
-  for (const platform of normalizedPlatforms.value) {
-    for (const model of getModelsByPlatform(platform)) {
-      if (!newModels.includes(model)) {
-        newModels.push(model)
-      }
-    }
-  }
-  emit('update:modelValue', newModels)
+  const related = props.modelCandidates ?? normalizedPlatforms.value.flatMap(platform => getModelsByPlatform(platform))
+  emit('update:modelValue', [...new Set([...props.modelValue, ...related])])
 }
 
 const syncUpstreamModels = async () => {

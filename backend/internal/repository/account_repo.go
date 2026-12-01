@@ -560,6 +560,14 @@ func (r *accountRepository) updateLockedAccount(
 
 	if expected := settings.ClaudeWebExpected; expected != nil {
 		// 普通编辑不写调度开关，避免把并发的手动停调或总开关停调覆盖回去。
+		catalog, err := json.Marshal(expected.ModelCatalog)
+		if err != nil {
+			return nil, err
+		}
+		mapping, err := json.Marshal(expected.ModelMapping)
+		if err != nil {
+			return nil, err
+		}
 		builder.Where(dbaccount.PlatformEQ(service.PlatformAnthropic), dbaccount.TypeEQ(service.AccountTypeWeb))
 		if expected.ProxyID == nil {
 			builder.Where(dbaccount.ProxyIDIsNil())
@@ -568,6 +576,15 @@ func (r *accountRepository) updateLockedAccount(
 		}
 		builder.Where(func(selector *entsql.Selector) {
 			selector.Where(sqljson.ValueEQ(dbaccount.FieldCredentials, expected.SessionCipher, sqljson.Path("session_key")))
+			// 编辑操作读到旧目录时提示重试，不覆盖手动同步刚保存的结果。
+			selector.Where(entsql.P(func(b *entsql.Builder) {
+				b.WriteString("COALESCE(").Ident(dbaccount.FieldExtra).WriteString("->'").WriteString(service.ClaudeWebModelsExtraKey).
+					WriteString("','null'::jsonb)=").Arg(string(catalog)).WriteString("::jsonb")
+			}))
+			selector.Where(entsql.P(func(b *entsql.Builder) {
+				b.WriteString("COALESCE(").Ident(dbaccount.FieldCredentials).WriteString("->'model_mapping','null'::jsonb)=").
+					Arg(string(mapping)).WriteString("::jsonb")
+			}))
 		})
 	} else {
 		builder.SetSchedulable(schedulable)
@@ -794,6 +811,13 @@ func lockAndMergeAccountProbeExtra(
 	extra := service.MergeOpenAICodexTicketExtra(copyJSONMap(normalizeJSONMap(account.Extra)), currentExtra)
 	extra = service.MergeProxyFailureGuardExtra(extra, currentExtra)
 	extra = service.MergeOpenAIBPSCredentialStateExtra(account, extra, currentExtra, identityUnchanged)
+	if settings.ClaudeWebExpected != nil {
+		// 可编辑配置不能覆盖网关刚写入或管理员刚解除的模型级冷却。
+		delete(extra, "model_rate_limits")
+		if limits, exists := currentExtra["model_rate_limits"]; exists {
+			extra["model_rate_limits"] = limits
+		}
+	}
 	for _, key := range []string{
 		service.UpstreamBillingProbeEnabledExtraKey,
 		service.UpstreamBillingRateSyncEnabledExtraKey,

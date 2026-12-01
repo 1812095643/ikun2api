@@ -650,7 +650,10 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 	var webExpected *ClaudeWebAccountIdentity
 	if account.IsClaudeWeb() {
-		webExpected = &ClaudeWebAccountIdentity{SessionCipher: account.GetCredential("session_key"), ProxyID: account.ProxyID}
+		webExpected = &ClaudeWebAccountIdentity{
+			SessionCipher: account.GetCredential("session_key"), ProxyID: account.ProxyID,
+			ModelCatalog: account.Extra[ClaudeWebModelsExtraKey], ModelMapping: account.Credentials["model_mapping"],
+		}
 		if err := s.prepareClaudeWebAccountEdit(ctx, account, input); err != nil {
 			return nil, err
 		}

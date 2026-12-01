@@ -10,9 +10,8 @@ import (
 
 const defaultRateLimitCooldown = 10 * time.Minute
 
-// rateLimitUntil 根据429正文和 Retry-After 计算冷却截止时间；均未提供有效未来时间时返回十分钟后。
-func rateLimitUntil(body []byte, retryAfter string, now time.Time) time.Time {
-	until := explicitRateLimitReset(body, now)
+// rateLimitUntil 根据已解析的额度重置时间和 Retry-After 计算冷却截止时间。
+func rateLimitUntil(until time.Time, retryAfter string, now time.Time) time.Time {
 	value := strings.TrimSpace(retryAfter)
 	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds > 0 && seconds <= int64((1<<63-1)/time.Second) {
 		until = laterRateLimitReset(until, now.Add(time.Duration(seconds)*time.Second), now)

@@ -189,9 +189,11 @@ func (*UpstreamRefusalError) Error() string {
 type CompletionError struct {
 	StatusCode        int
 	Err               error
+	ResponseBody      []byte `json:"-"`
 	RetryAfterSeconds int
 	UpstreamStage     string
 	RetryAt           time.Time
+	QuotaResetAt      time.Time
 }
 
 func (e *CompletionError) Error() string { return e.Err.Error() }

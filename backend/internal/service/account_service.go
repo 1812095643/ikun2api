@@ -147,6 +147,8 @@ type AccountBillingSettingsUpdate struct {
 type ClaudeWebAccountIdentity struct {
 	SessionCipher string
 	ProxyID       *int64
+	ModelCatalog  any
+	ModelMapping  any
 }
 
 type AccountBillingSettingsRepository interface {
