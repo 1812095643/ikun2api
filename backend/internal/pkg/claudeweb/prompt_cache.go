@@ -2,9 +2,23 @@ package claudeweb
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
+	"math"
 	"time"
 )
+
+// TurnCacheReadPercent 用服务端随机轮次 ID 选取读取占比，同轮重试、跨进程恢复时保持一致。
+func TurnCacheReadPercent(center float64, turnID string) float64 {
+	const scale = 100
+	const spread = 3 * scale
+	centerPoints := int(math.Round(min(100.0, max(0.0, center)) * scale))
+	low, high := max(0, centerPoints-spread), min(100*scale, centerPoints+spread)
+	digest := sha256.Sum256([]byte(turnID))
+	offset := binary.BigEndian.Uint64(digest[:8]) % uint64(high-low+1)
+	return float64(low+int(offset)) / scale
+}
 
 // MeasurePromptCache 按已确认的会话轮次分摊模拟用量，保留原始输入供对账。
 func MeasurePromptCache(raw json.RawMessage, usage *TextUsage, continuation bool, readPercent float64) {

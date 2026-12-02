@@ -586,10 +586,16 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 		require.EqualValues(t, second.Usage.InputTokens, secondUsage["input_tokens"])
 		require.EqualValues(t, second.Usage.CacheReadInputTokens, secondUsage["cache_read_input_tokens"])
 		require.EqualValues(t, second.Usage.CacheCreationInputTokens, secondUsage["cache_creation_input_tokens"])
-		require.Equal(t, int(float64(total-2)*0.70), second.Usage.CacheReadInputTokens)
+		require.GreaterOrEqual(t, second.Usage.CacheReadInputTokens, (total-2)*67/100)
+		require.LessOrEqual(t, second.Usage.CacheReadInputTokens, (total-2)*73/100)
 		require.Equal(t, 2, second.Usage.InputTokens)
 		require.Equal(t, total-2-second.Usage.CacheReadInputTokens, second.Usage.CacheCreationInputTokens)
 		require.Equal(t, total, second.Usage.InputTokens+second.Usage.CacheCreationInputTokens+second.Usage.CacheReadInputTokens)
+		settingsRepo.percent = "5"
+		replayedSecond, secondReplayResponse, _ := run()
+		require.Equal(t, second.RequestID, replayedSecond.RequestID)
+		require.Equal(t, second.Usage, replayedSecond.Usage)
+		require.Equal(t, secondUsage, secondReplayResponse["usage"])
 		require.Equal(t, 1, upstream.uploadCalls, "续聊和重放不得重新上传旧图片")
 	})
 	var turns int

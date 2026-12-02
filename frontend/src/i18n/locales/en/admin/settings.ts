@@ -1,6 +1,6 @@
 export default {
     settings: {
-      claudeWeb: { title: 'Anthropic Web accounts', hint: 'Turning this off also disables scheduling for all Web accounts.', simulateCache: 'Messages cache simulation', simulateCacheHint: 'Keeps up to 2 regular input tokens. On the first turn, all remaining input counts as cache creation. On follow-up turns, the configured share counts as cache reads and the remainder as creation. When disabled, all input counts as regular input.', cachePercent: 'Follow-up cache read share (%)', cachePercentInvalid: 'Enter a percentage between 0 and 100.' },
+      claudeWeb: { title: 'Anthropic Web accounts', hint: 'Turning this off also disables scheduling for all Web accounts.', simulateCache: 'Messages cache simulation', simulateCacheHint: 'Keeps up to 2 regular input tokens. On the first turn, all remaining input counts as cache creation. On follow-up turns, the cache read share varies by up to 3 percentage points around the configured value. The remainder counts as creation. When disabled, all input counts as regular input.', cachePercent: 'Target follow-up cache read share (%)', cachePercentInvalid: 'Enter a percentage between 0 and 100.' },
       title: 'System Settings',
       telemetry: {
         title: 'Claude telemetry',

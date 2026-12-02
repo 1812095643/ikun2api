@@ -2,8 +2,26 @@ package claudeweb
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 )
+
+func TestTurnCacheReadPercentRangeAndRepeatability(t *testing.T) {
+	for _, center := range []float64{0, 1.5, 70, 95, 99.9, 100} {
+		shares := map[float64]bool{}
+		for i := 0; i < 1000; i++ {
+			turnID := fmt.Sprintf("turn-%d", i)
+			share := TurnCacheReadPercent(center, turnID)
+			if share < max(0, center-3) || share > min(100, center+3) || share != TurnCacheReadPercent(center, turnID) {
+				t.Fatalf("中心 %g，轮次 %s，实际 %g", center, turnID, share)
+			}
+			shares[share] = true
+		}
+		if len(shares) < 30 {
+			t.Fatalf("中心 %g 的 1000 轮只有 %d 个取值", center, len(shares))
+		}
+	}
+}
 
 func TestCacheShareWithoutMarkersUsesVerifiedTurn(t *testing.T) {
 	raw := json.RawMessage(`{"messages":[{"role":"user","content":"continue"}]}`)
