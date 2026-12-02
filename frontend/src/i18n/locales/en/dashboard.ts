@@ -66,6 +66,27 @@ export default {
 
   // API Keys
   keys: {
+    groupCatalog: {
+      action: 'View all groups',
+      title: 'Available groups',
+      search: 'Search by group name or description',
+      count: '{count} groups',
+      none: 'No groups are available',
+      noResults: 'No matching groups',
+      loadFailed: 'Could not load groups. Try refreshing.',
+      ratesUnavailable: 'Personal rates are unavailable. Standard group rates are shown.',
+      rpm: 'Request rate',
+      perMinute: '{value} requests/min',
+      noGroupRpm: 'No group cap',
+      daily: 'Daily limit',
+      weekly: 'Weekly limit',
+      monthly: 'Monthly limit',
+      noLimit: 'Unlimited',
+      exclusive: 'Restricted access',
+      claudeCodeOnly: 'Claude Code only',
+      claudeCodeAndDesktop: 'Claude Code / Desktop only',
+      reasoningCap: 'Maximum reasoning effort: {value}',
+    },
     smartRouting: 'Smart routing',
     smartRoutingHint: 'Try groups in order, skipping unsupported models or unavailable accounts.',
     smartRoutingAdd: 'Add group',

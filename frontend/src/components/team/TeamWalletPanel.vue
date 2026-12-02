@@ -64,7 +64,7 @@ const limit = (used?: number | null, max?: number | null) => money(used) + ' / '
         <template #cell-amount="{ value }"><span class="whitespace-nowrap tabular-nums">{{ money(value) }}</span></template>
         <template #cell-team_balance_after="{ value }"><span class="whitespace-nowrap tabular-nums">{{ money(value) }}</span></template>
         <template #cell-note="{ value }"><span class="block max-w-72 break-words">{{ value || '—' }}</span></template>
-        <template #empty><p class="px-4 py-7 text-center text-sm text-gray-500 dark:text-dark-300">{{ t('teams.wallet.emptyLedger') }}</p></template>
+        <template #empty><p class="px-4 py-7 text-center text-sm text-gray-500 dark:text-dark-300">{{ t('teams.billing.emptyLedger') }}</p></template>
       </DataTable>
       <Pagination v-if="total > 0" v-model:page="page" :total="total" :page-size="pageSize" @update:page-size="setPageSize" />
     </section>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
+import { useI18n } from 'vue-i18n'
+import SupportContactsDialog from '@/components/common/SupportContactsDialog.vue'
 import { useTickets } from '@/composables/workspace/useTickets'
 import { workspaceError, type TicketDraft, type TicketImage } from '@/api/workspace'
 import WorkspaceDialog from '../WorkspaceDialog.vue'
@@ -9,6 +11,8 @@ import TicketComposer from './TicketComposer.vue'
 import TicketConversation from './TicketConversation.vue'
 import TicketNotificationDialog from './TicketNotificationDialog.vue'
 const props = defineProps<{ admin: boolean }>()
+const { t } = useI18n()
+const supportContactsOpen = ref(false)
 const layout = ref<HTMLElement | null>(null)
 const availableHeight = ref('')
 let resizeObserver: ResizeObserver | undefined
@@ -110,6 +114,9 @@ async function notificationSent(id: number) {
       </div>
     </div>
     <div class="ws-actions">
+      <button v-if="!admin" type="button" class="ws-button" aria-haspopup="dialog" @click="supportContactsOpen = true">
+        <Icon name="chat" size="sm" />{{ t('common.contactSupport') }}
+      </button>
       <button v-if="admin" type="button" class="ticket-notification-launch btn btn-primary" :disabled="busy" @click="notifying = true"><Icon name="mail" size="sm" />通知用户</button>
       <button v-if="admin && result?.stats.ended" class="ws-button ws-button-danger" :disabled="busy" @click="deleteTarget = { id: 0, subject: '' }">清理已结束（{{ result.stats.ended }}）</button>
       <button
@@ -136,6 +143,7 @@ async function notificationSent(id: number) {
       </button>
     </div>
   </div>
+  <SupportContactsDialog v-if="supportContactsOpen" @close="supportContactsOpen = false" />
   <div v-if="!admin" class="ticket-quota ws-muted" role="status">
     <span>{{ quota && !quota.can_create ? `今日已提交 1 张 · 北京时间 ${resetsAt} 重置` : '每日可新建 1 张，相同问题请在原工单继续回复。' }}</span>
     <button v-if="quota?.ticket_id" type="button" class="ticket-existing-link" @click="select(quota.ticket_id)">继续沟通</button>

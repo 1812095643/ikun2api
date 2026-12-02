@@ -6771,6 +6771,8 @@
                 </p>
               </div>
 
+              <SupportContactsSettings />
+
               <!-- Doc URL -->
               <div>
                 <label
@@ -8869,6 +8871,7 @@ import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
 import Toggle from "@/components/common/Toggle.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
+import SupportContactsSettings from "@/views/admin/settings/SupportContactsSettings.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";

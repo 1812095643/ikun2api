@@ -66,6 +66,27 @@ export default {
 
   // API Keys
   keys: {
+    groupCatalog: {
+      action: '查看全部分组',
+      title: '可用分组',
+      search: '搜索分组名称或说明',
+      count: '共 {count} 个分组',
+      none: '没有可用分组',
+      noResults: '未找到符合条件的分组',
+      loadFailed: '暂时无法获取分组，请刷新重试。',
+      ratesUnavailable: '暂未取得个人专属倍率，当前显示分组标准倍率。',
+      rpm: '请求频率',
+      perMinute: '{value} 次/分钟',
+      noGroupRpm: '无分组上限',
+      daily: '日限额',
+      weekly: '周限额',
+      monthly: '月限额',
+      noLimit: '不限',
+      exclusive: '专属授权',
+      claudeCodeOnly: '仅限 Claude Code',
+      claudeCodeAndDesktop: '仅限 Claude Code / Desktop',
+      reasoningCap: '最高推理强度：{value}',
+    },
     smartRouting: '智能路由',
     smartRoutingHint: '按顺序尝试分组，自动跳过不匹配或暂无可用账号的分组。',
     smartRoutingAdd: '添加分组',

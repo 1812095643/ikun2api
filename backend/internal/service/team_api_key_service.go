@@ -52,7 +52,12 @@ func (s *APIKeyService) ListTeamAPIKeys(ctx context.Context, teamID, actor int64
 	if member.Role == TeamRoleMember {
 		onlyUser = &actor
 	}
-	return repo.ListTeamKeys(ctx, teamID, onlyUser, params, filters)
+	keys, result, err := repo.ListTeamKeys(ctx, teamID, onlyUser, params, filters)
+	if err != nil {
+		return nil, nil, err
+	}
+	s.fillCurrentConcurrency(ctx, keys)
+	return keys, result, nil
 }
 
 func (s *APIKeyService) GetOwnedTeamAPIKeySecret(ctx context.Context, teamID, keyID, actor int64) (string, error) {

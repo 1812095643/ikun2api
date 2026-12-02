@@ -32,12 +32,21 @@ beforeEach(() => {
   vi.clearAllMocks()
   api.auth.isAdmin = true
   api.checkUpdates.mockResolvedValue(release)
+  api.getVersion.mockResolvedValue({ version: '1.3.40' })
   api.getUpdateStatus.mockResolvedValue({ phase: 'idle', active: false })
   api.getRollbackVersions.mockResolvedValue({ versions: [{ version: '1.3.39', published_at: '2026-11-03T10:02:00Z', html_url: '' }] })
 })
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 
 describe('original version badge and rollback panel', () => {
+  it('displays the local version while the release check is still pending', async () => {
+    api.checkUpdates.mockReturnValueOnce(new Promise(() => {}))
+    api.getVersion.mockResolvedValueOnce({ version: '1.7.5' })
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('v1.7.5')
+  })
+
   it('omits the view-release link while retaining rollback on the latest version', async () => {
     api.checkUpdates.mockResolvedValue({ ...release, latest_version: '1.3.40', has_update: false })
     const wrapper = render()
@@ -104,12 +113,13 @@ describe('original version badge and rollback panel', () => {
     expect(wrapper.text()).toContain('当前部署不支持网页更新')
   })
 
-  it('does not request privileged update endpoints for ordinary users', async () => {
+  it('does not show or request the version for ordinary users', async () => {
     api.auth.isAdmin = false
     const wrapper = render()
     await flushPromises()
-    expect(wrapper.text()).toContain('v1.3.40')
+    expect(wrapper.text()).not.toContain('v1.3.40')
     expect(wrapper.find('button').exists()).toBe(false)
     expect(api.checkUpdates).not.toHaveBeenCalled()
+    expect(api.getVersion).not.toHaveBeenCalled()
   })
 })

@@ -73,11 +73,11 @@ export function useOnboardingTour(options: OnboardingOptions = {}) {
     if (instance || savedSidebar) cleanupTour()
   }
 
-  async function waitForElement(selector: string, token: number, timeout = 8000): Promise<HTMLElement | null> {
-    const deadline = Date.now() + timeout
+  async function waitForElement(selector: string, token: number, requireVisible = true): Promise<HTMLElement | null> {
+    const deadline = Date.now() + 8000
     while (!disposed && token === generation && Date.now() < deadline) {
       const element = document.querySelector<HTMLElement>(selector)
-      if (element && element.getBoundingClientRect().height > 0) return element
+      if (element && (!requireVisible || element.getBoundingClientRect().height > 0)) return element
       await new Promise(resolve => setTimeout(resolve, 80))
     }
     return null
@@ -209,7 +209,8 @@ export function useOnboardingTour(options: OnboardingOptions = {}) {
     store.setUserPreview(auth.isAdmin)
     app.setSidebarCollapsed(false)
     await nextTick()
-    if (!await waitForElement('[data-tour-path]', token)) {
+    // 分组会在引导启动后临时展开；开始时只需确认站点菜单已经挂载。
+    if (!await waitForElement('[data-tour-path]', token, false)) {
       if (token === generation) cleanupTour()
       return
     }

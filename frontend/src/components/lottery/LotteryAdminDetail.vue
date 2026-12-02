@@ -6,7 +6,7 @@ import LotteryOverview from './LotteryOverview.vue'
 import LotteryHistory from './LotteryHistory.vue'
 import { lotteryTime, type LotteryActivity } from '@/api/lottery'
 const props = defineProps<{ item: LotteryActivity; busy: boolean; loading?: boolean }>()
-const emit = defineEmits<{ cancel: []; publish: []; edit: [item: LotteryActivity]; refresh: [] }>()
+const emit = defineEmits<{ cancel: []; publish: []; edit: [item: LotteryActivity]; refresh: []; share: [item: LotteryActivity] }>()
 const tab = shallowRef<'entries' | 'audit'>('entries')
 const confirming = shallowRef<'publish' | 'cancel' | null>(null)
 const revision = shallowRef(0)
@@ -28,6 +28,7 @@ function confirm() {
         <button type="button" :class="{ active: tab === 'audit' }" :aria-pressed="tab === 'audit'" @click="tab = 'audit'">操作记录</button>
       </nav>
       <div class="lottery-actions">
+        <button v-if="item.status === 'draft' || item.status === 'open'" type="button" class="btn btn-secondary btn-sm" :disabled="busy || loading" @click="emit('share', item)">分享报名</button>
         <button v-if="['draft', 'open'].includes(item.status)" type="button" class="btn btn-secondary btn-sm" :disabled="busy || loading" @click="emit('edit', item)"><Icon name="edit" size="sm" />{{ item.status === 'open' ? '调整活动' : '编辑草稿' }}</button>
         <button v-if="item.status === 'draft'" type="button" class="btn btn-primary btn-sm" :disabled="busy || loading" @click="confirming = 'publish'">发布</button>
         <button v-if="item.status === 'open'" type="button" class="lottery-text-button lottery-cancel-action" :disabled="busy || loading" @click="confirming = 'cancel'">取消活动</button>

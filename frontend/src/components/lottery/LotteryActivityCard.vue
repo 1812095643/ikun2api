@@ -4,6 +4,7 @@ import { lotteryDrawText, lotteryMoney, statusNames, type LotteryActivity } from
 import LotteryRules from './LotteryRules.vue'
 import LotteryPrizeList from './LotteryPrizeList.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { lotteryJoinWindow } from '@/utils/lotteryRegistration'
 const props = defineProps<{
   item: LotteryActivity
   now: number
@@ -11,17 +12,11 @@ const props = defineProps<{
   confirmed?: boolean
   manage?: boolean
 }>()
-defineEmits<{ join: []; detail: []; edit: [] }>()
-const started = computed(() => props.now >= new Date(props.item.spec.start_at).getTime())
-const due = computed(
-  () =>
-    props.item.status === 'open' &&
-    ((props.item.spec.draw_at && props.now >= new Date(props.item.spec.draw_at).getTime()) ||
-      (props.item.spec.draw_mode !== 'time' && props.item.entry_count >= props.item.spec.capacity))
-)
-const full = computed(
-  () => props.item.spec.capacity > 0 && props.item.entry_count >= props.item.spec.capacity
-)
+defineEmits<{ join: []; detail: []; edit: []; share: [] }>()
+const joinWindow = computed(() => lotteryJoinWindow(props.item, props.now))
+const started = computed(() => joinWindow.value.started)
+const due = computed(() => joinWindow.value.due)
+const full = computed(() => joinWindow.value.full)
 const countdown = computed(() => {
   const target = started.value ? props.item.spec.draw_at : props.item.spec.start_at
   if (!target || props.item.status !== 'open') return ''
@@ -77,8 +72,11 @@ const label = computed(() =>
         ><small>{{ lotteryDrawText(item.spec) }}</small
         ><span v-if="countdown" class="lottery-countdown">{{ countdown }}</span>
       </div>
-      <template v-if="manage"
-        ><button
+      <div v-if="manage" class="lottery-actions justify-end">
+        <button v-if="item.status === 'draft' || item.status === 'open'" type="button" class="btn btn-secondary lottery-button" @click="$emit('share')">
+          分享报名
+        </button>
+        <button
           v-if="item.status === 'draft' || item.status === 'open'"
           class="btn btn-secondary lottery-button lottery-primary"
           @click="$emit('edit')"
@@ -86,8 +84,8 @@ const label = computed(() =>
           {{ item.status === 'draft' ? '编辑草稿' : '调整活动' }}</button
         ><button v-else class="btn btn-secondary lottery-button" @click="$emit('detail')">
           活动记录
-        </button></template
-      >
+        </button>
+      </div>
       <button
         v-else-if="item.status === 'open'"
         class="btn btn-secondary lottery-button lottery-primary"

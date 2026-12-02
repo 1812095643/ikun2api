@@ -12,7 +12,6 @@ export function useLottery() {
   const winAmount = ref('0')
   const page = ref(1)
   const winPage = ref(1)
-  const tab = ref<'activities' | 'participations' | 'wins'>('activities')
   const historyRevision = ref(0)
   const filter = ref('open')
   const loading = ref(true)
@@ -20,12 +19,16 @@ export function useLottery() {
   const error = ref('')
   const feedback = ref('')
   const detail = ref<LotteryActivity | null>(null)
+  const detailId = ref<number | null>(null)
+  const detailLoading = ref(false)
+  const detailError = ref('')
   const share = ref<LotteryWin | null>(null)
   const now = ref(Date.now())
   const clockOffset = ref(0)
   const joinedID = ref<number | null>(null)
   let alive = true
   let fetching = false
+  let detailRevision = 0
   let timer: ReturnType<typeof setInterval> | undefined
   let feedbackTimer: ReturnType<typeof setTimeout> | undefined
   const settlementAttempts = new Set<number>()
@@ -80,9 +83,11 @@ export function useLottery() {
       winTotal.value = records.total
       winAmount.value = records.total_amount
       clockOffset.value = new Date(activities.server_time).getTime() - Date.now()
-      if (detail.value) {
-        const updated = await lotteryAPI.detail(detail.value.id)
-        if (alive && detail.value) detail.value = updated
+      const currentDetail = detail.value
+      if (currentDetail) {
+        const currentRevision = detailRevision
+        const updated = await lotteryAPI.detail(currentDetail.id)
+        if (alive && currentRevision === detailRevision && detailId.value === updated.id) detail.value = updated
       }
       error.value = ''
       historyRevision.value++
@@ -100,6 +105,10 @@ export function useLottery() {
     error.value = ''
     try {
       await lotteryAPI.join(item.id)
+      if (detail.value?.id === item.id) {
+        detailRevision++
+        detail.value = { ...detail.value, joined: true }
+      }
       joinedID.value = item.id
       notify('报名成功，祝你好运')
       await load(true)
@@ -125,11 +134,26 @@ export function useLottery() {
     }
   }
   async function openDetail(id: number) {
+    const current = ++detailRevision
+    detailId.value = id
+    detail.value = null
+    detailLoading.value = true
+    detailError.value = ''
     try {
-      detail.value = await lotteryAPI.detail(id)
+      const result = await lotteryAPI.detail(id)
+      if (alive && current === detailRevision) detail.value = result
     } catch (e) {
-      error.value = workspaceError(e)
+      if (alive && current === detailRevision) detailError.value = workspaceError(e)
+    } finally {
+      if (alive && current === detailRevision) detailLoading.value = false
     }
+  }
+  function closeDetail() {
+    detailRevision++
+    detailId.value = null
+    detail.value = null
+    detailError.value = ''
+    detailLoading.value = false
   }
   async function openShare(win: LotteryWin) {
     try {
@@ -165,7 +189,6 @@ export function useLottery() {
     winAmount,
     page,
     winPage,
-    tab,
     historyRevision,
     filter,
     loading,
@@ -173,6 +196,9 @@ export function useLottery() {
     error,
     feedback,
     detail,
+    detailId,
+    detailLoading,
+    detailError,
     share,
     now,
     joinedID,
@@ -181,6 +207,7 @@ export function useLottery() {
     join,
     claim,
     openDetail,
+    closeDetail,
     openShare,
     changeFilter
   }

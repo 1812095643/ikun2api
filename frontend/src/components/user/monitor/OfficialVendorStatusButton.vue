@@ -10,7 +10,7 @@ const open = shallowRef(false)
 
 <template>
   <button type="button" class="btn btn-secondary btn-sm min-h-9 shrink-0 gap-1.5 whitespace-nowrap"
-    aria-haspopup="dialog" @click="open = true">
+    aria-haspopup="dialog" data-tour="official-status" @click="open = true">
     <Icon name="globe" size="sm" aria-hidden="true" />
     {{ t('vendorStatus.buttonLabel') }}
   </button>

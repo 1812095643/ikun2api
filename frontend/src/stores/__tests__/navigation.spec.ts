@@ -4,12 +4,11 @@ import { reactive } from 'vue'
 import { useNavigationStore } from '../navigation'
 import type { NavigationStatus } from '@/api/navigation'
 
-const mock = vi.hoisted(() => ({ status: vi.fn(), read: vi.fn(), models: vi.fn(), announcements: vi.fn() }))
+const mock = vi.hoisted(() => ({ status: vi.fn(), read: vi.fn(), models: vi.fn() }))
 const auth = reactive({ user: { id: 8, role: 'user' }, token: 'test', isAdmin: false })
 vi.mock('../auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/api/navigation', () => ({ navigationAPI: { status: mock.status, read: mock.read } }))
 vi.mock('@/api/modelPlaza', () => ({ getWorkspaceModels: mock.models }))
-vi.mock('@/api', () => ({ announcementsAPI: { list: mock.announcements } }))
 
 function status(patch: Partial<NavigationStatus> = {}): NavigationStatus {
   return { tickets: 3, checkin_needed: true, pending_wins: 1, unopened_boxes: 2, activities: ['open:1'], news: ['1', '2'], reset: ['3'], seen: { pages: ['/tutorial:old'] }, ...patch }
@@ -25,7 +24,6 @@ beforeEach(() => {
   mock.status.mockResolvedValue(status())
   mock.read.mockImplementation(async (_section, keys: string[]) => ({ keys }))
   mock.models.mockResolvedValue({ groups: [{ platform: 'openai', models: [{ name: 'gpt-test' }] }] })
-  mock.announcements.mockResolvedValue([{ id: 1 }, { id: 2 }])
   vi.stubGlobal('__NAVIGATION_BUILD_ID__', 'test-build')
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ build: 'test-build', pages: { '/tutorial': 'new' } }) }))
 })
@@ -37,9 +35,8 @@ describe('侧栏真实提醒', () => {
     expect(store.badge('/tickets').count).toBe(3)
     expect(store.badge('/news').count).toBe(2)
     expect(store.badge('/model-square').count).toBe(1)
-    expect(store.badge('/announcements').count).toBe(2)
-    expect(store.badge('/checkin').count).toBe(2)
-    expect(store.badge('/checkin').dot).toBe(true)
+    expect(store.badge('/dashboard')).toMatchObject({ count: 0, dot: true, label: '今日未签到' })
+    expect(store.badge('/lottery')).toMatchObject({ count: 4, label: '2 项新活动或待领奖，2 份盲盒待揭晓' })
     expect(store.badge('/tutorial').dot).toBe(true)
   })
   it('查看内容后清除对应未读，真实待办保持提示', async () => {
@@ -49,10 +46,10 @@ describe('侧栏真实提醒', () => {
     await store.viewed('/lottery', ['open:1'])
     await store.markPage('/tutorial')
     expect(store.badge('/news').count).toBe(0)
-    expect(store.badge('/lottery').count).toBe(1)
+    expect(store.badge('/lottery').count).toBe(3)
     expect(store.badge('/tutorial').dot).toBe(false)
     expect(store.badge('/tickets').count).toBe(3)
-    expect(store.badge('/checkin').dot).toBe(true)
+    expect(store.badge('/dashboard').dot).toBe(true)
   })
   it('已读保存失败时不消除提醒', async () => {
     const store = useNavigationStore()
@@ -92,11 +89,11 @@ describe('侧栏真实提醒', () => {
     mock.status.mockResolvedValue(status({ checkin_needed: false, unopened_boxes: 0 }))
     const store = useNavigationStore()
     await store.refresh()
-    expect(store.badge('/checkin')).toMatchObject({ count: 0, dot: false })
+    expect(store.badge('/dashboard')).toMatchObject({ count: 0, dot: false })
     mock.status.mockResolvedValue(status({ checkin_needed: true, unopened_boxes: 0 }))
     await store.refresh(true)
-    await store.viewed('/checkin')
-    expect(store.badge('/checkin')).toMatchObject({ count: 0, dot: true })
+    await store.viewed('/dashboard')
+    expect(store.badge('/dashboard')).toMatchObject({ count: 0, dot: true })
   })
 
   it('同一账号在另一浏览器恢复服务器已读，内容和页面均不重复提醒', async () => {

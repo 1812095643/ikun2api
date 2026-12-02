@@ -7,6 +7,7 @@ const pages = (items: [string, string, string][]): MenuPage[] =>
 export const menuPageGroups = [
   { id: 'site', zh: '站点页面', en: 'Site pages', pages: pages([
     ['/home', '首页', 'Home'], ['/tutorial', '新手教程', 'Tutorial'],
+    ['/announcements', '顶部公告', 'Header announcements'],
   ]) },
   { id: 'user', zh: '用户端', en: 'User pages', pages: pages([
     ['/dashboard', '仪表盘', 'Dashboard'], ['/keys', 'API 密钥', 'API keys'],
@@ -15,11 +16,10 @@ export const menuPageGroups = [
     ['/image-studio', '生图工作室', 'Image studio'], ['/batch-image', '批量生图', 'Batch images'],
     ['/news', '时事新闻', 'News'], ['/reset-monitor', 'FUCK TIBO', 'FUCK TIBO'],
     ['/tickets', '我的工单', 'My tickets'], ['/lottery', '幸运抽奖', 'Lottery'],
-    ['/checkin', '每日签到', 'Daily check-in'], ['/announcements', '公告', 'Announcements'],
     ['/available-channels', '可用渠道', 'Available channels'], ['/monitor', '渠道状态', 'Channel status'],
     ['/subscriptions', '我的订阅', 'My subscriptions'], ['/purchase', '充值与订阅', 'Purchase'],
     ['/orders', '我的订单', 'My orders'], ['/redeem', '兑换', 'Redeem'],
-    ['/affiliate', '邀请好友', 'Referrals'], ['/profile', '个人资料', 'Profile'],
+    ['/affiliate', '邀请好友', 'Referrals'],
     ['/settings/mcp', 'MCP 连接', 'MCP connection'],
   ]) },
   { id: 'admin', zh: '管理员端', en: 'Admin pages', pages: pages([

@@ -45,8 +45,14 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <button type="button" class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40 dark:text-dark-300 dark:hover:bg-dark-800" :aria-label="t('announcements.title')" @click="openModal">
-    <Icon name="bell" size="md" /><span v-if="store.unreadCount" class="absolute -right-1 -top-1 min-w-4 rounded-full bg-red-500 px-1 text-center text-[10px] leading-4 text-white">{{ store.unreadCount > 99 ? '99+' : store.unreadCount }}</span>
+  <button type="button"
+    class="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40 dark:text-dark-300 dark:hover:bg-dark-800 dark:hover:text-white"
+    aria-haspopup="dialog" :aria-expanded="isModalOpen" data-tour="header-announcements" @click="openModal">
+    <span class="relative shrink-0">
+      <Icon name="bell" size="sm" aria-hidden="true" />
+      <span v-if="store.unreadCount" class="absolute -right-2 -top-2 min-w-4 rounded-full bg-red-500 px-1 text-center text-[10px] leading-4 text-white">{{ store.unreadCount > 99 ? '99+' : store.unreadCount }}</span>
+    </span>
+    <span>{{ t('announcements.title') }}</span>
   </button>
   <BaseDialog :show="isModalOpen" :title="t('announcements.title')" width="wide" :z-index="100" content-class="announcement-dialog" :body-class="selected ? '' : '!pb-2'" :close-on-click-outside="true" @close="closeModal">
     <div data-tour="announcements-panel">

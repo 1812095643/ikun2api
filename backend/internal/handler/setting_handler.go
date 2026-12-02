@@ -17,24 +17,27 @@ import (
 type SettingHandler struct {
 	settingService           *service.SettingService
 	notificationEmailService *service.NotificationEmailService
-	version                  string
 }
 
 // NewSettingHandler 创建公开设置处理器
-func NewSettingHandler(settingService *service.SettingService, version string) *SettingHandler {
-	if settingService != nil {
-		settingService.SetVersion(version)
-	}
-	return &SettingHandler{
-		settingService: settingService,
-		version:        version,
-	}
+func NewSettingHandler(settingService *service.SettingService, _ string) *SettingHandler {
+	return &SettingHandler{settingService: settingService}
 }
 
 // SetNotificationEmailService attaches the public notification email service without
 // changing the constructor signature used by existing tests.
 func (h *SettingHandler) SetNotificationEmailService(notificationEmailService *service.NotificationEmailService) {
 	h.notificationEmailService = notificationEmailService
+}
+
+func (h *SettingHandler) GetSupportContacts(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	contacts, err := h.settingService.GetSupportContacts(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, contacts)
 }
 
 // GetPublicSettings 获取公开设置
@@ -104,7 +107,6 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		MCPEnabled:                          settings.MCPEnabled,
 		PaymentEnabled:                      settings.PaymentEnabled,
 		PaymentBalanceDisabled:              settings.PaymentBalanceDisabled,
-		Version:                             h.version,
 		ServerTimezone:                      timezone.Name(),
 		ServerUTCOffset:                     timezone.UTCOffset(),
 		BalanceLowNotifyEnabled:             settings.BalanceLowNotifyEnabled,

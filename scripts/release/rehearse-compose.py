@@ -88,7 +88,8 @@ def main():
             with opener.open(url+'/admin/upstream-balances',timeout=10) as response:html=response.read().decode()
             marker='window.__APP_CONFIG__ = '
             if marker not in html:marker='window.__APP_CONFIG__='
-            injected,_=json.JSONDecoder().raw_decode(html.split(marker,1)[1]);assert injected['version']==VERSION
+            injected,_=json.JSONDecoder().raw_decode(html.split(marker,1)[1]);assert not injected.get('version')
+            assert not api('/api/v1/settings/public').get('version')
 
             # The updated runtime survives both a restart and a same-image recreate.
             for action in [['restart','sub2api'],['up','-d','--no-deps','--force-recreate','sub2api']]:
@@ -112,7 +113,7 @@ def main():
                 actual=run(['docker','exec',container,'sha256sum','/app/data/runtime/ikun2api']).split()[0]
                 assert actual==wrapper_hash,'Older image overwrote the newer persistent runtime'
             report.update(newer_runtime_survives_older_image_restart_and_recreate=True,runtime_version_selection_fixture=True)
-            report.update(isolated=True,official_binary='0.2.21',login_preserved=True,html_injected_version_visible=True,restart_and_recreate_preserve_data=True,provider_model_requests_sent=0)
+            report.update(isolated=True,official_binary='0.2.21',login_preserved=True,public_version_hidden=True,restart_and_recreate_preserve_data=True,provider_model_requests_sent=0)
             (bundle/'compose-rehearsal.json').write_text(json.dumps(report,indent=2));print(json.dumps(report))
         finally:
             # Only disposable containers/volumes belonging to the random QA project.

@@ -42,7 +42,7 @@ const localPages: Record<string, string> = {
 }
 const sitePages = new Set([
   '/dashboard', '/keys', '/usage', '/register', '/login', '/forgot-password',
-  '/redeem', '/purchase', '/profile', '/model-square', '/monitor', '/tickets',
+  '/redeem', '/purchase', '/profile', '/model-square', '/monitor', '/tickets', '/teams',
   '/home', '/orders', '/subscriptions', '/affiliate', '/available-channels',
   '/image-studio', '/batch-image', '/news', '/reset-monitor', '/lottery', '/checkin'
 ])

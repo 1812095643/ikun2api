@@ -8,6 +8,10 @@ import GroupBadge from '@/components/common/GroupBadge.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import Select from '@/components/common/Select.vue'
+import ApiKeyConcurrencyBadge from '@/components/keys/ApiKeyConcurrencyBadge.vue'
+import ApiKeyCopyCell from '@/components/keys/ApiKeyCopyCell.vue'
+import ApiKeyStatusBadge from '@/components/keys/ApiKeyStatusBadge.vue'
+import ApiKeyTimeCell from '@/components/keys/ApiKeyTimeCell.vue'
 import type { Column } from '@/components/common/types'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
@@ -49,10 +53,12 @@ const stateOptions = computed(() => [
 ])
 const columns = computed<Column[]>(() => [
   { key: 'name', label: t('common.name'), class: 'team-key-name' },
-  { key: 'key', label: t('teams.ui.keyPreview'), class: 'team-key-value' },
+  { key: 'key', label: t('keys.apiKey'), class: 'team-key-value' },
   { key: 'group', label: t('keys.group'), class: 'team-key-group' },
+  { key: 'current_concurrency', label: t('keys.currentConcurrency'), class: 'team-key-concurrency' },
   { key: 'status', label: t('common.status'), class: 'team-key-status' },
   { key: 'quota', label: t('teams.ui.quota'), class: 'team-key-quota' },
+  { key: 'last_used_at', label: t('keys.lastUsedAt'), class: 'team-key-last-used' },
   { key: 'actions', label: t('common.actions'), class: 'team-key-actions' },
 ])
 const { rows, page, pageSize, total, pending, error, setPageSize, refresh } = useTeamPagedTable(
@@ -131,33 +137,35 @@ async function copyKey(row: TeamAPIKey) {
         <span class="block break-all font-medium text-gray-900 dark:text-white md:truncate" :title="row.name">{{ row.name }}</span>
       </template>
       <template #cell-key="{ row }">
-        <div v-if="row.user_id === actorId" class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1 md:justify-start">
-          <code v-if="row.key_preview" class="code whitespace-nowrap text-xs">{{ row.key_preview }}</code>
-          <button v-if="enabled" type="button"
-            class="btn btn-ghost btn-sm gap-1 whitespace-nowrap px-1.5 text-xs"
-            :class="{ 'text-green-600 dark:text-green-400': copied === row.id }"
-            :disabled="copying !== undefined" @click="copyKey(row)">
-            <Icon :name="copied === row.id ? 'check' : 'clipboard'" size="sm" />
-            {{ copied === row.id ? t('keys.copied') : t('teams.ui.copyKey') }}
-          </button>
-        </div>
-        <span v-else class="text-gray-400">—</span>
+        <ApiKeyCopyCell class="justify-end lg:justify-start"
+          :preview="row.user_id === actorId ? row.key_preview : undefined"
+          :show-copy="row.user_id === actorId && enabled"
+          :copied="copied === row.id" :disabled="copying !== undefined" @copy="copyKey(row)" />
       </template>
       <template #cell-group="{ row }">
-        <GroupBadge v-if="row.group" :name="row.group.name" :platform="row.group.platform" :show-rate="false" class="max-w-full" :title="row.group.name" />
+        <GroupBadge v-if="row.group" :name="row.group.name" :platform="row.group.platform" :subscription-type="row.group.subscription_type"
+          :show-rate="false" class="max-w-full" :title="row.group.name" />
         <span v-else class="text-gray-400">—</span>
       </template>
-      <template #cell-status="{ row }">
-        <span class="badge max-w-full whitespace-normal" :class="row.status === 'active' ? 'badge-success' : 'badge-gray'">{{ t('teams.ui.keyState.' + row.status, row.status) }}</span>
+      <template #cell-current_concurrency="{ value }">
+        <ApiKeyConcurrencyBadge :value="value" />
+      </template>
+      <template #cell-status="{ value }">
+        <ApiKeyStatusBadge :value="value" />
       </template>
       <template #cell-quota="{ row }">
         <span class="flex flex-wrap gap-x-1 text-xs tabular-nums">
           <span>{{ formatTeamUsd(row.quota_used) }} /</span><span>{{ row.quota ? formatTeamUsd(row.quota) : t('teams.common.unlimited') }}</span>
         </span>
       </template>
+      <template #cell-last_used_at="{ value }">
+        <ApiKeyTimeCell :value="value" class="whitespace-normal" />
+      </template>
       <template #cell-actions="{ row }">
         <div class="flex items-center justify-end gap-1">
-          <button type="button" class="btn btn-ghost btn-sm whitespace-nowrap" @click="emit('edit', row)">{{ t('common.edit') }}</button>
+          <button type="button" class="btn btn-ghost btn-sm px-2" :aria-label="t('common.edit')" :title="t('common.edit')" @click="emit('edit', row)">
+            <Icon name="edit" size="sm" />
+          </button>
           <TeamRowActions :items="rowActions(row)" @select="emit('action', row, $event)" />
         </div>
       </template>
@@ -176,11 +184,13 @@ async function copyKey(row: TeamAPIKey) {
 }
 .team-keys-table :deep(th),
 .team-keys-table :deep(td) { padding-inline: 0.75rem; }
-.team-keys-table :deep(.team-key-name) { width: 20%; }
-.team-keys-table :deep(.team-key-value) { width: 24%; }
-.team-keys-table :deep(.team-key-group) { width: 16%; }
-.team-keys-table :deep(.team-key-status) { width: 9%; }
-.team-keys-table :deep(.team-key-quota) { width: 13%; }
-.team-keys-table :deep(.team-key-actions) { width: 18%; }
+.team-keys-table :deep(.team-key-name) { width: 14%; }
+.team-keys-table :deep(.team-key-value) { width: 18%; }
+.team-keys-table :deep(.team-key-group) { width: 13%; }
+.team-keys-table :deep(.team-key-concurrency) { width: 10%; }
+.team-keys-table :deep(.team-key-status) { width: 10%; }
+.team-keys-table :deep(.team-key-quota) { width: 12%; }
+.team-keys-table :deep(.team-key-last-used) { width: 14%; }
+.team-keys-table :deep(.team-key-actions) { width: 9%; }
 .team-keys-table :deep(.team-key-actions button) { padding-inline: 0.5rem; }
 </style>

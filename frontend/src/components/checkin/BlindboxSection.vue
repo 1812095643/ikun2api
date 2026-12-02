@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed } from "vue";
 import BaseDialog from "@/components/common/BaseDialog.vue";
 import BlindboxPool from "./BlindboxPool.vue";
 import BlindboxLeaderboard from "./BlindboxLeaderboard.vue";
@@ -7,7 +7,6 @@ import BlindboxRecords from "./BlindboxRecords.vue";
 import { useBlindbox } from "@/composables/workspace/useBlindbox";
 import { checkinMoney } from "@/api/checkin";
 
-const props = defineProps<{ checkinRevision: string }>();
 const {
   status,
   history,
@@ -24,12 +23,6 @@ const {
   buy,
   open,
 } = useBlindbox();
-watch(
-  () => props.checkinRevision,
-  () => {
-    void load();
-  },
-);
 const profit = computed(() =>
   revealed.value?.reward === null || !revealed.value
     ? 0
@@ -39,16 +32,17 @@ const profit = computed(() =>
 
 <template>
   <section
-    class="blindbox-section space-y-4 border-t border-gray-200 pt-5 dark:border-dark-700"
+    class="space-y-4 pt-4"
     aria-label="每日盲盒活动"
   >
     <div class="flex items-center justify-between gap-3">
       <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">
-        每日盲盒
+        本场盲盒
       </h2>
       <button
         class="btn btn-secondary"
         type="button"
+        aria-label="刷新盲盒"
         :disabled="loading || busy"
         @click="load()"
       >

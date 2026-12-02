@@ -828,6 +828,10 @@ const router = createRouter({
     if (to.name === 'WorkspaceTutorial' && to.hash) {
       return { el: to.hash, top: 96 }
     }
+    if (to.name === 'Dashboard' && to.hash === '#checkin') {
+      const checkin = document.getElementById('checkin')
+      if (checkin) return { left: 0, top: window.scrollY + checkin.getBoundingClientRect().top - 96 }
+    }
     // Scroll to top for new routes
     return { top: 0 }
   }

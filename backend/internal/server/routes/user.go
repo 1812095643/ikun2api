@@ -26,6 +26,9 @@ func RegisterUserRoutes(
 	// 用户管理面变更类操作入审计（含 TOTP 启用/禁用、step-up 验证、密码修改等安全事件）
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	authenticated.GET("/vendor-status", panelRateLimiter.Heavy(), officialVendorStatusHandler.Get)
+	if h.Setting != nil {
+		authenticated.GET("/support-contacts", panelRateLimiter.Heavy(), h.Setting.GetSupportContacts)
+	}
 	{
 		// 用户接口
 		user := authenticated.Group("/user")

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import {
   lotteryMoney,
   lotteryTime,
@@ -7,12 +8,27 @@ import {
   type LotteryWin
 } from '@/api/lottery'
 import LotteryOverview from './LotteryOverview.vue'
-defineProps<{ item: LotteryActivity; busy?: boolean }>()
-defineEmits<{ claim: [win: LotteryWin]; share: [win: LotteryWin] }>()
+import { lotteryJoinWindow } from '@/utils/lotteryRegistration'
+const props = defineProps<{ item: LotteryActivity; now: number; busy?: boolean }>()
+defineEmits<{ claim: [win: LotteryWin]; share: [win: LotteryWin]; join: [item: LotteryActivity] }>()
+const registrationLabel = computed(() => {
+  const state = lotteryJoinWindow(props.item, props.now)
+  if (state.due) return '本场报名已截止'
+  if (!state.started) return '报名尚未开始'
+  if (state.full) return '本场名额已满'
+  if (!props.item.eligible) return props.item.eligibility_message || '暂未满足报名条件'
+  return ''
+})
 </script>
 <template>
   <div class="lottery-detail">
     <LotteryOverview :item="item" />
+    <div v-if="item.status === 'open' && !item.joined" class="lottery-actions mt-4 justify-end">
+      <p v-if="registrationLabel" class="lottery-muted" role="status">{{ registrationLabel }}</p>
+      <button v-else type="button" class="btn btn-primary" :disabled="busy" @click="$emit('join', item)">
+        {{ busy ? '正在报名…' : '立即报名' }}
+      </button>
+    </div>
     <Transition name="lottery-reveal" mode="out-in">
       <div
         v-if="item.status === 'drawn'"

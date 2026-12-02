@@ -8,7 +8,7 @@ export const defaultUserMenuGroups: readonly UserMenuGroup[] = [
   { id: 'workspace', items: ['/dashboard', '/keys', '/usage', '/teams', '/pool'] },
   { id: 'tools', items: ['/model-square', '/image-studio', '/batch-image', '/available-channels', '/monitor', '/reset-monitor', '/settings/mcp'] },
   { id: 'billing', items: ['/subscriptions', '/purchase', '/orders', '/redeem', '/affiliate'] },
-  { id: 'account', items: ['/profile', '/announcements', '/tickets', '/news', '/checkin', '/lottery'] },
+  { id: 'account', items: ['/tickets', '/news', '/lottery'] },
 ]
 
 export function userMenuPath(path: string) {

@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import BlindboxSection from '@/components/checkin/BlindboxSection.vue'
 import LotteryActivityCard from './LotteryActivityCard.vue'
 import LotteryWinRecords from './LotteryWinRecords.vue'
 import LotteryShareDialog from './LotteryShareDialog.vue'
@@ -8,6 +11,18 @@ import LotteryDetail from './LotteryDetail.vue'
 import LotteryHistory from './LotteryHistory.vue'
 import { useLottery } from '@/composables/workspace/useLottery'
 import { lotteryMoney } from '@/api/lottery'
+import { useNavigationStore } from '@/stores/navigation'
+import { lotteryLinkActivity } from '@/utils/lotteryRegistration'
+
+type LotteryTab = 'activities' | 'participations' | 'wins' | 'blindbox'
+const route = useRoute()
+const router = useRouter()
+const notices = useNavigationStore()
+const pendingBoxes = computed(() => notices.personal?.unopened_boxes ?? 0)
+const tab = computed<LotteryTab>(() => {
+  const value = route.query.tab
+  return value === 'participations' || value === 'wins' || value === 'blindbox' ? value : 'activities'
+})
 const {
   items,
   wins,
@@ -16,7 +31,6 @@ const {
   winAmount,
   page,
   winPage,
-  tab,
   historyRevision,
   filter,
   loading,
@@ -24,6 +38,9 @@ const {
   error,
   feedback,
   detail,
+  detailId,
+  detailLoading,
+  detailError,
   share,
   now,
   joinedID,
@@ -32,9 +49,26 @@ const {
   join,
   claim,
   openDetail,
+  closeDetail,
   openShare,
   changeFilter
 } = useLottery()
+
+watch(() => route.query.activity, (value, previous) => {
+  const id = lotteryLinkActivity(value)
+  if (id !== null) void openDetail(id)
+  else if (previous !== undefined) closeDetail()
+}, { immediate: true })
+
+function closeActivityDetail() {
+  closeDetail()
+  if (route.query.activity !== undefined) void router.replace({ query: { ...route.query, activity: undefined } })
+}
+
+function changeTab(nextTab: LotteryTab) {
+  if (nextTab === tab.value) return
+  void router.replace({ query: { ...route.query, tab: nextTab === 'activities' ? undefined : nextTab } })
+}
 
 function changePage(delta: number, history = false) {
   if (history) winPage.value += delta
@@ -45,22 +79,32 @@ function changePage(delta: number, history = false) {
 <template>
   <section class="lottery-area">
     <div class="lottery-topbar">
-      <nav class="lottery-tabs" aria-label="抽奖页面">
-        <button :class="{ active: tab === 'activities' }" @click="tab = 'activities'">
-          抽奖大厅</button
-        ><button :class="{ active: tab === 'participations' }" @click="tab = 'participations'">
+      <nav class="lottery-tabs" aria-label="抽奖页面" data-tour="lottery-tabs">
+        <button type="button" :class="{ active: tab === 'activities' }" :aria-pressed="tab === 'activities'" @click="changeTab('activities')">
+          抽奖大厅
+        </button>
+        <button type="button" :class="{ active: tab === 'participations' }" :aria-pressed="tab === 'participations'" @click="changeTab('participations')">
           我的参与
         </button>
-        <button :class="{ active: tab === 'wins' }" @click="tab = 'wins'">
+        <button type="button" :class="{ active: tab === 'wins' }" :aria-pressed="tab === 'wins'" @click="changeTab('wins')">
           中奖记录 <span v-if="winTotal">{{ winTotal }}</span
           ><i v-if="pending" aria-label="有待领取奖金" />
         </button>
+        <button
+          type="button"
+          :class="{ active: tab === 'blindbox' }"
+          :aria-pressed="tab === 'blindbox'"
+          :aria-label="pendingBoxes ? `每日盲盒，${pendingBoxes} 份待揭晓` : undefined"
+          @click="changeTab('blindbox')"
+        >
+          每日盲盒 <span v-if="pendingBoxes" aria-hidden="true">{{ pendingBoxes }}</span>
+        </button>
       </nav>
-      <button class="lottery-icon-button" aria-label="刷新活动" :disabled="loading" @click="load()">
+      <button v-if="tab !== 'blindbox'" type="button" class="lottery-icon-button shrink-0" aria-label="刷新活动" :disabled="loading" @click="load()">
         <Icon name="refresh" size="sm" />
       </button>
     </div>
-    <div v-if="error" class="lottery-error" role="alert">
+    <div v-if="error && tab !== 'blindbox'" class="lottery-error" role="alert">
       {{ error }}<button @click="load()">重试</button>
     </div>
     <Transition name="lottery-feedback"
@@ -125,7 +169,7 @@ function changePage(delta: number, history = false) {
       @claim="claim"
       @share="openShare"
     />
-    <template v-else
+    <template v-else-if="tab === 'wins'"
       ><div class="lottery-my-summary">
         <p>
           累计 <strong>{{ winTotal }}</strong> 次好运
@@ -158,19 +202,29 @@ function changePage(delta: number, history = false) {
         </button>
       </div></template
     >
+    <BlindboxSection v-else />
     <BaseDialog
-      :show="!!detail"
+      :show="detailId !== null"
       :title="detail?.spec.title || '活动详情'"
       width="wide"
       content-class="lottery-detail-dialog lottery-user-dialog"
-      @close="detail = null"
-      ><LotteryDetail
+      @close="closeActivityDetail"
+    >
+      <p v-if="detailLoading" class="lottery-muted" role="status">正在读取活动…</p>
+      <div v-else-if="detailError" class="lottery-error" role="alert">
+        {{ detailError }}<button v-if="detailId !== null" type="button" @click="openDetail(detailId)">重试</button>
+      </div>
+      <p v-else-if="error" class="lottery-error" role="alert">{{ error }}</p>
+      <LotteryDetail
         v-if="detail"
         :item="detail"
+        :now="now"
         :busy="busy !== null"
+        @join="join"
         @claim="claim"
         @share="openShare"
-    /></BaseDialog>
+      />
+    </BaseDialog>
     <LotteryShareDialog :win="share" @close="share = null" />
   </section>
 </template>

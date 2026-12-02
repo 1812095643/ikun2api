@@ -156,7 +156,7 @@ func TestSettingHandler_GetPublicSettings_ExposesWeChatOAuthModeCapabilities(t *
 	require.True(t, resp.Data.WeChatOAuthMPEnabled)
 }
 
-func TestSettingHandlerVersionMatchesHTMLInjection(t *testing.T) {
+func TestSettingHandler_HidesBuildVersionFromPublicAPIAndHTML(t *testing.T) {
 	repo := &settingHandlerPublicRepoStub{values: map[string]string{}}
 	svc := service.NewSettingService(repo, &config.Config{})
 	h := NewSettingHandler(svc, "1.3.18")
@@ -164,7 +164,7 @@ func TestSettingHandlerVersionMatchesHTMLInjection(t *testing.T) {
 	require.NoError(t, err)
 	payload, ok := raw.(*service.PublicSettingsInjectionPayload)
 	require.True(t, ok)
-	require.Equal(t, "1.3.18", payload.Version)
+	require.Empty(t, payload.Version)
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/settings/public", nil)
@@ -176,5 +176,5 @@ func TestSettingHandlerVersionMatchesHTMLInjection(t *testing.T) {
 		} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
-	require.Equal(t, payload.Version, response.Data.Version)
+	require.Empty(t, response.Data.Version)
 }

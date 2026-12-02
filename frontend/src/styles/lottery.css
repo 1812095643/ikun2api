@@ -899,6 +899,17 @@ body:has(.lottery-editor-dialog) .select-dropdown-portal .text-primary-500 {
   .lottery-tabs {
     gap: 22px;
   }
+  .lottery-topbar > .lottery-tabs {
+    min-width: 0;
+    overflow-x: auto;
+    gap: clamp(10px, 3vw, 18px);
+  }
+  .lottery-topbar > .lottery-tabs button {
+    flex-shrink: 0;
+  }
+  .lottery-topbar > .lottery-tabs button.active::after {
+    bottom: 0;
+  }
   .lottery-tabs button {
     font-size: 13px;
   }

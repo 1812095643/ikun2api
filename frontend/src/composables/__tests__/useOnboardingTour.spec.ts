@@ -40,6 +40,9 @@ describe('可操作的用户新手引导', () => {
         onboarding.setKeyFormCloseCallback(() => { open.value = false })
         return () => h('main', { 'data-tour': 'user-page-content' }, [
           h('div', { class: 'catalog-toolbar' }),
+          h('section', { 'data-tour': 'dashboard-checkin' }, '每日签到'),
+          h('nav', { 'data-tour': 'lottery-tabs' }, '每日盲盒'),
+          h('button', { 'data-tour': 'official-status' }, '官方状态'),
           h('div', { 'data-tour': 'keys-connect-help' }, 'API 地址和密钥列表'),
           h('button', { 'data-tour': 'keys-create-btn', onClick: () => { open.value = true } }, '创建密钥'),
           open.value && h('div', { role: 'dialog' }, [
@@ -60,6 +63,8 @@ describe('可操作的用户新手引导', () => {
         return () => h('div', [
           ...paths.map(path => h(RouterLink, { to: path, 'data-tour-path': path }, { default: () => h('span', { class: 'sidebar-label' }, path) })),
           h('a', { 'data-tour': 'header-tutorial', href: '/tutorial', target: '_blank' }, '新手教程'),
+          h('button', { 'data-tour': 'header-announcements' }, '公告'),
+          h('button', { 'data-tour': 'header-user-menu' }, '用户菜单'),
           h(RouterView),
         ])
       },
@@ -256,13 +261,19 @@ describe('可操作的用户新手引导', () => {
   })
 
   it('用户标准页面均有进入和内容步骤，条件关闭的功能不会出现', async () => {
-    const paths = ['/dashboard', '/model-square', '/purchase', '/redeem', '/keys', '/usage', '/available-channels', '/monitor', '/subscriptions', '/orders', '/affiliate', '/checkin', '/lottery', '/tickets', '/news', '/reset-monitor', '/batch-image', '/profile']
+    const paths = ['/dashboard', '/model-square', '/purchase', '/redeem', '/keys', '/usage', '/teams', '/available-channels', '/monitor', '/subscriptions', '/orders', '/affiliate', '/lottery', '/tickets', '/news', '/reset-monitor', '/batch-image']
     await mountTour('admin', 1, paths)
     const steps = getUserSteps(key => key)
     for (const path of paths) {
       expect(steps.filter(step => step.route === path).length).toBeGreaterThanOrEqual(2)
     }
     expect(steps.some(step => step.element === '[data-tour="keys-connect-help"]')).toBe(true)
+    expect(steps).toContainEqual(expect.objectContaining({ route: '/dashboard', element: '[data-tour="dashboard-checkin"]' }))
+    expect(steps).toContainEqual(expect.objectContaining({ route: '/lottery', element: '[data-tour="lottery-tabs"]' }))
+    expect(steps).toContainEqual(expect.objectContaining({ element: '[data-tour="header-user-menu"]' }))
+    expect(steps).toContainEqual(expect.objectContaining({ element: '[data-tour="header-announcements"]', action: 'click' }))
+    expect(steps.some(step => step.element === '[data-tour="sidebar-announcements"]')).toBe(false)
+    expect(steps.some(step => step.route === '/checkin' || step.route === '/profile')).toBe(false)
   })
 })
 

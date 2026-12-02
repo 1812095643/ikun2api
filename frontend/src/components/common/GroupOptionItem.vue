@@ -16,7 +16,8 @@
       <!-- Row 2: description with top spacing -->
       <span
         v-if="description"
-        class="mt-1.5 w-full whitespace-pre-line [overflow-wrap:anywhere] text-left text-xs leading-relaxed text-gray-500 dark:text-gray-400 line-clamp-3"
+        class="mt-1.5 w-full whitespace-pre-line [overflow-wrap:anywhere] text-left text-xs leading-relaxed text-gray-500 dark:text-gray-400"
+        :class="{ 'line-clamp-3': !fullDescription }"
       >
         {{ description }}
       </span>
@@ -90,6 +91,7 @@ interface Props {
   peakEnd?: string
   peakRateMultiplier?: number
   description?: string | null
+  fullDescription?: boolean
   selected?: boolean
   showCheckmark?: boolean
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MACOS-DO/sub4api/internal/pkg/pagination"
 	"github.com/stretchr/testify/require"
 )
 
@@ -70,4 +71,35 @@ func TestTeamUsageSummaryMemberFilterScope(t *testing.T) {
 			require.Equal(t, tt.expected, repo.scope)
 		})
 	}
+}
+
+type teamKeyListScopeRepo struct {
+	*apiKeyRepoStub
+	teamKeysRepository
+	keys  []APIKey
+	scope *int64
+}
+
+func (r *teamKeyListScopeRepo) ListTeamKeys(_ context.Context, _ int64, onlyUser *int64, _ pagination.PaginationParams, _ APIKeyListFilters) ([]APIKey, *pagination.PaginationResult, error) {
+	r.scope = onlyUser
+	return r.keys, &pagination.PaginationResult{Total: int64(len(r.keys))}, nil
+}
+
+func TestTeamKeyList_PreservesMemberScopeAndLoadsConcurrency(t *testing.T) {
+	lastUse := time.Now()
+	repo := &teamKeyListScopeRepo{keys: []APIKey{{ID: 41, UserID: 11, LastUsedAt: &lastUse}}}
+	svc := &APIKeyService{
+		apiKeyRepo: repo,
+		teamRepo:   &teamUsageFilterTestRepo{},
+		concurrencyService: NewConcurrencyService(&stubConcurrencyCacheForTest{
+			apiKeyConcurrency: map[int64]int{41: 3},
+		}),
+	}
+	actor := int64(11)
+	keys, _, err := svc.ListTeamAPIKeys(context.Background(), 1, actor, pagination.PaginationParams{Page: 1, PageSize: 20}, APIKeyListFilters{})
+	require.NoError(t, err)
+	require.Equal(t, &actor, repo.scope)
+	require.Len(t, keys, 1)
+	require.Equal(t, 3, keys[0].CurrentConcurrency)
+	require.Equal(t, &lastUse, keys[0].LastUsedAt)
 }

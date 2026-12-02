@@ -87,7 +87,7 @@ setsid nohup bash -c "
 | ARG | 用途 |
 |---|---|
 | `TARGETOS` / `TARGETARCH` | 后面 `go build` 阶段交叉编译用；不传会被写成空的 `-tags` |
-| `VERSION` | 写进二进制的版本号，前端「检查更新」和 `/api/v1/settings/public` 都读它 |
+| `VERSION` | 写进二进制的版本号，管理员侧栏和 `/api/v1/admin/system/version` 读取当前运行版本 |
 
 ### 等待与判定
 
@@ -149,9 +149,9 @@ docker inspect -f '{{.Image}}' ikun2api
 
 curl -s http://127.0.0.1:18088/health          # {"status":"ok"}
 curl -s https://sub.breeai.top/health          # {"status":"ok"}
-curl -s https://sub.breeai.top/api/v1/settings/public | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['version'])"
-# 应输出 ${TAG}
 ```
+
+使用管理员账号登录后，在侧栏核对运行版本是否与部署标签一致。
 
 ## 5. 回滚
 

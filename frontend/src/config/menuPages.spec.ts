@@ -30,5 +30,7 @@ describe('menu visibility', () => {
     expect(new Set(paths).size).toBe(paths.length)
     expect(paths).toContain('/model-square')
     expect(paths).not.toContain('/model-plaza')
+    expect(menuPageGroups.find(group => group.id === 'user')?.pages.some(page => page.path === '/announcements')).toBe(false)
+    expect(menuPageGroups.find(group => group.id === 'site')?.pages.some(page => page.path === '/announcements')).toBe(true)
   })
 })

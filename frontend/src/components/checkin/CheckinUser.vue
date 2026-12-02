@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import CheckinClaimPanel from "./CheckinClaimPanel.vue";
 import CheckinRecords from "./CheckinRecords.vue";
-import BlindboxSection from "./BlindboxSection.vue";
 import { useCheckin } from "@/composables/workspace/useCheckin";
 
 const { status, loading, busy, error, feedback, load, claim, changeMonth } =
@@ -9,7 +8,10 @@ const { status, loading, busy, error, feedback, load, claim, changeMonth } =
 </script>
 
 <template>
-  <section class="space-y-6">
+  <section class="space-y-4" aria-labelledby="checkin-title">
+    <h2 id="checkin-title" class="text-lg font-semibold text-gray-900 dark:text-gray-100">
+      每日签到
+    </h2>
     <p
       v-if="error"
       class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300"
@@ -42,10 +44,6 @@ const { status, loading, busy, error, feedback, load, claim, changeMonth } =
         @refresh="load()"
       />
     </template>
-    <BlindboxSection
-      v-if="status"
-      :checkin-revision="`${status.today}-${status.checked_in}`"
-    />
     <p
       v-else-if="loading"
       class="py-12 text-center text-sm text-gray-500 dark:text-gray-400"

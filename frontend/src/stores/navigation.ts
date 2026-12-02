@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 import { navigationAPI, type NavigationBadge, type NavigationSection, type NavigationStatus } from '@/api/navigation'
 import { getWorkspaceModels } from '@/api/modelPlaza'
-import { announcementsAPI } from '@/api'
 import { useAuthStore } from './auth'
 
 const sectionPaths: Record<string, NavigationSection> = {
@@ -52,7 +51,6 @@ export const useNavigationStore = defineStore('navigation', () => {
   const seen = shallowRef<Partial<Record<NavigationSection, string[]>>>({})
   const modelKeys = shallowRef<string[]>([])
   const pageVersions = shallowRef<Record<string, string>>({})
-  const announcementUnread = shallowRef(0)
   const pageTrackingReady = shallowRef(false)
   let owner = 0
   let generation = 0
@@ -73,7 +71,6 @@ export const useNavigationStore = defineStore('navigation', () => {
     management.value = null
     seen.value = {}
     modelKeys.value = []
-    announcementUnread.value = 0
     pageTrackingReady.value = false
     modelFetchedAt = 0
     fetchedAt = 0
@@ -152,9 +149,6 @@ export const useNavigationStore = defineStore('navigation', () => {
         removeAcknowledgedReads()
         await flushReads()
       }),
-      announcementsAPI.list(true).then(items => {
-        if (canApply()) announcementUnread.value = items.filter(item => !item.read_at).length
-      })
     ]
     if (auth.isAdmin) tasks.push(navigationAPI.status(true).then(value => {
       if (!canApply()) return
@@ -222,21 +216,21 @@ export const useNavigationStore = defineStore('navigation', () => {
     if (path === '/tickets') {
       count = personal.value?.tickets || 0
       label = `${count} 条未读消息`
-    } else if (path === '/announcements') {
-      count = announcementUnread.value
-      label = `${count} 条未读公告`
     } else if (path === '/lottery') {
-      count += personal.value?.pending_wins || 0
-      label = `${count} 项新活动或待领奖`
-    } else if (path === '/checkin') {
-      count = personal.value?.unopened_boxes || 0
-      label = count ? `${count} 份盲盒待揭晓` : personal.value?.checkin_needed ? '今日未签到' : ''
+      const activities = count + personal.value.pending_wins
+      const boxes = personal.value.unopened_boxes
+      count = activities + boxes
+      label = [
+        activities ? `${activities} 项新活动或待领奖` : '',
+        boxes ? `${boxes} 份盲盒待揭晓` : '',
+      ].filter(Boolean).join('，')
     }
     const version = pageKey(path)
     const updated = pageTrackingReady.value && !!version && !seen.value.pages?.includes(version)
-    const dot = updated || (path === '/checkin' && !!personal.value?.checkin_needed)
+    const needsCheckin = path === '/dashboard' && personal.value.checkin_needed
+    if (needsCheckin) label = '今日未签到'
     if (updated) label = label ? `${label}，页面有更新` : '页面有更新'
-    return { count, dot, label }
+    return { count, dot: updated || needsCheckin, label }
   }
 
   async function markPage(path: string) {
@@ -260,5 +254,5 @@ export const useNavigationStore = defineStore('navigation', () => {
     await markPage(path)
   }
 
-  return { personal, management, seen, pageVersions, announcementUnread, refresh, reset, badge, viewed, markPage }
+  return { personal, management, seen, pageVersions, refresh, reset, badge, viewed, markPage }
 })

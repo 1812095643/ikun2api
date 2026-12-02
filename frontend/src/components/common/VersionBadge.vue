@@ -3,7 +3,7 @@ import { computed, shallowRef, ref, onMounted, onBeforeUnmount } from 'vue'
 import { onLayoutPageChange } from '@/components/layout/layoutShell'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
-import { getRollbackVersions, type RollbackVersionInfo } from '@/api/admin/system'
+import { getRollbackVersions, getVersion, type RollbackVersionInfo } from '@/api/admin/system'
 import { useClipboard } from '@/composables/useClipboard'
 import { useSystemUpdate } from '@/composables/useSystemUpdate'
 import Icon from '@/components/icons/Icon.vue'
@@ -20,7 +20,8 @@ const dropdownOpen = shallowRef(false)
 const dropdownRef = ref<HTMLElement | null>(null)
 const rootRef = ref<HTMLElement | null>(null)
 const loading = computed(() => phase.value === 'checking')
-const currentVersion = computed(() => info.value?.current_version || props.version || '')
+const localVersion = shallowRef('')
+const currentVersion = computed(() => localVersion.value || info.value?.current_version || props.version || '')
 const latestVersion = computed(() => info.value?.latest_version || '')
 const hasUpdate = computed(() => info.value?.has_update ?? false)
 const releaseInfo = computed(() => info.value?.release_info)
@@ -115,7 +116,10 @@ function handleClickOutside(event: MouseEvent) {
 }
 function handleEscape(event: KeyboardEvent) { if (event.key === 'Escape') closeDropdown() }
 onMounted(() => {
-  if (isAdmin.value) void system.check(false)
+  if (isAdmin.value) {
+    void getVersion().then(result => { localVersion.value = result.version }).catch(() => {})
+    void system.check(false)
+  }
   document.addEventListener('click', handleClickOutside)
   document.addEventListener('keydown', handleEscape)
 })
@@ -720,10 +724,6 @@ onBeforeUnmount(() => {
       </transition>
     </template>
 
-    <!-- Non-admin: Simple static version text -->
-    <span v-else-if="version" class="text-xs text-gray-500 dark:text-dark-400">
-      v{{ version }}
-    </span>
   </div>
 </template>
 

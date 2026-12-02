@@ -48,7 +48,10 @@
       </template>
 
       <template #actions>
-        <div class="flex justify-end gap-3">
+        <div class="flex flex-wrap justify-end gap-3">
+          <button type="button" class="btn btn-secondary" aria-haspopup="dialog" @click="openGroupCatalog">
+            {{ t('keys.groupCatalog.action') }}
+          </button>
           <button
             @click="loadApiKeys"
             :disabled="loading"
@@ -116,29 +119,7 @@
           </template>
 
           <template #cell-key="{ value, row }">
-            <div class="flex items-center gap-2">
-              <code class="code text-xs">
-                {{ maskApiKey(value) }}
-              </code>
-              <button
-                @click="copyToClipboard(value, row.id)"
-                class="rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
-                :class="
-                  copiedKeyId === row.id
-                    ? 'text-green-500'
-                    : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
-                "
-                :title="copiedKeyId === row.id ? t('keys.copied') : t('keys.copyToClipboard')"
-              >
-                <Icon
-                  v-if="copiedKeyId === row.id"
-                  name="check"
-                  size="sm"
-                  :stroke-width="2"
-                />
-                <Icon v-else name="clipboard" size="sm" />
-              </button>
-            </div>
+            <ApiKeyCopyCell :preview="maskApiKey(value)" :copied="copiedKeyId === row.id" show-copy @copy="copyToClipboard(value, row.id)" />
           </template>
 
           <template #cell-name="{ value, row }">
@@ -197,16 +178,7 @@
           </template>
 
           <template #cell-current_concurrency="{ value }">
-            <span
-              :class="[
-                'inline-flex min-w-8 items-center justify-center rounded px-2 py-1 text-sm font-semibold tabular-nums',
-                (value ?? 0) > 0
-                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-900/25 dark:text-emerald-300 dark:ring-emerald-800'
-                  : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-dark-400'
-              ]"
-            >
-              {{ value ?? 0 }}
-            </span>
+            <ApiKeyConcurrencyBadge :value="value" />
           </template>
 
           <template #cell-usage="{ row }">
@@ -371,22 +343,11 @@
           </template>
 
           <template #cell-status="{ value }">
-            <span :class="[
-              'badge',
-              value === 'active' ? 'badge-success' :
-              value === 'quota_exhausted' ? 'badge-warning' :
-              value === 'expired' ? 'badge-danger' :
-              'badge-gray'
-            ]">
-              {{ t('keys.status.' + value) }}
-            </span>
+            <ApiKeyStatusBadge :value="value" />
           </template>
 
           <template #cell-last_used_at="{ value }">
-            <span v-if="value" class="text-sm text-gray-500 dark:text-dark-400">
-              {{ formatDateTime(value) }}
-            </span>
-            <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
+            <ApiKeyTimeCell :value="value" />
           </template>
 
           <template #cell-last_used_ip="{ value }">
@@ -475,6 +436,10 @@
         />
       </template>
     </TablePageLayout>
+
+    <KeyGroupCatalogDrawer v-if="showGroupCatalog" :groups="groups" :user-rates="userGroupRates"
+      :loading="groupsLoading" :failed="groupsFailed" :rates-failed="groupRatesFailed"
+      @close="showGroupCatalog = false" @retry="loadGroupCatalog" />
 
     <!-- Create/Edit Modal -->
     <BaseDialog
@@ -1235,6 +1200,11 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
 import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
 import KeyQuickUseDialog from '@/components/keys/KeyQuickUseDialog.vue'
+import ApiKeyConcurrencyBadge from '@/components/keys/ApiKeyConcurrencyBadge.vue'
+import ApiKeyCopyCell from '@/components/keys/ApiKeyCopyCell.vue'
+import ApiKeyStatusBadge from '@/components/keys/ApiKeyStatusBadge.vue'
+import ApiKeyTimeCell from '@/components/keys/ApiKeyTimeCell.vue'
+import KeyGroupCatalogDrawer from '@/components/keys/KeyGroupCatalogDrawer.vue'
 const origin = window.location.origin
 
 // Helper to format date for datetime-local input
@@ -1376,6 +1346,10 @@ const handleBulkUpdated = (succeededIds: number[]) => {
 }
 
 const groups = ref<Group[]>([])
+const groupsLoading = ref(true)
+const groupsFailed = ref(false)
+const groupRatesFailed = ref(false)
+const showGroupCatalog = ref(false)
 const loading = ref(false)
 const submitting = ref(false)
 const now = ref(new Date())
@@ -1688,19 +1662,36 @@ const loadUsageStats = async (keyIds: number[], signal: AbortSignal) => {
 }
 
 const loadGroups = async () => {
+  groupsLoading.value = true
+  groupsFailed.value = false
   try {
     groups.value = await userGroupsAPI.getAvailable()
   } catch (error) {
+    groupsFailed.value = true
     console.error('Failed to load groups:', error)
+  } finally {
+    groupsLoading.value = false
   }
 }
 
 const loadUserGroupRates = async () => {
+  groupRatesFailed.value = false
   try {
     userGroupRates.value = await userGroupsAPI.getUserGroupRates()
   } catch (error) {
+    groupRatesFailed.value = true
     console.error('Failed to load user group rates:', error)
   }
+}
+
+function loadGroupCatalog() {
+  void loadGroups()
+  void loadUserGroupRates()
+}
+
+function openGroupCatalog() {
+  showGroupCatalog.value = true
+  if (!groupsLoading.value) loadGroupCatalog()
 }
 
 const loadPublicSettings = async () => {
@@ -2100,8 +2091,7 @@ onMounted(() => {
   onboardingStore.setKeyFormCloseCallback(closeTourKeyForm)
   loadSavedColumns()
   loadApiKeys()
-  loadGroups()
-  loadUserGroupRates()
+  loadGroupCatalog()
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
   resetTimer = setInterval(() => { now.value = new Date() }, 60000)

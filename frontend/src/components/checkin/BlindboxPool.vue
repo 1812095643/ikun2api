@@ -32,6 +32,10 @@ const percent = (count: number) =>
   props.status.round.count
     ? `${((count * 100) / props.status.round.count).toFixed(1)}%`
     : "—";
+const needsCheckin = computed(() =>
+  props.status.enabled && props.status.round.status === "open" &&
+  remaining.value !== "00:00:00" && !props.status.eligibility.checked_in,
+);
 onMounted(() => {
   timer = setInterval(() => {
     tick.value++;
@@ -53,7 +57,8 @@ onBeforeUnmount(() => clearInterval(timer));
     </dl>
     <div class="blindbox-purchase">
       <div><p>今日消费 <strong>{{ checkinMoney(status.eligibility.usage_amount) }}</strong></p><small>可购 {{ status.eligibility.limit }} · 已购 {{ status.eligibility.bought }} · 剩余 {{ status.eligibility.remaining }} 份</small></div>
-      <button type="button" class="blindbox-buy btn btn-primary" :disabled="busy || !status.eligibility.can_buy || remaining === '00:00:00'" @click="$emit('buy')">{{ busy ? '处理中…' : status.eligibility.can_buy ? `${checkinMoney(status.round.spec.price)} / 份 · 参与` : status.eligibility.reason }}</button>
+      <RouterLink v-if="needsCheckin" :to="{ name: 'Dashboard', hash: '#checkin' }" class="btn btn-secondary text-xs">去签到</RouterLink>
+      <button v-else type="button" class="blindbox-buy btn btn-primary" :disabled="busy || !status.eligibility.can_buy || remaining === '00:00:00'" @click="$emit('buy')">{{ busy ? '处理中…' : status.eligibility.can_buy ? `${checkinMoney(status.round.spec.price)} / 份 · 参与` : status.eligibility.reason }}</button>
     </div>
     <div class="blindbox-probability-header"><h4>奖励与概率</h4><div><span>亏损 {{ percent(status.plan.lose) }}</span><span>保本 {{ percent(status.plan.even) }}</span><span class="text-blue-600 dark:text-blue-400">盈利 {{ percent(status.plan.win) }}</span></div></div>
     <div v-if="status.plan.tiers.length" class="blindbox-probability-table">

@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils";
+import { mount, RouterLinkStub } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import type { BlindboxStatus } from "@/api/blindbox";
 import BlindboxPool from "./BlindboxPool.vue";
@@ -20,11 +20,30 @@ function status(threshold: string): BlindboxStatus {
 
 describe("盲盒参与规则", () => {
   it("显示和更新服务端的解锁门槛，不残留固定 100 的说明", async () => {
-    const wrapper = mount(BlindboxPool, { props: { status: status("10"), busy: false } });
+    const wrapper = mount(BlindboxPool, {
+      props: { status: status("10"), busy: false },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    });
     expect(wrapper.get(".blindbox-rules").text()).toContain("每 10 额度消费可购 1 份");
     await wrapper.setProps({ status: status("0.00000001") });
     expect(wrapper.get(".blindbox-rules").text()).toContain("每 0.00000001 额度消费可购 1 份");
     expect(wrapper.get(".blindbox-rules").text()).not.toContain("100 可购");
+    wrapper.unmount();
+  });
+
+  it("仍在报名且尚未签到时引导前往仪表盘，活动关闭后不显示签到入口", async () => {
+    const current = status("10");
+    current.eligibility = { ...current.eligibility, checked_in: false, can_buy: false, reason: "先完成今日签到" };
+    const wrapper = mount(BlindboxPool, {
+      props: { status: current, busy: false },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    });
+    expect(wrapper.getComponent(RouterLinkStub).props("to")).toEqual({ name: "Dashboard", hash: "#checkin" });
+    await wrapper.setProps({
+      status: { ...current, enabled: false, eligibility: { ...current.eligibility, reason: "每日盲盒暂未开放" } },
+    });
+    expect(wrapper.findComponent(RouterLinkStub).exists()).toBe(false);
+    expect(wrapper.get(".blindbox-buy").attributes()).toHaveProperty("disabled");
     wrapper.unmount();
   });
 });

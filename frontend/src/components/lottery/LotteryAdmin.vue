@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { defineAsyncComponent, ref, shallowRef } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import LotteryEditor from './LotteryEditor.vue'
@@ -7,6 +7,9 @@ import LotteryActivityCard from './LotteryActivityCard.vue'
 import LotteryAdminDetail from './LotteryAdminDetail.vue'
 import LotteryHistory from './LotteryHistory.vue'
 import { useLotteryAdmin } from '@/composables/workspace/useLotteryAdmin'
+import type { LotteryActivity } from '@/api/lottery'
+const LotteryRegistrationShareDialog = defineAsyncComponent(() => import('./LotteryRegistrationShareDialog.vue'))
+const shareActivity = shallowRef<LotteryActivity | null>(null)
 const {
   items,
   total,
@@ -104,6 +107,7 @@ function changePage(delta: number) {
             manage
             @detail="detail(item.id)"
             @edit="edit(item)"
+            @share="shareActivity = item"
           />
         </div>
         <div v-if="total > 12" class="lottery-pagination">
@@ -123,7 +127,7 @@ function changePage(delta: number) {
           </button>
         </div></template>
     <BaseDialog
-      :show="!!selected"
+      :show="!!selected && !shareActivity"
       :title="selected?.spec.title || '活动记录'"
       width="wide"
       content-class="lottery-detail-dialog lottery-admin-dialog"
@@ -133,7 +137,8 @@ function changePage(delta: number) {
     >
       <p v-if="error" class="lottery-error" role="alert">{{ error }}</p>
       <LotteryAdminDetail v-if="selected" :item="selected" :busy="busy" :loading="detailLoading"
-        @edit="edit" @refresh="detail(selected!.id)" @publish="transition('publish')" @cancel="transition('cancel')" />
+        @edit="edit" @share="shareActivity = $event" @refresh="detail(selected!.id)" @publish="transition('publish')" @cancel="transition('cancel')" />
     </BaseDialog>
+    <LotteryRegistrationShareDialog v-if="shareActivity" :activity="shareActivity" @close="shareActivity = null" />
   </section>
 </template>
