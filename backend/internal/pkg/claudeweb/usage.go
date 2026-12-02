@@ -42,6 +42,10 @@ func CaptureAccountUsage(body io.ReadCloser, record *UsageRecord, inputTokens in
 				Message      struct {
 					Model string `json:"model"`
 				} `json:"message"`
+				ContentBlock struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content_block"`
 				Delta struct {
 					Type        string `json:"type"`
 					Text        string `json:"text"`
@@ -58,6 +62,14 @@ func CaptureAccountUsage(body io.ReadCloser, record *UsageRecord, inputTokens in
 			case "message_start":
 				record.Model = event.Message.Model
 				record.InputTokens = inputTokens
+			case "content_block_start":
+				if event.ContentBlock.Type == "text" && event.ContentBlock.Text != "" {
+					output.WriteString(event.ContentBlock.Text)
+					outputObserved = true
+					if record.FirstTokenMs == 0 {
+						record.FirstTokenMs = time.Since(record.CreatedAt).Milliseconds()
+					}
+				}
 			case "content_block_delta":
 				switch event.Delta.Type {
 				case "text_delta":

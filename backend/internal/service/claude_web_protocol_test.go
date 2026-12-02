@@ -5,6 +5,7 @@ package service
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -381,7 +382,8 @@ func TestClaudeWebStreamTimeoutReusesConfiguredThresholdAction(t *testing.T) {
 	}
 }
 
-func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
+func newClaudeWebProtocolFixture(t *testing.T) (*sql.DB, *GatewayService, *Account, *webProtocolUpstream, *webProtocolSettings) {
+	t.Helper()
 	_, db := scopedAdminAccountTestDB(t)
 	_, err := db.Exec(`ALTER TABLE accounts ADD COLUMN extra JSONB NOT NULL DEFAULT '{}', ADD COLUMN session_window_end TIMESTAMPTZ;
 	CREATE TABLE scheduler_outbox(id bigserial,event_type text,account_id bigint);
@@ -405,6 +407,11 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 	web.hashKey = []byte("protocol-test")
 	settings.claudeWeb = web
 	gateway := &GatewayService{settingService: settings, accountRepo: accounts}
+	return db, gateway, account, upstream, settingsRepo
+}
+
+func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
+	db, gateway, account, upstream, settingsRepo := newClaudeWebProtocolFixture(t)
 	for _, protocol := range []string{"messages", "chat_completions", "responses"} {
 		for _, stream := range []bool{false, true} {
 			t.Run(protocol+map[bool]string{false: "完整响应", true: "流式响应"}[stream], func(t *testing.T) {
@@ -853,6 +860,67 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 			})
 		}
 	})
+	t.Run("连续空正文返回终止错误且不记成功", func(t *testing.T) {
+		upstream.streamBody = func(a, h string) io.ReadCloser {
+			return io.NopCloser(strings.NewReader(fmt.Sprintf("data: {\"type\":\"message_start\",\"message\":{\"uuid\":%q,\"parent_uuid\":%q}}\n\ndata: {\"type\":\"message_stop\"}\n\n", a, h)))
+		}
+		defer func() { upstream.streamBody = nil }()
+		for _, protocol := range []string{"messages", "chat_completions", "responses"} {
+			for _, streaming := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/stream=%t", protocol, streaming), func(t *testing.T) {
+					before := upstream.completionCalls
+					messages := []any{map[string]any{"role": "user", "content": "我先想学go语言，之前是干java的。我要从哪里开始学go"}}
+					payload := map[string]any{"model": "claude-opus-5-5", "stream": streaming, "messages": messages, "max_tokens": 128}
+					if protocol == "responses" {
+						delete(payload, "messages")
+						delete(payload, "max_tokens")
+						payload["input"] = messages
+						payload["max_output_tokens"] = 128
+					}
+					raw, err := json.Marshal(payload)
+					require.NoError(t, err)
+					w := httptest.NewRecorder()
+					c, _ := gin.CreateTestContext(w)
+					c.Request = httptest.NewRequest("POST", "/v1/"+protocol, strings.NewReader(string(raw)))
+					c.Request.Header.Set("X-Claude-Code-Session-Id", uuid.NewString())
+					pr, err := ParseGatewayRequest(NewRequestBodyRef(raw), PlatformAnthropic)
+					require.NoError(t, err)
+					pr.SessionContext = &SessionContext{APIKeyID: 56}
+					ctx := c.Request.Context()
+					var res *ForwardResult
+					if protocol == "messages" {
+						ctx, err = gateway.PrepareClaudeWebSession(ctx, c, pr, 42)
+					} else {
+						ctx, err = gateway.PrepareClaudeWebCompatibleSession(ctx, c, pr, 42, protocol)
+					}
+					require.NoError(t, err)
+					c.Request = c.Request.WithContext(ctx)
+					if protocol == "messages" {
+						res, err = gateway.Forward(ctx, c, account, pr)
+					} else {
+						res, err = gateway.forwardClaudeWebCompatible(ctx, c, account, raw, pr, protocol)
+					}
+					require.Error(t, err)
+					require.Nil(t, res)
+					require.Equal(t, before+2, upstream.completionCalls)
+					require.Contains(t, w.Body.String(), `"error"`)
+					if !streaming {
+						require.Equal(t, http.StatusBadGateway, w.Code)
+						return
+					}
+					if protocol == "messages" {
+						require.Contains(t, w.Body.String(), "event: error")
+						require.NotContains(t, w.Body.String(), "event: message_stop")
+					} else if protocol == "responses" {
+						require.Contains(t, w.Body.String(), "response.failed")
+						require.NotContains(t, w.Body.String(), "response.completed")
+					} else {
+						require.NotContains(t, w.Body.String(), "[DONE]")
+					}
+				})
+			}
+		}
+	})
 	t.Run("带入旧历史首轮断线后读取原回复并继续", func(t *testing.T) {
 		session := uuid.NewString()
 		limit := 128
@@ -899,14 +967,23 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 		require.ErrorContains(t, err, "已按重试时的输出上限交付")
 		require.Equal(t, before+1, upstream.completionCalls)
 		limit = 96
-		history = append(history, map[string]any{"role": "assistant", "content": "OK confirmed"}, map[string]any{"role": "user", "content": "continue"})
+		reply := map[string]any{"type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": "OK confirmed", "stop_reason": "end_turn", "stop_sequence": nil, "usage": map[string]any{"output_tokens": 3}, "id": "msg_" + uuid.NewString()}
+		history = append(history, reply, map[string]any{"role": "user", "content": "continue"})
+		_, _, err = send()
+		require.ErrorIs(t, err, errClaudeWebHistoryConflict)
+		require.Equal(t, before+1, upstream.completionCalls)
+		reply["id"] = "msg_" + strings.TrimPrefix(original.RequestID, "claude_web:")
 		_, _, err = send()
 		require.NoError(t, err)
 		require.Equal(t, before+2, upstream.completionCalls)
 		history[0]["content"] = "different history"
-		_, _, err = send()
-		require.Error(t, err)
-		require.Equal(t, before+2, upstream.completionCalls)
+		rebuilt, _, err := send()
+		require.NoError(t, err)
+		require.Equal(t, before+3, upstream.completionCalls)
+		replayed, _, err := send()
+		require.NoError(t, err)
+		require.Equal(t, rebuilt.RequestID, replayed.RequestID)
+		require.Equal(t, before+3, upstream.completionCalls)
 	})
 	t.Run("压缩摘要在同一网页会话内开分支", func(t *testing.T) {
 		session := uuid.NewString()

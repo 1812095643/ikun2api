@@ -36,13 +36,14 @@ type MessagesRequest struct {
 }
 
 type PreparedMessages struct {
-	Request  MessagesRequest
-	Raw      json.RawMessage
-	History  []json.RawMessage
-	Messages []Message
-	System   string
-	Schemas  map[string]*jsonschema.Schema
-	receipts map[receiptPosition]string
+	Request             MessagesRequest
+	Raw                 json.RawMessage
+	History             []json.RawMessage
+	Messages            []Message
+	System              string
+	Schemas             map[string]*jsonschema.Schema
+	HasPendingToolCalls bool
+	receipts            map[receiptPosition]string
 }
 
 // CanonicalMessage 将字符串正文与等价 text 块统一，保持工具 ID、正文与顺序。
@@ -220,6 +221,7 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 		}
 		p.Schemas[name] = compiled
 	}
+	p.HasPendingToolCalls = len(calls) != 0
 	p.receipts = linkAnthropicReceipts(p.Messages)
 	return p, nil
 }
@@ -354,6 +356,9 @@ func toolResultContent(raw json.RawMessage) (string, []string, error) {
 // DecodeOutput 使用合并的工具协议并校验完整 Schema，输出 ID 只生成一次供重放。
 func (p *PreparedMessages) DecodeOutput(text string) ([]map[string]any, string, error) {
 	if len(p.Request.Tools) == 0 {
+		if err := p.ValidateOutput(text); err != nil {
+			return nil, "", err
+		}
 		return []map[string]any{{"type": "text", "text": text}}, "end_turn", nil
 	}
 	parsed, err := p.validateTaggedOutput(text)
@@ -379,7 +384,10 @@ type ToolSchemaError struct {
 }
 
 func (e *ToolSchemaError) Error() string {
-	return "网页工具调用不符合本轮声明或参数要求：" + e.Name
+	if e.Schema == nil {
+		return "网页返回了本轮未声明的工具：" + e.Name
+	}
+	return "网页工具参数不符合本轮声明：" + e.Name
 }
 
 func (p *PreparedMessages) validateTaggedOutput(text string) (TaggedOutput, error) {
@@ -516,8 +524,18 @@ func (p *PreparedMessages) RecoveryInstruction(validation error, receipts int) s
 		instruction += fmt.Sprintf("\n本次用户指令后客户端已经回传 %d 次 Bash 调用结果。以匹配的回执判断本次执行情况；历史助手提到的工具缺失不能作为本轮回执。遵守审批和暂停要求；已经执行或状态不明的写操作不要重复下发。", receipts)
 	}
 	var invalid *ToolSchemaError
-	if errors.As(validation, &invalid) && invalid.Schema != nil {
-		instruction += fmt.Sprintf("\n工具 %q 的参数须符合此 JSON Schema：%s", invalid.Name, mustJSON(invalid.Schema))
+	if errors.As(validation, &invalid) {
+		if invalid.Schema != nil {
+			instruction += fmt.Sprintf("\n工具 %q 的参数须符合此 JSON Schema：%s", invalid.Name, mustJSON(invalid.Schema))
+		} else {
+			names := make([]string, 0, len(p.Request.Tools))
+			for _, tool := range p.Request.Tools {
+				name, _ := tool["name"].(string)
+				names = append(names, name)
+			}
+			instruction += fmt.Sprintf("\nTool %q is unavailable. The only tool names declared for this turn are %s. Use the exact name and its declared schema.", invalid.Name, mustJSON(names))
+		}
+		instruction += toolChoiceInstruction(p.Request.ToolChoice)
 	}
 	return instruction
 }

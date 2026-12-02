@@ -559,7 +559,7 @@ func TestClaudeWebUnknownTurnRecoversRefusalReadOnly(t *testing.T) {
 		body := `{"uuid":"10000000-0000-4000-8000-000000000001","chat_messages":[{"uuid":"human","parent_message_uuid":"00000000-0000-4000-8000-000000000000","sender":"human","text":"Original prompt"},{"uuid":"assistant","parent_message_uuid":"human","sender":"assistant","stop_reason":"refusal","content":[{"type":"text","text":"I cannot help with that.","start_timestamp":"start","stop_timestamp":"stop"}]}]}`
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	text, err := web.recoverTurn(context.Background(), client, binding, turn)
+	text, err := web.recoverTurn(context.Background(), client, binding, turn, nil)
 	if err != nil || text != "I cannot help with that." || turn.StopReason != "refusal" {
 		t.Fatalf("refusal recovery: text=%q, stop=%q, error=%v", text, turn.StopReason, err)
 	}

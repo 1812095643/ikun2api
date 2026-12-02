@@ -78,6 +78,7 @@ type SseEvent struct {
 	} `json:"message"`
 	ContentBlock struct {
 		Type string `json:"type"`
+		Text string `json:"text"`
 	} `json:"content_block"`
 	Delta struct {
 		Type        string `json:"type"`

@@ -51,7 +51,7 @@ func TestWebReceiptStateAndParentConfiguration(t *testing.T) {
 
 func TestWebParameterRejectionClassification(t *testing.T) {
 	zero := 0.0
-	for _, model := range []string{"claude-haiku-5-5", "claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-thinking", "claude-sonnet-5-5"} {
+	for _, model := range []string{"claude-haiku-5-5", "claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-thinking"} {
 		if !errors.Is(ValidateParameters(model, Prompt{Temperature: &zero}), ErrUnsupportedWebParameter) {
 			t.Errorf("已证实拒绝 temperature 的模型未拦截：%s", model)
 		}
@@ -147,5 +147,79 @@ func TestWebRefusalAndParameterErrorsDoNotCorrect(t *testing.T) {
 		if err == nil || calls != 1 || parameter && !errors.Is(err, ErrUnsupportedWebParameter) {
 			t.Fatalf("明确拒绝触发了纠正或丢失分类：parameter=%v calls=%d err=%v", parameter, calls, err)
 		}
+	}
+}
+
+func TestSonnetDefaultTemperatureAndOpusExplicitTemperature(t *testing.T) {
+	temperature := 0.7
+	for _, model := range []string{"claude-sonnet-5-5", "claude-sonnet-5-5-thinking", "claude-opus-5-5"} {
+		t.Run(model, func(t *testing.T) {
+			calls := 0
+			client := NewClient(context.Background(), "fixture", "org", func(req *http.Request) (*http.Response, error) {
+				calls++
+				var body map[string]any
+				if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+					t.Fatal(err)
+				}
+				value, present := body["temperature"]
+				if model == "claude-opus-5-5" {
+					if value != temperature {
+						t.Fatalf("温度透传不符 %v", value)
+					}
+				} else if present {
+					t.Fatal("此模型应使用默认温度")
+				}
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(webFixSSE("OK", "a", "h", "end_turn")))}, nil
+			})
+			if _, _, err := client.SendMessage("", "c", model, Prompt{Text: "Hello", Temperature: &temperature}, nil, nil, nil); err != nil || calls != 1 {
+				t.Fatalf("calls=%d err=%v", calls, err)
+			}
+		})
+	}
+}
+
+func TestInitialTextAndCompactSSEReachClientAndUsage(t *testing.T) {
+	wire := `data:{"type":"message_start","message":{"uuid":"a","parent_uuid":"h"}}
+
+data:{"type":"content_block_start","content_block":{"type":"text","text":"先学 Go"}}
+
+data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"，再写测试。"}}
+
+data:{"type":"content_block_stop"}
+
+data:{"type":"message_stop"}
+
+`
+	record := &UsageRecord{}
+	reader := CaptureAccountUsage(io.NopCloser(strings.NewReader(wire)), record, 20)
+	var text strings.Builder
+	err := parseCompletionSSEState(reader, func(s string) { text.WriteString(s) }, &CompletionState{})
+	reader.Close()
+	if err != nil || text.String() != "先学 Go，再写测试。" || !record.Success || record.OutputTokens != EstimateTokens(text.String()) {
+		t.Fatalf("读取正文或用量不符：%q %v %+v", text.String(), err, record)
+	}
+}
+
+func TestUndeclaredToolRecoveryUsesCurrentCatalog(t *testing.T) {
+	p, err := PrepareMessages([]byte(`{"model":"m","max_tokens":40,"messages":[{"role":"user","content":"status"}],"tools":[{"name":"Bash","input_schema":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := `<tool_calls>[{"name":"bash_tool","arguments":{"command":"echo ok"}}]</tool_calls>`
+	validation := p.ValidateOutput(bad)
+	var invalid *ToolSchemaError
+	if !errors.As(validation, &invalid) || invalid.Schema != nil {
+		t.Fatalf("错误分类不符 %v", validation)
+	}
+	recovery := p.RecoveryInstruction(validation, 0)
+	if !strings.Contains(recovery, `["Bash"]`) || !strings.Contains(recovery, `"bash_tool" is unavailable`) {
+		t.Fatal(recovery)
+	}
+	if _, _, err = p.DecodeOutput(bad); err == nil {
+		t.Fatal("未声明的工具不应发往客户端")
+	}
+	ok := strings.Replace(bad, "bash_tool", "Bash", 1)
+	if _, stop, err := p.DecodeOutput(ok); err != nil || stop != "tool_use" {
+		t.Fatalf("声明工具应能交付 %v", err)
 	}
 }

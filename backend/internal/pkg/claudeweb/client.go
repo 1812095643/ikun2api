@@ -1,7 +1,6 @@
 package claudeweb
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -326,7 +325,7 @@ func (claudeAI *ClaudeAI) SendMessage(email, convID, model string, prompt Prompt
 	// Claude.ai 网页端 completion 接口不接受 max_tokens 字段，
 	// 即使 API 兼容层收到该参数也不能转发，否则上游会返回
 	// "max_tokens: Extra inputs are not permitted"。
-	if prompt.Temperature != nil {
+	if prompt.Temperature != nil && !usesDefaultTemperature(model) {
 		body["temperature"] = *prompt.Temperature
 	}
 	if prompt.TopP != nil {
@@ -493,8 +492,7 @@ func parseCompletionSSEState(raw io.Reader, onText func(string), state *Completi
 }
 
 func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *CompletionState, hideThinking bool) error {
-	scanner := bufio.NewScanner(raw)
-	scanner.Buffer(make([]byte, 1024*1024), 4*1024*1024)
+	decoder := newEventDecoder(raw)
 
 	thinkingShown := false
 	codeShown := false
@@ -511,16 +509,13 @@ func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *Comple
 		}
 	}
 
-	for scanner.Scan() {
-		line := scanner.Text()
-		if !strings.HasPrefix(line, "data: ") {
-			continue
-		}
+	for decoder.Next() {
+		data := decoder.Event().data
 		var ev SseEvent
-		if err := json.Unmarshal([]byte(line[6:]), &ev); err != nil {
+		if err := json.Unmarshal(data, &ev); err != nil {
 			continue
 		}
-		if ev.Type == "error" && ev.Error.Message != "" {
+		if ev.Type == "error" {
 			status := http.StatusBadGateway
 			switch ev.Error.Type {
 			case "authentication_error":
@@ -534,7 +529,7 @@ func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *Comple
 			case "invalid_request_error":
 				status = http.StatusBadRequest
 			}
-			return upstreamHTTPError("stream", status, []byte(line[6:]), "", "Upstream stream failed.")
+			return upstreamHTTPError("stream", status, data, "", "Upstream stream failed.")
 		}
 		if ev.Type == "message_start" && state != nil {
 			state.AssistantUUID = ev.Message.UUID
@@ -555,6 +550,9 @@ func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *Comple
 			if state != nil {
 				state.Completed = true
 			}
+		}
+		if ev.Type == "content_block_start" && ev.ContentBlock.Type == "text" {
+			emit(ev.ContentBlock.Text)
 		}
 		switch ev.ContentBlock.Type {
 		case "tool_use":
@@ -635,7 +633,7 @@ func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *Comple
 			emit(text)
 		}
 	}
-	if err := scanner.Err(); err != nil {
+	if err := decoder.Err(); err != nil {
 		return &TransportError{Err: err}
 	}
 	if !completed {

@@ -17,11 +17,16 @@ type RequestError struct {
 func (e *RequestError) Error() string { return e.Message }
 func (e *RequestError) Unwrap() error { return e.Cause }
 
+// Sonnet 5.5 使用模型默认温度；兼容自动附带采样参数的客户端。
+func usesDefaultTemperature(model string) bool {
+	return strings.TrimSuffix(model, "-thinking") == "claude-sonnet-5-5"
+}
+
 // 只拦截上游已经明确拒绝的组合，不推断其他模型的参数能力。
 func ValidateParameters(model string, prompt Prompt) error {
 	if prompt.Temperature != nil {
 		switch model {
-		case "claude-haiku-5-5", "claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-thinking", "claude-sonnet-5-5":
+		case "claude-haiku-5-5", "claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-thinking":
 			return &RequestError{Message: "Parameter temperature is not supported by this model.", Cause: ErrUnsupportedWebParameter}
 		}
 	}

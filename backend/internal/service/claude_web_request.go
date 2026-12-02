@@ -151,7 +151,7 @@ func claudeWebErrorStatus(err error, fallback int) int {
 	if errors.Is(err, ErrClaudeWebDisabled) {
 		return http.StatusServiceUnavailable
 	}
-	if errors.Is(err, errClaudeWebSessionClosed) || errors.Is(err, ErrClaudeWebAccountChanged) {
+	if errors.Is(err, errClaudeWebSessionClosed) || errors.Is(err, ErrClaudeWebAccountChanged) || errors.Is(err, errClaudeWebHistoryConflict) || errors.Is(err, errClaudeWebTurnNotVisible) {
 		return http.StatusConflict
 	}
 	var state *claudeWebTurnError
@@ -171,6 +171,18 @@ func claudeWebErrorStatus(err error, fallback int) int {
 }
 
 func claudeWebClientMessage(status int, err error) string {
+	switch {
+	case errors.Is(err, errClaudeWebSessionClosed):
+		return "This conversation has been closed. Start a new conversation to continue."
+	case errors.Is(err, errClaudeWebAmbiguousHistory):
+		return "More than one conversation matches these messages. Send the original session ID to continue."
+	case errors.Is(err, errClaudeWebReplayExpired):
+		return "The saved response has expired. Send a new message in this conversation to continue."
+	case errors.Is(err, errClaudeWebTurnNotVisible):
+		return "The previous response is still being verified. Retry the original request in this conversation."
+	case errors.Is(err, errClaudeWebHistoryConflict):
+		return "The supplied history could not be verified. Resend the original messages in this conversation."
+	}
 	var parameter *claudeweb.RequestError
 	if errors.As(err, &parameter) {
 		return parameter.Error()
@@ -185,7 +197,7 @@ func claudeWebClientMessage(status int, err error) string {
 	case http.StatusNotFound:
 		return "The requested resource was not found."
 	case http.StatusConflict:
-		return "The conversation could not be continued. Please retry the original request or start a new conversation."
+		return "Please retry the original request in this conversation."
 	case http.StatusRequestEntityTooLarge:
 		return "Request exceeds the maximum allowed size."
 	case http.StatusTooManyRequests:
