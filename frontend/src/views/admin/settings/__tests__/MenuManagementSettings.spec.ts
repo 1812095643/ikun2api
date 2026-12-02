@@ -2,29 +2,30 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import MenuManagementSettings from '../MenuManagementSettings.vue'
+import { buildSidebarGroups } from '@/components/layout/userSidebarGroups'
 import Toggle from '@/components/common/Toggle.vue'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('zh'), t: (key: string) => key }) }))
 
 describe('menu management', () => {
-  it('shows optional pool menus disabled by default and enables each independently', async () => {
+  it('keeps the user and admin live pool controls independent', async () => {
     const visibility = { '/news': false }
-    const wrapper = mount(MenuManagementSettings, {
-      props: { visibility, customItems: [] },
-    })
+    const wrapper = mount(MenuManagementSettings, { props: { visibility, customItems: [] } })
     await wrapper.get('input[type="search"]').setValue('实时号池')
-    const toggles = wrapper.findAllComponents(Toggle)
-    expect(toggles).toHaveLength(2)
-    expect(toggles.map(toggle => toggle.props('modelValue'))).toEqual([false, false])
-    await toggles[0].trigger('click')
+    expect(wrapper.findAllComponents(Toggle)).toHaveLength(1)
+    expect(wrapper.getComponent(Toggle).props('modelValue')).toBe(false)
+    await wrapper.getComponent(Toggle).trigger('click')
     expect(wrapper.emitted('update:visibility')?.at(-1)).toEqual([{ '/news': false, '/pool': true }])
     await wrapper.setProps({ visibility: { ...visibility, '/pool': true } })
-    expect(toggles.map(toggle => toggle.props('modelValue'))).toEqual([true, false])
-    await toggles[1].trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.settings.menuTree.other')!.trigger('click')
+    await wrapper.get('input[type="search"]').setValue('实时号池')
+    expect(wrapper.getComponent(Toggle).props('modelValue')).toBe(false)
+    await wrapper.getComponent(Toggle).trigger('click')
     expect(wrapper.emitted('update:visibility')?.at(-1)).toEqual([{ '/news': false, '/pool': true, '/admin/pool': true }])
     expect(visibility).toEqual({ '/news': false })
     wrapper.unmount()
   })
+
   it('searches canonical pages and preserves unrelated visibility when toggling', async () => {
     const wrapper = mount(MenuManagementSettings, { props: { visibility: { '/news': false }, customItems: [] } })
     await wrapper.get('input[type="search"]').setValue('生图工作室')
@@ -38,6 +39,7 @@ describe('menu management', () => {
   it('manages custom pages separately and can hide a same-origin page', async () => {
     const item = { id: 'status-page', label: '在线智商检测', url: '/status-detection/', icon_svg: '', visibility: 'user' as const, sort_order: 0 }
     const wrapper = mount(MenuManagementSettings, { props: { visibility: {}, customItems: [item] }, global: { stubs: { ImageUpload: true } } })
+    await wrapper.findAll('button').find(button => button.text() === 'admin.settings.menuTree.custom')!.trigger('click')
     const control = wrapper.get('button[aria-label="在线智商检测 admin.settings.menus.visible"]')
     await control.trigger('click')
     expect(wrapper.emitted('update:visibility')?.slice(-1)[0]).toEqual([{ '/custom/status-page': false }])
@@ -45,5 +47,17 @@ describe('menu management', () => {
     expect(url).toBeDefined()
     await url!.setValue('/status-detection/?compact=1')
     expect(wrapper.emitted('update:customItems')?.slice(-1)[0]).toEqual([[{ ...item, url: '/status-detection/?compact=1' }]])
+  })
+
+  it('applies saved directory and item order and never adds items missing from the visible list', () => {
+    const actual = buildSidebarGroups([
+      { path: '/keys' }, { path: '/teams' }, { path: '/image-studio/' }, { path: '/custom/visible' },
+    ], [
+      { id: 'ops', label: '运维', items: ['/teams', '/admin/users', '/custom/hidden', '/image-studio'] },
+      { id: 'workspace', items: ['/keys'] },
+    ])
+    expect(actual.map(group => group.id)).toEqual(['ops', 'workspace', 'account'])
+    expect(actual[0].items.map(item => item.path)).toEqual(['/teams', '/image-studio/'])
+    expect(actual[2].items.map(item => item.path)).toEqual(['/custom/visible'])
   })
 })

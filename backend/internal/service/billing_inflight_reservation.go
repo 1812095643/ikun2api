@@ -66,6 +66,8 @@ const (
 // 不再续期，所以最长持有时间受 TTL 约束（计费任务卡死时预留自动过期）。
 // 所有方法对 nil 接收者安全。
 type InflightReservation struct {
+	teamBilling             TeamBillingRepository
+	teamHoldID              string
 	universalHoldID         string
 	universalSubscriptionID int64
 	universalService        *UniversalSubscriptionService
@@ -136,6 +138,9 @@ func (r *InflightReservation) Release() {
 		r.refs.Store(0)
 		relCtx, relCancel := context.WithTimeout(context.Background(), inflightReservationReleaseTimeout)
 		defer relCancel()
+		if r.teamBilling != nil {
+			_ = r.teamBilling.ReleaseInflightBalance(relCtx, r.userID, r.teamHoldID)
+		}
 		if r.universalService != nil {
 			_ = r.universalService.release(relCtx, r.universalHoldID, r.universalUncertain.Load())
 		}

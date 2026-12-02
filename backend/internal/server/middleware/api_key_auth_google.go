@@ -126,6 +126,9 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			abortWithGoogleError(c, 401, "User account is not active")
 			return
 		}
+		if !authorizeGatewayTeamKey(c, apiKeyService, &apiKey, true) {
+			return
+		}
 		apiKey, err = bindSmartRouteGroup(c, apiKeyService, apiKey)
 		if err != nil {
 			abortWithGoogleError(c, 503, "Failed to load key route")

@@ -201,6 +201,22 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/teams', name: 'Teams', component: () => import('@/views/user/TeamsView.vue'),
+    meta: { requiresAuth: true, title: 'Team workspace', titleKey: 'teams.title' }
+  },
+  {
+    path: '/teams/invite', name: 'TeamInvite', component: () => import('@/views/user/TeamInviteAcceptView.vue'),
+    meta: { requiresAuth: false, title: 'Team invitation', titleKey: 'teams.ui.invitationTitle' }
+  },
+  {
+    path: '/teams/:id', name: 'TeamWorkspace', component: () => import('@/views/user/TeamWorkspaceView.vue'),
+    meta: { requiresAuth: true, title: 'Team workspace', titleKey: 'teams.title' }
+  },
+  {
+    path: '/admin/teams', name: 'AdminTeams', component: () => import('@/views/admin/TeamsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Team Management', titleKey: 'admin.teams.title' }
+  },
+  {
     path: '/keys',
     name: 'Keys',
     component: () => import('@/views/user/KeysView.vue'),

@@ -40,6 +40,10 @@ type PlazaModel struct {
 // 支持模型（普通分组按分组平台隔离，Composite 分组展开关联渠道已配置的
 // 具体平台），与「可用渠道」页口径一致。
 type PlazaGroup struct {
+	AllowMessagesDispatch   bool
+	ClaudeCodeOnly          bool
+	AllowClaudeDesktop      bool
+	AllowImageGeneration    bool
 	ID                      int64
 	Name                    string
 	Description             string

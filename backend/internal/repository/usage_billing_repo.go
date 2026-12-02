@@ -175,6 +175,11 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 }
 
 func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, result *service.UsageBillingApplyResult) error {
+	if cmd.TeamID > 0 {
+		if err := applyTeamCharge(ctx, tx, cmd); err != nil {
+			return err
+		}
+	}
 	if cmd.UniversalHoldID != "" {
 		if err := service.ApplyUniversalCharge(ctx, tx, cmd); err != nil {
 			return err

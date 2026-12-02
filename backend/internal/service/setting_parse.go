@@ -76,6 +76,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyCustomMenuItems:                           "[]",
 		SettingKeyMenuLabels:                                "{}",
 		SettingKeyMenuVisibility:                            "{}",
+		SettingKeyUserMenuLayout:                            "[]",
 		SettingKeyCustomEndpoints:                           "[]",
 		SettingKeyWeChatConnectEnabled:                      "false",
 		SettingKeyWeChatConnectAppID:                        "",
@@ -388,6 +389,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		CustomMenuItems:                        settings[SettingKeyCustomMenuItems],
 		MenuLabels:                             settings[SettingKeyMenuLabels],
 		MenuVisibility:                         settings[SettingKeyMenuVisibility],
+		UserMenuLayout:                         settings[SettingKeyUserMenuLayout],
 		CustomEndpoints:                        settings[SettingKeyCustomEndpoints],
 		BackendModeEnabled:                     settings[SettingKeyBackendModeEnabled] == "true",
 	}

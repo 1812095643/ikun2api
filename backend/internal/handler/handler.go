@@ -50,6 +50,7 @@ type AdminHandlers struct {
 
 // Handlers contains all HTTP handlers
 type Handlers struct {
+	Teams            *TeamHandlers
 	Workspace        *workspace.Handler
 	Auth             *AuthHandler
 	User             *UserHandler

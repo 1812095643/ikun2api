@@ -8,7 +8,11 @@ import (
 
 func plazaGroupMetadata(g *Group) *PlazaGroup {
 	return &PlazaGroup{
-		ID: g.ID, Name: g.Name, Description: g.Description, I18n: g.I18n, Platform: g.Platform,
+		AllowMessagesDispatch: g.AllowMessagesDispatch,
+		ClaudeCodeOnly:        g.ClaudeCodeOnly,
+		AllowClaudeDesktop:    g.AllowClaudeDesktop,
+		AllowImageGeneration:  g.AllowImageGeneration,
+		ID:                    g.ID, Name: g.Name, Description: g.Description, I18n: g.I18n, Platform: g.Platform,
 		SubscriptionType: g.SubscriptionType, RateMultiplier: g.RateMultiplier,
 		PreviousRateMultiplier: g.PreviousRateMultiplier, RateMultiplierChangedAt: g.RateMultiplierChangedAt, CreatedAt: g.CreatedAt,
 		PeakRateEnabled: g.PeakRateEnabled, PeakStart: g.PeakStart, PeakEnd: g.PeakEnd,

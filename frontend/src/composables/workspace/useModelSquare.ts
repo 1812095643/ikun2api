@@ -11,6 +11,14 @@ import { workspaceError } from '@/api/workspace'
 import { formatScaled } from '@/utils/pricing'
 import { modelPlazaOriginalPricing, modelPlazaReferencePricing, modelPlazaPaidPrice, type ModelPlazaCurrency, type ModelPlazaTokenPriceKey } from '@/utils/modelPlazaPricing'
 
+export type ModelBillingFilter = 'all' | 'usage' | 'per_request'
+
+export function matchesModelBilling(model: PlazaModel, filter: ModelBillingFilter) {
+  const mode = model.pricing?.billing_mode
+  // 按次只统计每请求定价；按张、按秒和 Token 都保留在按量视图，并显示原计费单位。
+  return filter === 'all' || (filter === 'per_request' ? mode === 'per_request' : mode != null && mode !== 'per_request')
+}
+
 export interface ModelEntry {
   name: string
   platform: string
@@ -111,6 +119,7 @@ export function useModelSquare() {
     platform = ref(''),
     group = ref(''),
     mode = ref('cards'),
+    billing = ref<ModelBillingFilter>('all'),
     selected = ref<ModelEntry | null>(null)
   let request: AbortController | null = null
   const platforms = computed(() => [
@@ -126,41 +135,30 @@ export function useModelSquare() {
       (group) => !platform.value || group.platform === platform.value
     )
   )
+  const filteredGroups = computed(() => {
+    const query = search.value.trim().toLowerCase()
+    return groups.value
+      .filter(item => !group.value || String(item.id) === group.value)
+      .map(item => ({
+        ...item,
+        models: item.models.filter(model => matchesModelBilling(model, billing.value) && (!query || model.name.toLowerCase().includes(query))),
+      }))
+      .filter(item => item.models.length)
+  })
   const entries = computed<ModelEntry[]>(() => {
-    const map = new Map<string, ModelEntry>(),
-      query = search.value.trim().toLowerCase()
-    for (const current of groups.value) {
-      if (group.value && String(current.id) !== group.value) continue
+    const map = new Map<string, ModelEntry>()
+    for (const current of filteredGroups.value) {
       for (const model of current.models) {
-        if (query && !model.name.toLowerCase().includes(query)) continue
         const billingMode = model.pricing?.billing_mode || 'token'
         const modelPlatform = model.platform || current.platform
-        const key = `${modelPlatform}:${model.name}:${billingMode}`
-        const entry = map.get(key) || {
-          name: model.name,
-          platform: modelPlatform,
-          billingMode,
-          offers: []
-        }
+        const key = modelPlatform + ':' + model.name + ':' + billingMode
+        const entry = map.get(key) || { name: model.name, platform: modelPlatform, billingMode, offers: [] }
         entry.offers.push({ group: current, model })
         map.set(key, entry)
       }
     }
-    return [...map.values()].sort(
-      (a, b) => a.platform.localeCompare(b.platform) || a.name.localeCompare(b.name)
-    )
+    return [...map.values()].sort((a, b) => a.platform.localeCompare(b.platform) || a.name.localeCompare(b.name))
   })
-  const filteredGroups = computed(() =>
-    groups.value
-      .filter((item) => !group.value || String(item.id) === group.value)
-      .map((item) => ({
-        ...item,
-        models: item.models.filter(
-          (model) => !search.value || model.name.toLowerCase().includes(search.value.toLowerCase())
-        )
-      }))
-      .filter((item) => item.models.length)
-  )
   async function load() {
     request?.abort()
     const current = new AbortController()
@@ -187,6 +185,7 @@ export function useModelSquare() {
     platform,
     group,
     mode,
+    billing,
     selected,
     platforms,
     platformCounts,

@@ -28,6 +28,7 @@ func IsWindowExpired(windowStart *time.Time, duration time.Duration) bool {
 }
 
 type APIKey struct {
+	TeamID            int64
 	FundingSource     string
 	ForcedServiceTier string
 	ID                int64
@@ -145,4 +146,11 @@ type APIKeyListFilters struct {
 	Search  string
 	Status  string
 	GroupID *int64 // nil=不筛选, 0=无分组, >0=指定分组
+}
+
+func OptionalTeamID(id *int64) int64 {
+	if id == nil {
+		return 0
+	}
+	return *id
 }

@@ -42,6 +42,7 @@ describe('useClipboard', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
     // 恢复 execCommand
     if ('execCommand' in document) {
       delete (document as any).execCommand
@@ -92,6 +93,24 @@ describe('useClipboard', () => {
 
     expect(result).toBe(false)
     expect(copied.value).toBe(false)
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
+  })
+
+  it('在异步文本返回前向浏览器发起复制，并写入完整文本', async () => {
+    class TestClipboardItem {
+      constructor(readonly data: Record<string, Promise<Blob>>) {}
+    }
+    vi.stubGlobal('ClipboardItem', TestClipboardItem)
+    const write = vi.fn(async ([item]: TestClipboardItem[]) => {
+      const content = await item.data['text/plain']
+      expect(content.size).toBe('complete value'.length)
+    })
+    Object.assign(navigator.clipboard, { write })
+    let resolveText!: (value: string) => void
+    const result = useClipboard().copyToClipboard(new Promise<string>(resolve => { resolveText = resolve }))
+    expect(write).toHaveBeenCalledOnce()
+    resolveText('complete value')
+    expect(await result).toBe(true)
     expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
   })
 

@@ -1,0 +1,136 @@
+<script setup lang="ts">
+import { computed, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { UserPricingInterval } from '@/api/channels'
+import { useAppStore } from '@/stores/app'
+import { modelPlazaBillingUnit, modelPlazaOriginalPricing, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
+import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel } from '@/utils/peak-rate'
+import { modelOfferRate, modelOfferTokenLevels, modelTokenFields, offerPaidPrice, offerReferencePrice, unitPriceLevels, type ModelOffer } from './modelOfferPricing'
+
+const props = defineProps<{ offer: ModelOffer; currency: ModelPlazaCurrency; creditsPerCny?: number }>()
+const { t, locale } = useI18n()
+const app = useAppStore()
+const actualIndex = shallowRef(0), referenceIndex = shallowRef(0), timeIndex = shallowRef(-1)
+watch(() => props.offer, () => { actualIndex.value = 0; referenceIndex.value = 0; timeIndex.value = -1 })
+const model = computed(() => props.offer.model)
+const group = computed(() => props.offer.group)
+const mode = computed(() => model.value.pricing?.billing_mode || 'token')
+const unit = computed(() => t('modelPlaza.table.' + modelPlazaBillingUnit(mode.value).suffix))
+const rate = computed(() => modelOfferRate(props.offer))
+const paidLevels = computed(() => mode.value === 'token' ? modelOfferTokenLevels(model.value) : [])
+const references = computed(() => mode.value === 'token' ? modelOfferTokenLevels(model.value, true) : [])
+const singlePrices = computed(() => mode.value === 'token' ? [] : unitPriceLevels(model.value))
+const periods = computed(() => mode.value === 'token' ? model.value.time_pricing?.periods ?? [] : [])
+const peakWindow = computed(() => hasPeakRate(group.value) ? formatPeakRateWindow(group.value, serverTimezoneLabel(app.cachedPublicSettings?.server_utc_offset)) : '')
+const reasoning = computed(() => Object.entries(model.value.pricing?.reasoning_effort_multipliers ?? {})
+  .filter(([, value]) => Number.isFinite(value) && value !== 1))
+const referenceLabel = computed(() => t(modelPlazaOriginalPricing(model.value) ? 'modelPlaza.workspace.reference' : 'modelPlaza.workspace.channelBase'))
+const showTerms = computed(() => paidLevels.value.length || references.value.length || singlePrices.value.some(price => price.value != null))
+const terms = computed(() => {
+  const actual = paidLevels.value[actualIndex.value]?.terms
+  const ref = references.value[referenceIndex.value]?.terms
+  return modelTokenFields.filter(({ key }, i) => i < 2 || actual?.[key] != null || ref?.[key] != null)
+    .map(({ key, label }) => ({ label, paid: paid(actual?.[key], 1_000_000), reference: offerReferencePrice(ref?.[key]) }))
+})
+function paid(value: number | null | undefined, scale: number) {
+  return offerPaidPrice(props.offer, value, scale, props.currency, props.creditsPerCny, periods.value[timeIndex.value]?.multiplier)
+}
+function tierLabel(tier?: UserPricingInterval, index = 0) {
+  if (!tier) return t('modelPlaza.workspace.baseTier')
+  if (tier.tier_label) return tier.tier_label
+  const number = new Intl.NumberFormat(locale.value)
+  if (tier.max_tokens == null) return tier.min_tokens ? '>' + number.format(tier.min_tokens) : t('modelPlaza.workspace.baseTier')
+  const max = number.format(tier.max_tokens)
+  return index && tier.min_tokens ? number.format(tier.min_tokens) + ' – ' + max : '≤' + max
+}
+const hasRules = computed(() => peakWindow.value || periods.value.length || reasoning.value.length)
+</script>
+
+<template>
+  <div class="offer-pricing">
+    <div v-if="showTerms" class="offer-unit"><span>{{ unit.replace(/^\s*\/\s*/, '') }}</span><span>{{ t('modelPlaza.workspace.appliedRate', { rate }) }}</span></div>
+
+    <div v-if="mode === 'token' && showTerms">
+      <div v-if="paidLevels.length > 1 || references.length > 1 || periods.length" class="pricing-controls">
+        <label v-if="paidLevels.length > 1">
+          {{ t('modelPlaza.workspace.paidTier') }}
+          <select v-model.number="actualIndex" class="input !py-1.5">
+            <option v-for="(level, index) in paidLevels" :key="index" :value="index">{{ tierLabel(level.tier, index) }}</option>
+          </select>
+        </label>
+        <label v-if="references.length > 1">
+          {{ t('modelPlaza.workspace.referenceTier') }}
+          <select v-model.number="referenceIndex" class="input !py-1.5">
+            <option v-for="(level, index) in references" :key="index" :value="index">{{ tierLabel(level.tier, index) }}</option>
+          </select>
+        </label>
+        <label v-if="periods.length">
+          {{ t('modelPlaza.workspace.priceWindow') }}
+          <select v-model.number="timeIndex" class="input !py-1.5">
+            <option :value="-1">{{ t('modelPlaza.workspace.standardWindow') }}</option>
+            <option v-for="(period, index) in periods" :key="index" :value="index">
+              {{ period.start_time.slice(0, 5) }} – {{ period.end_time.slice(0, 5) }}
+            </option>
+          </select>
+        </label>
+      </div>
+      <table class="breakdown-table">
+        <thead><tr>
+          <th scope="col">{{ t('modelPlaza.workspace.priceItem') }}</th>
+          <th scope="col">{{ t('modelPlaza.workspace.paid') }}</th>
+          <th v-if="references.length" scope="col">{{ referenceLabel }}</th>
+        </tr></thead>
+        <tbody>
+          <tr v-for="term in terms" :key="term.label">
+            <th scope="row">{{ t('modelPlaza.' + term.label) }}</th>
+            <td class="paid-amount">{{ term.paid }}</td>
+            <td v-if="references.length" class="reference-amount">{{ term.reference }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="paidLevels.length > 1" class="pricing-note">
+        {{ t(model.long_context_basis === 'marginal' ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint') }}
+      </p>
+    </div>
+
+    <table v-else-if="showTerms" class="breakdown-table">
+      <thead><tr><th scope="col">{{ t('modelPlaza.workspace.priceItem') }}</th><th scope="col">{{ t('modelPlaza.workspace.paid') }}</th></tr></thead>
+      <tbody>
+        <tr v-for="(level, index) in singlePrices" :key="index">
+          <th scope="row">{{ singlePrices.length === 1 && !level.tier ? t('modelPlaza.workspace.unitPrice') : tierLabel(level.tier, index) }}</th>
+          <td class="paid-amount">{{ paid(level.value, 1) }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p v-else class="pricing-note">{{ t('modelPlaza.detail.noPricing') }}</p>
+
+    <details v-if="hasRules" class="pricing-rules">
+      <summary>{{ t('modelPlaza.workspace.billingRules') }}</summary>
+      <ul class="mt-2 space-y-1">
+        <li v-if="peakWindow">{{ t('modelPlaza.detail.peakNote', { window: peakWindow, multiplier: group.peak_rate_multiplier }) }}</li>
+        <li v-if="periods.length && model.time_pricing">
+          {{ model.time_pricing.timezone }} · {{ t(model.time_pricing.weekdays_only ? 'modelPlaza.weekdayPricing' : 'modelPlaza.timePricing') }}：
+          {{ periods.map(period => period.start_time.slice(0, 5) + '–' + period.end_time.slice(0, 5) + ' ×' + period.multiplier).join(' · ') }}
+        </li>
+        <li v-if="reasoning.length">{{ t('modelPlaza.workspace.reasoningRate') }}：{{ reasoning.map(([level, value]) => level + ' ×' + value).join(' · ') }}</li>
+      </ul>
+    </details>
+  </div>
+</template>
+
+<style scoped>
+.offer-unit { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; margin-bottom: 9px; color: var(--ws-muted); font-size: 12px; }
+.pricing-controls { display: flex; flex-wrap: wrap; gap: 9px 12px; margin-bottom: 12px; }
+.pricing-controls label { display: grid; flex: 1 1 115px; gap: 4px; color: var(--ws-muted); font-size: 12px; }
+.breakdown-table { width: 100%; border: 1px solid var(--ws-line); border-collapse: collapse; }
+.breakdown-table th, .breakdown-table td { padding: 8px 11px; font-size: 13px; font-weight: 500; text-align: right; }
+.breakdown-table th:first-child { text-align: left; }
+.breakdown-table thead { background: var(--ws-soft); color: var(--ws-muted); }
+.breakdown-table thead th { font-size: 12px; }
+.breakdown-table tbody tr + tr { border-top: 1px solid var(--ws-line); }
+.breakdown-table .paid-amount, .breakdown-table .reference-amount { white-space: nowrap; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.breakdown-table .paid-amount { font-weight: 650; }
+.reference-amount, .pricing-note, .pricing-rules { color: var(--ws-muted); }
+.pricing-note, .pricing-rules { margin-top: 10px; font-size: 12px; line-height: 1.65; }
+.pricing-rules summary { cursor: pointer; color: var(--ws-text); }
+</style>

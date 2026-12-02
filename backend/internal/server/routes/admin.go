@@ -41,6 +41,7 @@ func RegisterAdminRoutes(
 
 		// 用户管理
 		registerUserManagementRoutes(admin, h)
+		registerAdminTeamRoutes(admin, h, stepUpAuth, panelRateLimiter)
 
 		// 分组管理
 		registerGroupRoutes(admin, h)

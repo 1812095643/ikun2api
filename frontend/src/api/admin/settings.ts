@@ -1,3 +1,4 @@
+import type { UserMenuGroup } from '@/components/layout/userSidebarGroups'
 /**
  * Admin Settings API endpoints
  * Handles system settings management for administrators
@@ -512,6 +513,7 @@ export interface SystemSettings {
   custom_menu_items: CustomMenuItem[];
   menu_labels?: Record<string, string>
   menu_visibility?: Record<string, boolean>;
+  user_menu_layout?: UserMenuGroup[];
   custom_endpoints: CustomEndpoint[];
   // SMTP settings
   smtp_host: string;
@@ -886,6 +888,7 @@ export interface UpdateSettingsRequest {
   custom_menu_items?: CustomMenuItem[];
   menu_labels?: Record<string, string>
   menu_visibility?: Record<string, boolean>;
+  user_menu_layout?: UserMenuGroup[];
   custom_endpoints?: CustomEndpoint[];
   smtp_host?: string;
   smtp_port?: number;

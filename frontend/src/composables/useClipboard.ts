@@ -33,27 +33,44 @@ function fallbackCopy(text: string): boolean {
   }
 }
 
+async function writeDeferredText(text: Promise<string>): Promise<boolean> {
+  if (!isClipboardSupported() || !navigator.clipboard.write || typeof ClipboardItem === 'undefined') return false
+  // 在点击回调内发起写入，让浏览器在请求返回后再填充内容。
+  const content = text.then(value => {
+    if (!value) throw new Error('Empty clipboard text')
+    return new Blob([value], { type: 'text/plain' })
+  })
+  void content.catch(() => {})
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': content })])
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function useClipboard() {
   const appStore = useAppStore()
   const copied = ref(false)
 
   const copyToClipboard = async (
-    text: string,
+    text: string | Promise<string>,
     successMessage?: string
   ): Promise<boolean> => {
-    if (!text) return false
-
-    let success = false
-
-    if (isClipboardSupported()) {
-      try {
-        await navigator.clipboard.writeText(text)
-        success = true
-      } catch {
-        success = fallbackCopy(text)
+    let success = typeof text !== 'string' && await writeDeferredText(text)
+    if (!success) {
+      const value = typeof text === 'string' ? text : await text
+      if (!value) return false
+      if (isClipboardSupported() && (typeof text === 'string' || navigator.userActivation?.isActive !== false)) {
+        try {
+          await navigator.clipboard.writeText(value)
+          success = true
+        } catch {
+          success = fallbackCopy(value)
+        }
+      } else {
+        success = fallbackCopy(value)
       }
-    } else {
-      success = fallbackCopy(text)
     }
 
     if (success) {

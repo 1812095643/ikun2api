@@ -46,6 +46,13 @@ export interface PlazaTimePricing {
 
 export interface PlazaModel {
   metadata?: {
+    vendor?: string
+    description_zh?: string
+    description_en?: string
+    tags_zh?: string[]
+    tags_en?: string[]
+    catalog_context?: number
+    catalog_endpoints?: string[]
     context_window?: number
     max_output_tokens?: number
     capabilities: string[]
@@ -63,6 +70,10 @@ export interface PlazaModel {
 }
 
 export interface ModelPlazaGroup {
+  allow_messages_dispatch?: boolean
+  claude_code_only?: boolean
+  allow_claude_desktop?: boolean
+  allow_image_generation?: boolean
   id: number
   name: string
   description: string

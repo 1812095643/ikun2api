@@ -87,7 +87,7 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 		ForcedServiceTier:  k.ForcedServiceTier,
 		ID:                 k.ID,
 		UserID:             k.UserID,
-		Key:                k.Key,
+		Key:                apiKeyPanelCredential(k),
 		Name:               k.Name,
 		GroupID:            k.GroupID,
 		GroupIDs:           k.CandidateGroupIDs(),
@@ -1027,4 +1027,11 @@ func universalRedeemName(rc *service.RedeemCode) string {
 		return name
 	}
 	return ""
+}
+
+func apiKeyPanelCredential(key *service.APIKey) string {
+	if key.TeamID > 0 {
+		return ""
+	}
+	return key.Key
 }

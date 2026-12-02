@@ -4,7 +4,10 @@ import { useI18n } from 'vue-i18n'
 import type { PlazaModel } from '@/api/modelPlaza'
 
 const props = defineProps<{ metadata?: PlazaModel['metadata'] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const chinese = computed(() => locale.value.startsWith('zh'))
+const description = computed(() => chinese.value ? props.metadata?.description_zh || props.metadata?.description_en : props.metadata?.description_en || props.metadata?.description_zh)
+const tags = computed(() => chinese.value ? props.metadata?.tags_zh ?? props.metadata?.tags_en ?? [] : props.metadata?.tags_en ?? props.metadata?.tags_zh ?? [])
 const capabilities = computed(() => (props.metadata?.capabilities ?? []).filter(value =>
   ['vision', 'audio_input', 'audio_output', 'tools', 'reasoning', 'json', 'cache'].includes(value)))
 function tokens(value: number) {
@@ -14,15 +17,28 @@ function tokens(value: number) {
 
 <template>
   <div v-if="metadata" class="space-y-2" data-testid="model-capabilities">
-    <div v-if="capabilities.length" class="flex flex-wrap gap-1.5">
+    <p v-if="metadata.vendor || description" class="text-xs leading-relaxed text-gray-600 dark:text-dark-300">
+      <span v-if="metadata.vendor" class="font-medium text-gray-800 dark:text-dark-100">{{ metadata.vendor }}</span>
+      <span v-if="metadata.vendor && description" aria-hidden="true"> · </span>{{ description }}
+    </p>
+    <div v-if="capabilities.length || tags.length" class="flex flex-wrap gap-1.5">
       <span v-for="capability in capabilities" :key="capability"
         class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600 dark:bg-dark-700 dark:text-dark-300">
         {{ t('modelPlaza.capabilities.' + capability) }}
+      </span>
+      <span v-for="tag in tags" :key="'tag-'+tag" class="rounded bg-gray-50 px-1.5 py-0.5 text-[10px] text-gray-600 dark:bg-dark-800 dark:text-dark-300">
+        {{ tag }}
       </span>
     </div>
     <div class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-dark-400">
       <span v-if="metadata.context_window" :title="metadata.context_window.toLocaleString() + ' tokens'">
         {{ t('modelPlaza.contextWindow') }} {{ tokens(metadata.context_window) }}
+      </span>
+      <span v-else-if="metadata.catalog_context" :title="t('modelPlaza.catalogSpec')">
+        {{ t('modelPlaza.contextWindow') }} {{ tokens(metadata.catalog_context) }}
+      </span>
+      <span v-if="metadata.catalog_endpoints?.length" :title="t('modelPlaza.catalogSpec')">
+        {{ t('modelPlaza.catalogEndpoints') }} {{ metadata.catalog_endpoints.join('、') }}
       </span>
       <span v-if="metadata.max_output_tokens" :title="metadata.max_output_tokens.toLocaleString() + ' tokens'">
         {{ t('modelPlaza.maxOutput') }} {{ tokens(metadata.max_output_tokens) }}

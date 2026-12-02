@@ -173,6 +173,7 @@ type SystemSettings struct {
 	CustomMenuItems             string // JSON array of custom menu items
 	MenuLabels                  string
 	MenuVisibility              string
+	UserMenuLayout              string
 	CustomEndpoints             string // JSON array of custom endpoints
 
 	DefaultConcurrency           int
@@ -389,6 +390,7 @@ type PublicSettings struct {
 	CustomMenuItems             string // JSON array of custom menu items
 	MenuLabels                  string
 	MenuVisibility              string
+	UserMenuLayout              string
 	CustomEndpoints             string // JSON array of custom endpoints
 
 	LinuxDoOAuthEnabled      bool

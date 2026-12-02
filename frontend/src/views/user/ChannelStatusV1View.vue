@@ -1,13 +1,14 @@
 <template>
   <AppLayout>
-    <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <h1 class="page-title">{{ t('channelCards.title') }}</h1>
-      <div class="flex items-center gap-2"><AutoRefreshButton :enabled="autoRefresh.enabled.value" :interval-seconds="autoRefresh.intervalSeconds.value" :countdown="countdown" :intervals="autoRefresh.intervals" @update:enabled="autoRefresh.setEnabled" @update:interval="autoRefresh.setInterval" /><button type="button" class="refresh btn btn-secondary btn-sm" :disabled="loading" @click="manualReload">{{ t('common.refresh') }}</button></div>
-    </header>
     <div class="card mb-6 flex flex-wrap items-center gap-3 px-4 py-3">
       <div class="tabs inline-flex" role="group" :aria-label="t('channelCards.timeRange')">
         <button v-for="window in (['7d', '15d', '30d'] as const)" :key="window" type="button" class="tab !px-3 !py-1.5 text-xs" :class="currentWindow === window ? 'tab-active' : ''" :aria-pressed="currentWindow === window" @click="handleWindowChange(window)">{{ window }}</button>
       </div>
+      <ChannelStatusToolbarActions :loading="loading" @refresh="manualReload">
+        <AutoRefreshButton compact :enabled="autoRefresh.enabled.value" :interval-seconds="autoRefresh.intervalSeconds.value"
+          :countdown="countdown" :intervals="autoRefresh.intervals"
+          @update:enabled="autoRefresh.setEnabled" @update:interval="autoRefresh.setInterval" />
+      </ChannelStatusToolbarActions>
     </div>
 
     <MonitorCardGrid
@@ -29,6 +30,7 @@
 </template>
 
 <script setup lang="ts">
+import ChannelStatusToolbarActions from '@/components/user/monitor/ChannelStatusToolbarActions.vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'

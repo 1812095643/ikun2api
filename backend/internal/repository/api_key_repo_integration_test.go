@@ -59,6 +59,36 @@ func (s *APIKeyRepoSuite) TestGetByID_NotFound() {
 	s.Require().Error(err, "expected error for non-existent ID")
 }
 
+func (s *APIKeyRepoSuite) TestOwnedTeamKeySecretScope() {
+	owner := s.mustCreateUser("team-key-owner@test.com")
+	member := s.mustCreateUser("team-key-member@test.com")
+	var teamID, otherTeamID int64
+	for name, id := range map[string]*int64{"Key scope": &teamID, "Other team": &otherTeamID} {
+		s.Require().NoError(scanTeamKeyQuery(s.ctx, s.client,
+			`INSERT INTO teams (name, owner_user_id) VALUES ($1, $2) RETURNING id`, []any{name, owner.ID}, id))
+	}
+	_, err := s.client.ExecContext(s.ctx,
+		`INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'member'), ($4, $2, 'owner'), ($4, $3, 'member')`,
+		teamID, owner.ID, member.ID, otherTeamID)
+	s.Require().NoError(err)
+	key := &service.APIKey{UserID: member.ID, TeamID: teamID, Key: "fixture-team-key-unique", Name: "Member key", Status: service.StatusAPIKeyActive}
+	s.Require().NoError(s.repo.Create(s.ctx, key))
+
+	secret, err := s.repo.GetOwnedTeamKeySecret(s.ctx, teamID, key.ID, member.ID)
+	s.Require().NoError(err)
+	s.Equal(key.Key, secret)
+	checkDenied := func(scope, actor int64) {
+		secret, err := s.repo.GetOwnedTeamKeySecret(s.ctx, scope, key.ID, actor)
+		s.Require().ErrorIs(err, service.ErrAPIKeyNotFound)
+		s.Empty(secret)
+	}
+	checkDenied(teamID, owner.ID)
+	checkDenied(otherTeamID, member.ID)
+	_, err = s.client.ExecContext(s.ctx, `UPDATE team_members SET status='suspended' WHERE team_id=$1 AND user_id=$2`, teamID, member.ID)
+	s.Require().NoError(err)
+	checkDenied(teamID, member.ID)
+}
+
 func (s *APIKeyRepoSuite) TestGetByKey() {
 	user := s.mustCreateUser("getbykey@test.com")
 	group := s.mustCreateGroup("g-key")

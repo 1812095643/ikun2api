@@ -270,6 +270,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		CustomMenuItems:                                        dto.ParseCustomMenuItems(settings.CustomMenuItems),
 		MenuLabels:                                             service.ParseMenuLabels(settings.MenuLabels),
 		MenuVisibility:                                         service.ParseMenuVisibility(settings.MenuVisibility),
+		UserMenuLayout:                                         service.ParseUserMenuLayout(settings.UserMenuLayout),
 		CustomEndpoints:                                        dto.ParseCustomEndpoints(settings.CustomEndpoints),
 		DefaultConcurrency:                                     settings.DefaultConcurrency,
 		DefaultBalance:                                         settings.DefaultBalance,

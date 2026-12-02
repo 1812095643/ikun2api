@@ -12,6 +12,7 @@ vi.mock('vue-i18n', async () => ({
 const mountView = () => shallowMount(ChannelStatusV1View, {
   global: { stubs: {
     AppLayout: { template: '<div><slot /></div>' },
+    ChannelStatusToolbarActions: { emits: ['refresh'], template: '<div><slot /><button class="refresh" @click="$emit(\'refresh\')" /></div>' },
     AutoRefreshButton: { props: ['enabled'], emits: ['update:enabled', 'update:interval'], template: `<div>
       <button class="interval" @click="$emit('update:interval', 120)">120 seconds</button>
       <button class="disable" @click="$emit('update:enabled', false)">Disable</button>

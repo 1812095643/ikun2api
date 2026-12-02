@@ -200,6 +200,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyCustomMenuItems,
 		SettingKeyMenuLabels,
 		SettingKeyMenuVisibility,
+		SettingKeyUserMenuLayout,
 		SettingKeyCustomEndpoints,
 		SettingKeyLinuxDoConnectEnabled,
 		SettingKeyDingTalkConnectEnabled,
@@ -347,6 +348,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		CustomMenuItems:                     settings[SettingKeyCustomMenuItems],
 		MenuLabels:                          settings[SettingKeyMenuLabels],
 		MenuVisibility:                      settings[SettingKeyMenuVisibility],
+		UserMenuLayout:                      settings[SettingKeyUserMenuLayout],
 		CustomEndpoints:                     settings[SettingKeyCustomEndpoints],
 		LinuxDoOAuthEnabled:                 linuxDoEnabled,
 		DingTalkOAuthEnabled:                dingTalkEnabled,
@@ -619,6 +621,7 @@ type PublicSettingsInjectionPayload struct {
 	CustomMenuItems                     json.RawMessage          `json:"custom_menu_items"`
 	MenuLabels                          map[string]string        `json:"menu_labels"`
 	MenuVisibility                      map[string]bool          `json:"menu_visibility"`
+	UserMenuLayout                      []UserMenuGroup          `json:"user_menu_layout"`
 	CustomEndpoints                     json.RawMessage          `json:"custom_endpoints"`
 	LinuxDoOAuthEnabled                 bool                     `json:"linuxdo_oauth_enabled"`
 	DingTalkOAuthEnabled                bool                     `json:"dingtalk_oauth_enabled"`
@@ -718,6 +721,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		CustomMenuItems:                     filterUserVisibleMenuItems(settings.CustomMenuItems),
 		MenuLabels:                          PublicMenuLabels(ParseMenuLabels(settings.MenuLabels)),
 		MenuVisibility:                      ParseMenuVisibility(settings.MenuVisibility),
+		UserMenuLayout:                      ParseUserMenuLayout(settings.UserMenuLayout),
 		CustomEndpoints:                     safeRawJSONArray(settings.CustomEndpoints),
 		LinuxDoOAuthEnabled:                 settings.LinuxDoOAuthEnabled,
 		DingTalkOAuthEnabled:                settings.DingTalkOAuthEnabled,

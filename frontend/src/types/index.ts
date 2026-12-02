@@ -1,3 +1,4 @@
+import type { UserMenuGroup } from '@/components/layout/userSidebarGroups'
 /**
  * Core Type Definitions for IKUN2api Frontend
  */
@@ -250,6 +251,7 @@ export interface PublicSettings {
   custom_menu_items: CustomMenuItem[]
   menu_labels?: Record<string, string>
   menu_visibility?: Record<string, boolean>
+  user_menu_layout?: UserMenuGroup[]
   custom_endpoints: CustomEndpoint[]
   linuxdo_oauth_enabled: boolean
   dingtalk_oauth_enabled?: boolean

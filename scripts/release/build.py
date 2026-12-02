@@ -17,6 +17,7 @@ def build(target,version,commit,output):
   shutil.copytree(ROOT/'backend/resources',stage/'resources')
   (stage/'third-party-licenses').mkdir()
   shutil.copy2(ROOT/'frontend/studio/LICENSE',stage/'third-party-licenses/image-studio-MIT.txt')
+  shutil.copy2(ROOT/'backend/resources/third-party-licenses/basellm-model-catalog-Apache-2.0.txt',stage/'third-party-licenses/basellm-model-catalog-Apache-2.0.txt')
   for file in ['LICENSE','COPYING.GPL','NOTICE.md','README.md']:
    if (ROOT/file).exists():shutil.copy2(ROOT/file,stage/file)
   (stage/'build-info.json').write_text(json.dumps({'version':version,'commit':commit,'target':target,'built_at':date},indent=2))

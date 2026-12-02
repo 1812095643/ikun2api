@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 32 // v32: group Bridge admission policy
+const apiKeyAuthSnapshotVersion = 33 // v32: group Bridge admission policy
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -342,6 +342,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 		GroupID:           apiKey.GroupID,
 		RouteGroupIDs:     append([]int64(nil), apiKey.RouteGroupIDs...),
 		FundingSource:     apiKey.FundingSource,
+		TeamID:            apiKey.TeamID,
 		ForcedServiceTier: apiKey.ForcedServiceTier,
 		Name:              apiKey.Name,
 		Status:            apiKey.Status,
@@ -461,6 +462,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 		GroupID:           snapshot.GroupID,
 		RouteGroupIDs:     append([]int64(nil), snapshot.RouteGroupIDs...),
 		FundingSource:     snapshot.FundingSource,
+		TeamID:            snapshot.TeamID,
 		ForcedServiceTier: snapshot.ForcedServiceTier,
 		Key:               key,
 		Name:              snapshot.Name,

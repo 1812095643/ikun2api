@@ -404,6 +404,7 @@ const (
 	SettingKeyCustomMenuItems             = "custom_menu_items"             // 自定义菜单项（JSON 数组）
 	SettingKeyMenuLabels                  = "menu_labels"
 	SettingKeyMenuVisibility              = "menu_visibility"
+	SettingKeyUserMenuLayout              = "user_menu_layout"
 	SettingKeyCustomEndpoints             = "custom_endpoints" // 自定义端点列表（JSON 数组）
 
 	// 默认配置

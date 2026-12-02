@@ -176,6 +176,9 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 			AbortWithError(c, 401, "USER_INACTIVE", "User account is not active")
 			return
 		}
+		if !authorizeGatewayTeamKey(c, apiKeyService, &apiKey, false) {
+			return
+		}
 		apiKey, err = bindSmartRouteGroup(c, apiKeyService, apiKey)
 		if err != nil {
 			AbortWithError(c, 503, "ROUTE_UNAVAILABLE", "Failed to load key route")

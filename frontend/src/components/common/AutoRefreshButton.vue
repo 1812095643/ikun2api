@@ -1,18 +1,25 @@
 <template>
   <div class="relative" ref="dropdownRef">
     <button
+      type="button"
       @click="showDropdown = !showDropdown"
-      class="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700"
+      :class="compact
+        ? 'btn btn-secondary btn-sm min-h-9 shrink-0 gap-1.5 whitespace-nowrap'
+        : 'inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700'"
       :title="t('common.autoRefresh.title')"
+      :aria-label="compact ? t('common.autoRefresh.title') : undefined"
+      :aria-expanded="showDropdown"
     >
+      <Icon v-if="compact" name="clock" size="sm" aria-hidden="true" :class="{ 'text-primary-600 dark:text-primary-300': enabled }" />
       <svg
+        v-else
         class="h-3.5 w-3.5"
         :class="enabled ? 'animate-spin' : ''"
         xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"
       >
         <path fill-rule="evenodd" d="M15.312 11.424a5.5 5.5 0 01-9.201 2.466l-.312-.311h2.433a.75.75 0 000-1.5H4.598a.75.75 0 00-.75.75v3.634a.75.75 0 001.5 0v-2.033l.312.312a7 7 0 0011.712-3.138.75.75 0 00-1.449-.39zm-10.624-2.848a5.5 5.5 0 019.201-2.466l.312.311H11.768a.75.75 0 000 1.5h3.634a.75.75 0 00.75-.75V3.537a.75.75 0 00-1.5 0v2.034l-.312-.312A7 7 0 002.628 8.397a.75.75 0 001.449.39z" clip-rule="evenodd" />
       </svg>
-      <span>
+      <span class="tabular-nums">
         {{ enabled
           ? t('common.autoRefresh.countdown', { seconds: countdown })
           : t('common.autoRefresh.title')
@@ -54,12 +61,14 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
 
 defineProps<{
   enabled: boolean
   intervalSeconds: number
   countdown: number
   intervals: readonly number[]
+  compact?: boolean
 }>()
 
 defineEmits<{

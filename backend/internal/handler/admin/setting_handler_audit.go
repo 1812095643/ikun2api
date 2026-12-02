@@ -449,6 +449,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.MenuLabels != after.MenuLabels {
 		changed = append(changed, "menu_labels")
 	}
+	if before.UserMenuLayout != after.UserMenuLayout {
+		changed = append(changed, "user_menu_layout")
+	}
 	if before.MenuVisibility != after.MenuVisibility {
 		changed = append(changed, "menu_visibility")
 	}

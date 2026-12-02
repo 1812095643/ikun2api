@@ -1,3 +1,5 @@
+import teams from './teams'
+import adminTeams from './admin/teams'
 import operations from './operations'
 import openaiServiceTiers from './openaiServiceTiers'
 import business from './business'
@@ -24,6 +26,7 @@ export default {
   ...channelMonitorV2,
   ...channelCards,
   ...batchImage,
-  admin,
+  teams,
+  admin: { ...admin, ...adminTeams },
   ...misc,
 }

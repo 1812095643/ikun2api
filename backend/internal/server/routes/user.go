@@ -25,6 +25,7 @@ func RegisterUserRoutes(
 	authenticated.Use(panelRateLimiter.Global())
 	// 用户管理面变更类操作入审计（含 TOTP 启用/禁用、step-up 验证、密码修改等安全事件）
 	authenticated.Use(gin.HandlerFunc(auditLog))
+	authenticated.GET("/vendor-status", panelRateLimiter.Heavy(), officialVendorStatusHandler.Get)
 	{
 		// 用户接口
 		user := authenticated.Group("/user")
@@ -186,3 +187,6 @@ func registerPoolShareRoutes(v1 *gin.RouterGroup, h *handler.PoolHandler, limite
 	share.GET("/accounts", h.Accounts)
 	share.GET("/usage", h.Usage)
 }
+
+// 进程内复用快照、请求合并和全局刷新冷却。
+var officialVendorStatusHandler = handler.NewVendorStatusHandler(service.NewVendorStatusService(nil))

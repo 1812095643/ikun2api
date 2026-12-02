@@ -10,7 +10,7 @@ export const menuPageGroups = [
   ]) },
   { id: 'user', zh: '用户端', en: 'User pages', pages: pages([
     ['/dashboard', '仪表盘', 'Dashboard'], ['/keys', 'API 密钥', 'API keys'],
-    ['/usage', '用量记录', 'Usage'], ['/pool', '实时号池', 'Live account pool'],
+    ['/usage', '用量记录', 'Usage'], ['/teams', '团队空间', 'Team workspace'], ['/pool', '实时号池', 'Live account pool'],
     ['/model-square', '模型广场', 'Model square'],
     ['/image-studio', '生图工作室', 'Image studio'], ['/batch-image', '批量生图', 'Batch images'],
     ['/news', '时事新闻', 'News'], ['/reset-monitor', 'FUCK TIBO', 'FUCK TIBO'],
@@ -25,7 +25,7 @@ export const menuPageGroups = [
   { id: 'admin', zh: '管理员端', en: 'Admin pages', pages: pages([
     ['/admin/dashboard', '仪表盘', 'Dashboard'], ['/admin/ops', '运行监控', 'Operations'], ['/admin/connections', '连接诊断', 'Connection diagnostics'],
     ['/admin/receivables', '记账收款', 'Receivables'], ['/admin/downstreams', '下游管理', 'Resellers'],
-    ['/admin/users', '用户管理', 'Users'], ['/admin/groups', '分组管理', 'Groups'],
+    ['/admin/users', '用户管理', 'Users'], ['/admin/teams', '团队管理', 'Team management'], ['/admin/groups', '分组管理', 'Groups'],
     ['/admin/channels', '渠道管理', 'Channels'], ['/admin/channels/pricing', '渠道定价', 'Channel pricing'],
     ['/admin/channels/monitor', '渠道监控', 'Channel monitor'],
     ['/admin/subscriptions', '订阅管理', 'Subscriptions'], ['/admin/accounts', '账号管理', 'Accounts'],

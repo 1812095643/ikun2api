@@ -20,6 +20,12 @@ describe('模型广场计费分类', () => {
     expect(state.entries.value).toHaveLength(2)
     expect(state.entries.value.find(entry => entry.billingMode === 'token')?.offers.map(offer => offer.group.id)).toEqual([1, 3])
     expect(state.entries.value.find(entry => entry.billingMode === 'per_request')?.offers.map(offer => offer.group.id)).toEqual([2])
+    state.billing.value = 'per_request'
+    expect(state.entries.value.map(entry => entry.billingMode)).toEqual(['per_request'])
+    expect(state.filteredGroups.value.map(group => group.id)).toEqual([2])
+    state.billing.value = 'usage'
+    expect(state.entries.value.map(entry => entry.billingMode)).toEqual(['token'])
+    expect(state.filteredGroups.value.map(group => group.id)).toEqual([1, 3])
     wrapper.unmount()
   })
 })

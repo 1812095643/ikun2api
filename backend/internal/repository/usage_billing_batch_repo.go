@@ -77,8 +77,8 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 		}
 	}
 
-	if usageBillingBatchHasUniversalHold(cmds, applied) {
-		// 通用订阅依赖预留款与独立账本；复用原结算，避免合批认领后遗漏扣款。
+	if usageBillingBatchNeedsIndividualSettlement(cmds, applied) {
+		// 通用订阅和团队余额都有独立预留；在当前事务内逐笔结算，避免遗漏扣款。
 		for i, cmd := range cmds {
 			if applied[i] {
 				if err := r.applyUsageBillingEffects(ctx, tx, cmd, outcomes[i].Result); err != nil {
@@ -108,9 +108,9 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	return outcomes, nil
 }
 
-func usageBillingBatchHasUniversalHold(cmds []*service.UsageBillingCommand, applied []bool) bool {
+func usageBillingBatchNeedsIndividualSettlement(cmds []*service.UsageBillingCommand, applied []bool) bool {
 	for i, cmd := range cmds {
-		if applied[i] && cmd.UniversalHoldID != "" {
+		if applied[i] && (cmd.UniversalHoldID != "" || cmd.TeamID > 0) {
 			return true
 		}
 	}
@@ -129,7 +129,7 @@ func validateUsageBillingBatch(cmds []*service.UsageBillingCommand) (int64, erro
 		if cmd.RequestID == "" {
 			return 0, service.ErrUsageBillingRequestIDRequired
 		}
-		for _, amount := range []float64{cmd.UniversalCost, cmd.BalanceCost, cmd.SubscriptionCost, cmd.APIKeyQuotaCost, cmd.APIKeyRateLimitCost, cmd.AccountQuotaCost} {
+		for _, amount := range []float64{cmd.TeamCost, cmd.TeamTotalCost, cmd.UniversalCost, cmd.BalanceCost, cmd.SubscriptionCost, cmd.APIKeyQuotaCost, cmd.APIKeyRateLimitCost, cmd.AccountQuotaCost} {
 			if math.IsNaN(amount) || math.IsInf(amount, 0) {
 				return 0, errUsageBillingBatchNonFiniteAmount
 			}

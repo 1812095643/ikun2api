@@ -30,7 +30,22 @@ export default {
         backup: '数据备份',
         payment: '支付设置',
       },
-      menus: {
+      menuTree: {
+      user: "用户侧边栏",
+      other: "站点及后台",
+      custom: "自定义页面",
+      resetLayout: "恢复默认布局",
+      newGroup: "新增目录",
+      group: "编辑目录",
+      item: "编辑菜单",
+      name: "菜单名称",
+      parent: "所属目录",
+      order: "排序",
+      actions: "操作",
+      editNamed: "编辑{name}",
+      emptyGroup: "此目录暂无菜单",
+    },
+    menus: {
         title: '菜单显示',
         hint: '控制页面入口的显示，不改变账号权限或功能开关。',
         search: '搜索页面',

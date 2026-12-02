@@ -1777,6 +1777,26 @@ func (h *GatewayHandler) Usage(c *gin.Context) {
 		}
 	}
 
+	if apiKey.TeamID > 0 {
+		// 团队密钥只能看到团队钱包，保留单密钥用量。
+		data := gin.H{"mode": "unrestricted", "isValid": apiKey.IsActive() && !apiKey.IsExpired() && !apiKey.IsQuotaExhausted(),
+			"planName": "Team wallet", "remaining": apiKey.User.Balance, "balance": apiKey.User.Balance, "unit": "USD"}
+		if apiKey.Quota > 0 {
+			data["remaining"] = min(apiKey.User.Balance, apiKey.GetQuotaRemaining())
+		}
+		if usageData != nil {
+			data["usage"] = usageData
+		}
+		if dailyUsage != nil {
+			data["daily_usage"] = dailyUsage
+		}
+		if modelStats != nil {
+			data["model_stats"] = modelStats
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, data)
+		return
+	}
 	if service.IsUniversalFunding(apiKey) {
 		data, err := h.billingCacheService.DescribeUniversalFunding(ctx, apiKey)
 		if err != nil {

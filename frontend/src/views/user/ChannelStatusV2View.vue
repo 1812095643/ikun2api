@@ -1,19 +1,11 @@
 <template>
   <AppLayout>
     <div class="space-y-6 pb-12">
-      <!-- Ops-style elevated shell: title toolbar + filters (mirrors OpsDashboardHeader) -->
       <section
         class="card sticky top-0 z-20 !rounded-3xl !border-0 p-0 shadow-sm ring-1 ring-gray-900/5 backdrop-blur-sm dark:!bg-dark-800 dark:ring-dark-700 supports-[backdrop-filter]:bg-white/95 dark:supports-[backdrop-filter]:bg-dark-800/95"
       >
-        <header class="page-header mb-0 flex flex-wrap items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 dark:border-dark-700 sm:px-6">
-          <div class="min-w-0">
-            <h1 class="page-title flex items-center gap-2 text-xl font-black text-gray-900 dark:text-white">
-              <span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-500 dark:bg-blue-900/30 dark:text-blue-400">
-                <Icon name="chart" size="sm" />
-              </span>
-              {{ t('channelMonitorV2.title') }}
-            </h1>
-            <div class="page-description mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+        <div v-if="snapshot || refreshing || loading" class="border-b border-gray-100 px-4 py-2.5 dark:border-dark-700 sm:px-5">
+            <div class="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
               <span class="relative flex h-2 w-2 shrink-0">
                 <span
                   class="relative inline-flex h-2 w-2 rounded-full"
@@ -42,17 +34,7 @@
                 {{ t('channelMonitorV2.bootstrap.progress', { percent: bootstrapPercent }) }}
               </span>
             </div>
-          </div>
-          <button
-            class="btn btn-secondary btn-icon flex h-8 w-8 items-center justify-center rounded-lg bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-dark-700 dark:text-gray-400 dark:hover:bg-dark-600"
-            type="button"
-            :title="t('common.refresh')"
-            :disabled="loading"
-            @click="reload(false)"
-          >
-            <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
-          </button>
-        </header>
+        </div>
 
         <!-- First-upgrade silent backfill: show until 30d product window is covered -->
         <div
@@ -90,7 +72,8 @@
         </div>
 
         <!-- Single compact toolbar row: range · filters · view controls -->
-        <div class="monitor-toolbar flex flex-nowrap items-center gap-1.5 overflow-x-auto px-4 py-3 sm:gap-2 sm:px-5">
+        <div class="flex flex-col gap-2 px-4 py-1 sm:flex-row sm:items-center sm:px-5">
+          <div class="monitor-toolbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-2 sm:gap-2">
           <div
             class="tabs inline-flex shrink-0"
             role="group"
@@ -190,6 +173,8 @@
               {{ option.label }}
             </button>
           </div>
+          </div>
+          <ChannelStatusToolbarActions :loading="loading" @refresh="reload(false)" />
         </div>
       </section>
 
@@ -458,6 +443,7 @@
 </template>
 
 <script setup lang="ts">
+import ChannelStatusToolbarActions from '@/components/user/monitor/ChannelStatusToolbarActions.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

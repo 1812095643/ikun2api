@@ -65,6 +65,7 @@ const (
 // 若编辑 Key 时无条件整行回写，并发累计的配额与限流计数就会被旧快照覆盖。
 // 因此调用方必须显式声明要改的列。
 type APIKeyUpdateFields struct {
+	Key               bool
 	FundingSource     bool
 	ForcedServiceTier bool
 	Name              bool
@@ -304,6 +305,8 @@ type RateLimitCacheInvalidator interface {
 }
 
 type APIKeyService struct {
+	teamRepo                  TeamRepository
+	teamBilling               TeamBillingRepository
 	apiKeyRepo                APIKeyRepository
 	userRepo                  UserRepository
 	groupRepo                 GroupRepository
@@ -579,7 +582,9 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		return nil, fundingErr
 	}
 	// 创建API Key记录
+	scope := teamKeyScopeFromContext(ctx)
 	apiKey := &APIKey{
+		TeamID:            scope.teamID,
 		RouteGroupIDs:     persistedRouteGroupIDs(routeIDs),
 		FundingSource:     fundingSource,
 		ForcedServiceTier: req.ForcedServiceTier,
@@ -740,6 +745,9 @@ func (s *APIKeyService) GetByID(ctx context.Context, id int64) (*APIKey, error) 
 	if err != nil {
 		return nil, fmt.Errorf("get api key: %w", err)
 	}
+	if apiKey.TeamID > 0 {
+		return nil, ErrAPIKeyNotFound
+	}
 	s.compileAPIKeyIPRules(apiKey)
 	if apiKey != nil {
 		apiKey.CurrentConcurrency = s.currentConcurrencyForAPIKey(ctx, apiKey.ID)
@@ -815,7 +823,8 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	}
 
 	// 验证所有权
-	if apiKey.UserID != userID {
+	scope := teamKeyScopeFromContext(ctx)
+	if apiKey.UserID != userID || apiKey.TeamID != scope.teamID {
 		return nil, ErrInsufficientPerms
 	}
 
@@ -836,6 +845,10 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	// fields 只登记本次请求真正要改的列。quota_used 与 usage_5h/1d/7d 由计费热路径
 	// 原子递增，除非用户显式点了"重置"，否则这里不用快照把它们写回去。
 	var fields APIKeyUpdateFields
+	if scope.generatedKey != "" {
+		apiKey.Key = scope.generatedKey
+		fields.Key = true
+	}
 	if req.ForcedServiceTier != nil {
 		apiKey.ForcedServiceTier = *req.ForcedServiceTier
 		fields.ForcedServiceTier = true

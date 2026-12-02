@@ -77,3 +77,53 @@ func PublicMenuLabels(labels map[string]string) map[string]string {
 	}
 	return result
 }
+
+// UserMenuGroup 只描述用户导航的显示次序，不改变页面和接口权限。
+type UserMenuGroup struct {
+	ID    string   `json:"id"`
+	Label string   `json:"label,omitempty"`
+	Items []string `json:"items"`
+}
+
+var userMenuGroupID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
+
+func ValidateUserMenuLayout(groups []UserMenuGroup) error {
+	if len(groups) > 12 {
+		return fmt.Errorf("用户导航最多 12 个分组")
+	}
+	groupIDs, items := map[string]bool{}, map[string]bool{}
+	for _, group := range groups {
+		if !userMenuGroupID.MatchString(group.ID) || groupIDs[group.ID] {
+			return fmt.Errorf("用户导航分组标识无效或重复")
+		}
+		groupIDs[group.ID] = true
+		if !utf8.ValidString(group.Label) || utf8.RuneCountInString(group.Label) > 50 || strings.ContainsFunc(group.Label, unicode.IsControl) {
+			return fmt.Errorf("分组名称最多 50 字，且不能包含控制字符")
+		}
+		for _, path := range group.Items {
+			if path == "/" || strings.HasSuffix(path, "/") || !menuPathPattern.MatchString(path) || strings.Contains(path, "//") ||
+				path == "/admin" || strings.HasPrefix(path, "/admin/") || items[path] {
+				return fmt.Errorf("用户导航包含不可用或重复的菜单")
+			}
+			items[path] = true
+			if len(items) > 160 {
+				return fmt.Errorf("用户导航最多 160 个菜单")
+			}
+		}
+	}
+	return nil
+}
+
+func ParseUserMenuLayout(raw string) []UserMenuGroup {
+	var groups []UserMenuGroup
+	if json.Unmarshal([]byte(raw), &groups) != nil || groups == nil || ValidateUserMenuLayout(groups) != nil {
+		return []UserMenuGroup{}
+	}
+	for i := range groups {
+		groups[i].Label = strings.TrimSpace(groups[i].Label)
+		if groups[i].Items == nil {
+			groups[i].Items = []string{}
+		}
+	}
+	return groups
+}

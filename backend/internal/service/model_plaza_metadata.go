@@ -1,12 +1,24 @@
 package service
 
-import "slices"
+import (
+	_ "embed"
+	"encoding/json"
+	"slices"
+	"strings"
+)
 
 type PlazaModelMetadata struct {
-	ContextWindow   int64    `json:"context_window,omitempty"`
-	MaxOutputTokens int64    `json:"max_output_tokens,omitempty"`
-	Capabilities    []string `json:"capabilities"`
-	UltraEffort     string   `json:"ultra_effort,omitempty"`
+	Vendor           string   `json:"vendor,omitempty"`
+	DescriptionZH    string   `json:"description_zh,omitempty"`
+	DescriptionEN    string   `json:"description_en,omitempty"`
+	TagsZH           []string `json:"tags_zh,omitempty"`
+	TagsEN           []string `json:"tags_en,omitempty"`
+	CatalogContext   int64    `json:"catalog_context,omitempty"`
+	CatalogEndpoints []string `json:"catalog_endpoints,omitempty"`
+	ContextWindow    int64    `json:"context_window,omitempty"`
+	MaxOutputTokens  int64    `json:"max_output_tokens,omitempty"`
+	Capabilities     []string `json:"capabilities"`
+	UltraEffort      string   `json:"ultra_effort,omitempty"`
 }
 
 // 能力只读取现有模型目录与 Codex 描述，未知条目不按名称猜测。
@@ -52,8 +64,78 @@ func (s *ModelPlazaService) plazaModelMetadata(model string) *PlazaModelMetadata
 			result.UltraEffort = *descriptor.MultiAgentReasoningEffort
 		}
 	}
-	if result.ContextWindow <= 0 && result.MaxOutputTokens <= 0 && len(result.Capabilities) == 0 && result.UltraEffort == "" {
+	if entry := findPlazaMetadata(model); entry != nil {
+		result.Vendor = entry.Vendor
+		result.DescriptionZH, result.DescriptionEN = entry.DescriptionZH, entry.DescriptionEN
+		result.TagsZH, result.TagsEN = slices.Clone(entry.TagsZH), slices.Clone(entry.TagsEN)
+		if result.ContextWindow <= 0 {
+			result.CatalogContext = entry.Context
+		}
+		result.CatalogEndpoints = slices.Clone(entry.Endpoints)
+	}
+	if result.Vendor == "" && result.DescriptionZH == "" && result.DescriptionEN == "" && len(result.TagsZH)+len(result.TagsEN)+len(result.CatalogEndpoints) == 0 && result.CatalogContext <= 0 && result.ContextWindow <= 0 && result.MaxOutputTokens <= 0 && len(result.Capabilities) == 0 && result.UltraEffort == "" {
 		return nil
 	}
 	return result
+}
+
+// Basellm llm-metadata：New API 使用的展示目录，参考 e9e32eaa，按中英文合并，仅保留描述字段。
+//
+//go:embed data/model_plaza_catalog.json
+var plazaMetadataJSON []byte
+
+type plazaMetadataEntry struct {
+	Name          string   `json:"name"`
+	Rule          int      `json:"rule"`
+	Vendor        string   `json:"vendor"`
+	DescriptionZH string   `json:"description_zh"`
+	DescriptionEN string   `json:"description_en"`
+	TagsZH        []string `json:"tags_zh"`
+	TagsEN        []string `json:"tags_en"`
+	Context       int64    `json:"context"`
+	Endpoints     []string `json:"endpoints"`
+}
+
+var plazaMetadataExact, plazaMetadataRules = func() (map[string]*plazaMetadataEntry, []*plazaMetadataEntry) {
+	var entries []plazaMetadataEntry
+	if err := json.Unmarshal(plazaMetadataJSON, &entries); err != nil {
+		panic("invalid embedded model plaza catalog: " + err.Error())
+	}
+	exact := make(map[string]*plazaMetadataEntry, len(entries))
+	var rules []*plazaMetadataEntry
+	for i := range entries {
+		entry := &entries[i]
+		if entry.Rule == 0 {
+			exact[strings.ToLower(entry.Name)] = entry
+		} else {
+			rules = append(rules, entry)
+		}
+	}
+	return exact, rules
+}()
+
+// 与 New API 一致，精确记录优先，其次前缀、后缀和包含；不跨厂商猜模型规格。
+func findPlazaMetadata(name string) *plazaMetadataEntry {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if entry := plazaMetadataExact[name]; entry != nil {
+		return entry
+	}
+	for _, rule := range []int{1, 3, 2} {
+		var best *plazaMetadataEntry
+		for _, entry := range plazaMetadataRules {
+			if entry.Rule != rule {
+				continue
+			}
+			key := strings.ToLower(entry.Name)
+			if rule == 1 && strings.HasPrefix(name, key) || rule == 3 && strings.HasSuffix(name, key) || rule == 2 && strings.Contains(name, key) {
+				if best == nil || len(entry.Name) > len(best.Name) {
+					best = entry
+				}
+			}
+		}
+		if best != nil {
+			return best
+		}
+	}
+	return nil
 }

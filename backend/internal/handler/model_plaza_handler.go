@@ -83,6 +83,10 @@ type modelPlazaModel struct {
 
 // modelPlazaGroup 广场分组条目（白名单字段）。
 type modelPlazaGroup struct {
+	AllowMessagesDispatch   bool       `json:"allow_messages_dispatch"`
+	ClaudeCodeOnly          bool       `json:"claude_code_only"`
+	AllowClaudeDesktop      bool       `json:"allow_claude_desktop"`
+	AllowImageGeneration    bool       `json:"allow_image_generation"`
 	ID                      int64      `json:"id"`
 	Name                    string     `json:"name"`
 	Description             string     `json:"description"`
@@ -266,6 +270,10 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 		})
 	}
 	dto := modelPlazaGroup{
+		AllowMessagesDispatch:  g.AllowMessagesDispatch,
+		ClaudeCodeOnly:         g.ClaudeCodeOnly,
+		AllowClaudeDesktop:     g.AllowClaudeDesktop,
+		AllowImageGeneration:   g.AllowImageGeneration,
 		ID:                     g.ID,
 		Name:                   g.Name,
 		Description:            g.Description,

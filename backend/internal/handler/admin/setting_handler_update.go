@@ -160,24 +160,25 @@ type UpdateSettingsRequest struct {
 	GoogleOAuthFrontendRedirectURL string `json:"google_oauth_frontend_redirect_url"`
 
 	// OEM设置
-	SiteName                    string                `json:"site_name"`
-	SiteLogo                    string                `json:"site_logo"`
-	SiteSubtitle                string                `json:"site_subtitle"`
-	APIBaseURL                  string                `json:"api_base_url"`
-	ContactInfo                 string                `json:"contact_info"`
-	DocURL                      string                `json:"doc_url"`
-	HomeContent                 string                `json:"home_content"`
-	HomeMode                    string                `json:"home_mode"`
-	CompactHomeEnabled          bool                  `json:"compact_home_enabled"`
-	HideCcsImportButton         bool                  `json:"hide_ccs_import_button"`
-	PurchaseSubscriptionEnabled *bool                 `json:"purchase_subscription_enabled"`
-	PurchaseSubscriptionURL     *string               `json:"purchase_subscription_url"`
-	TableDefaultPageSize        int                   `json:"table_default_page_size"`
-	TablePageSizeOptions        []int                 `json:"table_page_size_options"`
-	CustomMenuItems             *[]dto.CustomMenuItem `json:"custom_menu_items"`
-	MenuLabels                  *map[string]string    `json:"menu_labels"`
-	MenuVisibility              *map[string]bool      `json:"menu_visibility"`
-	CustomEndpoints             *[]dto.CustomEndpoint `json:"custom_endpoints"`
+	SiteName                    string                   `json:"site_name"`
+	SiteLogo                    string                   `json:"site_logo"`
+	SiteSubtitle                string                   `json:"site_subtitle"`
+	APIBaseURL                  string                   `json:"api_base_url"`
+	ContactInfo                 string                   `json:"contact_info"`
+	DocURL                      string                   `json:"doc_url"`
+	HomeContent                 string                   `json:"home_content"`
+	HomeMode                    string                   `json:"home_mode"`
+	CompactHomeEnabled          bool                     `json:"compact_home_enabled"`
+	HideCcsImportButton         bool                     `json:"hide_ccs_import_button"`
+	PurchaseSubscriptionEnabled *bool                    `json:"purchase_subscription_enabled"`
+	PurchaseSubscriptionURL     *string                  `json:"purchase_subscription_url"`
+	TableDefaultPageSize        int                      `json:"table_default_page_size"`
+	TablePageSizeOptions        []int                    `json:"table_page_size_options"`
+	CustomMenuItems             *[]dto.CustomMenuItem    `json:"custom_menu_items"`
+	MenuLabels                  *map[string]string       `json:"menu_labels"`
+	MenuVisibility              *map[string]bool         `json:"menu_visibility"`
+	UserMenuLayout              *[]service.UserMenuGroup `json:"user_menu_layout"`
+	CustomEndpoints             *[]dto.CustomEndpoint    `json:"custom_endpoints"`
 
 	// 默认配置
 	DefaultConcurrency                        int                               `json:"default_concurrency"`
@@ -526,6 +527,9 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	omitted := omittedSettingKeys(sentFields)
 	if req.MenuLabels == nil {
 		omitted[service.SettingKeyMenuLabels] = struct{}{}
+	}
+	if req.UserMenuLayout == nil {
+		omitted[service.SettingKeyUserMenuLayout] = struct{}{}
 	}
 	if req.MenuVisibility == nil {
 		omitted[service.SettingKeyMenuVisibility] = struct{}{}
@@ -1328,6 +1332,19 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		}
 		menuLabelsJSON = string(raw)
 	}
+	userMenuLayoutJSON := previousSettings.UserMenuLayout
+	if req.UserMenuLayout != nil {
+		if err := service.ValidateUserMenuLayout(*req.UserMenuLayout); err != nil {
+			response.BadRequest(c, err.Error())
+			return
+		}
+		raw, err := json.Marshal(*req.UserMenuLayout)
+		if err != nil {
+			response.InternalError(c, "Failed to encode user menu layout")
+			return
+		}
+		userMenuLayoutJSON = string(raw)
+	}
 	menuVisibilityJSON := previousSettings.MenuVisibility
 	if req.MenuVisibility != nil {
 		if err := service.ValidateMenuVisibility(*req.MenuVisibility); err != nil {
@@ -1736,6 +1753,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		CustomMenuItems:                        customMenuJSON,
 		MenuLabels:                             menuLabelsJSON,
 		MenuVisibility:                         menuVisibilityJSON,
+		UserMenuLayout:                         userMenuLayoutJSON,
 		CustomEndpoints:                        customEndpointsJSON,
 		DefaultConcurrency:                     req.DefaultConcurrency,
 		DefaultBalance:                         req.DefaultBalance,
@@ -2443,6 +2461,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		CustomMenuItems:                                        dto.ParseCustomMenuItems(updatedSettings.CustomMenuItems),
 		MenuLabels:                                             service.ParseMenuLabels(updatedSettings.MenuLabels),
 		MenuVisibility:                                         service.ParseMenuVisibility(updatedSettings.MenuVisibility),
+		UserMenuLayout:                                         service.ParseUserMenuLayout(updatedSettings.UserMenuLayout),
 		CustomEndpoints:                                        dto.ParseCustomEndpoints(updatedSettings.CustomEndpoints),
 		DefaultConcurrency:                                     updatedSettings.DefaultConcurrency,
 		DefaultBalance:                                         updatedSettings.DefaultBalance,

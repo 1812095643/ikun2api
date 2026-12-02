@@ -4,6 +4,7 @@ import "time"
 
 // APIKeyAuthSnapshot API Key 认证缓存快照（仅包含认证所需字段）
 type APIKeyAuthSnapshot struct {
+	TeamID            int64                    `json:"team_id,omitempty"`
 	FundingSource     string                   `json:"funding_source"`
 	ForcedServiceTier string                   `json:"forced_service_tier"`
 	Version           int                      `json:"version"`

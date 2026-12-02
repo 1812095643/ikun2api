@@ -116,52 +116,15 @@
             </span>
           </div>
 
-          <component
-            v-for="item in personalNavItems"
-            :key="item.path"
-            :is="item.path === '/announcements' ? 'button' : item.external ? 'a' : RouterLink"
-            v-bind="item.path === '/announcements' ? { type: 'button' } : item.external ? { href: item.path, target: '_blank', rel: 'noopener noreferrer' } : { to: item.path }"
-            class="sidebar-link mb-1 w-full"
-            :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
-            :title="item.external ? `${item.label}（新标签页打开）` : sidebarCollapsed ? item.label : undefined"
-            :aria-label="navigationLabel(item)"
-            :data-tour="selfTourTargets[item.path]"
-            :data-tour-path="item.path"
-            @click="handleMenuItemClick(item.path)"
-          >
-            <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-            <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
-            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
-            <SidebarBadge :badge="notices.badge(item.path)" :collapsed="sidebarCollapsed" />
-            <Icon v-if="item.external && !sidebarCollapsed" name="externalLink" size="sm" class="ml-auto opacity-50" />
-          </component>
+          <UserSidebarGroups :items="personalNavItems" :layout="appStore.cachedPublicSettings?.user_menu_layout" :rail="sidebarCollapsed"
+            :active="isActive" :badge="notices.badge" :accessible-label="navigationLabel" :tour-targets="selfTourTargets"
+            @select="handleMenuItemClick" />
         </div>
       </template>
 
-      <!-- Regular User View -->
-      <template v-else-if="!appStore.backendModeEnabled">
-        <div class="sidebar-section">
-          <component
-            v-for="item in userNavItems"
-            :key="item.path"
-            :is="item.path === '/announcements' ? 'button' : item.external ? 'a' : RouterLink"
-            v-bind="item.path === '/announcements' ? { type: 'button' } : item.external ? { href: item.path, target: '_blank', rel: 'noopener noreferrer' } : { to: item.path }"
-            class="sidebar-link mb-1 w-full"
-            :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
-            :title="item.external ? `${item.label}（新标签页打开）` : sidebarCollapsed ? item.label : undefined"
-            :aria-label="navigationLabel(item)"
-            :data-tour="selfTourTargets[item.path]"
-            :data-tour-path="item.path"
-            @click="handleMenuItemClick(item.path)"
-          >
-            <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-            <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
-            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
-            <SidebarBadge :badge="notices.badge(item.path)" :collapsed="sidebarCollapsed" />
-            <Icon v-if="item.external && !sidebarCollapsed" name="externalLink" size="sm" class="ml-auto opacity-50" />
-          </component>
-        </div>
-      </template>
+      <UserSidebarGroups v-else-if="!appStore.backendModeEnabled" :items="userNavItems" :layout="appStore.cachedPublicSettings?.user_menu_layout"
+        :rail="sidebarCollapsed" :active="isActive" :badge="notices.badge" :accessible-label="navigationLabel"
+        :tour-targets="selfTourTargets" @select="handleMenuItemClick" />
     </nav>
 
     <!-- Bottom Section -->
@@ -223,6 +186,7 @@ import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { useSidebarNotices } from '@/composables/useSidebarNotices'
 import SidebarBadge from './SidebarBadge.vue'
+import UserSidebarGroups from './UserSidebarGroups.vue'
 import { prefetchRoutePaths, cancelMenuPrefetch } from '@/composables/useRoutePrefetch'
 import { onLayoutPageChange } from '@/components/layout/layoutShell'
 import type { NavigationBadge } from '@/api/navigation'
@@ -799,6 +763,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
+    { path: '/teams', label: t('teams.title'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/pool', label: t('admin.pool.title'), icon: DatabaseIcon, hideInSimpleMode: true },
     { path: '/model-square', label: '模型广场', icon: FolderIcon },
     { path: imageStudioUrl, label: resolveMenuLabel('/image-studio', '生图工作室', menuLabels.value), icon: BatchImageIcon, external: true },
@@ -862,6 +827,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
     { path: '/admin/connections', label: t('connections.title'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
+    { path: '/admin/teams', label: t('admin.teams.title'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/downstreams', label: t('business.downstreams'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/receivables', label: t('business.ledger'), icon: CreditCardIcon, hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },

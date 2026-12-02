@@ -30,7 +30,22 @@ export default {
         backup: 'Backup',
         payment: 'Payment',
       },
-      menus: {
+      menuTree: {
+      user: "User sidebar",
+      other: "Site and admin",
+      custom: "Custom pages",
+      resetLayout: "Reset layout",
+      newGroup: "New directory",
+      group: "Edit directory",
+      item: "Edit menu item",
+      name: "Menu name",
+      parent: "Directory",
+      order: "Order",
+      actions: "Actions",
+      editNamed: "Edit {name}",
+      emptyGroup: "No menu items in this directory",
+    },
+    menus: {
         title: 'Menu visibility',
         hint: 'Show or hide navigation entries without changing permissions or feature settings.',
         search: 'Search pages',

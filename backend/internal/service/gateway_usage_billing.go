@@ -393,6 +393,22 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
+	if p.APIKey != nil && p.APIKey.TeamID > 0 {
+		hold := InflightReservationFromContext(ctx)
+		if cmd == nil || hold == nil || hold.teamHoldID == "" || repo == nil || cmd.RequestID == "" {
+			return false, ErrBillingServiceUnavailable
+		}
+		cmd.TeamID, cmd.TeamHoldID = p.APIKey.TeamID, hold.teamHoldID
+		cmd.TeamCost, cmd.TeamTotalCost = QuantizeUsageBillingAmount(p.Cost.ActualCost), QuantizeUsageBillingAmount(p.Cost.TotalCost)
+		cmd.TeamBucketDate = teamUsageBucketDate(time.Time{})
+		cmd.BalanceCost, cmd.SubscriptionCost, cmd.SubscriptionID = 0, 0, nil
+		cmd.RequestFingerprint = ""
+		cmd.Normalize()
+		if usageLog != nil {
+			usageLog.TeamID = &cmd.TeamID
+		}
+	}
+
 	if cmd != nil && IsUniversalFunding(p.APIKey) {
 		hold := InflightReservationFromContext(ctx)
 		if hold == nil || hold.universalHoldID == "" {
@@ -458,6 +474,7 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 	if p == nil || p.Cost == nil || deps == nil {
 		return
 	}
+	isTeamKey := p.APIKey != nil && p.APIKey.TeamID > 0
 
 	if p.SimpleModeKeyRateLimitOnly {
 		// Simple-mode key windows are DB-authoritative during preflight. Clear
@@ -477,7 +494,7 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 		if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
 			deps.billingCacheService.QueueUpdateSubscriptionUsage(p.User.ID, *p.APIKey.GroupID, p.Cost.ActualCost)
 		}
-	} else if !IsUniversalFunding(p.APIKey) && p.Cost.ActualCost > 0 && p.User != nil {
+	} else if !isTeamKey && !IsUniversalFunding(p.APIKey) && p.Cost.ActualCost > 0 && p.User != nil {
 		syncBalanceCacheAfterDeduction(ctx, p, deps, result)
 	}
 
@@ -491,7 +508,7 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 	// charge. Without the batch flusher, persist inline with the usage task (in a
 	// worker or its synchronous overflow caller), without spawning detached work.
 	// Synchronous overflow remains backpressure, not a global DB concurrency cap.
-	if !p.IsSubscriptionBill && p.Platform != "" && p.Cost.ActualCost > 0 && p.User != nil && deps.userPlatformQuotaRepo != nil && deps.billingCacheService != nil {
+	if !isTeamKey && !p.IsSubscriptionBill && p.Platform != "" && p.Cost.ActualCost > 0 && p.User != nil && deps.userPlatformQuotaRepo != nil && deps.billingCacheService != nil {
 		if deps.billingCacheService.HasUserPlatformQuotaLimit(ctx, p.User.ID, p.Platform) {
 			deps.billingCacheService.IncrementUserPlatformQuotaUsage(p.User.ID, p.Platform, p.Cost.ActualCost)
 			if deps.cfg == nil || !deps.cfg.Database.UserPlatformQuotaFlusherEnabled {
@@ -500,7 +517,7 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 		}
 	}
 
-	if deps.balanceNotifyService != nil {
+	if !isTeamKey && deps.balanceNotifyService != nil {
 		deps.balanceNotifyService.submitUsageNotifications(p, deps, result)
 	}
 }
