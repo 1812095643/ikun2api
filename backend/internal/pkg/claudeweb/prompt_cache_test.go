@@ -3,64 +3,56 @@ package claudeweb
 import (
 	"encoding/json"
 	"testing"
-	"time"
 )
 
-func TestPromptCacheMixedTTLExpiryAndLimits(t *testing.T) {
-	prefixes := buildCachePrefixes([]string{"scope"}, json.RawMessage(`{
-		"system": [
-			{"type":"text","text":"Stable long term instructions","cache_control":{"type":"ephemeral","ttl":"1h"}},
-			{"type":"text","text":"Short lived request instructions","cache_control":{"type":"ephemeral","ttl":"5m"}}
-		],
-		"messages":[{"role":"user","content":"Reply OK"}]
-	}`))
-	if len(prefixes) != 3 {
-		t.Fatalf("expected three prefixes, got %d", len(prefixes))
-	}
-	long := prefixes[0].tokens
-	both := prefixes[1].tokens
-	short := both - long
-	now := time.Unix(0, 0)
-	cache := newPromptCache(16)
-	for _, test := range []struct {
-		name           string
-		after          time.Duration
-		limit          int
-		read, w5m, w1h int
+func TestCacheShareWithoutMarkersUsesVerifiedTurn(t *testing.T) {
+	raw := json.RawMessage(`{"messages":[{"role":"user","content":"continue"}]}`)
+	for _, tt := range []struct {
+		continued     bool
+		total         int
+		pct           float64
+		read, written int
 	}{
-		{"首次写入两档，比例优先裁掉末尾 5m", 0, both - 1, 0, short - 1, long},
-		{"两档命中，比例只裁减读取", 2 * time.Minute, both - 1, both - 1, 0, 0},
-		{"5m 到期时只重写短段", 7 * time.Minute, both, long, short, 0},
-		{"1h 到期后两段重新写入", 67 * time.Minute, both, 0, short, long},
+		{false, 1002, 95, 0, 1000}, {true, 1002, 95, 950, 50}, {true, 1002, 0, 0, 1000}, {true, 1002, 100, 1000, 0},
+		{true, 1003, 95, 950, 51}, {true, 1, 95, 0, 0}, {true, 2, 95, 0, 0}, {true, 1002, 87.5, 875, 125},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			read, w5m, w1h := cache.measure(prefixes, test.limit, now.Add(test.after))
-			if read != test.read || w5m != test.w5m || w1h != test.w1h {
-				t.Fatalf("got read=%d, 5m=%d, 1h=%d; want %d, %d, %d", read, w5m, w1h, test.read, test.w5m, test.w1h)
-			}
-		})
+		usage := TextUsage{InputTokens: tt.total}
+		MeasurePromptCache(raw, &usage, tt.continued, tt.pct)
+		if usage.InputTokens != tt.total || usage.CacheReadInputTokens != tt.read || usage.CacheCreationInputTokens != tt.written || usage.CacheCreation5mTokens != tt.written || usage.CacheCreation1hTokens != 0 {
+			t.Errorf("输入 %d，读取比例 %g，续聊 %v，实际用量 %+v", tt.total, tt.pct, tt.continued, usage)
+		}
 	}
 }
 
-func TestPromptCacheTopLevelTTLChangeDoesNotShortenExistingHit(t *testing.T) {
-	seed := []string{"scope"}
-	long := buildCachePrefixes(seed, json.RawMessage(`{"cache_control":{"type":"ephemeral","ttl":"1h"},"messages":[{"role":"user","content":"Shared request"}]}`))
-	short := buildCachePrefixes(seed, json.RawMessage(`{"cache_control":{"type":"ephemeral","ttl":"5m"},"messages":[{"role":"user","content":"Shared request"}]}`))
-	if len(long) != 1 || len(short) != 1 {
-		t.Fatal("expected a breakpoint from each top-level cache_control")
+func TestLongCachePrefixTokens(t *testing.T) {
+	a := map[string]any{"type": "text", "text": "stable instructions"}
+	b := map[string]any{"type": "text", "text": "shorter lived section"}
+	long := map[string]any{"type": "ephemeral", "ttl": "1h"}
+	short := map[string]any{"type": "ephemeral"}
+	block := func(v map[string]any, control any) map[string]any {
+		return map[string]any{"type": "text", "text": v["text"], "cache_control": control}
 	}
-	count := long[0].tokens
-	now := time.Unix(0, 0)
-	cache := newPromptCache(16)
-	if read, w5m, w1h := cache.measure(long, count, now); read != 0 || w5m != 0 || w1h != count {
-		t.Fatalf("initial 1h write: read=%d, 5m=%d, 1h=%d", read, w5m, w1h)
-	}
-	for _, after := range []time.Duration{2 * time.Minute, 8 * time.Minute} {
-		if read, w5m, w1h := cache.measure(short, count, now.Add(after)); read != count || w5m != 0 || w1h != 0 {
-			t.Fatalf("existing 1h hit after %v: read=%d, 5m=%d, 1h=%d", after, read, w5m, w1h)
-		}
-	}
-	if read, w5m, w1h := cache.measure(short, count, now.Add(68*time.Minute)); read != 0 || w5m != count || w1h != 0 {
-		t.Fatalf("5m write after the old entry expires: read=%d, 5m=%d, 1h=%d", read, w5m, w1h)
+	for _, tc := range []struct {
+		name   string
+		blocks []any
+		top    any
+		want   int
+	}{
+		{"混合分档", []any{block(a, long), block(b, short)}, nil, EstimateContentTokens(a)},
+		{"顶层一小时", []any{a, b}, long, EstimateContentTokens(a) + EstimateContentTokens(b)},
+		{"末尾标记重复", []any{a, block(b, long)}, long, EstimateContentTokens(a) + EstimateContentTokens(b)},
+		{"顶层标记冲突", []any{block(a, long)}, short, 0},
+		{"短时段之后出现长时段", []any{block(a, short), block(b, long)}, nil, 0},
+		{"断点超限", []any{block(a, long), block(b, short), block(b, short), block(b, short), block(b, short)}, nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{"system": tc.blocks, "cache_control": tc.top})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := longCachePrefixTokens(raw); got != tc.want {
+				t.Fatalf("长时段用量 %d，期望 %d", got, tc.want)
+			}
+		})
 	}
 }

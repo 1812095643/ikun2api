@@ -1,6 +1,6 @@
 export default {
     settings: {
-      claudeWeb: { title: 'Anthropic Web 账号', hint: '关闭时同步关闭所有 Web 账号的调度。', simulateCache: 'Messages 模拟缓存', simulateCacheHint: '根据 cache_control 估算缓存读写，比例可自定义；关闭后按普通输入计量。', cachePercent: '模拟缓存比例上限（%）', cachePercentInvalid: '请输入 0–100 之间的百分比。' },
+      claudeWeb: { title: 'Anthropic Web 账号', hint: '关闭时同步关闭所有 Web 账号的调度。', simulateCache: 'Messages 模拟缓存', simulateCacheHint: '开启后最多保留 2 个普通输入 token。首轮剩余输入全部计入缓存创建；续聊按设置的比例计入缓存读取，余量计入创建。关闭后全部计入普通输入。', cachePercent: '续聊缓存读取占比（%）', cachePercentInvalid: '请输入 0–100 之间的百分比。' },
       title: '系统设置',
       telemetry: {
         title: 'Claude 遥测',

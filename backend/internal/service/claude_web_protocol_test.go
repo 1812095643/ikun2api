@@ -447,6 +447,8 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 					require.NotContains(t, r.Body.String(), "usage_source")
 					require.NotNil(t, result)
 					require.Positive(t, result.Usage.InputTokens)
+					require.Zero(t, result.Usage.CacheReadInputTokens)
+					require.Zero(t, result.Usage.CacheCreationInputTokens)
 					require.Positive(t, result.Usage.OutputTokens)
 					if attempt == 0 {
 						original = result
@@ -552,7 +554,9 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 		require.Positive(t, first.Usage.CacheCreation5mTokens)
 		require.Positive(t, first.Usage.CacheCreation1hTokens)
 		require.Equal(t, first.Usage.CacheCreation5mTokens+first.Usage.CacheCreation1hTokens, first.Usage.CacheCreationInputTokens)
-		require.LessOrEqual(t, first.Usage.CacheCreationInputTokens, int(float64(total)*0.95))
+		require.Equal(t, 2, first.Usage.InputTokens)
+		require.Zero(t, first.Usage.CacheReadInputTokens)
+		require.Equal(t, total-2, first.Usage.CacheCreationInputTokens)
 		require.Equal(t, total, first.Usage.InputTokens+first.Usage.CacheCreationInputTokens+first.Usage.CacheReadInputTokens)
 		usage := response["usage"].(map[string]any)
 		require.EqualValues(t, first.Usage.CacheCreationInputTokens, usage["cache_creation_input_tokens"])
@@ -576,9 +580,15 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 		envelope["messages"] = messages
 		settingsRepo.cache = true
 		settingsRepo.percent = "70"
-		second, _, total := run()
-		require.Positive(t, second.Usage.CacheReadInputTokens)
-		require.LessOrEqual(t, second.Usage.CacheReadInputTokens+second.Usage.CacheCreationInputTokens, int(float64(total)*0.70))
+		envelope["stream"] = true
+		second, secondResponse, total := run()
+		secondUsage := secondResponse["usage"].(map[string]any)
+		require.EqualValues(t, second.Usage.InputTokens, secondUsage["input_tokens"])
+		require.EqualValues(t, second.Usage.CacheReadInputTokens, secondUsage["cache_read_input_tokens"])
+		require.EqualValues(t, second.Usage.CacheCreationInputTokens, secondUsage["cache_creation_input_tokens"])
+		require.Equal(t, int(float64(total-2)*0.70), second.Usage.CacheReadInputTokens)
+		require.Equal(t, 2, second.Usage.InputTokens)
+		require.Equal(t, total-2-second.Usage.CacheReadInputTokens, second.Usage.CacheCreationInputTokens)
 		require.Equal(t, total, second.Usage.InputTokens+second.Usage.CacheCreationInputTokens+second.Usage.CacheReadInputTokens)
 		require.Equal(t, 1, upstream.uploadCalls, "续聊和重放不得重新上传旧图片")
 	})

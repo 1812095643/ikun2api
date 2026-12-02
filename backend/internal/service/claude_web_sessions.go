@@ -1017,7 +1017,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	turn.Usage = ClaudeUsage{InputTokens: claudeweb.EstimateRequestTokens(prepared.Raw), OutputTokens: outputTokens}
 	display := claudeweb.TextUsage{InputTokens: turn.Usage.InputTokens, OutputTokens: turn.Usage.OutputTokens}
 	if s.settings.IsClaudeWebSimulateCacheEnabled(ctx) {
-		claudeweb.MeasurePromptCache(b.Scope, b.ID, parsed.Model, prepared.Raw, &display, s.settings.ClaudeWebCachePercent(ctx))
+		claudeweb.MeasurePromptCache(prepared.Raw, &display, b.Matched > 0, s.settings.ClaudeWebCachePercent(ctx))
 	}
 	turn.Usage.InputTokens = max(0, display.InputTokens-display.CacheReadInputTokens-display.CacheCreationInputTokens)
 	turn.Usage.CacheCreationInputTokens = display.CacheCreationInputTokens

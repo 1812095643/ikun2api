@@ -178,19 +178,31 @@ func TestImagesRejectMalformedAndUnsupportedData(t *testing.T) {
 	}
 }
 
-func TestCachePercentLimitsCreationAndReadWithoutChangingTotal(t *testing.T) {
-	raw, _ := json.Marshal(map[string]any{"system": []any{map[string]any{"type": "text", "text": strings.Repeat("cached system ", 3000), "cache_control": map[string]any{"type": "ephemeral"}}}, "messages": []any{map[string]any{"role": "user", "content": "continue"}}})
+func TestCachePercentSplitsAfterTwoRegularTokens(t *testing.T) {
+	raw, _ := json.Marshal(map[string]any{"system": []any{map[string]any{"type": "text", "text": strings.Repeat("cached system ", 3000), "cache_control": map[string]any{"type": "ephemeral", "ttl": "1h"}}}, "messages": []any{map[string]any{"role": "user", "content": "continue"}}})
 	for _, percent := range []float64{0, 70, 80, 90, 95, 100} {
 		t.Run(fmt.Sprint(percent), func(t *testing.T) {
-			first, second := TextUsage{InputTokens: 1000}, TextUsage{InputTokens: 1000}
-			scope := fmt.Sprintf("ratio-%g", percent)
-			MeasurePromptCache(scope, "conversation", "model", raw, &first, percent)
-			MeasurePromptCache(scope, "conversation", "model", raw, &second, percent)
-			want := min(998, int(1000*percent/100))
-			if first.CacheCreationInputTokens != want || first.CacheReadInputTokens != 0 || second.CacheReadInputTokens != want || second.CacheCreationInputTokens != 0 || second.InputTokens != 1000 {
-				t.Fatalf("缓存比例计量不一致: first=%+v second=%+v want=%d", first, second, want)
+			for round, wantRead := range []int{0, int(1000 * percent / 100)} {
+				usage := TextUsage{InputTokens: 1002, OutputTokens: 13}
+				MeasurePromptCache(raw, &usage, round > 0, percent)
+				wantCreate := 1000 - wantRead
+				if usage.InputTokens != 1002 || usage.OutputTokens != 13 || usage.CacheReadInputTokens != wantRead || usage.CacheCreationInputTokens != wantCreate || usage.CacheCreation1hTokens != wantCreate || usage.CacheCreation5mTokens != 0 || usage.CacheUsageSource != "simulated" {
+					t.Fatalf("读取应为 %d，1h 创建应为 %d，实际用量 %+v", wantRead, wantCreate, usage)
+				}
 			}
 		})
+	}
+}
+
+func TestCacheWithoutBreakpointsAndSmallInputs(t *testing.T) {
+	raw := json.RawMessage(`{"messages":[{"role":"user","content":"Hello"}]}`)
+	for _, total := range []int{0, 1, 2, 3, 1000} {
+		usage := TextUsage{InputTokens: total}
+		MeasurePromptCache(raw, &usage, false, 95)
+		wantCreate := max(0, total-2)
+		if usage.InputTokens != total || usage.CacheReadInputTokens != 0 || usage.CacheCreation1hTokens != 0 || usage.CacheCreation5mTokens != wantCreate || usage.CacheCreationInputTokens != wantCreate {
+			t.Fatalf("原始输入 %d，无断点时 5m 创建应为 %d，实际 %+v", total, wantCreate, usage)
+		}
 	}
 }
 
