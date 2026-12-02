@@ -266,12 +266,15 @@ func (s *ClaudeWebService) binding(ctx context.Context, c *gin.Context, parsed *
 		// 摘要保留上下文，根节点断开旧长分支；账号、会话主键和网页 UUID 保持原样。
 		return b, nil
 	}
-	// 明确会话 ID 的首轮重试允许回查同一个根轮次；不能把编辑过的完整历史发进旧树。
 	if contextChanged || (b.ID != "" && len(messages) > 1) {
-		// 已有多条历史的首轮在断流后可能没有已交付的父消息；只允许精确重试已持久化的原请求。
+		// 首轮断流时没有已交付的父消息。先按原会话和生成身份找到根轮次，
+		// 再由锁内的 beginTurn 判定精确重放、改上限接管或拒绝已交付的旧上限。
 		var original bool
 		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM claude_web_turns
-          WHERE conversation_id=$1 AND parent_uuid=$2 AND request_hash=$3)`, b.ID, claudeWebRootParent, identity.Delivery).Scan(&original)
+          WHERE conversation_id=$1 AND parent_uuid=$2 AND (
+              request_hash IN ($3,$5) OR delivery_aliases ? $3
+              OR (logical_hash=$4 AND state IN ('prepared','sent','unknown') AND response_cipher='')
+          ))`, b.ID, claudeWebRootParent, identity.Delivery, identity.Logical, s.legacyWebTurnHash(identity.Legacy, messages)).Scan(&original)
 		if err != nil {
 			return nil, err
 		}
@@ -380,10 +383,14 @@ func scanClaudeWebTurn(row interface{ Scan(...any) error }) (*claudeWebTurn, err
 	return turn, nil
 }
 
+func (s *ClaudeWebService) legacyWebTurnHash(config string, history []json.RawMessage) string {
+	raw, _ := json.Marshal(history)
+	return s.hash(append([]byte(config+":"), raw...))
+}
+
 func (s *ClaudeWebService) beginTurn(ctx context.Context, b *claudeWebBinding, p *claudeweb.PreparedMessages, prompt string, queued bool) (*claudeWebTurn, error) {
-	raw, _ := json.Marshal(p.History)
-	legacy := s.hash(append([]byte(b.Identity.Legacy+":"), raw...))
 	identity := b.Identity
+	legacy := s.legacyWebTurnHash(identity.Legacy, p.History)
 	turn, err := scanClaudeWebTurn(s.db.QueryRowContext(ctx, `SELECT `+claudeWebTurnColumns+` FROM claude_web_turns
       WHERE conversation_id=$1 AND parent_uuid=$2 AND (request_hash IN ($3,$4) OR delivery_aliases ? $3)
       ORDER BY (request_hash=$3) DESC,updated_at DESC LIMIT 1`, b.ID, b.Parent, identity.Delivery, legacy))
@@ -732,9 +739,6 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	if turn.State == "completed" || turn.State == "delivered" {
 		return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("本轮响应已超过重放期限，请新建会话"))
 	}
-	if err := client.WarmUp(); err != nil {
-		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
-	}
 	var output strings.Builder
 	filter := claudeweb.NewOutputFilter(prepared.Request.Stop, prepared.Request.MaxTokens)
 	filtered := func(text string, final bool) string {
@@ -748,6 +752,16 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	if prepared.Request.Stream {
 		stream = &claudeWebStream{c: c, id: "msg_" + turn.ID, model: parsed.Model}
 		c.Set("claude_web_stream", stream)
+	}
+	if _, internal := c.Writer.(*claudeWebCompatWriter); stream != nil && !internal {
+		// 已通过本地准入并取得持久轮次 ID，现在即可向客户端确认；上游错误继续走 SSE error。
+		stream.start()
+		if stream.err != nil {
+			return nil, stream.err
+		}
+	}
+	if err := client.WarmUp(); err != nil {
+		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
 	}
 	var preview *claudeweb.FinalAnswerPreview
 	if stream != nil && !compactRequest && len(prepared.Request.Tools) > 0 {
@@ -889,7 +903,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		}
 		result, err := s.db.ExecContext(ctx, "UPDATE claude_web_turns SET state='sent',updated_at=NOW() WHERE id=$1 AND state='prepared'", turn.ID)
 		if err != nil {
-			return nil, err
+			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, err)
 		}
 		changed, _ := result.RowsAffected()
 		if changed != 1 {

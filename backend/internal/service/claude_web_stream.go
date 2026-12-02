@@ -18,6 +18,7 @@ type claudeWebStream struct {
 	id           string
 	model        string
 	firstContent time.Time
+	firstPacket  time.Time
 	started      bool
 	opened       bool
 	err          error
@@ -47,6 +48,9 @@ func (s *claudeWebStream) start() {
 	s.c.Header("Cache-Control", "no-cache")
 	s.c.Header("X-Accel-Buffering", "no")
 	s.event("message_start", gin.H{"type": "message_start", "message": gin.H{"id": s.id, "type": "message", "role": "assistant", "content": []any{}, "model": s.model, "stop_reason": nil, "stop_sequence": nil, "usage": gin.H{"input_tokens": 0, "output_tokens": 0}}})
+	if s.err == nil {
+		s.firstPacket = time.Now()
+	}
 }
 
 func (s *claudeWebStream) text(text string) {
@@ -71,10 +75,15 @@ func (s *claudeWebStream) contentDelta(index int, kind, field, value string) {
 func (s *claudeWebStream) firstTokenSince(start time.Time) *int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.firstContent.IsZero() {
+	// 原生 Messages 对外已经刷出 message_start；兼容协议的内部管道仍沿用内容计时。
+	first := s.firstPacket
+	if _, internal := s.c.Writer.(*claudeWebCompatWriter); internal {
+		first = s.firstContent
+	}
+	if first.IsZero() {
 		return nil
 	}
-	ms := int(s.firstContent.Sub(start).Milliseconds())
+	ms := int(first.Sub(start).Milliseconds())
 	return &ms
 }
 
