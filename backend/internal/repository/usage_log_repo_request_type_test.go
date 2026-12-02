@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,17 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/stretchr/testify/require"
 )
+
+func usageLogInsertColumnIndex(t *testing.T, name string) int {
+	t.Helper()
+	for index, column := range strings.Split(usageLogSelectColumns, ", ")[1:] {
+		if column == name {
+			return index
+		}
+	}
+	t.Fatalf("missing usage log column %s", name)
+	return -1
+}
 
 func TestUsageLogRepositoryCreateSyncRequestTypeAndLegacyFields(t *testing.T) {
 	db, mock := newSQLMock(t)
@@ -112,6 +124,7 @@ func TestUsageLogRepositoryCreateSyncRequestTypeAndLegacyFields(t *testing.T) {
 			sqlmock.AnyArg(), // client_first_token_ms
 			sqlmock.AnyArg(), // upload_ms
 			sqlmock.AnyArg(), // service_tier_multiplier
+			nil,              // team_id
 			createdAt,
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(99), createdAt))
@@ -217,6 +230,7 @@ func TestUsageLogRepositoryCreate_PersistsServiceTier(t *testing.T) {
 			sqlmock.AnyArg(), // client_first_token_ms
 			sqlmock.AnyArg(), // upload_ms
 			sqlmock.AnyArg(), // service_tier_multiplier
+			nil,              // team_id
 			createdAt,
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(100), createdAt))
@@ -298,9 +312,10 @@ func TestPrepareUsageLogInsert_PersistsNativeCompactionV2WithoutChangingRequestT
 	prepared := prepareUsageLogInsert(log)
 
 	require.Len(t, prepared.args, len(usageLogInsertArgTypes))
-	require.Equal(t, "boolean", usageLogInsertArgTypes[len(usageLogInsertArgTypes)-10])
-	require.Equal(t, true, prepared.args[len(prepared.args)-10])
-	require.Equal(t, int16(service.RequestTypeStream), prepared.args[30])
+	idx := usageLogInsertColumnIndex(t, "native_compaction_v2")
+	require.Equal(t, "boolean", usageLogInsertArgTypes[idx])
+	require.Equal(t, true, prepared.args[idx])
+	require.Equal(t, int16(service.RequestTypeStream), prepared.args[usageLogInsertColumnIndex(t, "request_type")])
 	require.Equal(t, service.RequestTypeStream, log.RequestType)
 	require.True(t, log.Stream)
 	require.False(t, log.OpenAIWSMode)
@@ -981,18 +996,21 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullString{},
 			sql.NullString{}, // upstream_request_id
 			sql.NullString{},
-			false,             // native_compaction_v2
-			0,                 // cache_creation_30m_tokens
-			0,                 // cache_creation_12h_tokens
-			sql.NullInt64{},   // gateway_wait_ms
-			sql.NullInt64{},   // pre_forward_ms
-			sql.NullInt64{},   // account_switch_count
-			sql.NullInt64{},   // client_first_token_ms
-			sql.NullInt64{},   // upload_ms
-			sql.NullFloat64{}, // service_tier_multiplier
+			false,                                 // native_compaction_v2
+			0,                                     // cache_creation_30m_tokens
+			0,                                     // cache_creation_12h_tokens
+			sql.NullInt64{},                       // gateway_wait_ms
+			sql.NullInt64{},                       // pre_forward_ms
+			sql.NullInt64{},                       // account_switch_count
+			sql.NullInt64{},                       // client_first_token_ms
+			sql.NullInt64{},                       // upload_ms
+			sql.NullFloat64{},                     // service_tier_multiplier
+			sql.NullInt64{Int64: 42, Valid: true}, // team_id
 			now,
 		}})
 		require.NoError(t, err)
+		require.Equal(t, new(int64(42)), log.TeamID)
+		require.Equal(t, now, log.CreatedAt)
 		require.Equal(t, 2, log.ImageCount)
 		require.NotNil(t, log.ImageSize)
 		require.Equal(t, "4K", *log.ImageSize)
@@ -1080,9 +1098,11 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullInt64{},   // client_first_token_ms
 			sql.NullInt64{},   // upload_ms
 			sql.NullFloat64{}, // service_tier_multiplier
+			sql.NullInt64{},   // team_id
 			now,
 		}})
 		require.NoError(t, err)
+		require.Nil(t, log.TeamID)
 		require.NotNil(t, log.ServiceTier)
 		require.Equal(t, "priority", *log.ServiceTier)
 		require.Equal(t, service.RequestTypeWSV2, log.RequestType)
@@ -1153,6 +1173,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullInt64{},   // client_first_token_ms
 			sql.NullInt64{},   // upload_ms
 			sql.NullFloat64{}, // service_tier_multiplier
+			sql.NullInt64{},   // team_id
 			now,
 		}})
 		require.NoError(t, err)
@@ -1227,6 +1248,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullInt64{},   // client_first_token_ms
 			sql.NullInt64{},   // upload_ms
 			sql.NullFloat64{}, // service_tier_multiplier
+			sql.NullInt64{},   // team_id
 			now,
 		}})
 		require.NoError(t, err)

@@ -35,34 +35,24 @@ func newSQLCapturingMock(t *testing.T, captured *[]string) (*sql.DB, sqlmock.Sql
 	return db, mock
 }
 
-// requireStaticInsertMatchesArgTypes 断言手写的 INSERT：列清单长度与 VALUES 占位符数量
-// 都等于 usageLogInsertArgTypes，且占位符恰为 $1..$N 各出现一次。
+// requireStaticInsertMatchesArgTypes 校验手写 INSERT 的列顺序和参数位置，避免加列时写入错位。
 func requireStaticInsertMatchesArgTypes(t *testing.T, query string) {
 	t.Helper()
 	m := usageLogStaticInsertShapeRe.FindStringSubmatch(query)
 	require.Len(t, m, 3, "unrecognised INSERT shape:\n%s", query)
 
 	want := len(usageLogInsertArgTypes)
-	columns := 0
-	for _, col := range strings.Split(m[1], ",") {
-		if strings.TrimSpace(col) != "" {
-			columns++
-		}
+	columns := strings.Split(m[1], ",")
+	for i := range columns {
+		columns[i] = strings.TrimSpace(columns[i])
 	}
-	require.Equal(t, want, columns, "INSERT column list must match usageLogInsertArgTypes")
+	require.Len(t, columns, want)
+	require.Equal(t, strings.Split(usageLogSelectColumns, ", ")[1:], columns)
 
-	seen := make(map[int]struct{}, want)
-	for _, ph := range usageLogPlaceholderRe.FindAllStringSubmatch(m[2], -1) {
-		n, err := strconv.Atoi(ph[1])
-		require.NoError(t, err)
-		_, dup := seen[n]
-		require.False(t, dup, "duplicate placeholder $%d", n)
-		seen[n] = struct{}{}
-	}
-	require.Len(t, seen, want, "VALUES placeholder count must match usageLogInsertArgTypes")
-	for i := 1; i <= want; i++ {
-		_, ok := seen[i]
-		require.True(t, ok, "missing placeholder $%d", i)
+	placeholders := usageLogPlaceholderRe.FindAllStringSubmatch(m[2], -1)
+	require.Len(t, placeholders, want)
+	for i, ph := range placeholders {
+		require.Equal(t, strconv.Itoa(i+1), ph[1], "column %s is bound to the wrong parameter", columns[i])
 	}
 }
 
@@ -76,12 +66,16 @@ func TestUsageLogStaticInsertShape_PlaceholdersMatchArgTypes(t *testing.T) {
 		AccountID:         3,
 		RequestID:         "client:insert-shape",
 		UpstreamRequestID: &upstreamRequestID,
+		TeamID:            new(int64(42)),
 		Model:             "claude-3",
 		InputTokens:       10,
 		CreatedAt:         time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC),
 	}
 	prepared := prepareUsageLogInsert(log)
 	args := anySliceToDriverValues(prepared.args)
+	teamIndex := usageLogInsertColumnIndex(t, "team_id")
+	require.Equal(t, "bigint", usageLogInsertArgTypes[teamIndex])
+	require.Equal(t, log.TeamID, prepared.args[teamIndex])
 
 	t.Run("createSingle", func(t *testing.T) {
 		var captured []string
@@ -129,7 +123,8 @@ func TestPrepareUsageLogInsert_UpstreamRequestIDArgWiring(t *testing.T) {
 	})
 	require.Len(t, prepared.args, len(usageLogInsertArgTypes))
 
-	idx := len(prepared.args) - 12
+	idx := usageLogInsertColumnIndex(t, "upstream_request_id")
+	require.Equal(t, idx+1, usageLogInsertColumnIndex(t, "session_id"))
 	arg, ok := prepared.args[idx].(sql.NullString)
 	require.True(t, ok, "upstream_request_id arg should be sql.NullString, got %T", prepared.args[idx])
 	require.True(t, arg.Valid)
@@ -159,9 +154,9 @@ func TestPrepareUsageLogInsert_GatewayTimingArgWiring(t *testing.T) {
 		CreatedAt:          time.Now().UTC(),
 	})
 	require.Len(t, prepared.args, len(usageLogInsertArgTypes))
-	n := len(prepared.args)
+	columns := []string{"gateway_wait_ms", "pre_forward_ms", "account_switch_count", "client_first_token_ms", "upload_ms"}
 	for i, want := range []int64{3000, 3500, 2, 5300, 1200} {
-		idx := n - 7 + i
+		idx := usageLogInsertColumnIndex(t, columns[i])
 		arg, ok := prepared.args[idx].(sql.NullInt64)
 		require.True(t, ok, "arg %d should be sql.NullInt64, got %T", idx, prepared.args[idx])
 		require.True(t, arg.Valid)
@@ -170,7 +165,7 @@ func TestPrepareUsageLogInsert_GatewayTimingArgWiring(t *testing.T) {
 	}
 
 	absent := prepareUsageLogInsert(&service.UsageLog{UserID: 1, APIKeyID: 2, RequestID: "client:no-timing", Model: "gpt-5", CreatedAt: time.Now().UTC()})
-	for idx := n - 7; idx < n-2; idx++ {
-		require.Equal(t, sql.NullInt64{}, absent.args[idx], "missing timing must persist as NULL")
+	for _, column := range columns {
+		require.Equal(t, sql.NullInt64{}, absent.args[usageLogInsertColumnIndex(t, column)], "missing %s must persist as NULL", column)
 	}
 }
