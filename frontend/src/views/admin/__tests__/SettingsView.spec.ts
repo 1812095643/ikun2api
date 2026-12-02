@@ -5,6 +5,10 @@ import { flushPromises, mount, type DOMWrapper } from "@vue/test-utils";
 import type { DefaultPlatformQuotasMap } from "@/api/admin/settings";
 import SettingsView from "../SettingsView.vue";
 
+vi.mock('@/views/admin/settings/SupportContactsSettings.vue', () => ({
+  default: { name: 'SupportContactsSettings', render: () => null },
+}));
+
 const ticketFeature = vi.hoisted(() => ({ enabled: true }));
 vi.mock('@/utils/featureFlags', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/utils/featureFlags')>(),
@@ -826,6 +830,10 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, custom_menu_items: menuItems });
     const wrapper = mountView();
     await flushPromises();
+    await wrapper.get('#settings-tab-menus').trigger('click');
+    const customTab = wrapper.findAll('button').find(button => button.text() === 'admin.settings.menuTree.custom');
+    expect(customTab).toBeDefined();
+    await customTab!.trigger('click');
 
     const toggles = wrapper.findAll<HTMLInputElement>('[data-testid="custom-menu-hide-open-button"]');
     expect(toggles.map(toggle => toggle.element.checked)).toEqual([false, true]);
