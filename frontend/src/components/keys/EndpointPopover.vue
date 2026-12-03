@@ -1,141 +1,165 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { onClickOutside } from '@vueuse/core'
+import { computed, onBeforeUnmount, shallowRef, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useClipboard } from '@/composables/useClipboard'
+import Icon from '@/components/icons/Icon.vue'
 import type { CustomEndpoint } from '@/types'
 
-const props = defineProps<{
-  apiBaseUrl: string
-  customEndpoints: CustomEndpoint[]
-}>()
-
+const props = defineProps<{ apiBaseUrl: string; customEndpoints: CustomEndpoint[] }>()
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
-const copiedEndpoint = ref<string | null>(null)
+const copiedEndpoint = shallowRef<string | null>(null)
+const expanded = shallowRef(false)
+const endpointsId = useId()
+const endpointsMenu = useTemplateRef<HTMLDivElement>('endpointsMenu')
+const endpointsTrigger = useTemplateRef<HTMLButtonElement>('endpointsTrigger')
+const endpoints = computed(() => props.apiBaseUrl
+  ? [{ name: t('keys.endpoints.title'), endpoint: props.apiBaseUrl, description: '' }, ...props.customEndpoints]
+  : props.customEndpoints)
+const primaryEndpoint = computed(() => endpoints.value[0])
+const extraCount = computed(() => endpoints.value.length - 1)
 
 let copiedResetTimer: number | undefined
+onClickOutside(endpointsMenu, () => { expanded.value = false })
 
-const allEndpoints = computed(() => {
-  const items: Array<{ name: string; endpoint: string; description: string; isDefault: boolean }> = []
-  if (props.apiBaseUrl) {
-    items.push({
-      name: t('keys.endpoints.title'),
-      endpoint: props.apiBaseUrl,
-      description: '',
-      isDefault: true,
-    })
-  }
-  for (const ep of props.customEndpoints) {
-    items.push({ ...ep, isDefault: false })
-  }
-  return items
-})
-
-async function copy(url: string) {
-  const success = await copyToClipboard(url, t('keys.endpoints.copied'))
-  if (!success) return
-
-  copiedEndpoint.value = url
-  if (copiedResetTimer !== undefined) {
-    window.clearTimeout(copiedResetTimer)
-  }
-  copiedResetTimer = window.setTimeout(() => {
-    if (copiedEndpoint.value === url) {
-      copiedEndpoint.value = null
-    }
-  }, 1800)
+async function copy(endpoint: string) {
+  if (!await copyToClipboard(endpoint, t('keys.endpoints.copied'))) return
+  copiedEndpoint.value = endpoint
+  window.clearTimeout(copiedResetTimer)
+  copiedResetTimer = window.setTimeout(() => { copiedEndpoint.value = null }, 1800)
 }
 
-function tooltipHint(endpoint: string): string {
-  return copiedEndpoint.value === endpoint
-    ? t('keys.endpoints.copiedHint')
-    : t('keys.endpoints.clickToCopy')
+function copyHint(endpoint: string) {
+  return t(copiedEndpoint.value === endpoint ? 'keys.endpoints.copiedHint' : 'keys.endpoints.clickToCopy')
 }
 
-function speedTestUrl(endpoint: string): string {
-  return `https://www.tcptest.cn/http/${encodeURIComponent(endpoint)}`
+function speedTestUrl(endpoint: string) {
+  return 'https://www.tcptest.cn/http/' + encodeURIComponent(endpoint)
 }
 
-onBeforeUnmount(() => {
-  if (copiedResetTimer !== undefined) {
-    window.clearTimeout(copiedResetTimer)
-  }
-})
+function closeEndpoints(event: KeyboardEvent) {
+  if (!expanded.value) return
+  event.stopPropagation()
+  expanded.value = false
+  endpointsTrigger.value?.focus()
+}
+
+onBeforeUnmount(() => window.clearTimeout(copiedResetTimer))
 </script>
 
 <template>
-  <div v-if="allEndpoints.length > 0" class="flex flex-wrap gap-2">
-    <div
-      v-for="(item, index) in allEndpoints"
-      :key="index"
-      class="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs transition-colors hover:border-primary-200 dark:border-dark-600 dark:bg-dark-800 dark:hover:border-primary-700"
+  <div v-if="primaryEndpoint" ref="endpointsMenu" class="endpoint-bar" @keydown.esc="closeEndpoints">
+    <button
+      type="button" class="endpoint-copy endpoint-inline"
+      :title="[primaryEndpoint.description, primaryEndpoint.endpoint, copyHint(primaryEndpoint.endpoint)].filter(Boolean).join(' · ')"
+      :aria-label="primaryEndpoint.name + ': ' + primaryEndpoint.endpoint + ' · ' + copyHint(primaryEndpoint.endpoint)"
+      @click="copy(primaryEndpoint.endpoint)"
     >
-      <span class="font-medium text-gray-600 dark:text-gray-300">{{ item.name }}</span>
-      <span
-        v-if="item.isDefault"
-        class="rounded bg-primary-50 px-1 py-px text-[10px] font-medium leading-tight text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
-      >{{ t('keys.endpoints.default') }}</span>
-
-      <span class="text-gray-300 dark:text-dark-500">|</span>
-
-      <div class="group/endpoint relative flex items-center gap-1.5">
-        <div
-          class="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 w-max max-w-[24rem] -translate-x-1/2 translate-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left opacity-0 shadow-[0_14px_36px_-20px_rgba(15,23,42,0.35)] ring-1 ring-slate-200/80 transition-all duration-150 group-hover/endpoint:translate-y-0 group-hover/endpoint:opacity-100 group-focus-within/endpoint:translate-y-0 group-focus-within/endpoint:opacity-100 dark:border-slate-700 dark:bg-slate-900 dark:ring-slate-700/70"
-        >
-          <p
-            v-if="item.description"
-            class="max-w-[24rem] break-words text-xs leading-5 text-slate-600 dark:text-slate-200"
-          >
-            {{ item.description }}
-          </p>
-          <p
-            class="flex items-center gap-1.5 text-[11px] leading-4 text-primary-600 dark:text-primary-300"
-            :class="item.description ? 'mt-1.5' : ''"
-          >
-            <span class="h-1.5 w-1.5 rounded-full bg-primary-500 dark:bg-primary-300"></span>
-            {{ tooltipHint(item.endpoint) }}
-          </p>
-          <div class="absolute left-1/2 top-full h-3 w-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border-b border-r border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"></div>
-        </div>
-
-        <code
-          class="cursor-pointer font-mono text-gray-500 decoration-gray-400 decoration-dashed underline-offset-2 hover:text-primary-600 hover:underline focus:text-primary-600 focus:underline focus:outline-none dark:text-gray-400 dark:decoration-gray-500 dark:hover:text-primary-400 dark:focus:text-primary-400"
-          role="button"
-          tabindex="0"
-          @click="copy(item.endpoint)"
-          @keydown.enter.prevent="copy(item.endpoint)"
-          @keydown.space.prevent="copy(item.endpoint)"
-        >{{ item.endpoint }}</code>
-
+      <span class="endpoint-label">{{ primaryEndpoint.name }}</span>
+      <code class="min-w-0 flex-1 truncate">{{ primaryEndpoint.endpoint }}</code>
+      <Icon :name="copiedEndpoint === primaryEndpoint.endpoint ? 'check' : 'copy'" size="sm" class="shrink-0" />
+    </button>
+    <a
+      :href="speedTestUrl(primaryEndpoint.endpoint)" target="_blank" rel="noopener noreferrer"
+      class="endpoint-icon endpoint-inline"
+      :title="t('keys.endpoints.speedTest')" :aria-label="t('keys.endpoints.speedTest') + ': ' + primaryEndpoint.name"
+    >
+      <Icon name="bolt" size="sm" />
+    </a>
+    <button
+      ref="endpointsTrigger" type="button" class="endpoint-icon endpoint-more"
+      :class="{ 'endpoint-more-single': !extraCount }"
+      :aria-expanded="expanded" :aria-controls="expanded ? endpointsId : undefined"
+      :title="t('keys.endpoints.list', { count: endpoints.length })"
+      :aria-label="t('keys.endpoints.list', { count: endpoints.length })"
+      @click="expanded = !expanded"
+    >
+      <span class="endpoint-compact-label">{{ t('keys.endpoints.title') }}</span>
+      <span v-if="extraCount" class="endpoint-extra-count">+{{ extraCount }}</span>
+      <Icon name="chevronDown" size="xs" />
+    </button>
+    <ul v-if="expanded" :id="endpointsId" class="endpoint-menu">
+      <li v-for="(item, index) in endpoints" :key="index" class="flex items-start gap-1 p-2">
         <button
-          type="button"
-          class="rounded p-0.5 transition-colors"
-          :class="copiedEndpoint === item.endpoint
-            ? 'text-emerald-500 dark:text-emerald-400'
-            : 'text-gray-400 hover:text-primary-500 dark:text-gray-500 dark:hover:text-primary-400'"
-          :aria-label="tooltipHint(item.endpoint)"
+          type="button" class="endpoint-menu-copy"
+          :title="copyHint(item.endpoint)" :aria-label="item.name + ': ' + item.endpoint + ' · ' + copyHint(item.endpoint)"
           @click="copy(item.endpoint)"
         >
-          <svg v-if="copiedEndpoint === item.endpoint" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-          </svg>
-          <svg v-else class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-          </svg>
+          <span class="min-w-0 space-y-0.5">
+            <span class="block font-semibold text-gray-900 dark:text-dark-100">{{ item.name }}</span>
+            <code class="block [overflow-wrap:anywhere]">{{ item.endpoint }}</code>
+            <span v-if="item.description" class="block [overflow-wrap:anywhere]">{{ item.description }}</span>
+          </span>
+          <Icon :name="copiedEndpoint === item.endpoint ? 'check' : 'copy'" size="sm" class="shrink-0" />
         </button>
-
         <a
-          :href="speedTestUrl(item.endpoint)"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="rounded p-0.5 text-gray-400 transition-colors hover:text-amber-500 dark:text-gray-500 dark:hover:text-amber-400"
-          :title="t('keys.endpoints.speedTest')"
+          :href="speedTestUrl(item.endpoint)" target="_blank" rel="noopener noreferrer"
+          class="endpoint-icon rounded-md"
+          :title="t('keys.endpoints.speedTest')" :aria-label="t('keys.endpoints.speedTest') + ': ' + item.name"
         >
-          <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-          </svg>
+          <Icon name="bolt" size="sm" />
         </a>
-      </div>
-    </div>
+      </li>
+    </ul>
   </div>
 </template>
+
+<style scoped>
+.endpoint-bar {
+  @apply relative flex min-w-0 items-stretch rounded-xl border border-gray-200 bg-white text-xs text-gray-600 dark:border-dark-600 dark:bg-dark-800 dark:text-dark-200;
+  min-height: 2.625rem;
+}
+
+.endpoint-copy,
+.endpoint-menu-copy {
+  @apply flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2 text-left transition-colors hover:text-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 dark:hover:text-primary-300;
+}
+
+.endpoint-label {
+  @apply shrink-0 truncate border-e border-gray-200 pe-2 font-medium text-gray-700 dark:border-dark-600 dark:text-dark-100;
+  max-width: 8rem;
+}
+
+.endpoint-icon {
+  @apply inline-flex shrink-0 items-center justify-center rounded-lg px-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-primary-500 dark:text-dark-200 dark:hover:bg-dark-700 dark:hover:text-primary-300;
+}
+
+.endpoint-more {
+  @apply gap-1 border-s border-gray-200 pe-2 font-medium tabular-nums dark:border-dark-600;
+}
+
+.endpoint-menu {
+  @apply absolute end-0 top-full z-30 mt-1 divide-y divide-gray-100 overflow-y-auto rounded-xl bg-white text-sm shadow-lg ring-1 ring-gray-900/10 dark:divide-dark-700 dark:bg-dark-800 dark:ring-dark-600;
+  width: min(23rem, 100cqw);
+  max-height: min(20rem, 50vh);
+}
+
+.endpoint-menu-copy {
+  @apply items-start px-2 py-1;
+}
+
+.endpoint-menu .endpoint-icon {
+  @apply min-h-8 px-2;
+}
+
+.endpoint-compact-label,
+.endpoint-more-single {
+  display: none;
+}
+
+@container key-toolbar (47rem < width <= 63rem) {
+  .endpoint-inline,
+  .endpoint-extra-count {
+    display: none;
+  }
+
+  .endpoint-compact-label {
+    display: inline;
+  }
+
+  .endpoint-more {
+    @apply inline-flex gap-2 border-0 px-2.5 text-sm;
+  }
+}
+</style>

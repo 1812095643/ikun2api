@@ -151,7 +151,6 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 		return nil
 	}
 	out := &AdminGroup{
-		BridgeRequired:              g.BridgeRequired,
 		Group:                       groupFromServiceBase(g),
 		PreferSoonestWeeklyReset:    g.PreferSoonestWeeklyReset,
 		ForceOpenAIFast:             g.ForceOpenAIFast,
@@ -226,6 +225,7 @@ func groupFromServiceBase(g *service.Group) Group {
 		AudioRealtimePricePerMin:        g.AudioRealtimePricePerMin,
 		AudioTtsPricePerMillionChars:    g.AudioTTSPricePerMillionChars,
 		AudioSttPricePerHour:            g.AudioSTTPricePerHour,
+		BridgeRequired:                  g.BridgeRequired,
 		ClaudeCodeOnly:                  g.ClaudeCodeOnly,
 		AllowClaudeDesktop:              g.AllowClaudeDesktop,
 		FallbackGroupID:                 g.FallbackGroupID,

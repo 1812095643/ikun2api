@@ -145,7 +145,8 @@ type Group struct {
 	AudioTtsPricePerMillionChars *float64 `json:"audio_tts_price_per_million_chars"`
 	AudioSttPricePerHour         *float64 `json:"audio_stt_price_per_hour"`
 
-	// Claude Code 客户端限制
+	// 客户端接入限制
+	BridgeRequired     bool   `json:"bridge_required"`
 	ClaudeCodeOnly     bool   `json:"claude_code_only"`
 	AllowClaudeDesktop bool   `json:"allow_claude_desktop"`
 	FallbackGroupID    *int64 `json:"fallback_group_id"`
@@ -178,7 +179,6 @@ type Group struct {
 // 注意：普通用户接口不得返回 model_routing/account_count/account_groups 等内部信息。
 type AdminGroup struct {
 	Group
-	BridgeRequired           bool `json:"bridge_required"`
 	PreferSoonestWeeklyReset bool `json:"prefer_soonest_weekly_reset"`
 	// ForceOpenAIFast 是管理端请求策略，用户侧分组 DTO 无需暴露。
 	ForceOpenAIFast      bool `json:"force_openai_fast"`

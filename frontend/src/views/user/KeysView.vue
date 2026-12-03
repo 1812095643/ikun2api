@@ -1,100 +1,40 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <TablePageLayout class="!gap-4">
       <template #filters>
-        <div class="flex flex-col gap-3" data-tour="keys-connect-help">
-          <div class="flex flex-wrap items-center gap-3">
-            <SearchInput
-              v-model="filterSearch"
-              :placeholder="t('keys.searchPlaceholder')"
-              class="w-full sm:w-64"
-              @search="onFilterChange"
-            />
-            <Select
-              :model-value="filterGroupId"
-              class="w-40"
-              :options="groupFilterOptions"
-              @update:model-value="onGroupFilterChange"
-            />
-            <Select
-              :model-value="filterStatus"
-              class="w-40"
-              :options="statusFilterOptions"
-              @update:model-value="onStatusFilterChange"
-            />
-          </div>
-          <EndpointPopover
-            v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
-            :api-base-url="publicSettings?.api_base_url || ''"
-            :custom-endpoints="publicSettings?.custom_endpoints || []"
-          />
-          <div v-if="selectedIds.length" class="flex flex-wrap items-center gap-3 text-sm">
-            <span class="text-gray-600 dark:text-gray-300">
-              {{ t('keys.bulkEdit.selectedCount', { count: selectedIds.length }) }}
-            </span>
-            <button
-              class="btn btn-primary btn-sm"
-              :disabled="loading"
-              data-test="bulk-edit-keys"
-              @click="showBulkEditModal = true"
-            >
-              {{ t('keys.bulkEdit.title') }}
-            </button>
-            <button class="btn btn-secondary btn-sm" @click="selectedIds = []">
-              {{ t('keys.bulkEdit.clearSelection') }}
-            </button>
-          </div>
-        </div>
-      </template>
-
-      <template #actions>
-        <div class="flex flex-wrap justify-end gap-3">
-          <button type="button" class="btn btn-secondary" aria-haspopup="dialog" @click="openGroupCatalog">
-            {{ t('keys.groupCatalog.action') }}
-          </button>
+        <KeyListToolbar
+          v-model:search="filterSearch"
+          :group-id="filterGroupId"
+          :status="filterStatus"
+          :group-options="groupFilterOptions"
+          :status-options="statusFilterOptions"
+          :api-base-url="publicSettings?.api_base_url || ''"
+          :custom-endpoints="publicSettings?.custom_endpoints || []"
+          :columns="toggleableColumns"
+          :hidden-columns="hiddenColumns"
+          :loading="loading"
+          @search="onFilterChange"
+          @change-group="onGroupFilterChange"
+          @change-status="onStatusFilterChange"
+          @view-groups="openGroupCatalog"
+          @refresh="loadApiKeys"
+          @toggle-column="toggleColumn"
+          @create="openCreateModal"
+        />
+        <div v-if="selectedIds.length" class="mt-3 flex flex-wrap items-center gap-3 text-sm">
+          <span class="text-gray-600 dark:text-gray-300">
+            {{ t('keys.bulkEdit.selectedCount', { count: selectedIds.length }) }}
+          </span>
           <button
-            @click="loadApiKeys"
+            class="btn btn-primary btn-sm"
             :disabled="loading"
-            class="btn btn-secondary"
-            :title="t('common.refresh')"
+            data-test="bulk-edit-keys"
+            @click="showBulkEditModal = true"
           >
-            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+            {{ t('keys.bulkEdit.title') }}
           </button>
-          <div class="relative" ref="columnDropdownRef">
-            <button
-              @click="showColumnDropdown = !showColumnDropdown"
-              class="btn btn-secondary px-2 md:px-3"
-              :title="t('keys.columnSettings')"
-            >
-              <svg class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z" />
-              </svg>
-              <span class="hidden md:inline">{{ t('keys.columnSettings') }}</span>
-            </button>
-            <div
-              v-if="showColumnDropdown"
-              class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
-            >
-              <button
-                v-for="col in toggleableColumns"
-                :key="col.key"
-                @click="toggleColumn(col.key)"
-                class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
-              >
-                <span>{{ col.label }}</span>
-                <Icon
-                  v-if="isColumnVisible(col.key)"
-                  name="check"
-                  size="sm"
-                  class="text-primary-500"
-                  :stroke-width="2"
-                />
-              </button>
-            </div>
-          </div>
-          <button @click="openCreateModal" class="btn btn-primary" data-tour="keys-create-btn">
-            <Icon name="plus" size="md" class="mr-2" />
-            {{ t('keys.createKey') }}
+          <button class="btn btn-secondary btn-sm" @click="selectedIds = []">
+            {{ t('keys.bulkEdit.clearSelection') }}
           </button>
         </div>
       </template>
@@ -439,6 +379,7 @@
 
     <KeyGroupCatalogDrawer v-if="showGroupCatalog" :groups="groups" :user-rates="userGroupRates"
       :loading="groupsLoading" :failed="groupsFailed" :rates-failed="groupRatesFailed"
+      :utc-offset="publicSettings?.server_utc_offset"
       @close="showGroupCatalog = false" @retry="loadGroupCatalog" />
 
     <!-- Create/Edit Modal -->
@@ -1183,10 +1124,9 @@ import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
 	import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 	import EmptyState from '@/components/common/EmptyState.vue'
 	import Select from '@/components/common/Select.vue'
-	import SearchInput from '@/components/common/SearchInput.vue'
 	import Icon from '@/components/icons/Icon.vue'
 	import UseKeyModal from '@/components/keys/UseKeyModal.vue'
-	import EndpointPopover from '@/components/keys/EndpointPopover.vue'
+import KeyListToolbar from '@/components/keys/KeyListToolbar.vue'
 	import SmartRoutingEditor from '@/components/keys/SmartRoutingEditor.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
@@ -1323,7 +1263,6 @@ const toggleColumn = (key: string) => {
   saveColumnsToStorage()
 }
 
-const isColumnVisible = (key: string) => !hiddenColumns.has(key)
 
 const columns = computed<Column[]>(() =>
   allColumns.value.filter((col) => ALWAYS_VISIBLE_COLUMNS.has(col.key) || !hiddenColumns.has(col.key))
@@ -1396,7 +1335,6 @@ const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
 const showResetRateLimitDialog = ref(false)
 const showUseKeyModal = ref(false)
-const showColumnDropdown = ref(false)
 const pendingQuickUseKey = ref<ApiKey | null>(null)
 const quickUseAnchor = ref<HTMLElement | null>(null)
 const selectedKey = ref<ApiKey | null>(null)
@@ -1404,7 +1342,6 @@ const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
 const dropdownRef = ref<HTMLElement | null>(null)
-const columnDropdownRef = ref<HTMLElement | null>(null)
 const dropdownPosition = ref<{ top?: number; bottom?: number; left: number } | null>(null)
 const groupButtonRefs = ref<Map<number, HTMLElement>>(new Map())
 let abortController: AbortController | null = null
@@ -1662,15 +1599,12 @@ const loadUsageStats = async (keyIds: number[], signal: AbortSignal) => {
 }
 
 const loadGroups = async () => {
-  groupsLoading.value = true
   groupsFailed.value = false
   try {
     groups.value = await userGroupsAPI.getAvailable()
   } catch (error) {
     groupsFailed.value = true
     console.error('Failed to load groups:', error)
-  } finally {
-    groupsLoading.value = false
   }
 }
 
@@ -1684,9 +1618,13 @@ const loadUserGroupRates = async () => {
   }
 }
 
-function loadGroupCatalog() {
-  void loadGroups()
-  void loadUserGroupRates()
+async function loadGroupCatalog() {
+  groupsLoading.value = true
+  try {
+    await Promise.all([loadGroups(), loadUserGroupRates()])
+  } finally {
+    groupsLoading.value = false
+  }
 }
 
 function openGroupCatalog() {
@@ -1831,9 +1769,6 @@ const closeGroupSelector = (event: MouseEvent) => {
   if (!target.closest('.group\\/dropdown') && !dropdownRef.value?.contains(target)) {
     groupSelectorKeyId.value = null
     dropdownPosition.value = null
-  }
-  if (columnDropdownRef.value && !columnDropdownRef.value.contains(target)) {
-    showColumnDropdown.value = false
   }
 }
 
