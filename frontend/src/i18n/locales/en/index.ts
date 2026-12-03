@@ -1,4 +1,5 @@
 import teams from './teams'
+import invoices from './invoices'
 import adminTeams from './admin/teams'
 import operations from './operations'
 import openaiServiceTiers from './openaiServiceTiers'
@@ -27,6 +28,7 @@ export default {
   ...channelCards,
   ...batchImage,
   teams,
+  invoices,
   admin: { ...admin, ...adminTeams },
   ...misc,
 }

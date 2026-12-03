@@ -59,6 +59,8 @@ func (d *PgDumper) Dump(ctx context.Context) (io.ReadCloser, error) {
 		"--no-acl",
 		"--clean",
 		"--if-exists",
+		// 发票邮件附件只为短期补发保留，备份保留表结构但不复制附件。
+		"--exclude-table-data=public.invoice_files",
 	}
 
 	commandContext := d.commandContext

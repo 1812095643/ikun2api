@@ -85,6 +85,9 @@ type CreateOrderRequest struct {
 	OrderType       string
 	PlanID          int64
 	Locale          string
+	InvoiceID       int64
+	invoiceFeeMinor int64
+	invoicePriorID  int64
 }
 
 type CreateOrderResponse struct {

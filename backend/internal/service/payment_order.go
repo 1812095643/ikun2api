@@ -37,6 +37,12 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if !cfg.Enabled {
 		return nil, infraerrors.Forbidden("PAYMENT_DISABLED", "payment system is disabled")
 	}
+	if req.OrderType == payment.OrderTypeInvoiceFee {
+		existing, err := s.prepareInvoicePayment(ctx, &req)
+		if err != nil || existing != nil {
+			return existing, err
+		}
+	}
 	plan, err := s.validateOrderInput(ctx, req, cfg)
 	if err != nil {
 		return nil, err
@@ -63,6 +69,12 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		methodCurrency, err = s.configService.ValidateMethodCurrencyConsistency(ctx, req.PaymentType)
 		if err != nil {
 			return nil, err
+		}
+	}
+	if req.OrderType == payment.OrderTypeInvoiceFee {
+		feeRate = 0
+		if methodCurrency != InvoiceFeeCurrency {
+			return nil, infraerrors.BadRequest("INVOICE_PAYMENT_CURRENCY", "请选择支持人民币的支付方式")
 		}
 	}
 	orderAmount := req.Amount
@@ -93,6 +105,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if sel != nil {
 		selectedCurrency = paymentProviderConfigCurrency(sel.ProviderKey, sel.Config)
 	}
+	if req.OrderType == payment.OrderTypeInvoiceFee && selectedCurrency != InvoiceFeeCurrency {
+		return nil, infraerrors.BadRequest("INVOICE_PAYMENT_CURRENCY", "请选择支持人民币的支付方式")
+	}
 	if selectedCurrency != methodCurrency {
 		payAmountStr, payAmount, err = calculateCreateOrderPayAmountForOrderType(limitAmount, feeRate, selectedCurrency, req.OrderType, cfg.SubscriptionUSDToCNYRate)
 		if err != nil {
@@ -115,7 +130,8 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	}
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
-		_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+		// 回调可能已在创建响应返回前完成，不能把已经支付的订单覆盖为失败。
+		_, _ = s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(order.ID), paymentorder.StatusEQ(OrderStatusPending)).
 			SetStatus(OrderStatusFailed).
 			Save(ctx)
 		return nil, err
@@ -132,6 +148,11 @@ func (s *PaymentService) validateOrderInput(ctx context.Context, req CreateOrder
 		}
 	case payment.OrderTypeSubscription:
 		return s.validateSubOrder(ctx, req)
+	case payment.OrderTypeInvoiceFee:
+		if req.invoiceFeeMinor <= 0 || req.InvoiceID <= 0 {
+			return nil, infraerrors.BadRequest("INVOICE_REQUIRED", "缺少待支付的发票申请")
+		}
+		return nil, nil
 	default:
 		return nil, infraerrors.BadRequest("INVALID_ORDER_TYPE", "unsupported order type")
 	}
@@ -175,6 +196,11 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 			return nil, err
 		}
 		if err := validateUserSubscriptionPurchase(&User{IsDownstream: current.IsDownstream, DownstreamRechargeOnly: current.DownstreamRechargeOnly}, req.OrderType); err != nil {
+			return nil, err
+		}
+	}
+	if req.OrderType == payment.OrderTypeInvoiceFee {
+		if err := reserveInvoicePayment(ctx, tx.Client(), req); err != nil {
 			return nil, err
 		}
 	}
@@ -241,6 +267,11 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	order, err = tx.PaymentOrder.UpdateOneID(order.ID).SetRechargeCode(code).Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("set recharge code: %w", err)
+	}
+	if req.OrderType == payment.OrderTypeInvoiceFee {
+		if err := linkInvoicePayment(ctx, tx.Client(), req.InvoiceID, order.ID); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit order transaction: %w", err)
@@ -438,6 +469,9 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 			WithMetadata(map[string]string{"provider": sel.ProviderKey, "instance_id": sel.InstanceID})
 	}
 	subject := s.buildPaymentSubject(plan, limitAmount, cfg, sel)
+	if req.OrderType == payment.OrderTypeInvoiceFee {
+		subject = applyPaymentProductNameAffix(paymentSiteName(cfg)+" 发票税费", cfg)
+	}
 	outTradeNo := order.OutTradeNo
 	canonicalReturnURL, err := CanonicalizeReturnURL(req.ReturnURL, req.SrcHost, req.SrcURL)
 	if err != nil {
@@ -787,6 +821,9 @@ func buildWeChatPaymentOAuthStartURL(req CreateOrderRequest, scope string) (stri
 	}
 	q := u.Query()
 	q.Set("payment_type", strings.TrimSpace(req.PaymentType))
+	if req.OrderType == payment.OrderTypeInvoiceFee && req.InvoiceID > 0 {
+		q.Set("invoice_id", strconv.FormatInt(req.InvoiceID, 10))
+	}
 	if req.Amount > 0 {
 		q.Set("amount", strconv.FormatFloat(req.Amount, 'f', -1, 64))
 	}

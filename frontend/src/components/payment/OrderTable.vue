@@ -1,7 +1,8 @@
 <template>
   <DataTable :columns="columns" :data="orders" :loading="loading">
-    <template #cell-id="{ value }">
+    <template #cell-id="{ value, row }">
       <span class="font-mono text-sm">#{{ value }}</span>
+      <p v-if="row.order_type === 'invoice_fee'" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.payment') }}</p>
     </template>
     <template #cell-out_trade_no="{ value }">
       <span class="text-sm text-gray-900 dark:text-white">{{ value }}</span>

@@ -203,6 +203,7 @@ func ProvideAdminSettingHandler(settingService *service.SettingService, emailSer
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
 	teamHandlers *TeamHandlers,
+	invoiceHandler *InvoiceHandler,
 	workspaceHandler *workspace.Handler,
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
@@ -233,6 +234,7 @@ func ProvideHandlers(
 ) *Handlers {
 	return &Handlers{
 		Teams:            teamHandlers,
+		Invoices:         invoiceHandler,
 		Workspace:        workspaceHandler,
 		Auth:             authHandler,
 		User:             userHandler,
@@ -269,6 +271,7 @@ var ProviderSet = wire.NewSet(
 	NewMCPOAuthHandler,
 	NewAPIKeyHandler,
 	ProvideTeamHandlers,
+	NewInvoiceHandler,
 	NewUsageHandler,
 	NewRedeemHandler,
 	NewSubscriptionHandler,

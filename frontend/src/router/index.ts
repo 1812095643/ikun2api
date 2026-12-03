@@ -375,6 +375,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/invoices',
+    name: 'Invoices',
+    component: () => import('@/views/user/InvoicesView.vue'),
+    meta: { requiresAuth: true, title: 'My invoices', titleKey: 'invoices.title' }
+  },
+  {
     path: '/payment/qrcode',
     name: 'PaymentQRCode',
     component: () => import('@/views/user/PaymentQRCodeView.vue'),
@@ -789,6 +795,12 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'nav.orderManagement',
       requiresPayment: true
     }
+  },
+  {
+    path: '/admin/orders/invoices',
+    name: 'AdminInvoices',
+    component: () => import('@/views/admin/orders/AdminInvoicesView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Invoices', titleKey: 'invoices.adminTitle' }
   },
   {
     path: '/admin/orders/plans',

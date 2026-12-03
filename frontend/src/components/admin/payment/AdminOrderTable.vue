@@ -80,7 +80,7 @@
 
       <template #cell-order_type="{ value }">
         <span class="text-sm text-gray-700 dark:text-gray-300">
-          {{ t('payment.admin.' + value + 'Order', value) }}
+          {{ value === 'invoice_fee' ? t('invoices.payment') : t('payment.admin.' + value + 'Order', value) }}
         </span>
       </template>
 
@@ -229,10 +229,11 @@ const orderTypeFilterOptions = computed(() => [
   { value: '', label: t('payment.admin.allOrderTypes') },
   { value: 'balance', label: t('payment.admin.balanceOrder') },
   { value: 'subscription', label: t('payment.admin.subscriptionOrder') },
+  { value: 'invoice_fee', label: t('invoices.payment') },
 ])
 
 function canRefundRow(order: PaymentOrder): boolean {
-  return canRefund(order.status)
+  return order.order_type !== 'invoice_fee' && canRefund(order.status)
 }
 
 function formatDateTime(dateStr: string): string {

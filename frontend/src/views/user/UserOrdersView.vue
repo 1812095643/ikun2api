@@ -17,7 +17,13 @@
       <!-- Table -->
       <OrderTable :orders="orders" :loading="loading">
         <template #actions="{ row }">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <router-link v-if="appStore.cachedPublicSettings?.invoice_enabled && row.status === 'COMPLETED' && row.order_type !== 'invoice_fee'"
+              :to="{ path: '/invoices', query: { source_order: String(row.id) } }" class="btn btn-secondary btn-sm whitespace-nowrap">
+              {{ t('invoices.applyFromOrder') }}
+            </router-link>
+            <router-link v-if="row.order_type === 'invoice_fee'" :to="{ path: '/invoices', query: { fee_order: String(row.id) } }"
+              class="btn btn-secondary btn-sm whitespace-nowrap">{{ t('invoices.backToInvoice') }}</router-link>
             <button v-if="row.status === 'PENDING'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
               <Icon name="x" size="sm" />
               <span>{{ t('payment.orders.cancel') }}</span>
@@ -173,7 +179,7 @@ async function confirmRefund() {
 }
 
 function canRequestRefund(order: PaymentOrder): boolean {
-  if (order.status !== 'COMPLETED') return false
+  if (order.status !== 'COMPLETED' || order.order_type === 'invoice_fee') return false
   if (!order.provider_instance_id) return false
   return refundEligibleProviders.value.has(order.provider_instance_id)
 }

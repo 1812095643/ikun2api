@@ -6,7 +6,7 @@
       </div>
       <template v-else>
         <!-- Tab Switcher (hide during payment and subscription confirm) -->
-        <div v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="flex space-x-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
+        <div v-if="!invoiceId && tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="flex space-x-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
           <button v-for="tab in tabs" :key="tab.key"
             class="flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all"
             :class="activeTab === tab.key ? 'bg-white text-gray-900 shadow dark:bg-dark-700 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
@@ -34,7 +34,32 @@
         <!-- Tab content (select phase) -->
         <template v-else>
           <!-- Neither top-up nor subscriptions available (balance recharge disabled via API while subscriptions are off) -->
-          <div v-if="tabs.length === 0" class="card py-16 text-center">
+          <section v-if="invoiceId" class="card space-y-5 p-5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="text-base font-semibold">{{ t('invoices.payment') }}</h2>
+                <p class="mt-1 font-mono text-sm text-gray-500 dark:text-gray-400">{{ t('invoices.referenceShort', { id: invoiceId }) }}</p>
+              </div>
+              <router-link :to="{ path: '/invoices', query: { request: String(invoiceId) } }" class="btn btn-secondary">{{ t('invoices.backToInvoice') }}</router-link>
+            </div>
+            <template v-if="invoice?.status === 'awaiting_payment'">
+              <div class="flex items-center justify-between border-y border-gray-200 py-3 dark:border-dark-600">
+                <span class="text-sm">{{ t('invoices.paymentAmount') }}</span>
+                <strong class="font-mono text-lg">{{ formatPaymentAmount(Number(invoice.fee), invoice.fee_currency, localeCode) }}</strong>
+              </div>
+              <PaymentMethodSelector v-if="invoiceMethods.some(item => item.available)" :selected="selectedMethod"
+                :methods="invoiceMethods" @select="selectedMethod = $event" />
+              <p v-else class="text-sm text-gray-500 dark:text-gray-400">{{ t('invoices.paymentUnavailable') }}</p>
+              <div class="flex flex-wrap items-center justify-end gap-2">
+                <router-link v-if="invoice.payment_order_id" class="btn btn-secondary" :to="{ path: '/payment/result', query: { order_id: String(invoice.payment_order_id) } }">{{ t('invoices.payHistory') }}</router-link>
+                <button type="button" class="btn btn-primary" :disabled="submitting || !invoiceMethods.some(item => item.type === selectedMethod && item.available)"
+                  @click="createOrder(Number(invoice.fee), 'invoice_fee')">{{ t('invoices.pay') }}</button>
+              </div>
+            </template>
+            <p v-else-if="invoice" class="text-sm text-gray-500 dark:text-gray-400">{{ t('invoices.status.' + invoice.status) }}</p>
+            <p v-if="errorMessage" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ errorMessage }}</p>
+          </section>
+          <div v-else-if="tabs.length === 0" class="card py-16 text-center">
             <p class="text-gray-500 dark:text-gray-400">{{ t('payment.billingUnavailable') }}</p>
           </div>
           <!-- Top-up Tab -->
@@ -324,6 +349,9 @@ import { planValiditySuffix as validitySuffixOf } from '@/components/payment/val
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
 import { buildPaymentErrorToastMessage, describePaymentScenarioError } from './paymentUx'
 import { hasWechatResumeQuery, parseWechatResumeRoute, stripWechatResumeQuery } from './paymentWechatResume'
+import { invoicesAPI } from '@/api/invoices'
+import { invoiceID } from '@/types/invoices'
+import type { InvoiceRequest } from '@/types/invoices'
 
 const i18n = useI18n()
 const { t } = i18n
@@ -334,6 +362,8 @@ const paymentStore = usePaymentStore()
 const subscriptionStore = useSubscriptionStore()
 const appStore = useAppStore()
 
+const invoiceId = computed(() => invoiceID(route.query.invoice_id))
+const invoice = ref<InvoiceRequest>()
 const user = computed(() => authStore.user)
 const activeSubscriptions = computed(() => subscriptionStore.activeSubscriptions)
 
@@ -511,6 +541,7 @@ function buildWechatOAuthAuthorizeUrl(
 function onPaymentDone() {
   const wasSubscription = paymentState.value.orderType === 'subscription'
   resetPayment()
+  if (invoiceId.value) void loadInvoicePayment(invoiceId.value)
   selectedPlan.value = null
   if (wasSubscription) {
     subscriptionStore.fetchActiveSubscriptions(true).catch(() => {})
@@ -571,6 +602,18 @@ watch(tabs, (available) => {
 
 const visibleMethods = computed(() => getVisibleMethods(checkout.value.methods))
 const enabledMethods = computed(() => Object.keys(visibleMethods.value))
+const invoiceMethods = computed<PaymentMethodOption[]>(() => {
+  if (invoice.value?.status !== 'awaiting_payment') return []
+  const fee = Number(invoice.value.fee)
+  return enabledMethods.value
+    .filter(type => normalizePaymentCurrency(visibleMethods.value[type]?.currency) === invoice.value?.fee_currency)
+    .map(type => {
+      const method = visibleMethods.value[type]
+      return { type, display_name: method.display_name, fee_rate: 0,
+        available: method.available !== false && amountFitsMethod(fee, type) &&
+          (!(method.daily_limit > 0) || fee <= method.daily_remaining) }
+    })
+})
 const validAmount = computed(() => amount.value ?? 0)
 const balanceRechargeMultiplier = computed(() => {
   const multiplier = checkout.value.balance_recharge_multiplier
@@ -851,6 +894,7 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       paymentType: requestType,
       orderType,
       planId,
+      invoiceId: invoiceId.value,
       origin: typeof window !== 'undefined' ? window.location.origin : '',
       isMobile: isMobileDevice(),
       isWechatBrowser: typeof window !== 'undefined' && /MicroMessenger/i.test(window.navigator.userAgent),
@@ -900,6 +944,7 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     const decision = decidePaymentLaunch(result, {
       visibleMethod,
       orderType,
+      invoiceId: invoiceId.value,
       isMobile: isMobileDevice(),
       isWechatBrowser: typeof window !== 'undefined' && /MicroMessenger/i.test(window.navigator.userAgent),
       forceQRCode: !!(checkout.value.alipay_force_qrcode && visibleMethod === 'alipay'),
@@ -1012,7 +1057,8 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
         normalizeVisibleMethod(options.paymentType || selectedMethod.value) || selectedMethod.value,
       )
       if (!handled) {
-        errorMessage.value = extractI18nErrorMessage(err, t, 'payment.errors', extractApiErrorMessage(err, t('payment.result.failed')))
+        errorMessage.value = extractI18nErrorMessage(err, t, orderType === 'invoice_fee' ? 'invoices.errors' : 'payment.errors',
+          extractApiErrorMessage(err, t('payment.result.failed')))
         errorHintMessage.value = ''
       }
       if (handled) {
@@ -1078,6 +1124,7 @@ async function attemptMobileQrFallback(err: unknown, context: MobileQrFallbackCo
       paymentType: visibleMethod,
       orderType: context.orderType,
       planId: context.planId,
+      invoiceId: invoiceId.value,
       origin: typeof window !== 'undefined' ? window.location.origin : '',
       isMobile: false,
       isWechatBrowser: false,
@@ -1097,6 +1144,7 @@ async function attemptMobileQrFallback(err: unknown, context: MobileQrFallbackCo
     const decision = decidePaymentLaunch(result, {
       visibleMethod,
       orderType: context.orderType,
+      invoiceId: invoiceId.value,
       isMobile: false,
       isWechatBrowser: false,
       stripePopupUrl: stripeRouteUrl,
@@ -1142,6 +1190,7 @@ async function resumeWechatPaymentFromQuery() {
     return
   }
 
+  if (invoiceId.value && (invoice.value?.status !== 'awaiting_payment' || resume.orderType !== 'invoice_fee')) return
   selectedMethod.value = resume.paymentType
   if (resume.orderType === 'balance' && resume.orderAmount > 0) {
     amount.value = resume.orderAmount
@@ -1170,11 +1219,19 @@ async function resumeWechatPaymentFromQuery() {
   }
 }
 
+async function loadInvoicePayment(id: number) {
+  try { invoice.value = await invoicesAPI.detail(false, id) }
+  catch (err) { errorMessage.value = extractApiErrorMessage(err, t('invoices.loadFailed')) }
+}
+
 onMounted(async () => {
   try {
+    if (invoiceId.value) await loadInvoicePayment(invoiceId.value)
     const res = await paymentAPI.getCheckoutInfo()
     checkout.value = res.data
-    if (enabledMethods.value.length) {
+    if (invoiceId.value) {
+      selectedMethod.value = invoiceMethods.value.find(method => method.available)?.type ?? ''
+    } else if (enabledMethods.value.length) {
       const order: readonly string[] = METHOD_ORDER
       const sorted = [...enabledMethods.value].sort((a, b) => {
         const ai = order.indexOf(a)
@@ -1196,7 +1253,9 @@ onMounted(async () => {
         window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY),
         { resumeToken: routeResumeToken },
       )
-      if (restored) {
+      if (restored && (invoiceId.value
+        ? restored.orderType === 'invoice_fee' && restored.invoiceId === invoiceId.value && invoice.value?.payment_order_id === restored.orderId
+        : restored.orderType !== 'invoice_fee')) {
         paymentState.value = restored
         paymentPhase.value = 'paying'
         const restoredMethod = normalizeVisibleMethod(restored.paymentType)
@@ -1204,7 +1263,7 @@ onMounted(async () => {
         if (restoredMethod) {
           selectedMethod.value = restoredMethod
         }
-      } else {
+      } else if (!restored) {
         removeRecoverySnapshot()
       }
     }

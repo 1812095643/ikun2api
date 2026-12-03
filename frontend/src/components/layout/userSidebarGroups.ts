@@ -7,7 +7,7 @@ export interface UserMenuGroup {
 export const defaultUserMenuGroups: readonly UserMenuGroup[] = [
   { id: 'workspace', items: ['/dashboard', '/keys', '/usage', '/teams', '/pool'] },
   { id: 'tools', items: ['/model-square', '/image-studio', '/batch-image', '/available-channels', '/monitor', '/reset-monitor', '/settings/mcp'] },
-  { id: 'billing', items: ['/subscriptions', '/purchase', '/orders', '/redeem', '/affiliate'] },
+  { id: 'billing', items: ['/subscriptions', '/purchase', '/orders', '/invoices', '/redeem', '/affiliate'] },
   { id: 'account', items: ['/tickets', '/news', '/lottery'] },
 ]
 

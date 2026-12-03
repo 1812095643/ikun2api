@@ -46,6 +46,7 @@ export interface PaymentRecoverySnapshot {
   paymentEnv: string
   payAmount: number
   orderType: OrderType | ''
+  invoiceId?: number
   paymentMode: string
   resumeToken: string
   alipayMobilePrecreateDeepLink?: boolean
@@ -55,6 +56,7 @@ export interface PaymentRecoverySnapshot {
 export interface PaymentLaunchContext {
   visibleMethod: string
   orderType: OrderType
+  invoiceId?: number
   isMobile: boolean
   isWechatBrowser?: boolean
   /** When true, Alipay payments always use QR code regardless of device type */
@@ -81,6 +83,7 @@ export interface BuildCreateOrderPayloadInput {
   paymentType: string
   orderType: OrderType
   planId?: number
+  invoiceId?: number
   origin?: string
   isMobile: boolean
   isWechatBrowser: boolean
@@ -139,6 +142,9 @@ export function buildCreateOrderPayload(input: BuildCreateOrderPayloadInput): Cr
   if (input.planId) {
     payload.plan_id = input.planId
   }
+  if (input.orderType === 'invoice_fee' && input.invoiceId) {
+    payload.invoice_id = input.invoiceId
+  }
   if (normalizedOrigin) {
     payload.return_url = `${normalizedOrigin}/payment/result`
   }
@@ -166,6 +172,7 @@ export function decidePaymentLaunch(
     paymentEnv: result.payment_env || '',
     payAmount: result.pay_amount,
     orderType: context.orderType,
+    invoiceId: context.invoiceId,
     paymentMode: (result.payment_mode || '').trim(),
     resumeToken: result.resume_token || '',
     alipayMobilePrecreateDeepLink: result.alipay_mobile_precreate_deep_link === true,
@@ -324,7 +331,8 @@ export function readPaymentRecoverySnapshot(
       countryCode: parsed.countryCode || '',
       paymentEnv: parsed.paymentEnv || '',
       payAmount: parsed.payAmount,
-      orderType: parsed.orderType === 'subscription' ? 'subscription' : 'balance',
+      orderType: parsed.orderType === 'invoice_fee' ? 'invoice_fee' : parsed.orderType === 'subscription' ? 'subscription' : 'balance',
+      invoiceId: typeof parsed.invoiceId === 'number' && Number.isSafeInteger(parsed.invoiceId) && parsed.invoiceId > 0 ? parsed.invoiceId : undefined,
       paymentMode: parsed.paymentMode,
       resumeToken: parsed.resumeToken,
       alipayMobilePrecreateDeepLink: parsed.alipayMobilePrecreateDeepLink === true,

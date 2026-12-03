@@ -137,7 +137,12 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		})
 		return fmt.Errorf("invalid paid amount from provider: %v", paid)
 	}
-	if math.Abs(paid-o.PayAmount) > paymentAmountToleranceForCurrency(PaymentOrderCurrency(o)) {
+	mismatch := math.Abs(paid-o.PayAmount) > paymentAmountToleranceForCurrency(PaymentOrderCurrency(o))
+	if o.OrderType == payment.OrderTypeInvoiceFee {
+		expected, err := parseInvoiceMoney(strconv.FormatFloat(o.PayAmount, 'f', -1, 64), InvoiceFeeCurrency, false)
+		mismatch = err != nil || !exactInvoicePayment(expected, paid)
+	}
+	if mismatch {
 		s.writeAuditLog(ctx, o.ID, "PAYMENT_AMOUNT_MISMATCH", pk, map[string]any{"expected": o.PayAmount, "paid": paid, "tradeNo": tradeNo})
 		return fmt.Errorf("amount mismatch: expected %s, got %s", strconv.FormatFloat(o.PayAmount, 'f', -1, 64), strconv.FormatFloat(paid, 'f', -1, 64))
 	}
@@ -179,16 +184,17 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 	previousStatus := o.Status
 	now := time.Now()
 	grace := now.Add(-paymentGraceMinutes * time.Minute)
+	eligible := paymentorder.Or(
+		paymentorder.StatusEQ(OrderStatusPending),
+		paymentorder.StatusEQ(OrderStatusCancelled),
+		paymentorder.And(paymentorder.StatusEQ(OrderStatusExpired), paymentorder.UpdatedAtGTE(grace)),
+	)
+	if o.OrderType == payment.OrderTypeInvoiceFee {
+		// 新建支付响应有可能超时；渠道签名确认实付后仍归集到原发票订单。
+		eligible = paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired, OrderStatusFailed)
+	}
 	c, err := s.entClient.PaymentOrder.Update().Where(
-		paymentorder.IDEQ(o.ID),
-		paymentorder.Or(
-			paymentorder.StatusEQ(OrderStatusPending),
-			paymentorder.StatusEQ(OrderStatusCancelled),
-			paymentorder.And(
-				paymentorder.StatusEQ(OrderStatusExpired),
-				paymentorder.UpdatedAtGTE(grace),
-			),
-		),
+		paymentorder.IDEQ(o.ID), eligible,
 	).SetStatus(OrderStatusPaid).SetPayAmount(paid).SetPaymentTradeNo(tradeNo).SetPaidAt(now).ClearFailedAt().ClearFailedReason().Save(ctx)
 	if err != nil {
 		return fmt.Errorf("update to PAID: %w", err)
@@ -251,6 +257,8 @@ func (s *PaymentService) executeFulfillment(ctx context.Context, oid int64) erro
 		return s.ExecuteSubscriptionFulfillment(ctx, oid)
 	case payment.OrderTypeBalance:
 		return s.ExecuteBalanceFulfillment(ctx, oid)
+	case payment.OrderTypeInvoiceFee:
+		return s.fulfillInvoiceFee(ctx, o)
 	default:
 		// 不支持的订单类型不履约：标记 FAILED 后正常返回，避免支付回调持续 500 重试。
 		s.rejectUnsupportedOrderType(ctx, o)
@@ -259,7 +267,7 @@ func (s *PaymentService) executeFulfillment(ctx context.Context, oid int64) erro
 }
 
 func isSupportedPaymentOrderType(orderType string) bool {
-	return orderType == payment.OrderTypeBalance || orderType == payment.OrderTypeSubscription
+	return orderType == payment.OrderTypeBalance || orderType == payment.OrderTypeSubscription || orderType == payment.OrderTypeInvoiceFee
 }
 
 func (s *PaymentService) rejectUnsupportedOrderType(ctx context.Context, o *dbent.PaymentOrder) {

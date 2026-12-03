@@ -1,0 +1,98 @@
+export type InvoiceStatus =
+  | 'pending_review' | 'awaiting_confirmation' | 'needs_revision' | 'rejected'
+  | 'awaiting_payment' | 'awaiting_issue' | 'awaiting_delivery' | 'delivery_failed' | 'completed'
+
+export interface InvoiceHeader {
+  kind: 'personal' | 'company'
+  name: string
+  tax_id: string
+  address: string
+  phone: string
+  bank: string
+  bank_account: string
+  email: string
+}
+
+export interface InvoiceSavedHeader extends InvoiceHeader {
+  id: number
+  is_default: boolean
+}
+
+export interface InvoiceApplication {
+  order_id?: number
+  header_id?: number
+  header: InvoiceHeader
+  amount: string
+  currency: string
+}
+
+export interface InvoiceTemplate {
+  enabled: boolean
+  seller_name: string
+  seller_tax_id: string
+  item_name: string
+  notes: string
+}
+
+export interface InvoicePreview extends Omit<InvoiceTemplate, 'enabled'> {
+  header: InvoiceHeader
+  invoice_type: string
+  currency: string
+  subtotal: string
+  tax: string
+  total: string
+}
+
+export interface InvoiceApproval {
+  version: number
+  preview: InvoicePreview
+  fee: string
+  platform_pays: boolean
+  note: string
+}
+
+export interface InvoiceRequest {
+  id: number
+  user_id: number
+  source_order_id: number | null
+  requested_amount: string
+  currency: string
+  header: InvoiceHeader
+  status: InvoiceStatus
+  preview: InvoicePreview | null
+  version: number
+  confirmed_at: string | null
+  fee: string
+  fee_currency: string
+  platform_pays: boolean
+  payment_order_id: number | null
+  number: string | null
+  attachment_expires_at: string | null
+  sent_at: string | null
+  resend_requested_at: string | null
+  resent_at: string | null
+  mail_failed: boolean
+  events?: { kind: string; note: string; created_at: string }[]
+  created_at: string
+  updated_at: string
+}
+
+export const invoiceStatuses: InvoiceStatus[] = [
+  'pending_review', 'awaiting_confirmation', 'needs_revision', 'awaiting_payment', 'awaiting_issue',
+  'awaiting_delivery', 'delivery_failed', 'completed', 'rejected',
+]
+export const invoiceCurrencies = ['CNY', 'USD', 'EUR', 'HKD', 'JPY', 'GBP', 'SGD', 'CAD', 'AUD']
+
+export function blankInvoiceHeader(email = ''): InvoiceHeader {
+  return { kind: 'company', name: '', tax_id: '', address: '', phone: '', bank: '', bank_account: '', email }
+}
+
+export function invoiceAmount(value: string, currency: string) {
+  return `${currency} ${value}`
+}
+
+export function invoiceID(value: unknown): number | undefined {
+  if (typeof value !== 'string' || !/^[1-9]\d{0,15}$/.test(value)) return
+  const id = Number(value)
+  return Number.isSafeInteger(id) ? id : undefined
+}

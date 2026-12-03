@@ -42,6 +42,10 @@ function paymentCurrencyFractionDigits(currency: string): number {
   }
 }
 
+export function formatDecimalInputForCurrency(amount: number, currency?: string | null): string {
+  return amount.toFixed(paymentCurrencyFractionDigits(normalizePaymentCurrency(currency)))
+}
+
 export function formatPaymentAmount(amount: number, currency?: string | null, locale?: string): string {
   const normalized = normalizePaymentCurrency(currency)
   const fractionDigits = paymentCurrencyFractionDigits(normalized)

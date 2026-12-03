@@ -18,7 +18,7 @@ export const menuPageGroups = [
     ['/tickets', '我的工单', 'My tickets'], ['/lottery', '幸运抽奖', 'Lottery'],
     ['/available-channels', '可用渠道', 'Available channels'], ['/monitor', '渠道状态', 'Channel status'],
     ['/subscriptions', '我的订阅', 'My subscriptions'], ['/purchase', '充值与订阅', 'Purchase'],
-    ['/orders', '我的订单', 'My orders'], ['/redeem', '兑换', 'Redeem'],
+    ['/orders', '我的订单', 'My orders'], ['/invoices', '我的发票', 'My invoices'], ['/redeem', '兑换', 'Redeem'],
     ['/affiliate', '邀请好友', 'Referrals'],
     ['/settings/mcp', 'MCP 连接', 'MCP connection'],
   ]) },
@@ -41,7 +41,7 @@ export const menuPageGroups = [
     ['/admin/affiliates', '邀请管理', 'Referrals'], ['/admin/affiliates/invites', '邀请记录', 'Invites'],
     ['/admin/affiliates/rebates', '返利记录', 'Rebates'], ['/admin/affiliates/transfers', '转账记录', 'Transfers'],
     ['/admin/orders', '订单管理', 'Orders'], ['/admin/orders/dashboard', '支付概览', 'Payment overview'],
-    ['/admin/orders/plans', '套餐管理', 'Plans'], ['/admin/usage', '用量记录', 'Usage'],
+    ['/admin/orders/plans', '套餐管理', 'Plans'], ['/admin/orders/invoices', '发票管理', 'Invoices'], ['/admin/usage', '用量记录', 'Usage'],
     ['/admin/audit-logs', '审计日志', 'Audit logs'], ['/admin/settings', '系统设置', 'System settings'],
   ]) },
 ] as const

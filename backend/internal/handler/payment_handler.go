@@ -293,6 +293,7 @@ type CreateOrderRequest struct {
 	PaymentSource     string  `json:"payment_source"`
 	OrderType         string  `json:"order_type"`
 	PlanID            int64   `json:"plan_id"`
+	InvoiceID         int64   `json:"invoice_id"`
 	// IsMobile lets the frontend declare its mobile status directly. When
 	// nil we fall back to User-Agent heuristics (which miss iPadOS / some
 	// embedded browsers that strip the "Mobile" keyword).
@@ -324,6 +325,11 @@ func (h *PaymentHandler) CreateOrder(c *gin.Context) {
 		}
 	}
 
+	if req.OrderType == payment.OrderTypeInvoiceFee {
+		if _, ok := requireInvoiceUser(c); !ok {
+			return
+		}
+	}
 	mobile := isMobile(c)
 	if req.IsMobile != nil {
 		mobile = *req.IsMobile
@@ -342,6 +348,7 @@ func (h *PaymentHandler) CreateOrder(c *gin.Context) {
 		PaymentSource:   req.PaymentSource,
 		OrderType:       req.OrderType,
 		PlanID:          req.PlanID,
+		InvoiceID:       req.InvoiceID,
 		Locale:          c.GetHeader("Accept-Language"),
 	})
 	if err != nil {
@@ -385,6 +392,12 @@ func applyWeChatPaymentResumeClaims(req *CreateOrderRequest, claims *service.WeC
 	}
 	if claims.PlanID > 0 {
 		req.PlanID = claims.PlanID
+	}
+	if req.OrderType == payment.OrderTypeInvoiceFee {
+		if claims.InvoiceID <= 0 || (req.InvoiceID > 0 && req.InvoiceID != claims.InvoiceID) {
+			return infraerrors.BadRequest("INVALID_WECHAT_PAYMENT_RESUME_TOKEN", "wechat payment resume token invoice mismatch")
+		}
+		req.InvoiceID = claims.InvoiceID
 	}
 	return nil
 }

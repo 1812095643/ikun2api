@@ -46,7 +46,7 @@
         <div>
           <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.orderType') }}</p>
           <p class="text-sm text-gray-700 dark:text-gray-300">
-            {{ t('payment.admin.' + order.order_type + 'Order', order.order_type) }}
+            {{ order.order_type === 'invoice_fee' ? t('invoices.payment') : t('payment.admin.' + order.order_type + 'Order', order.order_type) }}
           </p>
         </div>
         <div>
@@ -160,7 +160,7 @@ const emit = defineEmits<{
 }>()
 
 function canRefund(order: PaymentOrder): boolean {
-  return canRefundStatus(order.status)
+  return order.order_type !== 'invoice_fee' && canRefundStatus(order.status)
 }
 
 function formatDateTime(dateStr: string): string {

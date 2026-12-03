@@ -402,6 +402,7 @@ type PublicSettings struct {
 	BackendModeEnabled       bool
 	MCPEnabled               bool // 由部署配置 MCP_PUBLIC_URL 决定，不可在后台修改
 	PaymentEnabled           bool
+	InvoiceEnabled           bool
 	PaymentBalanceDisabled   bool
 	OIDCOAuthEnabled         bool
 	OIDCOAuthProviderName    string

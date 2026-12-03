@@ -43,7 +43,7 @@
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ order.out_trade_no }}</span>
             </div>
-            <div v-if="hasAmountFields(order)" class="flex justify-between">
+            <div v-if="hasAmountFields(order) && order.order_type !== 'invoice_fee'" class="flex justify-between">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.baseAmount') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(baseAmount) }}</span>
             </div>
@@ -90,10 +90,14 @@
             </div>
           </div>
         </div>
-        <!-- Actions -->
-        <div class="flex gap-3">
-          <button class="btn btn-secondary flex-1" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
-          <button class="btn btn-primary flex-1" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
+        <p v-if="isSuccess && isInvoicePayment" class="text-center text-sm text-gray-600 dark:text-gray-300">{{ t('invoices.issueHint') }}</p>
+        <div class="flex flex-wrap gap-3">
+          <router-link v-if="isSuccess && canApplyInvoice" class="btn btn-secondary flex-1 whitespace-nowrap"
+            :to="{ path: '/invoices', query: { source_order: String(verifiedOrderId) } }">{{ t('invoices.apply') }}</router-link>
+          <router-link v-if="isInvoicePayment && verifiedOrderId" class="btn btn-primary flex-1 whitespace-nowrap"
+            :to="{ path: '/invoices', query: { fee_order: String(verifiedOrderId) } }">{{ t('invoices.backToInvoice') }}</router-link>
+          <button v-if="!isInvoicePayment" class="btn btn-secondary flex-1" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
+          <button :class="isInvoicePayment ? 'btn btn-secondary flex-1' : 'btn btn-primary flex-1'" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
         </div>
       </template>
     </div>
@@ -112,6 +116,7 @@ import {
 } from '@/components/payment/paymentFlow'
 import { usePaymentStore } from '@/stores/payment'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
 import { paymentAPI } from '@/api/payment'
 import type { PublicOrderVerifyResult } from '@/api/payment'
 import type { OrderStatus, PaymentOrder } from '@/types/payment'
@@ -124,6 +129,7 @@ const route = useRoute()
 const router = useRouter()
 const paymentStore = usePaymentStore()
 const authStore = useAuthStore()
+const appStore = useAppStore()
 
 type ResolvedOrder = PaymentOrder | PublicOrderVerifyResult
 
@@ -174,13 +180,19 @@ const localeCode = computed(() => {
 })
 
 const isSuccess = computed(() => {
-  return isSuccessStatus(order.value?.status)
+  return isInvoicePayment.value
+    ? normalizeOrderStatus(order.value?.status) === 'COMPLETED'
+    : isSuccessStatus(order.value?.status)
 })
 
 const isPending = computed(() => {
-  return isPendingStatus(order.value?.status)
+  return isPendingStatus(order.value?.status) || (isInvoicePayment.value && normalizeOrderStatus(order.value?.status) === 'PAID')
 })
 
+const verifiedOrderId = computed(() => hasOrderId(order.value) ? order.value.id : 0)
+const isInvoicePayment = computed(() => !!order.value && 'order_type' in order.value && order.value.order_type === 'invoice_fee')
+const canApplyInvoice = computed(() => verifiedOrderId.value > 0 && !isInvoicePayment.value && appStore.cachedPublicSettings?.invoice_enabled &&
+  normalizeOrderStatus(order.value?.status) === 'COMPLETED')
 const statusTitle = computed(() => {
   if (isSuccess.value) {
     return t('payment.result.success')
@@ -340,7 +352,7 @@ function clearRecoverySnapshot(): void {
 
 function clearRecoverySnapshotForTerminalStatus(status: string | null | undefined): void {
   if (!status) return
-  if (!isPendingStatus(status)) {
+  if (!isPending.value) {
     clearRecoverySnapshot()
   }
 }
@@ -359,7 +371,7 @@ function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null
       clearRecoverySnapshotForTerminalStatus(refreshedOrder.status)
     }
 
-    if (isPendingStatus(order.value?.status)) {
+    if (isPending.value) {
       scheduleStatusRefresh(refreshOrder)
     }
   }, STATUS_REFRESH_INTERVAL_MS)
@@ -457,7 +469,7 @@ onMounted(async () => {
     return null
   }
 
-  if (isPendingStatus(order.value?.status)) {
+  if (isPending.value) {
     scheduleStatusRefresh(refreshOrder)
   } else if (order.value) {
     clearRecoverySnapshotForTerminalStatus(order.value.status)

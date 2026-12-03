@@ -11,6 +11,8 @@ const verifyOrder = vi.hoisted(() => vi.fn())
 const verifyOrderPublic = vi.hoisted(() => vi.fn())
 const resolveOrderPublicByResumeToken = vi.hoisted(() => vi.fn())
 const refreshUser = vi.hoisted(() => vi.fn())
+const publicSettings = vi.hoisted(() => ({ invoice_enabled: false }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: publicSettings }) }))
 
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
@@ -93,6 +95,7 @@ const recoverySnapshotFactory = (resumeToken: string) => ({
 describe('PaymentResultView', () => {
   beforeEach(() => {
     routeState.query = {}
+    publicSettings.invoice_enabled = false
     routerPush.mockReset()
     pollOrderStatus.mockReset()
     verifyOrder.mockReset()
@@ -105,6 +108,41 @@ describe('PaymentResultView', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('waits for the invoice fee order to finish processing before showing issuance', async () => {
+    vi.useFakeTimers()
+    routeState.query = { resume_token: 'resume-42' }
+    resolveOrderPublicByResumeToken
+      .mockResolvedValueOnce({ data: { ...orderFactory('PAID'), order_type: 'invoice_fee' } })
+      .mockResolvedValue({ data: { ...orderFactory('COMPLETED'), order_type: 'invoice_fee' } })
+    const wrapper = mount(PaymentResultView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('payment.result.processing')
+    expect(wrapper.text()).not.toContain('invoices.issueHint')
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(wrapper.text()).toContain('invoices.issueHint')
+    wrapper.unmount()
+  })
+
+  it('links the correct application after a verified payment', async () => {
+    publicSettings.invoice_enabled = true
+    routeState.query = { resume_token: 'resume-42' }
+    resolveOrderPublicByResumeToken.mockResolvedValue({ data: orderFactory('COMPLETED') })
+    const global = { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } }
+    const payment = mount(PaymentResultView, { global })
+    await flushPromises()
+    expect(payment.get('a').attributes('data-to')).toContain('"source_order":"42"')
+    payment.unmount()
+
+    resolveOrderPublicByResumeToken.mockResolvedValue({ data: { ...orderFactory('COMPLETED'), order_type: 'invoice_fee' } })
+    const fee = mount(PaymentResultView, { global })
+    await flushPromises()
+    expect(fee.get('a').attributes('data-to')).toContain('"fee_order":"42"')
+    expect(fee.text()).toContain('invoices.issueHint')
+    expect(fee.text()).not.toContain('invoices.apply')
+    fee.unmount()
   })
 
   it('renders a pending state instead of a failure state when the restored order is still pending', async () => {
