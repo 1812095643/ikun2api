@@ -17,16 +17,19 @@ type PlazaOfficialPricing struct {
 	CacheWrite1hPrice  *float64 // 1h 缓存写入，仅计费会区分 5m/1h 时给出
 	CacheWrite12hPrice *float64 // OpenAI 12h cache-write price
 	CacheReadPrice     *float64
+	ImageTokenPricing  *PlazaImageTokenPricing
 	// Intervals 官方长上下文阶梯（多档时给出），不受分组开关影响。
 	Intervals []PricingInterval
 }
 
 // PlazaModel 模型广场中单个模型条目：按实收口径合成的展示定价 + 官方参考价。
 type PlazaModel struct {
-	Name            string
-	Platform        string
-	Pricing         *ChannelModelPricing
-	OfficialPricing *PlazaOfficialPricing
+	Name              string
+	Platform          string
+	Pricing           *ChannelModelPricing
+	ImagePriceTiers   []PlazaImagePriceTier
+	ImageTokenPricing *PlazaImageTokenPricing
+	OfficialPricing   *PlazaOfficialPricing
 	// LongContextBasis 多档时的计价基准（整单 / 仅超出部分），单档为空。
 	LongContextBasis ContextPricingBasis
 	// TimePricing 计费会生效的分时倍率时段；无分时为 nil。
@@ -229,6 +232,9 @@ func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaMode
 		m.Pricing = groupPricing
 		// 分组模型级固定价就是实收价，不能再被分组图片兜底档位覆盖。
 		// 否则模型广场会显示 image_price_1k/2k/4k，而实际按 model_pricing 扣费。
+		if groupPricing.BillingMode == BillingModeImage {
+			m.ImagePriceTiers = s.plazaOpenAIImageQualityPrices(ctx, m, g)
+		}
 		if groupPricing.BillingMode == BillingModeImage || groupPricing.BillingMode == BillingModePerRequest || groupPricing.BillingMode == BillingModeVideo {
 			return
 		}
@@ -236,6 +242,7 @@ func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaMode
 	// 图片端点的按张开关优先于 token 价卡，必须先合成生图价格再解析 token 阶梯。
 	m.Pricing = s.plazaImageDisplayPricing(ctx, m, g)
 	if m.Pricing != nil && m.Pricing.BillingMode == BillingModeImage {
+		m.ImagePriceTiers = s.plazaOpenAIImageQualityPrices(ctx, m, g)
 		return
 	}
 	if s.billingService != nil && s.resolver != nil {
@@ -246,6 +253,12 @@ func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaMode
 		})
 		if err == nil && sched != nil && len(sched.Tiers) > 0 {
 			m.Pricing = plazaPricingFromSchedule(m.Pricing, sched)
+			if m.Platform == PlatformOpenAI && isOpenAIImageGenerationModel(m.Name) {
+				resolved := s.resolver.Resolve(WithResolvedTargetPlatform(ctx, m.Platform), PricingInput{
+					Model: m.Name, Group: g, GroupID: &g.ID,
+				})
+				m.ImageTokenPricing = plazaImageTokenPricing(resolved.BasePricing)
+			}
 			if len(sched.Tiers) > 1 {
 				m.LongContextBasis = sched.Basis
 			}
@@ -446,6 +459,9 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 			CacheWritePrice: nonZeroPtr(mp.CacheCreationPricePerToken),
 			CacheReadPrice:  nonZeroPtr(mp.CacheReadPricePerToken),
 		}
+		if isOpenAIImageGenerationModel(modelName) {
+			result.ImageTokenPricing = plazaImageTokenPricing(mp)
+		}
 		// 计费只在支持 5m/1h 分档时使用 1h 价，其余情况 1h 价对用户无意义。
 		if mp.SupportsCacheBreakdown {
 			result.CacheWrite1hPrice = nonZeroPtr(mp.CacheCreation1hPrice)
@@ -458,7 +474,8 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 			}
 		}
 		if result.InputPrice == nil && result.OutputPrice == nil && result.CacheWritePrice == nil &&
-			result.CacheWrite1hPrice == nil && result.CacheWrite12hPrice == nil && result.CacheReadPrice == nil && len(result.Intervals) == 0 {
+			result.CacheWrite1hPrice == nil && result.CacheWrite12hPrice == nil && result.CacheReadPrice == nil &&
+			result.ImageTokenPricing == nil && len(result.Intervals) == 0 {
 			result = nil
 		}
 	}

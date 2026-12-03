@@ -8,7 +8,14 @@ import { apiClient } from './client'
 import type { UserPricingInterval, UserSupportedModelPricing } from './channels'
 
 /** 官方参考价（USD per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
+export interface PlazaImageTokenPricing {
+  input_price?: number
+  output_price?: number
+  cache_read_price?: number
+}
+
 export interface PlazaOfficialPricing {
+  image_token_pricing?: PlazaImageTokenPricing
   input_price: number | null
   output_price: number | null
   /** 5m 缓存写入（= LiteLLM cache_creation）。 */
@@ -44,6 +51,12 @@ export interface PlazaTimePricing {
   periods: PlazaTimePricingPeriod[]
 }
 
+export interface PlazaImagePriceTier {
+  resolution?: string
+  quality?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'default'
+  unit_price: number
+}
+
 export interface PlazaModel {
   metadata?: {
     vendor?: string
@@ -63,6 +76,8 @@ export interface PlazaModel {
   /** 实际计费基价与上下文阶梯，乘分组或个人倍率后展示；官方参考另列。 */
   pricing: UserSupportedModelPricing | null
   official_pricing: PlazaOfficialPricing | null
+  image_price_tiers?: PlazaImagePriceTier[]
+  image_token_pricing?: PlazaImageTokenPricing
   /** 仅多档模型返回。 */
   long_context_basis?: PlazaLongContextBasis
   /** 仅配置了分时倍率的模型返回。 */

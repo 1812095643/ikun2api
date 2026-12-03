@@ -858,3 +858,85 @@ func TestListPlazaGroups_VideoGroupPricesDoNotChangePerRequestModels(t *testing.
 	require.InDelta(t, 0.01, *pricing.PerRequestPrice, 1e-12)
 	require.Empty(t, pricing.Intervals)
 }
+
+// 广场展示的质量价应与同一模型、分辨率走实际计费时相同。
+func TestPlazaOpenAIImageQualityPricesMatchBilling(t *testing.T) {
+	const modelName = "gpt-image-2.6-sunburst"
+	channel := plazaPricedChannel(1, "image", []int64{10}, PlatformOpenAI, modelName)
+	channel.ModelPricing[0].BillingMode = BillingModeImage
+	channel.ModelPricing[0].PerRequestPrice = testPtrFloat64(0.15)
+	channel.ModelPricing[0].ReasoningEffortMultipliers = map[string]float64{"low": 0.75, "medium": 1, "high": 2, "max": 2}
+	for _, tc := range []struct {
+		name            string
+		groupPrice      bool
+		resolutionPrice *float64
+		wantRows        int
+	}{
+		{name: "仅质量档", wantRows: 5},
+		{name: "显式固定价优先于渠道", resolutionPrice: testPtrFloat64(0), wantRows: 11},
+		{name: "分组模型价优先", groupPrice: true, resolutionPrice: testPtrFloat64(0.2), wantRows: 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			group := Group{ID: 10, Platform: PlatformOpenAI, RateMultiplier: 4, ImageCountBilling: true,
+				ImageRateIndependent: true, ImageRateMultiplier: 0.25, ImagePrice1K: tc.resolutionPrice}
+			if tc.groupPrice {
+				override := channel.ModelPricing[0].Clone()
+				override.PerRequestPrice = testPtrFloat64(0.20)
+				group.ModelPricing = []ChannelModelPricing{override}
+			}
+			svc := newPlazaServiceWithBilling([]Channel{channel}, []Group{group}, map[int64]string{10: PlatformOpenAI}, nil)
+			ctx := context.Background()
+			out, err := svc.ListGroups(ctx)
+			require.NoError(t, err)
+			prices := out[0].Models[0].ImagePriceTiers
+			require.Len(t, prices, tc.wantRows)
+			if tc.wantRows == 5 {
+				require.Empty(t, prices[0].Resolution)
+				require.Equal(t, "low", prices[0].Quality)
+				require.Equal(t, "default", prices[len(prices)-1].Quality)
+			} else {
+				require.Equal(t, PlazaImagePriceTier{Resolution: "1K", UnitPrice: 0}, prices[0])
+			}
+			gateway := &OpenAIGatewayService{billingService: svc.billingService, resolver: svc.resolver}
+			apiKey := &APIKey{GroupID: &group.ID, Group: &group}
+			for _, row := range prices {
+				result := &OpenAIForwardResult{ImageEndpoint: true, ImageCount: 1, ImageSize: row.Resolution, imageBillingQuality: row.Quality}
+				cost := gateway.calculateOpenAIImageCost(ctx, modelName, apiKey, result, group.ImageRateMultiplier)
+				require.InDelta(t, row.UnitPrice*group.ImageRateMultiplier, cost.ActualCost, 1e-12, row)
+			}
+			group.ImageCountBilling = false
+			withoutGate := newPlazaServiceWithBilling([]Channel{channel}, []Group{group}, map[int64]string{10: PlatformOpenAI}, nil)
+			out, err = withoutGate.ListGroups(ctx)
+			require.NoError(t, err)
+			require.Empty(t, out[0].Models[0].ImagePriceTiers)
+		})
+	}
+}
+
+// 官 Key 的按 Token 图片费用按图片和文本分别报价，图片缓存读取沿用计费目录。
+func TestPlazaOpenAIImageTokenPrices(t *testing.T) {
+	const name = "gpt-image-2.6-flare"
+	channel := plazaPricedChannel(1, "token-image", []int64{10}, PlatformOpenAI, name)
+	channel.ModelPricing[0].BillingMode = BillingModeToken
+	channel.ModelPricing[0].InputPrice = testPtrFloat64(5e-6)
+	channel.ModelPricing[0].OutputPrice = testPtrFloat64(0)
+	channel.ModelPricing[0].CacheReadPrice = testPtrFloat64(1.25e-6)
+	channel.ModelPricing[0].ImageInputPrice = testPtrFloat64(8e-6)
+	channel.ModelPricing[0].ImageOutputPrice = testPtrFloat64(30e-6)
+	group := Group{ID: 10, Platform: PlatformOpenAI, RateMultiplier: 5}
+	catalog := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
+		name: {Mode: "image_generation", InputCostPerToken: 5e-6, InputCostPerImageToken: 8e-6, OutputCostPerImageToken: 30e-6,
+			CacheReadInputTokenCost: 1.25e-6, CacheReadInputImageTokenCost: 2e-6},
+	})
+	svc := newPlazaServiceWithBilling([]Channel{channel}, []Group{group}, map[int64]string{10: PlatformOpenAI}, catalog)
+	out, err := svc.ListGroups(context.Background())
+	require.NoError(t, err)
+	model := out[0].Models[0]
+	require.Equal(t, BillingModeToken, model.Pricing.BillingMode)
+	require.Empty(t, model.ImagePriceTiers)
+	require.NotNil(t, model.ImageTokenPricing)
+	require.InDelta(t, 8e-6, *model.ImageTokenPricing.InputPrice, 1e-12)
+	require.InDelta(t, 30e-6, *model.ImageTokenPricing.OutputPrice, 1e-12)
+	require.InDelta(t, 2e-6, *model.ImageTokenPricing.CacheReadPrice, 1e-12)
+	require.Equal(t, model.ImageTokenPricing, model.OfficialPricing.ImageTokenPricing)
+}

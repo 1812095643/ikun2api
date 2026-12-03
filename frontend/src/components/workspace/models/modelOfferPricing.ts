@@ -1,7 +1,7 @@
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import type { UserPricingInterval } from '@/api/channels'
 import type { ModelEntry } from '@/composables/workspace/useModelSquare'
-import { modelPlazaOriginalPricing, modelPlazaPaidPrice, modelPlazaReferencePricing, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
+import { modelPlazaOriginalPricing, modelPlazaPaidPrice, modelPlazaReferencePricing, modelPlazaUnitLevels, modelPlazaOutputPrice, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
 import { formatScaled, resolveIntervalPrices } from '@/utils/pricing'
 
 export type ModelOffer = ModelEntry['offers'][number]
@@ -63,20 +63,15 @@ export function offerReferencePrice(value: number | null | undefined) {
 
 export function modelOfferReferenceSummary(model: PlazaModel) {
   const base = modelOfferTokenLevels(model, true)[0]?.terms
+  const pricing = modelPlazaReferencePricing(model)
   const source = base && !modelPlazaOriginalPricing(model) ? 'channelBaseShort' : 'original'
   return {
     source,
     input: offerReferencePrice(base?.input_price),
-    output: offerReferencePrice(base?.output_price),
+    output: offerReferencePrice(modelPlazaOutputPrice(base?.output_price, pricing?.image_token_pricing?.output_price)),
     cacheRead: offerReferencePrice(base?.cache_read_price),
     cacheWrite: offerReferencePrice(base?.cache_write_price),
   }
-}
-
-export function unitPriceLevels(model: PlazaModel) {
-  const pricing = model.pricing
-  const tiers = (pricing?.intervals ?? []).filter(interval => interval.per_request_price != null)
-  return tiers.length ? tiers.map(tier => ({ tier, value: tier.per_request_price })) : [{ tier: undefined, value: pricing?.per_request_price }]
 }
 
 export function modelOfferSummary(group: ModelPlazaGroup, model: PlazaModel, currency?: ModelPlazaCurrency, creditsPerCny?: number) {
@@ -85,12 +80,13 @@ export function modelOfferSummary(group: ModelPlazaGroup, model: PlazaModel, cur
     const levels = modelOfferTokenLevels(model)
     const base = levels[0]?.terms
     const price = (key: ModelTokenField) => offerPaidPrice(offer, base?.[key], 1_000_000, currency, creditsPerCny)
+    const output = offerPaidPrice(offer, modelPlazaOutputPrice(base?.output_price, model.image_token_pricing?.output_price), 1_000_000, currency, creditsPerCny)
     return {
-      mode: 'token' as const, input: price('input_price'), output: price('output_price'),
+      mode: 'token' as const, input: price('input_price'), output,
       cacheRead: price('cache_read_price'), cacheWrite: price('cache_write_price'), hasLevels: levels.length > 1,
     }
   }
-  const levels = unitPriceLevels(model)
+  const levels = modelPlazaUnitLevels(model)
   const amounts = levels.flatMap(level => level.value != null && Number.isFinite(level.value) && level.value >= 0 ? [level.value] : [])
   return {
     mode: model.pricing!.billing_mode, unit: offerPaidPrice(offer, amounts.length ? Math.min(...amounts) : null, 1, currency, creditsPerCny),

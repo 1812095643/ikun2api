@@ -9,7 +9,7 @@ import {
 } from '@/api/modelPlaza'
 import { workspaceError } from '@/api/workspace'
 import { formatScaled } from '@/utils/pricing'
-import { modelPlazaOriginalPricing, modelPlazaReferencePricing, modelPlazaPaidPrice, type ModelPlazaCurrency, type ModelPlazaTokenPriceKey } from '@/utils/modelPlazaPricing'
+import { modelPlazaOriginalPricing, modelPlazaReferencePricing, modelPlazaPaidPrice, modelPlazaUnitLevels, modelPlazaOutputPrice, modelPlazaUnitLevelKey, type ModelPlazaUnitLevel, type ModelPlazaCurrency, type ModelPlazaTokenPriceKey } from '@/utils/modelPlazaPricing'
 
 export type ModelBillingFilter = 'all' | 'usage' | 'per_request'
 
@@ -42,7 +42,9 @@ export function modelPrice(
 ): string {
   const prices = entry.offers.flatMap(({ group, model }) => {
     if ((model.pricing?.billing_mode || 'token') !== 'token') return []
-    const value = model.pricing?.[key]
+    const value = key === 'output_price'
+      ? modelPlazaOutputPrice(model.pricing?.output_price, model.image_token_pricing?.output_price)
+      : model.pricing?.[key]
     return value == null || !Number.isFinite(value) || value < 0 ? [] : [value * (group.user_rate_multiplier ?? group.rate_multiplier)]
   })
   return prices.length ? modelPlazaPaidPrice(Math.min(...prices), 1000000, currency, creditsPerCny) : '—'
@@ -53,7 +55,9 @@ export function modelOfficialPrice(entry: ModelEntry, key: ModelPlazaTokenPriceK
   const prices = entry.offers.flatMap(({ model }) => {
     if ((model.pricing?.billing_mode || 'token') !== 'token') return []
     const reference = original ?? modelPlazaReferencePricing({ ...model, name: entry.name })
-    const value = reference?.[key]
+    const value = key === 'output_price'
+      ? modelPlazaOutputPrice(reference?.output_price, reference?.image_token_pricing?.output_price)
+      : reference?.[key]
     return value != null && Number.isFinite(value) && value >= 0 ? [value] : []
   })
   return prices.length ? formatScaled(Math.min(...prices), 1000000, 2) : '—'
@@ -67,7 +71,7 @@ export function mediaPrice(
   currency: ModelPlazaCurrency = 'usd',
   creditsPerCny = 0,
   billingMode?: MediaBillingMode,
-  tierLabel?: string
+  tier?: ModelPlazaUnitLevel
 ): string {
   const modes = mediaBillingModes.filter(mode => entry.offers.some(offer => offer.model.pricing?.billing_mode === mode))
   // A dollar per second cannot be compared with a dollar per request.
@@ -76,19 +80,16 @@ export function mediaPrice(
   const prices = entry.offers.flatMap(({ group, model }) => {
     const pricing = model.pricing
     if (!pricing || pricing.billing_mode !== selectedMode) return []
-    const tierPrices = (pricing.intervals ?? []).filter(interval =>
-      !tierLabel || interval.tier_label === tierLabel
-    ).flatMap(interval =>
-      interval.per_request_price != null && Number.isFinite(interval.per_request_price) && interval.per_request_price >= 0
-        ? [interval.per_request_price] : [])
-    const values = tierPrices.length ? tierPrices : [pricing.per_request_price]
+    const levels = modelPlazaUnitLevels(model).filter(level =>
+      !tier || modelPlazaUnitLevelKey(level) === modelPlazaUnitLevelKey(tier)
+    )
     const rate = selectedMode === 'image' && group.image_rate_independent
       ? group.image_rate_multiplier
       : selectedMode === 'video' && group.video_rate_independent
         ? group.video_rate_multiplier
         : (group.user_rate_multiplier ?? group.rate_multiplier)
     if (!Number.isFinite(rate)) return []
-    return values.flatMap(value => value != null && Number.isFinite(value) && value >= 0
+    return levels.flatMap(({ value }) => value != null && Number.isFinite(value) && value >= 0
       ? [value * Math.max(0, rate)] : [])
   })
   return prices.length ? modelPlazaPaidPrice(Math.min(...prices), 1, currency, creditsPerCny) : '按档位查看'
@@ -98,15 +99,16 @@ export function mediaPriceRows(entry: ModelEntry, currency: ModelPlazaCurrency =
   return mediaBillingModes
     .filter(mode => entry.offers.some(offer => offer.model.pricing?.billing_mode === mode))
     .map(mode => {
-      const labels = mode === 'image' ? [...new Set(entry.offers.flatMap(({ model }) =>
-        model.pricing?.billing_mode === 'image'
-          ? (model.pricing.intervals ?? []).flatMap(interval => interval.tier_label ? [interval.tier_label] : [])
-          : []
-      ))] : []
+      const levels = mode === 'image' ? entry.offers.flatMap(({ model }) =>
+        model.pricing?.billing_mode === 'image' ? modelPlazaUnitLevels(model) : []
+      ) : []
+      const tiers = [...new Map(levels.filter(level => level.resolution || level.quality)
+        .map(level => [modelPlazaUnitLevelKey(level), level])).values()]
       return {
         mode,
         price: mediaPrice(entry, currency, creditsPerCny, mode),
-        tiers: labels.map(label => ({ label, price: mediaPrice(entry, currency, creditsPerCny, mode, label) }))
+        tiers: tiers.length <= 6 ? tiers.map(level => ({ level, price: mediaPrice(entry, currency, creditsPerCny, mode, level) })) : [],
+        from: tiers.length > 6
       }
     })
 }

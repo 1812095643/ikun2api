@@ -783,7 +783,13 @@ export default {
       "standardWindow": "标准时段",
       "baseTier": "基础档",
       "billingRules": "计费规则",
-      "reasoningRate": "推理等级倍率"
+      "reasoningRate": "推理等级倍率",
+      "imageResolution": "分辨率",
+      "imageQuality": "出图质量",
+      "imageTokenInput": "图片输入",
+      "imageTokenOutput": "图片输出",
+      "imageTokenCacheRead": "图片缓存读取",
+      "imageQualityLevels": { "low": "低", "medium": "中", "high": "高", "xhigh": "超高", "max": "最高", "default": "自动／未指定", "fixed": "各档同价" }
     },
     catalogSpec: '来自模型目录的参考规格，实际可用能力以渠道为准。',
     catalogEndpoints: '参考协议',

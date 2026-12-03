@@ -844,6 +844,11 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 ) *CostBreakdown {
 	sizeTier := NormalizeImageBillingTierOrDefault(result.ImageSize)
 	resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey)
+	effort := optionalStringValue(result.ReasoningEffort)
+	// 只有明确按张计费且价格卡配置了对应档位的图片请求才按 quality 调整。complexity 和默认档不参与。
+	if result.ImageEndpoint && hasOpenAIImageQualityPrice(apiKey, resolved, result.imageBillingQuality) {
+		effort = result.imageBillingQuality
+	}
 	if resolved != nil && resolved.Source == PricingSourceGroup &&
 		(resolved.Mode == BillingModePerRequest || resolved.Mode == BillingModeImage) {
 		gid := apiKey.Group.ID
@@ -851,7 +856,7 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 			Ctx: ctx, Model: billingModel, GroupID: &gid, Group: apiKey.Group,
 			RequestCount: result.ImageCount, SizeTier: sizeTier,
 			RateMultiplier: multiplier, Resolver: s.resolver, Resolved: resolved,
-			ReasoningEffort: optionalStringValue(result.ReasoningEffort),
+			ReasoningEffort: effort,
 		})
 		if err == nil {
 			return cost
@@ -878,7 +883,7 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 			Group:           apiKey.Group,
 			RequestCount:    result.ImageCount,
 			SizeTier:        sizeTier,
-			ReasoningEffort: optionalStringValue(result.ReasoningEffort),
+			ReasoningEffort: effort,
 			RateMultiplier:  multiplier,
 			Resolver:        s.resolver,
 			Resolved:        resolved,

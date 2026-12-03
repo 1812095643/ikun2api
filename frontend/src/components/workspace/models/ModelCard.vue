@@ -5,7 +5,7 @@ import Icon from '@/components/icons/Icon.vue'
 import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
 import ModelCapabilities from '@/components/modelPlaza/ModelCapabilities.vue'
 import { modelPrice, modelOfficialPrice, mediaPriceRows, type ModelEntry } from '@/composables/workspace/useModelSquare'
-import { modelPlazaBillingUnit, type ModelPlazaCurrency, type ModelPlazaTokenPriceKey } from '@/utils/modelPlazaPricing'
+import { modelPlazaBillingUnit, modelPlazaImageLevelLabel, modelPlazaUnitLevelKey, type ModelPlazaCurrency, type ModelPlazaTokenPriceKey } from '@/utils/modelPlazaPricing'
 import { platformLabel } from '@/utils/platformColors'
 const props = defineProps<{ entry: ModelEntry; currency?: ModelPlazaCurrency; creditsPerCny?: number }>()
 const emit = defineEmits<{ detail: [] }>()
@@ -22,6 +22,7 @@ const hasTokenOffers = computed(() => !props.entry.offers.length || props.entry.
 ))
 const mediaRows = computed(() => mediaPriceRows(props.entry, props.currency, props.creditsPerCny).map(row => ({
   ...row,
+  tiers: row.tiers.map(tier => ({ ...tier, label: modelPlazaImageLevelLabel(tier.level, t), key: modelPlazaUnitLevelKey(tier.level) })),
   suffix: t('modelPlaza.table.' + modelPlazaBillingUnit(row.mode).suffix)
 })))
 const priceFields: { label: string; key: ModelPlazaTokenPriceKey }[] = [
@@ -65,11 +66,11 @@ async function copy() {
     </div>
     <div v-for="row in mediaRows" :key="row.mode" class="model-media" :data-billing-mode="row.mode">
       <template v-if="row.tiers.length">
-        <div v-for="tier in row.tiers" :key="tier.label" class="model-image-tier" :data-resolution="tier.label">
+        <div v-for="tier in row.tiers" :key="tier.key" class="model-image-tier" :data-resolution="tier.level.resolution" :data-quality="tier.level.quality">
           <span>{{ tier.label }}</span><strong>{{ tier.price }}</strong><span>{{ row.suffix }}</span>
         </div>
       </template>
-      <template v-else><strong>{{ row.price }}</strong><span>{{ row.suffix }}</span></template>
+      <template v-else><strong>{{ row.price }}</strong><span>{{ row.suffix }}</span><span v-if="row.from">{{ t('modelPlaza.workspace.from') }}</span></template>
     </div>
     <footer class="model-footer">
       <span v-if="copied" class="copy-feedback" role="status">模型名已复制</span>

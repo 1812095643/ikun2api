@@ -1,4 +1,5 @@
-import type { PlazaModel } from '@/api/modelPlaza'
+import type { PlazaImagePriceTier, PlazaModel } from '@/api/modelPlaza'
+import type { UserPricingInterval } from '@/api/channels'
 import type { BillingMode } from '@/constants/channel'
 import { formatScaled, resolveIntervalPrices } from '@/utils/pricing'
 
@@ -12,6 +13,38 @@ const billingUnits: Record<BillingMode, { label: string; suffix: string }> = {
 
 export function modelPlazaBillingUnit(mode: BillingMode) {
   return billingUnits[mode] ?? billingUnits.token
+}
+
+export interface ModelPlazaUnitLevel {
+  value?: number | null
+  tier?: UserPricingInterval
+  resolution?: string
+  quality?: PlazaImagePriceTier['quality']
+}
+
+export function modelPlazaUnitLevels(model: PlazaModel): ModelPlazaUnitLevel[] {
+  const pricing = model.pricing
+  const image = pricing?.billing_mode === 'image'
+  if (image && model.image_price_tiers?.length) {
+    return model.image_price_tiers.map(({ resolution, quality, unit_price }) => ({ resolution, quality, value: unit_price }))
+  }
+  const tiers = (pricing?.intervals ?? []).filter(interval => interval.per_request_price != null)
+  return tiers.length
+    ? tiers.map(tier => ({ tier, resolution: image ? tier.tier_label : undefined, value: tier.per_request_price }))
+    : [{ value: pricing?.per_request_price }]
+}
+
+export function modelPlazaUnitLevelKey(level: ModelPlazaUnitLevel): string {
+  return [level.resolution, level.quality, level.tier?.tier_label].join('|')
+}
+
+export function modelPlazaImageLevelLabel(level: ModelPlazaUnitLevel, t: (key: string) => string): string {
+  return [level.resolution, level.quality ? t('modelPlaza.workspace.imageQualityLevels.' + level.quality) : undefined]
+    .filter(Boolean).join(' · ')
+}
+
+export function modelPlazaOutputPrice(text: number | null | undefined, image: number | null | undefined) {
+  return text === 0 || text == null ? image ?? text : text
 }
 
 export type ModelPlazaTokenPriceKey =
@@ -44,6 +77,7 @@ export function modelPlazaReferencePricing(model: PlazaModel): PlazaModel['offic
   return {
     input_price: pricing.input_price,
     output_price: pricing.output_price,
+    image_token_pricing: model.image_token_pricing,
     cache_read_price: pricing.cache_read_price,
     cache_write_price: pricing.cache_write_price,
     cache_write_1h_price: pricing.cache_write_1h_price,

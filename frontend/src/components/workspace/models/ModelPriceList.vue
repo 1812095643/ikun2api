@@ -5,8 +5,8 @@ import Icon from '@/components/icons/Icon.vue'
 import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import type { BillingMode } from '@/constants/channel'
-import { modelPlazaBillingUnit, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
-import { modelOfferReferenceSummary, modelOfferSummary } from './modelOfferPricing'
+import { modelPlazaBillingUnit, modelPlazaUnitLevels, modelPlazaImageLevelLabel, modelPlazaUnitLevelKey, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
+import { modelOfferReferenceSummary, modelOfferSummary, offerPaidPrice } from './modelOfferPricing'
 
 const props = defineProps<{ groups: ModelPlazaGroup[]; currency: ModelPlazaCurrency; creditsPerCny?: number }>()
 const emit = defineEmits<{ detail: [group: ModelPlazaGroup, model: PlazaModel] }>()
@@ -18,6 +18,11 @@ const tokenColumns = [
   { key: 'cacheRead', label: 'workspace.cacheRead' },
   { key: 'cacheWrite', label: 'workspace.cacheWrite5m' },
 ] as const
+function sectionImageLevels(mode: BillingMode, model: PlazaModel) {
+  const levels = mode === 'image' ? modelPlazaUnitLevels(model) : []
+  return levels.length <= 6 && levels.every(level => level.resolution || level.quality) ? levels : []
+}
+
 const list = computed(() => props.groups.map(group => ({
   group,
   rate: group.user_rate_multiplier ?? group.rate_multiplier,
@@ -28,8 +33,14 @@ const list = computed(() => props.groups.map(group => ({
       const price = modelOfferSummary(group, model, props.currency, props.creditsPerCny)
       const reference = modelOfferReferenceSummary(model)
       const token = 'input' in price
+      const levels = sectionImageLevels(mode, model)
       return {
         model,
+        imagePrices: levels.map(level => ({
+          key: modelPlazaUnitLevelKey(level),
+          label: modelPlazaImageLevelLabel(level, t),
+          price: offerPaidPrice({ group, model }, level.value, 1, props.currency, props.creditsPerCny),
+        })),
         amounts: [
           { label: 'paid', values: token ? tokenColumns.map(({ key }) => price[key]) : [price.unit],
             from: !token && price.hasLevels && price.unit !== '—' },
@@ -68,7 +79,7 @@ const list = computed(() => props.groups.map(group => ({
               <th scope="col" class="action-cell"><span class="sr-only">{{ t('modelPlaza.workspace.details') }}</span></th>
             </tr>
           </thead>
-          <tbody v-for="{ model, amounts } in section.rows" :key="model.platform + ':' + model.name">
+          <tbody v-for="{ model, amounts, imagePrices } in section.rows" :key="model.platform + ':' + model.name">
             <tr v-for="(line, index) in amounts" :key="line.label" :class="index === 0 ? 'paid-line' : 'reference-line'">
               <th v-if="index === 0" scope="rowgroup" :rowspan="amounts.length" class="model-cell">
                 <button type="button" class="name-button" @click="emit('detail', group, model)">{{ model.name }}</button>
@@ -77,7 +88,10 @@ const list = computed(() => props.groups.map(group => ({
                 {{ t('modelPlaza.workspace.' + line.label) }}
               </th>
               <td v-for="(amount, col) in line.values" :key="col" :class="{ 'cache-cell': col > 1 }">
-                <span v-if="line.from" class="unit-prefix">{{ t('modelPlaza.workspace.from') }}</span>{{ amount }}
+                <dl v-if="index === 0 && imagePrices.length" class="unit-tiers">
+                  <div v-for="tier in imagePrices" :key="tier.key"><dt>{{ tier.label }}</dt><dd>{{ tier.price }}</dd></div>
+                </dl>
+                <template v-else><span v-if="line.from" class="unit-prefix">{{ t('modelPlaza.workspace.from') }}</span>{{ amount }}</template>
               </td>
               <td v-if="index === 0" :rowspan="amounts.length" class="action-cell">
                 <button type="button" class="detail-button" :aria-label="t('modelPlaza.workspace.detailsFor', { model: model.name })" @click="emit('detail', group, model)">
@@ -122,6 +136,9 @@ const list = computed(() => props.groups.map(group => ({
 .name-button:focus-visible, .detail-button:focus-visible { outline: 2px solid var(--ws-primary); outline-offset: 3px; border-radius: 3px; }
 .detail-button { display: inline-flex; gap: 2px; align-items: center; color: var(--ws-muted); font: 12px/1.5 system-ui, sans-serif; min-height: 28px; text-align: right; }
 .unit-prefix { color: var(--ws-muted); font-family: system-ui, sans-serif; }
+.unit-tiers { display: inline-grid; max-width: 100%; gap: 2px; padding-block: 2px; }
+.unit-tiers > div { display: flex; justify-content: flex-end; align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
+.unit-tiers dt { color: var(--ws-muted); font: 11px/1.35 system-ui, sans-serif; white-space: normal; }
 @container (max-width: 510px) {
   .compact-table .cache-cell { display: none; }
   .compact-table .action-cell { width: 49px; padding-right: 8px; }

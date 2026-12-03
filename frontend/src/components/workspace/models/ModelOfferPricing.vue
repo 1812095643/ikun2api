@@ -3,9 +3,9 @@ import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UserPricingInterval } from '@/api/channels'
 import { useAppStore } from '@/stores/app'
-import { modelPlazaBillingUnit, modelPlazaOriginalPricing, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
+import { modelPlazaBillingUnit, modelPlazaOriginalPricing, modelPlazaUnitLevels, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
 import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel } from '@/utils/peak-rate'
-import { modelOfferRate, modelOfferTokenLevels, modelTokenFields, offerPaidPrice, offerReferencePrice, unitPriceLevels, type ModelOffer } from './modelOfferPricing'
+import { modelOfferRate, modelOfferTokenLevels, modelTokenFields, offerPaidPrice, offerReferencePrice, type ModelOffer } from './modelOfferPricing'
 
 const props = defineProps<{ offer: ModelOffer; currency: ModelPlazaCurrency; creditsPerCny?: number }>()
 const { t, locale } = useI18n()
@@ -19,18 +19,32 @@ const unit = computed(() => t('modelPlaza.table.' + modelPlazaBillingUnit(mode.v
 const rate = computed(() => modelOfferRate(props.offer))
 const paidLevels = computed(() => mode.value === 'token' ? modelOfferTokenLevels(model.value) : [])
 const references = computed(() => mode.value === 'token' ? modelOfferTokenLevels(model.value, true) : [])
-const singlePrices = computed(() => mode.value === 'token' ? [] : unitPriceLevels(model.value))
+const singlePrices = computed(() => mode.value === 'token' ? [] : modelPlazaUnitLevels(model.value))
+const hasQuality = computed(() => singlePrices.value.some(price => price.quality))
+const hasResolution = computed(() => singlePrices.value.some(price => price.resolution))
 const periods = computed(() => mode.value === 'token' ? model.value.time_pricing?.periods ?? [] : [])
 const peakWindow = computed(() => hasPeakRate(group.value) ? formatPeakRateWindow(group.value, serverTimezoneLabel(app.cachedPublicSettings?.server_utc_offset)) : '')
-const reasoning = computed(() => Object.entries(model.value.pricing?.reasoning_effort_multipliers ?? {})
-  .filter(([, value]) => Number.isFinite(value) && value !== 1))
+const reasoning = computed(() => mode.value === 'image' && model.value.platform === 'openai' ? []
+  : Object.entries(model.value.pricing?.reasoning_effort_multipliers ?? {})
+    .filter(([, value]) => Number.isFinite(value) && value !== 1))
 const referenceLabel = computed(() => t(modelPlazaOriginalPricing(model.value) ? 'modelPlaza.workspace.reference' : 'modelPlaza.workspace.channelBase'))
 const showTerms = computed(() => paidLevels.value.length || references.value.length || singlePrices.value.some(price => price.value != null))
 const terms = computed(() => {
   const actual = paidLevels.value[actualIndex.value]?.terms
   const ref = references.value[referenceIndex.value]?.terms
-  return modelTokenFields.filter(({ key }, i) => i < 2 || actual?.[key] != null || ref?.[key] != null)
-    .map(({ key, label }) => ({ label, paid: paid(actual?.[key], 1_000_000), reference: offerReferencePrice(ref?.[key]) }))
+  const image = model.value.image_token_pricing
+  const imageReference = model.value.official_pricing?.image_token_pricing ?? (modelPlazaOriginalPricing(model.value) ? undefined : image)
+  const textRows = modelTokenFields.filter(({ key }, i) => {
+    if (key === 'output_price' && image && !actual?.[key] && !ref?.[key]) return false
+    return i < 2 || actual?.[key] != null || ref?.[key] != null
+  }).map(({ key, label }) => ({ label, paid: paid(actual?.[key], 1_000_000), reference: offerReferencePrice(ref?.[key]) }))
+  const imageRows = [
+    { key: 'input_price', label: 'workspace.imageTokenInput' },
+    { key: 'output_price', label: 'workspace.imageTokenOutput' },
+    { key: 'cache_read_price', label: 'workspace.imageTokenCacheRead' },
+  ] as const
+  return [...textRows, ...imageRows.filter(({ key }) => image?.[key] != null || imageReference?.[key] != null)
+    .map(({ key, label }) => ({ label, paid: paid(image?.[key], 1_000_000), reference: offerReferencePrice(imageReference?.[key]) }))]
 })
 function paid(value: number | null | undefined, scale: number) {
   return offerPaidPrice(props.offer, value, scale, props.currency, props.creditsPerCny, periods.value[timeIndex.value]?.multiplier)
@@ -94,10 +108,21 @@ const hasRules = computed(() => peakWindow.value || periods.value.length || reas
     </div>
 
     <table v-else-if="showTerms" class="breakdown-table">
-      <thead><tr><th scope="col">{{ t('modelPlaza.workspace.priceItem') }}</th><th scope="col">{{ t('modelPlaza.workspace.paid') }}</th></tr></thead>
+      <thead>
+        <tr>
+          <th v-if="hasResolution" scope="col">{{ t('modelPlaza.workspace.imageResolution') }}</th>
+          <th v-if="hasQuality" scope="col">{{ t('modelPlaza.workspace.imageQuality') }}</th>
+          <th v-if="!hasResolution && !hasQuality" scope="col">{{ t('modelPlaza.workspace.priceItem') }}</th>
+          <th scope="col">{{ t('modelPlaza.workspace.paid') }}</th>
+        </tr>
+      </thead>
       <tbody>
         <tr v-for="(level, index) in singlePrices" :key="index">
-          <th scope="row">{{ singlePrices.length === 1 && !level.tier ? t('modelPlaza.workspace.unitPrice') : tierLabel(level.tier, index) }}</th>
+          <th v-if="hasResolution" scope="row">{{ level.resolution }}</th>
+          <component :is="hasResolution ? 'td' : 'th'" v-if="hasQuality" :scope="hasResolution ? undefined : 'row'" class="quality-cell">
+            {{ t('modelPlaza.workspace.imageQualityLevels.' + (level.quality || 'fixed')) }}
+          </component>
+          <th v-if="!hasResolution && !hasQuality" scope="row">{{ singlePrices.length === 1 && !level.tier ? t('modelPlaza.workspace.unitPrice') : tierLabel(level.tier, index) }}</th>
           <td class="paid-amount">{{ paid(level.value, 1) }}</td>
         </tr>
       </tbody>
@@ -124,7 +149,7 @@ const hasRules = computed(() => peakWindow.value || periods.value.length || reas
 .pricing-controls label { display: grid; flex: 1 1 115px; gap: 4px; color: var(--ws-muted); font-size: 12px; }
 .breakdown-table { width: 100%; border: 1px solid var(--ws-line); border-collapse: collapse; }
 .breakdown-table th, .breakdown-table td { padding: 8px 11px; font-size: 13px; font-weight: 500; text-align: right; }
-.breakdown-table th:first-child { text-align: left; }
+.breakdown-table th:first-child, .breakdown-table .quality-cell { text-align: left; }
 .breakdown-table thead { background: var(--ws-soft); color: var(--ws-muted); }
 .breakdown-table thead th { font-size: 12px; }
 .breakdown-table tbody tr + tr { border-top: 1px solid var(--ws-line); }

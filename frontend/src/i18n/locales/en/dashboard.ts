@@ -778,7 +778,13 @@ export default {
       "standardWindow": "Standard window",
       "baseTier": "Base tier",
       "billingRules": "Pricing rules",
-      "reasoningRate": "Reasoning effort multiplier"
+      "reasoningRate": "Reasoning effort multiplier",
+      "imageResolution": "Resolution",
+      "imageQuality": "Image quality",
+      "imageTokenInput": "Image input",
+      "imageTokenOutput": "Image output",
+      "imageTokenCacheRead": "Cached image input",
+      "imageQualityLevels": { "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra high", "max": "Max", "default": "Auto / unspecified", "fixed": "Fixed price" }
     },
     catalogSpec: 'Catalog reference. Available features depend on the channel.',
     catalogEndpoints: 'Reference APIs',
