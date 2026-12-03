@@ -331,7 +331,9 @@ func (claudeAI *ClaudeAI) SendMessage(email, convID, model string, prompt Prompt
 	if prompt.TopP != nil {
 		body["top_p"] = *prompt.TopP
 	}
-	if len(prompt.Stop) > 0 {
+	// Messages 网关逐段执行停止序列；已知拒收该字段的模型仅在本地截断。
+	baseModel := strings.TrimSuffix(model, "-thinking")
+	if len(prompt.Stop) > 0 && baseModel != "claude-opus-5-5" && baseModel != "claude-sonnet-5" && baseModel != "claude-sonnet-5-5" {
 		body["stop_sequences"] = prompt.Stop
 	}
 	if len(attachments) > 0 {

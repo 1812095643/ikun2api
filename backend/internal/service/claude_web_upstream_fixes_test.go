@@ -86,10 +86,10 @@ func TestClaudeWebBillingFingerprintDoesNotDependOnDeliveryJSON(t *testing.T) {
 	}
 }
 
-var webFixTurnColumns = []string{"id", "state", "assistant_uuid", "response_cipher", "prompt_hash", "request_id", "usage", "expires_at", "request_hash", "logical_hash", "error_message", "detached", "recovery_parent", "recovery_prompt_hash"}
+var webFixTurnColumns = []string{"id", "state", "assistant_uuid", "response_cipher", "prompt_hash", "request_id", "usage", "expires_at", "request_hash", "logical_hash", "error_message", "detached", "recovery_parent", "recovery_prompt_hash", "empty_retry_used"}
 
 func webFixTurnRows(state, hash, cipher string) *sqlmock.Rows {
-	return sqlmock.NewRows(webFixTurnColumns).AddRow("original-turn", state, "assistant", cipher, "prompt", "claude_web:original-turn", []byte(`{}`), time.Now().Add(time.Hour), hash, "logical", "已记录的终止原因", false, "", "")
+	return sqlmock.NewRows(webFixTurnColumns).AddRow("original-turn", state, "assistant", cipher, "prompt", "claude_web:original-turn", []byte(`{}`), time.Now().Add(time.Hour), hash, "logical", "已记录的终止原因", false, "", "", false)
 }
 
 func TestClaudeWebPendingTakeoverAndTerminalReplay(t *testing.T) {

@@ -367,3 +367,13 @@ func TestRateLimitService_HandleUpstreamError_OAuth401NoRefreshTokenSetsError(t 
 		require.Len(t, invalidator.accounts, 1)
 	})
 }
+
+func TestDisabledAnthropicPoolCredential(t *testing.T) {
+	repo := &rateLimitAccountRepoStub{}
+	s := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+	a := &Account{ID: 37, Platform: PlatformAnthropic, Type: AccountTypeAPIKey, Credentials: map[string]any{"pool_mode": true}}
+	require.False(t, s.HandleUpstreamError(context.Background(), a, 401, nil, []byte(`{"error":{"message":"Member temporarily unavailable"}}`)))
+	require.True(t, s.HandleUpstreamError(context.Background(), a, 401, nil, []byte(`{"error":{"message":"API key is disabled"}}`)))
+	require.Equal(t, 1, repo.setErrorCalls)
+	require.Equal(t, a.ID, repo.lastErrorID)
+}

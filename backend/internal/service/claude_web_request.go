@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/claudeweb"
 )
@@ -104,6 +105,10 @@ type claudeWebTurnError struct {
 }
 
 func (e *claudeWebTurnError) Error() string { return e.message }
+
+func (turn *claudeWebTurn) canRetryEmptyOutput(now time.Time) bool {
+	return turn.State == "invalid_output" && turn.Error == claudeweb.ErrEmptyOutput.Error() && !turn.EmptyRetryUsed && turn.Cipher == "" && turn.Assistant != "" && turn.Expires.After(now)
+}
 
 func claudeWebTerminalError(turn *claudeWebTurn) error {
 	status := 0

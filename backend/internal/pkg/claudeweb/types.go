@@ -98,6 +98,7 @@ type Prompt struct {
 	OnAccepted          func()
 	Text                string
 	Images              []string
+	Documents           []string
 	RawRequest          json.RawMessage
 	CacheScope          string
 	SimulatePromptCache bool

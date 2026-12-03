@@ -121,7 +121,7 @@ func (s *GatewayService) sessionLimitApplies(acc *Account, sessionHash string) b
 // HydrateWaitAlternate 补全从 AccountWaitPlan.Alternates 中抢到槽位的账号，
 // 与选号结果里的主账号走同一份调度快照。
 func (s *GatewayService) HydrateWaitAlternate(ctx context.Context, account *Account) (*Account, error) {
-	return s.hydrateSelectedAccount(ctx, account)
+	return s.schedulerSnapshot.hydrateSelectedAccount(ctx, nil, account)
 }
 
 // RevalidateWaitAlternate is the simple single-account validation entry point.
@@ -139,7 +139,7 @@ func (s *GatewayService) revalidateClaudeOAuthWaitAccount(ctx context.Context, a
 	if s.accountRepo != nil {
 		latest, err = s.accountRepo.GetByID(ctx, account.ID)
 	} else {
-		latest, err = s.hydrateSelectedAccount(ctx, account)
+		latest, err = s.schedulerSnapshot.hydrateSelectedAccount(ctx, groupID, account)
 	}
 	if err != nil {
 		return nil, err

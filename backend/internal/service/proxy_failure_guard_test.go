@@ -323,3 +323,32 @@ func TestProxyFailureGuardStateIsNotAnExpiringSchedulerHint(t *testing.T) {
 	require.NotContains(t, MergeProxyFailureGuardExtra(map[string]any{ProxyFailureGuardExtraKey: "forged"}, nil), ProxyFailureGuardExtraKey)
 	require.NotContains(t, MergeProxyFailureGuardExtra(map[string]any{ProxyFailureResetEpochExtraKey: "forged"}, nil), ProxyFailureResetEpochExtraKey)
 }
+
+type flakyProxySnapshotReader struct {
+	*proxyGuardStoreStub
+	reads    int
+	firstErr error
+}
+
+func (r *flakyProxySnapshotReader) GetAccountProxySnapshot(ctx context.Context, id int64) (*AccountProxySnapshot, error) {
+	r.reads++
+	if r.reads == 1 {
+		return nil, r.firstErr
+	}
+	return r.proxyGuardStoreStub.GetAccountProxySnapshot(ctx, id)
+}
+func TestProxyGuardRetriesSnapshotBeforeSend(t *testing.T) {
+	g, store, _, _ := proxyGuardFixture()
+	r := &flakyProxySnapshotReader{proxyGuardStoreStub: store, firstErr: errors.New("temporary database read failure")}
+	g.repo = r
+	lease, err := g.Begin(context.Background(), 7, "socks5://127.0.0.1:1080", "https://example.com")
+	require.NoError(t, err)
+	lease.Close()
+	require.Equal(t, 2, r.reads)
+	r.reads = 0
+	r.firstErr = ErrAccountNotFound
+	lease, err = g.Begin(context.Background(), 7, "socks5://127.0.0.1:1080", "https://example.com")
+	require.Error(t, err)
+	require.Nil(t, lease)
+	require.Equal(t, 1, r.reads)
+}

@@ -56,8 +56,8 @@ func TestWebParameterRejectionClassification(t *testing.T) {
 			t.Errorf("已证实拒绝 temperature 的模型未拦截：%s", model)
 		}
 	}
-	if ValidateParameters("claude-opus-5-5", Prompt{Temperature: &zero}) != nil || !errors.Is(ValidateParameters("claude-opus-5-5", Prompt{Stop: []string{"stop"}}), ErrUnsupportedWebParameter) {
-		t.Fatal("参数预检扩大了温度限制或遗漏已证实的停止序列限制")
+	if ValidateParameters("claude-opus-5-5", Prompt{Temperature: &zero}) != nil || ValidateParameters("claude-opus-5-5", Prompt{Stop: []string{"stop"}}) != nil {
+		t.Fatal("参数预检扩大了温度限制或拒绝了可在本地执行的停止序列")
 	}
 	for _, tc := range []struct {
 		body string

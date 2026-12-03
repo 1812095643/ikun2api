@@ -343,6 +343,11 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 	s.maybeHandleOpenAITeamLinkedError(ctx, account, statusCode, responseBody)
 	customErrorCodesEnabled := account.IsCustomErrorCodesEnabled()
 
+	// 明确停用的是网关所持凭据，重复投递给同一地址不会恢复。普通池成员限流仍沿用池策略。
+	if isDisabledAnthropicAPIKey(account, statusCode, responseBody) && (!customErrorCodesEnabled || account.ShouldHandleErrorCode(statusCode)) {
+		s.handleAuthError(ctx, account, "Upstream API key is disabled (401)")
+		return true
+	}
 	// 池模式默认不标记本地账号状态；但管理员显式配置的临时不可调度规则优先。
 	// 401 只在非凭据级且命中显式模型级规则时由规则处理，其余保留池模式现有的认证处理。
 	if account.IsPoolMode() && !customErrorCodesEnabled {
@@ -2686,7 +2691,9 @@ const tempUnschedMessageMaxBytes = 2048
 // to fail the current attempt over to another account; the scheduler skips the
 // (account, model) pair via IsSchedulableForModelWithContext until the
 // cooldown expires, instead of re-selecting an account that can never serve
-// the model.
+// the model. A pool-mode account (without custom error codes) still fails the
+// current attempt over, but no cooldown is written: the pool may serve the model
+// again as soon as its members recover, so local state must not lock it out.
 func (s *RateLimitService) HandleUpstreamModelNotFound(ctx context.Context, account *Account, requestedModel string, statusCode int, responseBody []byte) bool {
 	if s == nil || account == nil || s.accountRepo == nil {
 		return false
@@ -2711,6 +2718,18 @@ func (s *RateLimitService) HandleUpstreamModelNotFound(ctx context.Context, acco
 		return false
 	}
 	if shouldSkipCodexPlanGatedImageModelCooldown(ctx, reason, requestedModel, modelKey) {
+		return true
+	}
+	if account.IsPoolMode() && !account.IsCustomErrorCodesEnabled() {
+		// Pool mode only skips the default cooldown. A temporary-unschedulable
+		// rule the admin configured explicitly still applies, matching the
+		// pool-mode branch of HandleUpstreamError.
+		ruleCtx := withTempUnschedulableModel(ctx, []string{requestedModel})
+		if tempUnschedRulesApply(account, statusCode, responseBody, tempUnschedulableModel(ruleCtx, nil)) &&
+			s.tryTempUnschedulable(ruleCtx, account, statusCode, responseBody) {
+			return true
+		}
+		slog.Info("upstream_model_not_found_pool_mode_cooldown_skipped", "account_id", account.ID, "model", modelKey, "reason", reason)
 		return true
 	}
 	resetAt := time.Now().Add(cooldown)
@@ -2791,6 +2810,10 @@ func tempUnschedHitUsesModelScope(account *Account, rule TempUnschedulableRule, 
 // unauthorizedRequiresCredentialHandling 识别凭据级 401：OAuth 账号与 Spark 影子
 // （失效缓存、刷新窗口、缺 refresh_token 停用），以及 OpenAI 明确的凭据失效
 // （token_invalidated / token_revoked、{"detail":"Unauthorized"}）。
+func isDisabledAnthropicAPIKey(account *Account, statusCode int, body []byte) bool {
+	return account != nil && account.Platform == PlatformAnthropic && account.Type == AccountTypeAPIKey && statusCode == http.StatusUnauthorized && strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(extractUpstreamErrorMessage(body)), "."), "API key is disabled")
+}
+
 func unauthorizedRequiresCredentialHandling(account *Account, responseBody []byte) bool {
 	if account == nil {
 		return false

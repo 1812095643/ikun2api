@@ -1,0 +1,1 @@
+ALTER TABLE claude_web_turns ADD COLUMN IF NOT EXISTS empty_retry_used BOOLEAN NOT NULL DEFAULT FALSE;

@@ -166,6 +166,10 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 				}
 			case "redacted_thinking":
 				// 不把不透明签名或加密思考伪装成可见文本。
+			case "document":
+				if _, err := pdfData(block); err != nil {
+					return nil, err
+				}
 			case "image":
 				if _, err := imageSource(block); err != nil {
 					return nil, err
@@ -230,7 +234,7 @@ func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...b
 	inherit := len(inheritConfig) > 0 && inheritConfig[0]
 	knownParent := inherit || len(inheritConfig) > 1 && inheritConfig[1]
 	logical := []Message{}
-	var images []string
+	var images, documents []string
 	if !knownParent {
 		logical = append(logical, Message{Role: "system", Content: p.System})
 	}
@@ -263,6 +267,12 @@ func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...b
 				value, _ := block["thinking"].(string)
 				normalized.Content += value + "\n"
 			case "redacted_thinking":
+			case "document":
+				data, err := pdfData(block)
+				if err != nil {
+					return Prompt{}, err
+				}
+				documents = append(documents, data)
 			case "image":
 				source, err := imageSource(block)
 				if err != nil {
@@ -294,6 +304,7 @@ func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...b
 	}
 	prompt := Prompt{RawRequest: p.Raw, MaxTokens: p.Request.MaxTokens, Temperature: p.Request.Temperature, TopP: p.Request.TopP, Stop: p.Request.Stop, HideThinking: true}
 	prompt.Images = images
+	prompt.Documents = documents
 	prompt.ForceInline = len(p.Request.Tools) > 0
 	if len(p.Request.Tools) > 0 {
 		parallel := true
@@ -373,10 +384,12 @@ func (p *PreparedMessages) DecodeOutput(text string) ([]map[string]any, string, 
 		return blocks, "tool_use", nil
 	}
 	if !parsed.HasFinal || strings.TrimSpace(parsed.FinalAnswer) == "" {
-		return nil, "", errors.New("网页本轮尚未返回正文")
+		return nil, "", ErrEmptyOutput
 	}
 	return []map[string]any{{"type": "text", "text": parsed.FinalAnswer}}, "end_turn", nil
 }
+
+var ErrEmptyOutput = errors.New("网页本轮尚未返回正文")
 
 type ToolSchemaError struct {
 	Name   string
@@ -408,7 +421,7 @@ func (p *PreparedMessages) validateTaggedOutput(text string) (TaggedOutput, erro
 		}
 	}
 	if len(parsed.ToolCalls) == 0 && (!parsed.HasFinal || strings.TrimSpace(parsed.FinalAnswer) == "") {
-		return parsed, errors.New("网页本轮尚未返回正文")
+		return parsed, ErrEmptyOutput
 	}
 	return parsed, nil
 }
@@ -417,7 +430,7 @@ func (p *PreparedMessages) validateTaggedOutput(text string) (TaggedOutput, erro
 func (p *PreparedMessages) ValidateOutput(text string) error {
 	if len(p.Request.Tools) == 0 {
 		if strings.TrimSpace(text) == "" {
-			return errors.New("网页本轮尚未返回正文")
+			return ErrEmptyOutput
 		}
 		return nil
 	}
@@ -520,6 +533,9 @@ func (p *PreparedMessages) RecoveryInstruction(validation error, receipts int) s
 		return "Complete the pending latest user request. Return only the final answer, without thinking tags, internal reasoning, or a plan to answer later."
 	}
 	instruction := "Complete the pending latest user request. Return exactly one terminal block: <tool_calls> with valid JSON and declared tools, or <final_answer>. Do not output thinking or fabricate tool results."
+	if errors.Is(validation, ErrEmptyOutput) {
+		instruction += " The previous final answer was empty. Put a concrete answer to the latest user message inside <final_answer>...</final_answer>. If a declared tool is needed, return that call instead."
+	}
 	if receipts > 0 {
 		instruction += fmt.Sprintf("\n本次用户指令后客户端已经回传 %d 次 Bash 调用结果。以匹配的回执判断本次执行情况；历史助手提到的工具缺失不能作为本轮回执。遵守审批和暂停要求；已经执行或状态不明的写操作不要重复下发。", receipts)
 	}

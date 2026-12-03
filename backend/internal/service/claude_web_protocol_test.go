@@ -389,7 +389,7 @@ func newClaudeWebProtocolFixture(t *testing.T) (*sql.DB, *GatewayService, *Accou
 	CREATE TABLE scheduler_outbox(id bigserial,event_type text,account_id bigint);
 	INSERT INTO accounts(id,platform,type) VALUES(1,'anthropic','web')`)
 	require.NoError(t, err)
-	for _, path := range []string{"285_anthropic_web.sql", "286_anthropic_web_turn_fixes.sql", "287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql", "290_anthropic_web_compaction.sql", "291_claude_web_turn_context.sql"} {
+	for _, path := range []string{"285_anthropic_web.sql", "286_anthropic_web_turn_fixes.sql", "287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql", "290_anthropic_web_compaction.sql", "291_claude_web_turn_context.sql", "295_claude_web_empty_retry.sql"} {
 		migration, err := migrations.FS.ReadFile(path)
 		require.NoError(t, err)
 		_, err = db.Exec(string(migration))
@@ -902,7 +902,7 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 					}
 					require.Error(t, err)
 					require.Nil(t, res)
-					require.Equal(t, before+2, upstream.completionCalls)
+					require.Equal(t, before+3, upstream.completionCalls)
 					require.Contains(t, w.Body.String(), `"error"`)
 					if !streaming {
 						require.Equal(t, http.StatusBadGateway, w.Code)
@@ -1064,4 +1064,68 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 		require.ErrorIs(t, err, errClaudeWebCompactionChatMissing)
 		require.NotContains(t, upstream.conversations, webID)
 	})
+}
+
+func TestClaudeWebBoundedEmptyTurnPostgres(t *testing.T) {
+	for _, mode := range []string{"recovered", "exhausted", "legacy"} {
+		t.Run(mode, func(t *testing.T) {
+			succeeds := mode != "exhausted"
+			db, gateway, account, upstream, _ := newClaudeWebProtocolFixture(t)
+			session := uuid.NewString()
+			upstream.streamBody = func(assistant, human string) io.ReadCloser {
+				text := "<final_answer> \n </final_answer>"
+				if (mode == "recovered" && upstream.completionCalls == 3) || (mode == "legacy" && upstream.completionCalls == 4) {
+					text = "<final_answer>verified response</final_answer>"
+				}
+				delta, _ := json.Marshal(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "text_delta", "text": text}})
+				return io.NopCloser(strings.NewReader(fmt.Sprintf("data: {\"type\":\"message_start\",\"message\":{\"uuid\":%q,\"parent_uuid\":%q}}\n\ndata: %s\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n", assistant, human, delta)))
+			}
+			raw := []byte(`{"model":"claude-opus-5-5","max_tokens":128,"tools":[{"name":"Read","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":"answer"}]}`)
+			var firstID string
+			for attempt := 0; attempt < 3; attempt++ {
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(string(raw)))
+				c.Request.Header.Set("X-Claude-Code-Session-Id", session)
+				parsed, err := ParseGatewayRequest(NewRequestBodyRef(raw), PlatformAnthropic)
+				require.NoError(t, err)
+				parsed.SessionContext = &SessionContext{APIKeyID: 11}
+				ctx, err := gateway.PrepareClaudeWebSession(c.Request.Context(), c, parsed, 42)
+				require.NoError(t, err)
+				c.Request = c.Request.WithContext(ctx)
+				result, err := gateway.Forward(ctx, c, account, parsed)
+				if mode == "legacy" && attempt == 0 {
+					require.Error(t, err)
+					var state string
+					require.NoError(t, db.QueryRow(`SELECT state FROM claude_web_turns`).Scan(&state))
+					require.Equal(t, "invalid_output", state)
+					// 模拟升级前的终态，迁移为已有记录填入 false。
+					_, err = db.Exec(`UPDATE claude_web_turns SET empty_retry_used=FALSE`)
+					require.NoError(t, err)
+					continue
+				}
+				if succeeds {
+					require.NoError(t, err)
+					require.Contains(t, rec.Body.String(), "verified response")
+					if firstID == "" {
+						firstID = result.RequestID
+					}
+					require.Equal(t, firstID, result.RequestID)
+				} else {
+					require.Error(t, err)
+					require.Nil(t, result)
+				}
+				expected := 3
+				if mode == "legacy" {
+					expected = 4
+				}
+				require.Equal(t, expected, upstream.completionCalls)
+			}
+			var count int
+			var consumed bool
+			require.NoError(t, db.QueryRow(`SELECT count(*),bool_and(empty_retry_used) FROM claude_web_turns`).Scan(&count, &consumed))
+			require.Equal(t, 1, count)
+			require.True(t, consumed)
+		})
+	}
 }

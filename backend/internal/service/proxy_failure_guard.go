@@ -151,6 +151,16 @@ func (g *ProxyFailureGuard) Begin(ctx context.Context, accountID int64, supplied
 		return nil, fmt.Errorf("proxy safety gate unavailable")
 	}
 	snapshot, err := g.repo.GetAccountProxySnapshot(ctx, accountID)
+	// 仅重读失败的数据库快照；账号不存在、请求取消和已隔离的代理均不重发。
+	if err != nil && !errors.Is(err, ErrAccountNotFound) && ctx.Err() == nil {
+		if waitErr := sleepWithContext(ctx, 100*time.Millisecond); waitErr != nil {
+			return nil, waitErr
+		}
+		snapshot, err = g.repo.GetAccountProxySnapshot(ctx, accountID)
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil || snapshot == nil {
 		return nil, fmt.Errorf("cannot verify current account proxy; request stopped")
 	}

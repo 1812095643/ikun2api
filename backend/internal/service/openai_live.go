@@ -177,8 +177,16 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 
 		account := selection.Account
 		if err := CheckAccountContentModeration(ctx, nil, account); err != nil {
-			selection.ReleaseFunc()
+			if selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
+			}
 			return nil, err
+		}
+		if modErr := checkAccountModerationHook(ctx, account.ID); modErr != nil {
+			if selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
+			}
+			return nil, modErr
 		}
 		leaseID := generateRequestID()
 		acquired, acquireErr := liveCache.AcquireLiveLease(

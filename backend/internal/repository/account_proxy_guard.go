@@ -37,6 +37,9 @@ func (r *accountRepository) GetAccountProxySnapshot(ctx context.Context, id int6
 	}
 	defer rows.Close()
 	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 		return nil, service.ErrAccountNotFound
 	}
 	var s service.AccountProxySnapshot

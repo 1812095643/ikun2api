@@ -30,12 +30,6 @@ func ValidateParameters(model string, prompt Prompt) error {
 			return &RequestError{Message: "Parameter temperature is not supported by this model.", Cause: ErrUnsupportedWebParameter}
 		}
 	}
-	if len(prompt.Stop) > 0 {
-		switch model {
-		case "claude-opus-5-5", "claude-sonnet-5", "claude-sonnet-5-5":
-			return &RequestError{Message: "Parameter stop_sequences is not supported by this model.", Cause: ErrUnsupportedWebParameter}
-		}
-	}
 	return nil
 }
 
