@@ -93,12 +93,18 @@ type SseEvent struct {
 	} `json:"error"`
 }
 
+// PDFSource 保留声明的来源类型，避免把无效的内嵌数据当作链接下载。
+type PDFSource struct {
+	Data string
+	URL  string
+}
+
 // Prompt 是协议适配层交给上游实现的输入。
 type Prompt struct {
 	OnAccepted          func()
 	Text                string
 	Images              []string
-	Documents           []string
+	Documents           []PDFSource
 	RawRequest          json.RawMessage
 	CacheScope          string
 	SimulatePromptCache bool

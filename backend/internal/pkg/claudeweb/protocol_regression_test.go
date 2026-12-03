@@ -269,7 +269,7 @@ func TestPDFAndStopSequenceOnMessagesWire(t *testing.T) {
 	if _, err := client.UploadPDF(base64.StdEncoding.EncodeToString([]byte("not a PDF"))); err == nil {
 		t.Fatal("malformed PDF accepted")
 	}
-	id, err := client.UploadPDF(prompt.Documents[0])
+	id, err := client.UploadPDF(prompt.Documents[0].Data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,5 +283,31 @@ func TestPDFAndStopSequenceOnMessagesWire(t *testing.T) {
 	next, err := prepared.Prompt(nil, true, true)
 	if err != nil || len(next.Documents) != 0 {
 		t.Fatal("historical document uploaded twice")
+	}
+}
+
+func TestOutputFormatContract(t *testing.T) {
+	const format = `{"type":"json_schema","schema":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}}`
+	for _, option := range []string{`"output_config":{"format":` + format + `}`, `"output_format":` + format} {
+		raw := []byte(`{"max_tokens":128,"messages":[{"role":"user","content":"check"}],` + option + `}`)
+		p, err := PrepareMessages(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompt, err := p.Prompt(p.History, true, true)
+		if err != nil || !strings.Contains(prompt.Text, `"required":["ok"]`) {
+			t.Fatalf("missing schema: %v", err)
+		}
+		if _, _, err := p.DecodeOutput(`{"ok":true}`); err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []string{`{}`, `{"ok":"true"}`, `{"ok":true}{}`, `broken`} {
+			if _, _, err := p.DecodeOutput(bad); err == nil {
+				t.Errorf("accepted %s", bad)
+			}
+		}
+		if !strings.Contains(p.RecoveryInstruction(nil, 0), `"required":["ok"]`) {
+			t.Error("missing correction schema")
+		}
 	}
 }

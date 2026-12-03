@@ -46,6 +46,29 @@ func (s *GatewayService) compatMessagesBody(raw []byte, protocol string) ([]byte
 	if err != nil {
 		return nil, mapping, err
 	}
+	// 两个兼容入口先统一成 Responses 格式，只将客户端声明的输出契约带入本轮。
+	if request.Text != nil && len(request.Text.Format) > 0 {
+		var format struct {
+			Type   string          `json:"type"`
+			Schema json.RawMessage `json:"schema"`
+		}
+		if err = json.Unmarshal(request.Text.Format, &format); err != nil {
+			return nil, mapping, err
+		}
+		if format.Type == "json_object" {
+			format.Type = "json_schema"
+			format.Schema = json.RawMessage(`{"type":"object"}`)
+		}
+		if format.Type == "json_schema" {
+			if converted.OutputConfig == nil {
+				converted.OutputConfig = &apicompat.AnthropicOutputConfig{}
+			}
+			converted.OutputConfig.Format, err = json.Marshal(format)
+			if err != nil {
+				return nil, mapping, err
+			}
+		}
+	}
 	// 内部使用 Messages SSE，交付层再按调用方选择输出流式或完整结果。
 	converted.Stream = true
 	body, err := json.Marshal(converted)

@@ -12,6 +12,7 @@ import (
 )
 
 type claudeWebStream struct {
+	inputUsage   map[string]any
 	closed       bool
 	mu           sync.Mutex
 	c            *gin.Context
@@ -47,7 +48,12 @@ func (s *claudeWebStream) start() {
 	s.c.Header("Content-Type", "text/event-stream")
 	s.c.Header("Cache-Control", "no-cache")
 	s.c.Header("X-Accel-Buffering", "no")
-	s.event("message_start", gin.H{"type": "message_start", "message": gin.H{"id": s.id, "type": "message", "role": "assistant", "content": []any{}, "model": s.model, "stop_reason": nil, "stop_sequence": nil, "usage": gin.H{"input_tokens": 0, "output_tokens": 0}}})
+	usage := shallowCopyMap(s.inputUsage)
+	if _, ok := usage["input_tokens"]; !ok {
+		usage["input_tokens"] = 0
+	}
+	usage["output_tokens"] = 0
+	s.event("message_start", gin.H{"type": "message_start", "message": gin.H{"id": s.id, "type": "message", "role": "assistant", "content": []any{}, "model": s.model, "stop_reason": nil, "stop_sequence": nil, "usage": usage}})
 	if s.err == nil {
 		s.firstPacket = time.Now()
 	}
@@ -135,6 +141,9 @@ func deliverClaudeWeb(c *gin.Context, streaming bool, response map[string]any, s
 	}
 	stream.mu.Lock()
 	defer stream.mu.Unlock()
+	if !stream.started {
+		stream.inputUsage, _ = response["usage"].(map[string]any)
+	}
 	stream.start()
 	if stream.opened {
 		stream.event("content_block_stop", gin.H{"type": "content_block_stop", "index": 0})

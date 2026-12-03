@@ -815,10 +815,12 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		}
 		return filter.Push(text, final)
 	}
+	// 首帧、完成检查点和账本使用同一份输入计量，避免流中途切换配置产生差异。
+	inputUsage, displayUsage := s.webInputUsage(ctx, prepared.Raw, turn.ID, b.Matched > 0)
 	var record *claudeweb.UsageRecord
 	var stream *claudeWebStream
 	if prepared.Request.Stream {
-		stream = &claudeWebStream{c: c, id: "msg_" + turn.ID, model: parsed.Model}
+		stream = &claudeWebStream{c: c, id: "msg_" + turn.ID, model: parsed.Model, inputUsage: shallowCopyMap(displayUsage)}
 		c.Set("claude_web_stream", stream)
 	}
 	if _, internal := c.Writer.(*claudeWebCompatWriter); stream != nil && !internal {
@@ -832,7 +834,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
 	}
 	var preview *claudeweb.FinalAnswerPreview
-	if stream != nil && !compactRequest && len(prepared.Request.Tools) > 0 {
+	if stream != nil && !compactRequest && prepared.ResponseSchema == nil && len(prepared.Request.Tools) > 0 {
 		preview = claudeweb.NewFinalAnswerPreview(prompt.BashReceiptCount > 0)
 	}
 	previewFilter := claudeweb.NewOutputFilter(prepared.Request.Stop, prepared.Request.MaxTokens)
@@ -963,7 +965,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
 		}
 		for _, data := range prompt.Documents {
-			id, err := client.UploadPDF(data)
+			id, err := s.uploadDocument(ctx, account, client, data)
 			if err != nil {
 				return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
 			}
@@ -992,7 +994,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		_, record, err = client.SendMessage("", b.WebID, strings.TrimSuffix(account.GetMappedModel(parsed.Model), "-thinking"), prompt, attachments, files, func(text string) {
 			visible := filtered(text, false)
 			output.WriteString(visible)
-			if stream != nil && !compactRequest && len(prepared.Request.Tools) == 0 && visible != "" {
+			if stream != nil && !compactRequest && prepared.ResponseSchema == nil && len(prepared.Request.Tools) == 0 && visible != "" {
 				stream.text(visible)
 			} else if preview != nil {
 				if text := previewFilter.Push(preview.Push(text), false); text != "" {
@@ -1027,7 +1029,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		}
 		final := filtered("", true)
 		output.WriteString(final)
-		if stream != nil && !compactRequest && len(prepared.Request.Tools) == 0 && final != "" {
+		if stream != nil && !compactRequest && prepared.ResponseSchema == nil && len(prepared.Request.Tools) == 0 && final != "" {
 			stream.text(final)
 		}
 		if preview != nil {
@@ -1082,7 +1084,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	}
 	var blocks []map[string]any
 	var stop string
-	if len(prepared.Request.Tools) == 0 && filter.StopReason() != "" && strings.TrimSpace(output.String()) == "" {
+	if len(prepared.Request.Tools) == 0 && filter.StopReason() != "" && (prepared.ResponseSchema != nil || strings.TrimSpace(output.String()) == "") {
 		// 客户端指定的停止串或输出上限可以合法截去全部正文，保留真实停止原因。
 		blocks = []map[string]any{{"type": "text", "text": output.String()}}
 	} else {
@@ -1128,26 +1130,9 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	if outputTokens == 0 && output.Len() > 0 {
 		outputTokens = 1
 	}
-	turn.Usage = ClaudeUsage{InputTokens: claudeweb.EstimateRequestTokens(prepared.Raw), OutputTokens: outputTokens}
-	display := claudeweb.TextUsage{InputTokens: turn.Usage.InputTokens, OutputTokens: turn.Usage.OutputTokens}
-	if s.settings.IsClaudeWebSimulateCacheEnabled(ctx) {
-		readPercent := claudeweb.TurnCacheReadPercent(s.settings.ClaudeWebCachePercent(ctx), turn.ID)
-		claudeweb.MeasurePromptCache(prepared.Raw, &display, b.Matched > 0, readPercent)
-	}
-	turn.Usage.InputTokens = max(0, display.InputTokens-display.CacheReadInputTokens-display.CacheCreationInputTokens)
-	turn.Usage.CacheCreationInputTokens = display.CacheCreationInputTokens
-	turn.Usage.CacheCreation5mTokens = display.CacheCreation5mTokens
-	turn.Usage.CacheCreation1hTokens = display.CacheCreation1hTokens
-	turn.Usage.CacheReadInputTokens = display.CacheReadInputTokens
-	displayUsage := map[string]any{"input_tokens": turn.Usage.InputTokens, "output_tokens": display.OutputTokens}
-	if display.CacheUsageSource == "simulated" {
-		displayUsage["cache_read_input_tokens"] = display.CacheReadInputTokens
-		displayUsage["cache_creation_input_tokens"] = display.CacheCreationInputTokens
-		displayUsage["cache_creation"] = map[string]int{
-			"ephemeral_5m_input_tokens": display.CacheCreation5mTokens,
-			"ephemeral_1h_input_tokens": display.CacheCreation1hTokens,
-		}
-	}
+	inputUsage.OutputTokens = outputTokens
+	turn.Usage = inputUsage
+	displayUsage["output_tokens"] = outputTokens
 	response := map[string]any{"id": "msg_" + turn.ID, "type": "message", "role": "assistant", "model": parsed.Model, "content": blocks, "stop_reason": stop, "stop_sequence": stopSequence,
 		"usage": displayUsage}
 	checkpointCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -1201,4 +1186,28 @@ func sameClaudeWebProxy(a, b *int64) bool {
 		return a == nil && b == nil
 	}
 	return *a == *b
+}
+
+func (s *ClaudeWebService) webInputUsage(ctx context.Context, raw json.RawMessage, turnID string, continuation bool) (ClaudeUsage, map[string]any) {
+	display := claudeweb.TextUsage{InputTokens: claudeweb.EstimateRequestTokens(raw)}
+	if s.settings.IsClaudeWebSimulateCacheEnabled(ctx) {
+		readPercent := claudeweb.TurnCacheReadPercent(s.settings.ClaudeWebCachePercent(ctx), turnID)
+		claudeweb.MeasurePromptCache(raw, &display, continuation, readPercent)
+	}
+	var usage ClaudeUsage
+	usage.InputTokens = max(0, display.InputTokens-display.CacheReadInputTokens-display.CacheCreationInputTokens)
+	usage.CacheCreationInputTokens = display.CacheCreationInputTokens
+	usage.CacheCreation5mTokens = display.CacheCreation5mTokens
+	usage.CacheCreation1hTokens = display.CacheCreation1hTokens
+	usage.CacheReadInputTokens = display.CacheReadInputTokens
+	displayUsage := map[string]any{"input_tokens": usage.InputTokens, "output_tokens": display.OutputTokens}
+	if display.CacheUsageSource == "simulated" {
+		displayUsage["cache_read_input_tokens"] = display.CacheReadInputTokens
+		displayUsage["cache_creation_input_tokens"] = display.CacheCreationInputTokens
+		displayUsage["cache_creation"] = map[string]int{
+			"ephemeral_5m_input_tokens": display.CacheCreation5mTokens,
+			"ephemeral_1h_input_tokens": display.CacheCreation1hTokens,
+		}
+	}
+	return usage, displayUsage
 }

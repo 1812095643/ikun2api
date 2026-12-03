@@ -22,20 +22,31 @@ type Message struct {
 	receipt    *anthropicReceipt
 }
 
+type outputFormat struct {
+	Type   string          `json:"type"`
+	Schema json.RawMessage `json:"schema"`
+}
+
 type MessagesRequest struct {
-	Model       string            `json:"model"`
-	Messages    []json.RawMessage `json:"messages"`
-	System      json.RawMessage   `json:"system"`
-	Tools       []map[string]any  `json:"tools"`
-	ToolChoice  json.RawMessage   `json:"tool_choice"`
-	MaxTokens   int               `json:"max_tokens"`
-	Temperature *float64          `json:"temperature"`
-	TopP        *float64          `json:"top_p"`
-	Stop        []string          `json:"stop_sequences"`
-	Stream      bool              `json:"stream"`
+	OutputConfig struct {
+		Format *outputFormat `json:"format"`
+	} `json:"output_config"`
+	OutputFormat *outputFormat     `json:"output_format"`
+	Model        string            `json:"model"`
+	Messages     []json.RawMessage `json:"messages"`
+	System       json.RawMessage   `json:"system"`
+	Tools        []map[string]any  `json:"tools"`
+	ToolChoice   json.RawMessage   `json:"tool_choice"`
+	MaxTokens    int               `json:"max_tokens"`
+	Temperature  *float64          `json:"temperature"`
+	TopP         *float64          `json:"top_p"`
+	Stop         []string          `json:"stop_sequences"`
+	Stream       bool              `json:"stream"`
 }
 
 type PreparedMessages struct {
+	ResponseSchema      *jsonschema.Schema
+	formatInstruction   string
 	Request             MessagesRequest
 	Raw                 json.RawMessage
 	History             []json.RawMessage
@@ -115,6 +126,22 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 	if err != nil {
 		return nil, err
 	}
+	format := p.Request.OutputConfig.Format
+	if format == nil {
+		format = p.Request.OutputFormat
+	}
+	if format != nil {
+		if format.Type != "json_schema" || len(format.Schema) == 0 || format.Schema[0] != '{' {
+			return nil, &RequestError{Message: "The output format must specify a JSON Schema object."}
+		}
+		p.ResponseSchema, err = compileLocalSchema("response.json", format.Schema)
+		if err != nil {
+			return nil, &RequestError{Message: "Invalid response JSON Schema. Use local references only.", Cause: err}
+		}
+		compact := new(bytes.Buffer)
+		_ = json.Compact(compact, format.Schema)
+		p.formatInstruction = "Return the final answer as exactly one JSON value matching this schema, without Markdown fences or commentary: " + compact.String()
+	}
 	calls := map[string]bool{}
 	for messageIndex, rawMessage := range p.Request.Messages {
 		var m struct {
@@ -167,7 +194,7 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 			case "redacted_thinking":
 				// 不把不透明签名或加密思考伪装成可见文本。
 			case "document":
-				if _, err := pdfData(block); err != nil {
+				if _, err := pdfSource(block); err != nil {
 					return nil, err
 				}
 			case "image":
@@ -213,13 +240,8 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 		if name == "" || !ok || p.Schemas[name] != nil {
 			return nil, errors.New("工具名称重复或缺少 input_schema")
 		}
-		compiler := jsonschema.NewCompiler()
-		compiler.LoadURL = func(string) (io.ReadCloser, error) { return nil, errors.New("工具 Schema 不支持远程引用") }
 		encoded, _ := json.Marshal(schema)
-		if err := compiler.AddResource("tool.json", bytes.NewReader(encoded)); err != nil {
-			return nil, errors.New("工具 Schema 无法读取")
-		}
-		compiled, err := compiler.Compile("tool.json")
+		compiled, err := compileLocalSchema("tool.json", encoded)
 		if err != nil {
 			return nil, fmt.Errorf("工具 %s 的 Schema 需要检查", name)
 		}
@@ -230,11 +252,39 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 	return p, nil
 }
 
+func compileLocalSchema(name string, raw []byte) (*jsonschema.Schema, error) {
+	compiler := jsonschema.NewCompiler()
+	compiler.LoadURL = func(string) (io.ReadCloser, error) {
+		return nil, errors.New("remote schema references are unavailable")
+	}
+	if err := compiler.AddResource(name, bytes.NewReader(raw)); err != nil {
+		return nil, err
+	}
+	return compiler.Compile(name)
+}
+
+func (p *PreparedMessages) validateFinalText(text string) error {
+	if strings.TrimSpace(text) == "" {
+		return ErrEmptyOutput
+	}
+	if p.ResponseSchema == nil {
+		return nil
+	}
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	var value any
+	if decoder.Decode(&value) != nil || decoder.Decode(new(any)) != io.EOF || p.ResponseSchema.Validate(value) != nil {
+		return errors.New("response does not match the requested JSON schema")
+	}
+	return nil
+}
+
 func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...bool) (Prompt, error) {
 	inherit := len(inheritConfig) > 0 && inheritConfig[0]
 	knownParent := inherit || len(inheritConfig) > 1 && inheritConfig[1]
 	logical := []Message{}
-	var images, documents []string
+	var images []string
+	var documents []PDFSource
 	if !knownParent {
 		logical = append(logical, Message{Role: "system", Content: p.System})
 	}
@@ -268,7 +318,7 @@ func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...b
 				normalized.Content += value + "\n"
 			case "redacted_thinking":
 			case "document":
-				data, err := pdfData(block)
+				data, err := pdfSource(block)
 				if err != nil {
 					return Prompt{}, err
 				}
@@ -329,6 +379,9 @@ func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...b
 			parts = append(parts, fmt.Sprintf("<%s>\n%s\n</%s>", m.Role, m.Content, m.Role))
 		}
 		prompt.Text = strings.Join(parts, "\n\n")
+	}
+	if p.ResponseSchema != nil {
+		prompt.Text += "\n" + p.formatInstruction
 	}
 	return prompt, nil
 }
@@ -420,8 +473,11 @@ func (p *PreparedMessages) validateTaggedOutput(text string) (TaggedOutput, erro
 			return parsed, &ToolSchemaError{Name: call.Name, Schema: definition}
 		}
 	}
-	if len(parsed.ToolCalls) == 0 && (!parsed.HasFinal || strings.TrimSpace(parsed.FinalAnswer) == "") {
-		return parsed, ErrEmptyOutput
+	if len(parsed.ToolCalls) == 0 {
+		if !parsed.HasFinal {
+			return parsed, ErrEmptyOutput
+		}
+		return parsed, p.validateFinalText(parsed.FinalAnswer)
 	}
 	return parsed, nil
 }
@@ -429,10 +485,7 @@ func (p *PreparedMessages) validateTaggedOutput(text string) (TaggedOutput, erro
 // ValidateOutput 不分配工具 ID，校验、首次交付和重放不能各自生成一套标识。
 func (p *PreparedMessages) ValidateOutput(text string) error {
 	if len(p.Request.Tools) == 0 {
-		if strings.TrimSpace(text) == "" {
-			return ErrEmptyOutput
-		}
-		return nil
+		return p.validateFinalText(text)
 	}
 	_, err := p.validateTaggedOutput(text)
 	return err
@@ -530,6 +583,9 @@ func (p *PreparedMessages) MisattributesBashFailure(text string, receipts int) b
 
 func (p *PreparedMessages) RecoveryInstruction(validation error, receipts int) string {
 	if len(p.Request.Tools) == 0 {
+		if p.ResponseSchema != nil {
+			return p.formatInstruction
+		}
 		return "Complete the pending latest user request. Return only the final answer, without thinking tags, internal reasoning, or a plan to answer later."
 	}
 	instruction := "Complete the pending latest user request. Return exactly one terminal block: <tool_calls> with valid JSON and declared tools, or <final_answer>. Do not output thinking or fabricate tool results."
@@ -552,6 +608,9 @@ func (p *PreparedMessages) RecoveryInstruction(validation error, receipts int) s
 			instruction += fmt.Sprintf("\nTool %q is unavailable. The only tool names declared for this turn are %s. Use the exact name and its declared schema.", invalid.Name, mustJSON(names))
 		}
 		instruction += toolChoiceInstruction(p.Request.ToolChoice)
+	}
+	if p.ResponseSchema != nil {
+		instruction += "\n" + p.formatInstruction
 	}
 	return instruction
 }

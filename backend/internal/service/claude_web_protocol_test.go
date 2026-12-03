@@ -237,6 +237,7 @@ type webImageDownloadUpstream struct {
 	webTestUpstream
 	calls    int
 	redirect string
+	pdf      string
 }
 
 func (u *webImageDownloadUpstream) Do(req *http.Request, proxy string, id int64, concurrency int) (*http.Response, error) {
@@ -246,6 +247,9 @@ func (u *webImageDownloadUpstream) Do(req *http.Request, proxy string, id int64,
 	}
 	if u.redirect != "" {
 		return &http.Response{StatusCode: 302, Header: http.Header{"Location": []string{u.redirect}}, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
+	}
+	if req.Header.Get("Accept") == "application/pdf" {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(u.pdf))}, nil
 	}
 	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("not an image"))}, nil
 }
@@ -539,6 +543,14 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 					if data, ok := strings.CutPrefix(line, "data: "); ok {
 						var event map[string]any
 						require.NoError(t, json.Unmarshal([]byte(data), &event))
+						if event["type"] == "message_start" {
+							usage := event["message"].(map[string]any)["usage"].(map[string]any)
+							require.EqualValues(t, result.Usage.InputTokens, usage["input_tokens"])
+							require.EqualValues(t, 0, usage["output_tokens"])
+							if result.Usage.CacheCreationInputTokens > 0 {
+								require.EqualValues(t, result.Usage.CacheCreationInputTokens, usage["cache_creation_input_tokens"])
+							}
+						}
 						if event["type"] == "message_delta" {
 							response = event
 							break
@@ -1126,6 +1138,93 @@ func TestClaudeWebBoundedEmptyTurnPostgres(t *testing.T) {
 			require.NoError(t, db.QueryRow(`SELECT count(*),bool_and(empty_retry_used) FROM claude_web_turns`).Scan(&count, &consumed))
 			require.Equal(t, 1, count)
 			require.True(t, consumed)
+		})
+	}
+}
+
+func TestClaudeWebStructuredCorrectionAndReplay(t *testing.T) {
+	_, gateway, account, upstream, _ := newClaudeWebProtocolFixture(t)
+	session := uuid.NewString()
+	upstream.streamBody = func(a, h string) io.ReadCloser {
+		text := `{"ok":"wrong"}`
+		if upstream.completionCalls == 2 {
+			text = `{"ok":true}`
+		}
+		delta, _ := json.Marshal(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "text_delta", "text": text}})
+		return io.NopCloser(strings.NewReader(fmt.Sprintf("data: {\"type\":\"message_start\",\"message\":{\"uuid\":%q,\"parent_uuid\":%q}}\n\ndata: %s\n\ndata: {\"type\":\"message_stop\"}\n\n", a, h, delta)))
+	}
+	var requestID string
+	for _, stream := range []string{"true", "false"} {
+		raw := []byte(`{"model":"claude-opus-5-5","max_tokens":128,"messages":[{"role":"user","content":"Check the result"}],"output_config":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}}},"stream":` + stream + `}`)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(string(raw)))
+		c.Request.Header.Set("X-Claude-Code-Session-Id", session)
+		pr, err := ParseGatewayRequest(NewRequestBodyRef(raw), PlatformAnthropic)
+		require.NoError(t, err)
+		pr.SessionContext = &SessionContext{APIKeyID: 11}
+		ctx, err := gateway.PrepareClaudeWebSession(c.Request.Context(), c, pr, 42)
+		require.NoError(t, err)
+		c.Request = c.Request.WithContext(ctx)
+		res, err := gateway.Forward(ctx, c, account, pr)
+		require.NoError(t, err)
+		require.Equal(t, 2, upstream.completionCalls)
+		require.NotContains(t, w.Body.String(), "wrong")
+		require.Contains(t, w.Body.String(), `{\"ok\":true}`)
+		if requestID == "" {
+			requestID = res.RequestID
+		}
+		require.Equal(t, requestID, res.RequestID)
+	}
+}
+
+func TestClaudeWebURLDocumentUpload(t *testing.T) {
+	proxy := int64(1)
+	account := &Account{ID: 1, ProxyID: &proxy}
+	remote := &webImageDownloadUpstream{pdf: "%PDF-1.7\noriginal bytes\n%%EOF"}
+	svc := &ClaudeWebService{upstream: remote, proxies: &webTestProxies{}}
+	uploads := 0
+	client := claudeweb.NewClient(context.Background(), "fixture", "org", func(req *http.Request) (*http.Response, error) {
+		uploads++
+		reader, err := req.MultipartReader()
+		require.NoError(t, err)
+		part, err := reader.NextPart()
+		require.NoError(t, err)
+		require.Equal(t, "document.pdf", part.FileName())
+		data, err := io.ReadAll(part)
+		require.NoError(t, err)
+		require.Equal(t, remote.pdf, string(data))
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"file_uuid":"pdf-id"}`))}, nil
+	})
+	p, err := claudeweb.PrepareMessages([]byte(`{"max_tokens":32,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"url","url":"https://example.com/doc.pdf"}},{"type":"text","text":"read"}]}]}`))
+	require.NoError(t, err)
+	prompt, err := p.Prompt(p.History)
+	require.NoError(t, err)
+	require.Len(t, prompt.Documents, 1)
+	id, err := svc.uploadDocument(context.Background(), account, client, prompt.Documents[0])
+	require.NoError(t, err)
+	require.Equal(t, "pdf-id", id)
+	remote.pdf = "wrong file"
+	_, err = svc.uploadDocument(context.Background(), account, client, prompt.Documents[0])
+	require.Error(t, err)
+	_, err = svc.uploadDocument(context.Background(), account, client, claudeweb.PDFSource{Data: "https://example.com/doc.pdf"})
+	require.Error(t, err)
+	require.Equal(t, 2, remote.calls)
+	require.Equal(t, 1, uploads)
+}
+
+func TestClaudeWebCompatibleFormatSurvivesConversion(t *testing.T) {
+	for protocol, raw := range map[string]string{
+		"chat_completions": `{"model":"example","messages":[{"role":"user","content":"check"}],"max_tokens":64,"response_format":{"type":"json_schema","json_schema":{"name":"answer","schema":{"type":"object","required":["answer"]}}}}`,
+		"responses":        `{"model":"example","input":"check","max_output_tokens":64,"text":{"format":{"type":"json_schema","name":"answer","schema":{"type":"object","required":["answer"]}}}}`,
+	} {
+		t.Run(protocol, func(t *testing.T) {
+			body, _, err := (&GatewayService{}).compatMessagesBody([]byte(raw), protocol)
+			require.NoError(t, err)
+			p, err := claudeweb.PrepareMessages(body)
+			require.NoError(t, err)
+			require.NoError(t, p.ValidateOutput(`{"answer":true}`))
+			require.Error(t, p.ValidateOutput(`{}`))
 		})
 	}
 }

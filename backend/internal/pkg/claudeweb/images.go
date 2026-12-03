@@ -60,14 +60,21 @@ func ValidateImage(raw []byte) ([]byte, error) {
 	}
 }
 
-// 内嵌 PDF 复用附件上传通道，并独立校验声明、文件头和大小。
-func pdfData(block map[string]any) (string, error) {
+// 两种 PDF 来源分别校验，下载与上传阶段再核对实际内容和大小。
+func pdfSource(block map[string]any) (PDFSource, error) {
 	source, _ := block["source"].(map[string]any)
+	if source["type"] == "url" {
+		address, _ := source["url"].(string)
+		if !strings.HasPrefix(address, "https://") && !strings.HasPrefix(address, "http://") {
+			return PDFSource{}, &RequestError{Message: "Document URL must use HTTPS or HTTP."}
+		}
+		return PDFSource{URL: address}, nil
+	}
 	data, _ := source["data"].(string)
 	if source["type"] != "base64" || source["media_type"] != "application/pdf" || data == "" || len(data) > ((MaxImageBytes+2)/3)*4 {
-		return "", &RequestError{Message: "Use a base64 PDF document of up to 20 MB."}
+		return PDFSource{}, &RequestError{Message: "Use a base64 PDF document of up to 20 MB."}
 	}
-	return data, nil
+	return PDFSource{Data: data}, nil
 }
 
 func (c *ClaudeAI) UploadPDF(data string) (string, error) {
@@ -75,8 +82,15 @@ func (c *ClaudeAI) UploadPDF(data string) (string, error) {
 		return "", &RequestError{Message: "PDF exceeds the 20 MB limit."}
 	}
 	raw, err := base64.StdEncoding.DecodeString(data)
-	if err != nil || len(raw) > MaxImageBytes || !bytes.HasPrefix(raw, []byte("%PDF-")) {
+	if err != nil {
 		return "", &RequestError{Message: "The document must contain a valid base64 PDF."}
+	}
+	return c.UploadPDFBytes(raw)
+}
+
+func (c *ClaudeAI) UploadPDFBytes(raw []byte) (string, error) {
+	if len(raw) > MaxImageBytes || !bytes.HasPrefix(raw, []byte("%PDF-")) {
+		return "", &RequestError{Message: "Supply a valid PDF of up to 20 MB."}
 	}
 	return c.uploadAttachment("document.pdf", raw)
 }
