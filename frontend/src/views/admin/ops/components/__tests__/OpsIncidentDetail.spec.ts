@@ -17,8 +17,9 @@ vi.mock('../OpsIncidentHistory.vue', () => ({ default: { template: '<div />' } }
 vi.mock('../OpsDeliveryTable.vue', () => ({ default: { template: '<div />' } }))
 
 function data(revision = 1): MonitorDetail {
+  const seen = new Date(Date.now() - 60_000).toISOString()
   return { incident: { id: 'i1', rule_id: 'F01', status: 'firing', revision, severity: 'P1', request_count: 1, account_count: 1,
-    first_seen: '2026-11-27T01:00:00Z', last_seen: '2026-11-27T01:00:00Z', last_fault: '2026-11-27T01:00:00Z', group_id: 1,
+    first_seen: seen, last_seen: seen, last_fault: seen, group_id: 1,
     group_name: '测试分组', sample_account_name: '测试账号', sample: { request_id: 'r1', account_id: 2 }, explanation: { conclusion: 'failure', facts: [], inferences: [], missing_evidence: [], advice: [] }
   } as unknown as MonitorIncident, outcomes: { success: 0, failed: 1, cancelled: 0, unknown: 0 }, history: [], history_has_more: false, history_before_id: 0, deliveries: [] }
 }
