@@ -15,6 +15,7 @@ func RegisterInvoiceRoutes(v1 *gin.RouterGroup, h *handler.InvoiceHandler, jwtAu
 	}
 	user := v1.Group("/invoices", gin.HandlerFunc(jwtAuth), middleware.BackendModeUserGuard(settings), limit.Global(), gin.HandlerFunc(auditLog))
 	user.Use(func(c *gin.Context) { c.Header("Cache-Control", "private, no-store"); c.Next() })
+	user.GET("/eligible-orders", h.EligibleOrders)
 	user.GET("/headers", h.Headers)
 	user.POST("/headers", h.SaveHeader)
 	user.PUT("/headers/:id", h.SaveHeader)
@@ -28,11 +29,13 @@ func RegisterInvoiceRoutes(v1 *gin.RouterGroup, h *handler.InvoiceHandler, jwtAu
 
 	admin := v1.Group("/admin/invoices", gin.HandlerFunc(adminAuth), limit.Global(), gin.HandlerFunc(auditLog), middleware.AdminComplianceGuard(settings))
 	admin.Use(func(c *gin.Context) { c.Header("Cache-Control", "private, no-store"); c.Next() })
+	admin.GET("/stats", h.Stats)
 	admin.GET("/template", h.GetTemplate)
 	admin.PUT("/template", h.SaveTemplate)
 	admin.GET("/requests", h.List(true))
 	admin.GET("/requests/:id", h.Detail(true))
 	admin.POST("/requests/:id/review", h.Review)
+	admin.DELETE("/requests/:id", h.RemoveRejected)
 	admin.POST("/requests/:id/reject", h.Reject)
 	admin.POST("/requests/:id/upload", limit.Heavy(), h.Upload)
 }

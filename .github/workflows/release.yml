@@ -93,6 +93,12 @@ jobs:
           go test -tags integration ./internal/repository -run '^TestAPIKeyRepoSuite$/^TestOwnedTeamKeySecretScope$' -count=1 -timeout=240s
           cd ../frontend
           pnpm exec vitest run src/composables/__tests__/useOnboardingTour.spec.ts src/views/admin/settings/__tests__/MenuManagementSettings.spec.ts src/views/admin/settings/__tests__/SupportContactsSettings.spec.ts src/utils/__tests__/tutorial.spec.ts src/stores/__tests__/navigation.spec.ts src/stores/__tests__/announcements.fetch.spec.ts src/composables/workspace/useCheckin.spec.ts src/composables/workspace/useBlindbox.spec.ts src/composables/workspace/useLottery.spec.ts src/components/lottery/__tests__/LotteryRegistrationShareDialog.spec.ts
+      - name: 开票金额、管理列表与合单选择回归
+        run: |
+          cd backend
+          go test -tags unit ./internal/service -run '^TestInvoice(Amount|Finalized|Mail)' -count=1
+          cd ../frontend
+          pnpm exec vitest run src/components/invoices/__tests__
       - name: Persistent update and backup retention regression
         working-directory: backend
         run: go test -tags unit ./internal/service ./internal/handler/admin -run 'Test(UpdateService|UpdateRelease|UpdateDownload|UpdateVersion|UpdateBackup|UpdateMaintenance|UpdateExtract|UpdateJournal|UpdatePrepare|UpgradeBackups|PersistentRuntime|SystemHandler|SystemUpdate)' -count=1 -timeout=180s

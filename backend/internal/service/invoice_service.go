@@ -34,6 +34,9 @@ func (s *InvoiceService) Template(ctx context.Context) (InvoiceTemplate, error) 
 			return tpl, err
 		}
 	}
+	if tpl.Policy == nil {
+		tpl.Policy = defaultInvoicePolicy()
+	}
 	tpl.Enabled = values[SettingInvoiceEnabled] == "true"
 	return tpl, nil
 }
@@ -44,6 +47,16 @@ func (s *InvoiceService) SaveTemplate(ctx context.Context, tpl InvoiceTemplate) 
 		!checkInvoiceText(&tpl.ItemName, 160, tpl.Enabled) ||
 		!checkInvoiceText(&tpl.Notes, 1000, false) {
 		return infraerrors.BadRequest("INVOICE_TEMPLATE", "请填写开票单位及默认开票项目，并检查字段长度")
+	}
+	if tpl.Policy == nil {
+		current, err := s.Template(ctx)
+		if err != nil {
+			return err
+		}
+		tpl.Policy = current.Policy
+	}
+	if err := tpl.Policy.validate(); err != nil {
+		return err
 	}
 	raw, err := json.Marshal(tpl)
 	if err != nil {
@@ -132,12 +145,12 @@ func (s *InvoiceService) DeleteHeader(ctx context.Context, userID, id int64) err
 }
 
 func (s *InvoiceService) Create(ctx context.Context, userID int64, input InvoiceApplication) (*InvoiceRequest, error) {
-	enabled, err := s.settings.settingRepo.GetValue(ctx, SettingInvoiceEnabled)
-	if errors.Is(err, ErrSettingNotFound) || (err == nil && enabled != "true") {
-		return nil, infraerrors.Forbidden("INVOICE_DISABLED", "本站暂未开放发票申请")
-	}
+	tpl, err := s.Template(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if !tpl.Enabled {
+		return nil, infraerrors.Forbidden("INVOICE_DISABLED", "本站暂未开放发票申请")
 	}
 	h := input.Header
 	if input.HeaderID > 0 {
@@ -166,20 +179,13 @@ func (s *InvoiceService) Create(ctx context.Context, userID int64, input Invoice
 	if err != nil {
 		return nil, err
 	}
+	ids, err := invoiceSelection(input.OrderID, input.OrderIDs)
+	if err != nil {
+		return nil, err
+	}
 	var orderID *int64
-	if input.OrderID > 0 {
-		order, err := s.db.PaymentOrder.Get(ctx, input.OrderID)
-		if dbent.IsNotFound(err) || (err == nil && order.UserID != userID) {
-			return nil, infraerrors.NotFound("INVOICE_ORDER", "找不到你的这笔订单")
-		}
-		if err != nil {
-			return nil, err
-		}
-		if order.Status != OrderStatusCompleted || order.OrderType == payment.OrderTypeInvoiceFee {
-			return nil, infraerrors.BadRequest("INVOICE_ORDER", "请选择已完成的充值或订阅订单，或直接手填金额")
-		}
-		// 订单只是来源，申请金额及币种独立保存，由财务按申请处理。
-		orderID = &order.ID
+	if len(ids) == 1 {
+		orderID = &ids[0]
 	}
 	raw, err := json.Marshal(h)
 	if err != nil {
@@ -187,8 +193,21 @@ func (s *InvoiceService) Create(ctx context.Context, userID int64, input Invoice
 	}
 	var id int64
 	err = invoiceTx(ctx, s.db, func(q *dbent.Client) error {
+		if err := lockInvoiceOwner(ctx, q, userID); err != nil {
+			return err
+		}
+		if err := checkInvoiceDaily(ctx, q, userID, tpl.Policy.DailyLimit); err != nil {
+			return err
+		}
+		parts, err := reserveInvoiceAmount(ctx, q, userID, 0, currency, amount, ids, *tpl.Policy)
+		if err != nil {
+			return err
+		}
 		if err := invoiceRow(ctx, q, `INSERT INTO invoice_requests (user_id,source_order_id,header,requested_minor,currency)
 VALUES ($1,$2,$3::jsonb,$4,$5) RETURNING id`, []any{userID, orderID, string(raw), amount, currency}, &id); err != nil {
+			return err
+		}
+		if err := writeInvoiceParts(ctx, q, id, parts); err != nil {
 			return err
 		}
 		return invoiceEvent(ctx, q, id, userID, "submitted", "")
@@ -208,11 +227,11 @@ func validInvoiceStatus(value string) bool {
 	}
 }
 
-func (s *InvoiceService) List(ctx context.Context, userID int64, status string, sourceOrder, feeOrder int64, offset, limit int) ([]*InvoiceRequest, int, error) {
+func (s *InvoiceService) List(ctx context.Context, userID int64, status string, sourceOrder, feeOrder int64, offset, limit int, filters ...InvoiceListFilter) ([]*InvoiceRequest, int, error) {
 	if !validInvoiceStatus(status) {
 		return nil, 0, infraerrors.BadRequest("INVOICE_STATUS", "请选择一个有效的状态")
 	}
-	var clauses []string
+	clauses := []string{"removed_at IS NULL"}
 	var args []any
 	if userID > 0 {
 		args = append(args, userID)
@@ -224,11 +243,17 @@ func (s *InvoiceService) List(ctx context.Context, userID int64, status string, 
 	}
 	if sourceOrder > 0 {
 		args = append(args, sourceOrder)
-		clauses = append(clauses, "source_order_id=$"+strconv.Itoa(len(args)))
+		n := strconv.Itoa(len(args))
+		clauses = append(clauses, "(source_order_id=$"+n+" OR EXISTS (SELECT 1 FROM invoice_order_allocations a WHERE a.invoice_id=invoice_requests.id AND a.order_id=$"+n+"))")
 	}
 	if feeOrder > 0 {
 		args = append(args, feeOrder)
 		clauses = append(clauses, "id=(SELECT invoice_id FROM invoice_payment_links WHERE order_id=$"+strconv.Itoa(len(args))+")")
+	}
+	if userID == 0 && len(filters) > 0 {
+		if err := filters[0].apply(&clauses, &args); err != nil {
+			return nil, 0, err
+		}
 	}
 	filter := ""
 	if len(clauses) > 0 {
@@ -239,7 +264,7 @@ func (s *InvoiceService) List(ctx context.Context, userID int64, status string, 
 		return nil, 0, err
 	}
 	args = append(args, limit, offset)
-	rows, err := s.db.QueryContext(ctx, `SELECT `+invoiceColumns+` FROM invoice_requests`+filter+
+	rows, err := s.db.QueryContext(ctx, `SELECT `+invoiceReadColumns(userID == 0)+` FROM invoice_requests`+filter+
 		` ORDER BY id DESC LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
 		return nil, 0, err
@@ -257,7 +282,7 @@ func (s *InvoiceService) List(ctx context.Context, userID int64, status string, 
 }
 
 func loadInvoice(ctx context.Context, q *dbent.Client, userID, id int64, lock bool) (*InvoiceRequest, error) {
-	query := `SELECT ` + invoiceColumns + ` FROM invoice_requests WHERE id=$1`
+	query := `SELECT ` + invoiceReadColumns(userID == 0 && !lock) + ` FROM invoice_requests WHERE id=$1 AND removed_at IS NULL`
 	args := []any{id}
 	if userID > 0 {
 		query += ` AND user_id=$2`
@@ -284,6 +309,12 @@ func (s *InvoiceService) Get(ctx context.Context, userID, id int64) (*InvoiceReq
 	inv, err := loadInvoice(ctx, s.db, userID, id, false)
 	if err != nil {
 		return nil, err
+	}
+	if userID == 0 && inv.Applicant != nil {
+		inv.Applicant.PaidRecharges, err = s.paidRecharges(ctx, inv.UserID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT kind,note,created_at FROM invoice_events WHERE invoice_id=$1 ORDER BY id DESC LIMIT 100`, id)
 	if err != nil {

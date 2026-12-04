@@ -120,7 +120,7 @@ func (h *InvoiceHandler) List(admin bool) gin.HandlerFunc {
 		p, size := response.ParsePagination(c)
 		order, _ := strconv.ParseInt(c.Query("order_id"), 10, 64)
 		feeOrder, _ := strconv.ParseInt(c.Query("fee_order"), 10, 64)
-		list, total, err := h.service.List(c.Request.Context(), user, c.Query("status"), order, feeOrder, (p-1)*size, size)
+		list, total, err := h.service.List(c.Request.Context(), user, c.Query("status"), order, feeOrder, (p-1)*size, size, service.InvoiceListFilter{Search: c.Query("search"), From: c.Query("from"), To: c.Query("to")})
 		if !response.ErrorFrom(c, err) {
 			response.Paginated(c, list, int64(total), p, size)
 		}
@@ -309,4 +309,35 @@ func (h *InvoiceHandler) Upload(c *gin.Context) {
 	}
 	v, err := h.service.Upload(c.Request.Context(), actor.UserID, id, number, data)
 	invoiceReply(c, v, err)
+}
+
+func (h *InvoiceHandler) EligibleOrders(c *gin.Context) {
+	user, ok := requireInvoiceUser(c)
+	if !ok {
+		return
+	}
+	before, _ := strconv.ParseInt(c.Query("before"), 10, 64)
+	only, _ := strconv.ParseInt(c.Query("order_id"), 10, 64)
+	v, err := h.service.EligibleOrders(c.Request.Context(), user, c.Query("currency"), before, only)
+	invoiceReply(c, v, err)
+}
+func (h *InvoiceHandler) Stats(c *gin.Context) {
+	v, err := h.service.Stats(c.Request.Context())
+	invoiceReply(c, v, err)
+}
+
+func (h *InvoiceHandler) RemoveRejected(c *gin.Context) {
+	actor, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	id, ok := invoiceID(c)
+	if !ok {
+		return
+	}
+	var b invoiceRevisionRequest
+	if !bindInvoiceInput(c, &b) {
+		return
+	}
+	invoiceReply(c, nil, h.service.RemoveRejected(c.Request.Context(), actor.UserID, id, b.Version))
 }

@@ -6,6 +6,7 @@
         <div class="flex flex-wrap items-center gap-3">
           <Select v-model="currentFilter" :options="statusFilters" class="w-36" @change="handlePageChange(1)" />
           <div class="flex flex-1 items-center justify-end gap-2">
+            <router-link v-if="appStore.cachedPublicSettings?.invoice_enabled" :to="{path: '/invoices', query: { merge: '1' }}" class="btn btn-secondary">{{ t('invoices.mergeOrders') }}</router-link>
             <button @click="fetchOrders" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
               <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
             </button>
@@ -18,7 +19,7 @@
       <OrderTable :orders="orders" :loading="loading">
         <template #actions="{ row }">
           <div class="flex flex-wrap items-center gap-2">
-            <router-link v-if="appStore.cachedPublicSettings?.invoice_enabled && row.status === 'COMPLETED' && row.order_type !== 'invoice_fee'"
+            <router-link v-if="appStore.cachedPublicSettings?.invoice_enabled && ['COMPLETED','PARTIALLY_REFUNDED'].includes(row.status) && row.order_type !== 'invoice_fee'"
               :to="{ path: '/invoices', query: { source_order: String(row.id) } }" class="btn btn-secondary btn-sm whitespace-nowrap">
               {{ t('invoices.applyFromOrder') }}
             </router-link>

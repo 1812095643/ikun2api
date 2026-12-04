@@ -2,6 +2,8 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import WorkspaceDialog from '@/components/workspace/WorkspaceDialog.vue'
+import { useClipboard } from '@/composables/useClipboard'
+import { invoiceClipboardText } from './invoiceClipboard'
 import InvoicePaper from './InvoicePaper.vue'
 import InvoiceReviewForm from './InvoiceReviewForm.vue'
 import { invoiceAmount } from '@/types/invoices'
@@ -12,6 +14,7 @@ const emit = defineEmits<{
   close: []; refresh: []; confirm: []; revise: [note: string, email: string, amount: string]; resend: []; pay: []; upload: [];
   review: [form: InvoiceApproval]; reject: [note: string]
 }>()
+const { copyToClipboard } = useClipboard()
 const { t, locale } = useI18n()
 const view = ref<'review'|'reject'|'comment'|'confirm'|'resend'>()
 const note = ref('')
@@ -44,7 +47,8 @@ function open(next: typeof view.value) {
     <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <span class="rounded-md bg-primary-500/10 px-2.5 py-1 text-sm font-semibold text-primary-700 dark:text-primary-300">{{ t('invoices.status.' + invoice.status) }}</span>
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !!view" @click="emit('refresh')">{{ t('invoices.refresh') }}</button>
+        <div class="ml-auto flex flex-wrap gap-2"><button v-if="admin" type="button" class="btn btn-secondary btn-sm" @click="copyToClipboard(invoiceClipboardText(invoice, t))">{{ t('invoices.copyInfo') }}</button>
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !!view" @click="emit('refresh')">{{ t('invoices.refresh') }}</button></div>
       </div>
       <div class="invoice-detail-grid">
         <div class="min-w-0 space-y-3">
@@ -82,8 +86,9 @@ function open(next: typeof view.value) {
 
         <aside class="min-w-0 space-y-4">
           <dl class="space-y-3 rounded-xl border border-gray-200 p-3 dark:border-dark-600">
-            <div v-if="admin"><dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.applicant') }}</dt><dd class="font-mono">#{{ invoice.user_id }}</dd></div>
-            <div v-if="invoice.source_order_id"><dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.sourceOrder') }}</dt><dd class="font-mono">#{{ invoice.source_order_id }}</dd></div>
+            <div v-if="admin"><dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.applicant') }}</dt><dd class="break-words font-semibold">{{ invoice.applicant?.username || invoice.applicant?.email }} <small class="font-mono text-gray-500">#{{ invoice.user_id }}</small></dd><dd class="break-all text-xs text-gray-500">{{ invoice.applicant?.email }}</dd></div>
+            <template v-if="admin && invoice.applicant"><div><dt class="text-xs text-gray-500">{{ t('invoices.userNote') }}</dt><dd class="break-words text-sm">{{ invoice.applicant.notes || '—' }}</dd></div><div><dt class="text-xs text-gray-500">{{ t('invoices.paidRecharges') }}</dt><dd v-if="!Object.keys(invoice.applicant.paid_recharges ?? {}).length" class="font-mono">0</dd><dd v-for="(value, code) in invoice.applicant.paid_recharges" :key="code" class="font-mono">{{ code }} {{ value }}</dd></div><div><dt class="text-xs text-gray-500">{{ t('invoices.recharged') }}</dt><dd class="font-mono">USD {{ invoice.applicant.total_recharged.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</dd></div></template>
+            <div v-if="invoice.source_order_ids?.length || invoice.source_order_id"><dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.sourceOrder') }}</dt><dd class="font-mono">{{ (invoice.source_order_ids?.length ? invoice.source_order_ids : [invoice.source_order_id]).map(id => '#' + id).join(', ') }}</dd></div>
             <div><dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.email') }}</dt><dd class="break-all text-sm font-medium">{{ invoice.header.email }}</dd></div>
             <div v-if="invoice.preview" class="border-t border-gray-200 pt-3 dark:border-dark-600">
               <dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.fee') }} · {{ t(invoice.platform_pays ? 'invoices.platform' : 'invoices.customer') }}</dt>

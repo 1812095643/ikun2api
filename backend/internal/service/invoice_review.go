@@ -106,7 +106,14 @@ func (s *InvoiceService) RequestRevision(ctx context.Context, userID, id int64, 
 		}
 		email = address
 	}
-	err := invoiceTx(ctx, s.db, func(q *dbent.Client) error {
+	tpl, err := s.Template(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = invoiceTx(ctx, s.db, func(q *dbent.Client) error {
+		if err := lockInvoiceOwner(ctx, q, userID); err != nil {
+			return err
+		}
 		inv, err := loadInvoice(ctx, q, userID, id, true)
 		if err != nil {
 			return err
@@ -122,6 +129,23 @@ func (s *InvoiceService) RequestRevision(ctx context.Context, userID, id int64, 
 			minor, err := parseInvoiceMoney(amount, inv.Currency, false)
 			if err != nil {
 				return err
+			}
+			original, err := parseInvoiceMoney(inv.RequestedAmount, inv.Currency, false)
+			if err != nil {
+				return err
+			}
+			if minor != original {
+				ids := inv.SourceOrderIDs
+				if len(ids) == 0 && inv.SourceOrderID != nil {
+					ids = []int64{*inv.SourceOrderID}
+				}
+				parts, err := reserveInvoiceAmount(ctx, q, userID, id, inv.Currency, minor, ids, *tpl.Policy)
+				if err != nil {
+					return err
+				}
+				if err = writeInvoiceParts(ctx, q, id, parts); err != nil {
+					return err
+				}
 			}
 			updatedAmount = &minor
 		}

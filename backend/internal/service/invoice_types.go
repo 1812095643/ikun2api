@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/lib/pq"
 	"regexp"
 	"strings"
 	"time"
@@ -60,16 +61,23 @@ type InvoiceApplication struct {
 	HeaderID int64         `json:"header_id"`
 	Header   InvoiceHeader `json:"header"`
 	OrderID  int64         `json:"order_id"`
+	OrderIDs []int64       `json:"order_ids"`
 	Amount   string        `json:"amount"`
 	Currency string        `json:"currency"`
 }
 
+type InvoicePolicy struct {
+	Minimum    string `json:"minimum"`
+	DailyLimit int    `json:"daily_limit"`
+}
+
 type InvoiceTemplate struct {
-	Enabled     bool   `json:"enabled"`
-	SellerName  string `json:"seller_name"`
-	SellerTaxID string `json:"seller_tax_id"`
-	ItemName    string `json:"item_name"`
-	Notes       string `json:"notes"`
+	Policy      *InvoicePolicy `json:"policy,omitempty"`
+	Enabled     bool           `json:"enabled"`
+	SellerName  string         `json:"seller_name"`
+	SellerTaxID string         `json:"seller_tax_id"`
+	ItemName    string         `json:"item_name"`
+	Notes       string         `json:"notes"`
 }
 
 type InvoicePreview struct {
@@ -100,29 +108,31 @@ type InvoiceEvent struct {
 }
 
 type InvoiceRequest struct {
-	ID                  int64           `json:"id"`
-	UserID              int64           `json:"user_id"`
-	SourceOrderID       *int64          `json:"source_order_id"`
-	RequestedAmount     string          `json:"requested_amount"`
-	Currency            string          `json:"currency"`
-	Header              InvoiceHeader   `json:"header"`
-	Status              string          `json:"status"`
-	Preview             *InvoicePreview `json:"preview"`
-	Version             int             `json:"version"`
-	ConfirmedAt         *time.Time      `json:"confirmed_at"`
-	Fee                 string          `json:"fee"`
-	FeeCurrency         string          `json:"fee_currency"`
-	PlatformPays        bool            `json:"platform_pays"`
-	PaymentOrderID      *int64          `json:"payment_order_id"`
-	Number              *string         `json:"number"`
-	AttachmentExpiresAt *time.Time      `json:"attachment_expires_at"`
-	SentAt              *time.Time      `json:"sent_at"`
-	ResendRequestedAt   *time.Time      `json:"resend_requested_at"`
-	ResentAt            *time.Time      `json:"resent_at"`
-	MailFailed          bool            `json:"mail_failed"`
-	Events              []InvoiceEvent  `json:"events,omitempty"`
-	CreatedAt           time.Time       `json:"created_at"`
-	UpdatedAt           time.Time       `json:"updated_at"`
+	ID                  int64             `json:"id"`
+	UserID              int64             `json:"user_id"`
+	SourceOrderIDs      []int64           `json:"source_order_ids,omitempty"`
+	Applicant           *InvoiceApplicant `json:"applicant,omitempty"`
+	SourceOrderID       *int64            `json:"source_order_id"`
+	RequestedAmount     string            `json:"requested_amount"`
+	Currency            string            `json:"currency"`
+	Header              InvoiceHeader     `json:"header"`
+	Status              string            `json:"status"`
+	Preview             *InvoicePreview   `json:"preview"`
+	Version             int               `json:"version"`
+	ConfirmedAt         *time.Time        `json:"confirmed_at"`
+	Fee                 string            `json:"fee"`
+	FeeCurrency         string            `json:"fee_currency"`
+	PlatformPays        bool              `json:"platform_pays"`
+	PaymentOrderID      *int64            `json:"payment_order_id"`
+	Number              *string           `json:"number"`
+	AttachmentExpiresAt *time.Time        `json:"attachment_expires_at"`
+	SentAt              *time.Time        `json:"sent_at"`
+	ResendRequestedAt   *time.Time        `json:"resend_requested_at"`
+	ResentAt            *time.Time        `json:"resent_at"`
+	MailFailed          bool              `json:"mail_failed"`
+	Events              []InvoiceEvent    `json:"events,omitempty"`
+	CreatedAt           time.Time         `json:"created_at"`
+	UpdatedAt           time.Time         `json:"updated_at"`
 }
 
 func checkInvoiceText(v *string, max int, required bool) bool {
@@ -201,17 +211,22 @@ func invoiceRow(ctx context.Context, db *dbent.Client, query string, args []any,
 }
 
 const invoiceColumns = `id,user_id,source_order_id,requested_minor,currency,header,status,preview,version,confirmed_at,fee_cents,
-platform_pays,payment_order_id,invoice_number,attachment_expires_at,sent_at,resend_requested_at,resent_at,mail_error IS NOT NULL,created_at,updated_at`
+platform_pays,payment_order_id,invoice_number,attachment_expires_at,sent_at,resend_requested_at,resent_at,mail_error IS NOT NULL,created_at,updated_at,ARRAY(SELECT a.order_id FROM invoice_order_allocations a WHERE a.invoice_id=invoice_requests.id ORDER BY a.order_id)`
 
 func invoiceScan(rows interface{ Scan(...any) error }) (*InvoiceRequest, error) {
 	req := &InvoiceRequest{FeeCurrency: InvoiceFeeCurrency}
 	var requested, fee int64
-	var header, preview []byte
+	var header, preview, applicant []byte
 	if err := rows.Scan(&req.ID, &req.UserID, &req.SourceOrderID, &requested, &req.Currency, &header,
 		&req.Status, &preview, &req.Version, &req.ConfirmedAt, &fee, &req.PlatformPays, &req.PaymentOrderID,
 		&req.Number, &req.AttachmentExpiresAt, &req.SentAt, &req.ResendRequestedAt, &req.ResentAt, &req.MailFailed,
-		&req.CreatedAt, &req.UpdatedAt); err != nil {
+		&req.CreatedAt, &req.UpdatedAt, pq.Array(&req.SourceOrderIDs), &applicant); err != nil {
 		return nil, err
+	}
+	if len(applicant) > 0 {
+		if err := json.Unmarshal(applicant, &req.Applicant); err != nil {
+			return nil, err
+		}
 	}
 	req.RequestedAmount = invoiceMoneyText(requested, req.Currency)
 	req.Fee = invoiceMoneyText(fee, InvoiceFeeCurrency)

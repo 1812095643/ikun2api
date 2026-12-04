@@ -19,6 +19,7 @@ export interface InvoiceSavedHeader extends InvoiceHeader {
 }
 
 export interface InvoiceApplication {
+  order_ids?: number[]
   order_id?: number
   header_id?: number
   header: InvoiceHeader
@@ -26,7 +27,12 @@ export interface InvoiceApplication {
   currency: string
 }
 
+export interface InvoicePolicy { minimum: string; daily_limit: number }
+export interface InvoiceOrderOption { id: number; available: string; created_at: string }
+export interface InvoiceStats { today: number; pending: number; payment: number; issue: number; completed: number; issued_amounts: Record<string, string> }
+
 export interface InvoiceTemplate {
+  policy: InvoicePolicy
   enabled: boolean
   seller_name: string
   seller_tax_id: string
@@ -34,7 +40,7 @@ export interface InvoiceTemplate {
   notes: string
 }
 
-export interface InvoicePreview extends Omit<InvoiceTemplate, 'enabled'> {
+export interface InvoicePreview extends Omit<InvoiceTemplate, 'enabled' | 'policy'> {
   header: InvoiceHeader
   invoice_type: string
   currency: string
@@ -54,6 +60,8 @@ export interface InvoiceApproval {
 export interface InvoiceRequest {
   id: number
   user_id: number
+  source_order_ids?: number[]
+  applicant?: { username: string; email: string; notes: string; total_recharged: number; paid_recharges?: Record<string,string> }
   source_order_id: number | null
   requested_amount: string
   currency: string

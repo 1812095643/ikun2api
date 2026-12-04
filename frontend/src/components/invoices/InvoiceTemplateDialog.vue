@@ -7,7 +7,7 @@ import type { InvoiceTemplate } from '@/types/invoices'
 const props = defineProps<{ template: InvoiceTemplate; busy: boolean; error: string }>()
 const emit = defineEmits<{ close: []; save: [template: InvoiceTemplate] }>()
 const { t } = useI18n()
-const form = reactive({ ...props.template })
+const form = reactive({ ...props.template, policy: { ...props.template.policy } })
 </script>
 <template>
   <WorkspaceDialog :open="true" :title="t('invoices.previewSettings')" :busy="busy" @update:open="emit('close')">
@@ -26,6 +26,10 @@ const form = reactive({ ...props.template })
       <label class="block"><span class="input-label">{{ t('invoices.remark') }}</span>
         <textarea v-model.trim="form.notes" class="input" maxlength="1000" rows="3" />
       </label>
+      <div class="grid gap-3 border-t border-gray-200 pt-3 sm:grid-cols-2 dark:border-dark-700">
+        <label><span class="input-label">{{ t('invoices.minimum') }}</span><input v-model.trim="form.policy.minimum" class="input font-mono" inputmode="decimal" pattern="[0-9]{1,12}(\.[0-9]{1,3})?" required /></label>
+        <label><span class="input-label">{{ t('invoices.dailyLimit') }}</span><input v-model.number="form.policy.daily_limit" type="number" min="1" max="10000" step="1" class="input font-mono" required /></label>
+      </div>
       <div class="border-t border-gray-200 pt-3 dark:border-dark-700">
         <label class="flex items-center gap-2 text-sm font-medium"><input v-model="form.enabled" type="checkbox" />{{ t('invoices.enabled') }}</label>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.enableHint') }}</p>
