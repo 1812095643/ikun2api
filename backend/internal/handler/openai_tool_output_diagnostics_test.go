@@ -30,9 +30,17 @@ func TestCodexContextMixedWithBothBootstraps(t *testing.T) {
 }
 
 func TestInvalidCodexContextReportsIndexWithoutOutputContent(t *testing.T) {
-	for _, output := range []any{"private text", []any{map[string]any{"type": "encrypted_content", "encrypted_content": "private ciphertext"}}} {
+	// agent 的新增纯文本上下文会正常转换；真实工具回执与加密块仍需原调用 ID。
+	for _, tc := range []struct {
+		namespace string
+		output    any
+		kind      string
+	}{
+		{"functions", "private text", "string"},
+		{"agent", []any{map[string]any{"type": "encrypted_content", "encrypted_content": "private ciphertext"}}, "encrypted"},
+	} {
 		body := pageContextRequest(t, map[string]any{"role": "user", "content": "continue"}, pageContextItem("browser_info", "context"),
-			map[string]any{"type": "function_call_output", "namespace": "agent", "name": "new_context_name", "output": output})
+			map[string]any{"type": "function_call_output", "namespace": tc.namespace, "name": "new_context_name", "output": tc.output})
 		body, _ = normalizeCodexUntrustedContext(body)
 		core, logs := observer.New(zap.WarnLevel)
 		w := httptest.NewRecorder()
@@ -43,7 +51,7 @@ func TestInvalidCodexContextReportsIndexWithoutOutputContent(t *testing.T) {
 		require.NotContains(t, w.Body.String(), "only supported on Responses WebSocket")
 		fields := logs.All()[0].ContextMap()
 		require.EqualValues(t, 2, fields["input_index"])
-		require.Equal(t, "agent", fields["namespace"])
+		require.Equal(t, tc.namespace, fields["namespace"])
 		require.Equal(t, "new_context_name", fields["name"])
 		encoded, err := json.Marshal(fields)
 		require.NoError(t, err)
@@ -51,11 +59,7 @@ func TestInvalidCodexContextReportsIndexWithoutOutputContent(t *testing.T) {
 		require.NotContains(t, string(encoded), "private ciphertext")
 		diagnostics := invalidResponsesToolOutputs(body, true)
 		require.Len(t, diagnostics, 1)
-		if _, ok := output.(string); ok {
-			require.Equal(t, "string", diagnostics[0].OutputKind)
-		} else {
-			require.Equal(t, "encrypted", diagnostics[0].OutputKind)
-		}
+		require.Equal(t, tc.kind, diagnostics[0].OutputKind)
 	}
 }
 
