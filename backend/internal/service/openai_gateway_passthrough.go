@@ -2334,7 +2334,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	documentScanner := newOpenAISSEJSONDocumentScanner(scanner)
 
 	needModelReplace := strings.TrimSpace(originalModel) != "" && strings.TrimSpace(mappedModel) != "" && strings.TrimSpace(originalModel) != strings.TrimSpace(mappedModel)
+	var partial apicompat.PartialOutputMeter
 	resultWithUsage := func() *openaiStreamingResultPassthrough {
+		usage.OutputTokens = partial.Finish(usage.OutputTokens, clientDisconnected || (c.Request != nil && c.Request.Context().Err() != nil))
 		return &openaiStreamingResultPassthrough{
 			usage:            usage,
 			firstTokenMs:     firstTokenMs,
@@ -2360,6 +2362,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			trimmedData := strings.TrimSpace(data)
 			line = "data: " + data
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
+			partial.ObserveOpenAI(data, rawEventType)
 			observer.ObserveOpenAI(dataBytes, rawEventType)
 			if needModelReplace {
 				line = s.replaceModelInSSELine(line, mappedModel, originalModel)

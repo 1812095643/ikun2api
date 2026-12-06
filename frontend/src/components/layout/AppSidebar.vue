@@ -42,11 +42,12 @@
                 type="button"
                 class="sidebar-link mb-1 w-full"
                 :class="{
-                  'sidebar-link-active': isGroupActive(item) && !isGroupExpanded(item),
+                  'sidebar-link-active': isGroupActive(item) && (sidebarCollapsed || !isGroupExpanded(item)),
                   'sidebar-link-collapsed': sidebarCollapsed
                 }"
                 :title="sidebarCollapsed ? item.label : undefined"
                 :aria-label="navigationLabel(item, groupBadge(item))"
+                :aria-expanded="!sidebarCollapsed && isGroupExpanded(item)"
                 @click="handleGroupClick(item)"
               >
                 <component :is="item.icon" class="h-5 w-5 flex-shrink-0" />
@@ -69,10 +70,11 @@
                 <router-link
                   v-for="child in item.children"
                   :key="child.path"
+                  :id="adminTourTargets[child.path]"
                   :to="child.path"
                   :aria-label="navigationLabel(child)"
                   class="sidebar-link mb-0.5 py-1.5 text-sm"
-                  :class="{ 'sidebar-link-active': route.path === child.path }"
+                  :class="{ 'sidebar-link-active': activeGroupChildPath(item) === child.path }"
                   @click="handleMenuItemClick"
                 >
                   <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
@@ -89,15 +91,7 @@
               :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
               :title="sidebarCollapsed ? item.label : undefined"
               :aria-label="navigationLabel(item)"
-              :id="
-                item.path === '/admin/accounts'
-                  ? 'sidebar-channel-manage'
-                  : item.path === '/admin/groups'
-                    ? 'sidebar-group-manage'
-                    : item.path === '/admin/redeem'
-                      ? 'sidebar-wallet'
-                      : undefined
-              "
+              :id="adminTourTargets[item.path]"
               @click="handleMenuItemClick"
             >
               <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
@@ -213,14 +207,13 @@ interface NavItem {
   featureFlag?: () => boolean | undefined
 }
 
-// applyFeatureFlags 递归过滤掉 featureFlag() === false 的节点（含子节点）。
-// 使用 `!== false` 宽容语义：undefined（设置未加载）或 true 都视为显示。
-function applyFeatureFlags(items: NavItem[]): NavItem[] {
+// 分组后仍按原有功能开关和简易模式规则过滤每个入口。
+function filterAvailableNavItems(items: NavItem[], simpleMode: boolean): NavItem[] {
   const out: NavItem[] = []
   for (const item of items) {
-    if (item.featureFlag && item.featureFlag() === false) continue
+    if ((simpleMode && item.hideInSimpleMode) || item.featureFlag?.() === false) continue
     if (item.children) {
-      out.push({ ...item, children: applyFeatureFlags(item.children) })
+      out.push({ ...item, children: filterAvailableNavItems(item.children, simpleMode) })
     } else {
       out.push(item)
     }
@@ -242,7 +235,8 @@ const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 const notices = useSidebarNotices()
 
 function groupBadge(item: NavItem): NavigationBadge {
-  const badges = [notices.badge(item.path), ...(item.children || []).map(child => notices.badge(child.path))]
+  const paths = new Set([item.path, ...(item.children ?? []).map(child => child.path)])
+  const badges = Array.from(paths, path => notices.badge(path))
   return { count: badges.reduce((sum, badge) => sum + badge.count, 0), dot: badges.some(badge => badge.dot), label: badges.map(badge => badge.label).filter(Boolean).join('，') }
 }
 
@@ -773,10 +767,9 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
   return items
 }
 
-// finalizeNav 合并三重过滤：featureFlag 过滤 + simple 模式过滤。
 function finalizeNav(items: NavItem[]): NavItem[] {
-  const visible = filterVisibleMenus(applyMenuLabels(applyFeatureFlags(items), menuLabels.value), menuVisibility.value)
-  return authStore.isSimpleMode ? visible.filter(item => !item.hideInSimpleMode) : visible
+  const visible = filterAvailableNavItems(items, authStore.isSimpleMode)
+  return applyMenuLabels(filterVisibleMenus(visible, menuVisibility.value), menuLabels.value)
 }
 
 // User navigation items (for regular users)
@@ -801,17 +794,32 @@ const customMenuItemsForAdmin = computed(() => {
     .sort((a, b) => a.sort_order - b.sort_order)
 })
 
-// Admin navigation items
+const adminTourTargets: Record<string, string> = {
+  '/admin/accounts': 'sidebar-channel-manage',
+  '/admin/groups': 'sidebar-group-manage',
+  '/admin/redeem': 'sidebar-wallet',
+}
+
+// 新增父项只用于折叠；实际页面路径仍独立管理显隐，不挂到已有父项的显隐开关上。
 const adminNavItems = computed((): NavItem[] => {
   const baseItems: NavItem[] = [
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
-    { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
-    { path: '/admin/connections', label: t('connections.title'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
-    { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
-    { path: '/admin/teams', label: t('admin.teams.title'), icon: UsersIcon, hideInSimpleMode: true },
-    { path: '/admin/downstreams', label: t('business.downstreams'), icon: UsersIcon, hideInSimpleMode: true },
-    { path: '/admin/receivables', label: t('business.ledger'), icon: CreditCardIcon, hideInSimpleMode: true },
-    { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
+    {
+      path: '/admin/gateway-resources',
+      label: t('nav.adminGroups.gatewayResources'),
+      icon: GlobeIcon,
+      expandOnly: true,
+      children: [
+        { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
+        { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
+        { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
+        { path: '/admin/account-vault', label: '账号资料库', icon: KeyIcon },
+        { path: '/admin/relogin', label: '失效重登', icon: KeyIcon },
+        { path: '/admin/account-warmup', label: '自动热身', icon: SignalIcon },
+        { path: '/admin/upstream-balances', label: '上游余额', icon: CreditCardIcon },
+        { path: '/admin/pool', label: t('admin.pool.title'), icon: DatabaseIcon },
+      ],
+    },
     {
       path: '/admin/channels',
       label: t('nav.channelManagement'),
@@ -823,46 +831,16 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
       ],
     },
-    // 「仅充值」站点连管理端的「订阅管理」入口也一并收起（路由本身不拦截）。
-    { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
-    { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
-    { path: '/admin/account-vault', label: '账号资料库', icon: KeyIcon },
-    { path: '/admin/account-warmup', label: '自动热身', icon: SignalIcon },
-    // 「实时号池」现在是单页面 + 页内两个标签，菜单不再展开子项。
-    { path: '/admin/pool', label: t('admin.pool.title'), icon: DatabaseIcon },
-    { path: '/admin/upstream-balances', label: '上游余额', icon: CreditCardIcon },
-    { path: '/admin/relogin', label: '失效重登', icon: KeyIcon },
-    { path: '/admin/tickets', label: '工单管理', icon: TicketIcon },
-    { path: '/admin/lottery', label: '抽奖管理', icon: GiftIcon },
-    { path: '/admin/checkin', label: '签到管理', icon: CreditCardIcon },
-    { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
-    { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
-    { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
     {
-      path: '/admin/security-audit',
-      label: t('nav.securityAudit'),
-      icon: ShieldIcon,
-      expandOnly: true,
-      featureFlag: flagRiskControl,
-      children: [
-        { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: ShieldIcon },
-        { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: ShieldIcon },
-        { path: '/admin/user-request-audit', label: t('nav.userRequestAudit'), icon: ShieldIcon },
-      ],
-    },
-    { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: TicketIcon, hideInSimpleMode: true },
-    { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: GiftIcon, hideInSimpleMode: true },
-    {
-      path: '/admin/affiliates',
-      label: t('nav.affiliateManagement'),
+      path: '/admin/customer-service',
+      label: t('nav.adminGroups.customerService'),
       icon: UsersIcon,
-      hideInSimpleMode: true,
       expandOnly: true,
-      featureFlag: flagAffiliate,
       children: [
-        { path: '/admin/affiliates/invites', label: t('nav.affiliateInviteRecords'), icon: UsersIcon },
-        { path: '/admin/affiliates/rebates', label: t('nav.affiliateRebateRecords'), icon: OrderIcon },
-        { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon },
+        { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
+        { path: '/admin/downstreams', label: t('business.downstreams'), icon: UsersIcon, hideInSimpleMode: true },
+        { path: '/admin/teams', label: t('admin.teams.title'), icon: UsersIcon, hideInSimpleMode: true },
+        { path: '/admin/tickets', label: '工单管理', icon: TicketIcon },
       ],
     },
     {
@@ -878,30 +856,85 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/orders/invoices', label: t('invoices.adminTitle'), icon: OrderListIcon },
       ],
     },
-    { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon },
-    { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ShieldIcon, hideInSimpleMode: true },
-
+    {
+      path: '/admin/business-management',
+      label: t('nav.adminGroups.business'),
+      icon: CreditCardIcon,
+      hideInSimpleMode: true,
+      expandOnly: true,
+      children: [
+        { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, featureFlag: flagSubscription },
+        { path: '/admin/receivables', label: t('business.ledger'), icon: CreditCardIcon },
+      ],
+    },
+    {
+      path: '/admin/affiliates',
+      label: t('nav.affiliateManagement'),
+      icon: UsersIcon,
+      hideInSimpleMode: true,
+      expandOnly: true,
+      featureFlag: flagAffiliate,
+      children: [
+        { path: '/admin/affiliates/invites', label: t('nav.affiliateInviteRecords'), icon: UsersIcon },
+        { path: '/admin/affiliates/rebates', label: t('nav.affiliateRebateRecords'), icon: OrderIcon },
+        { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon },
+      ],
+    },
+    {
+      path: '/admin/observability',
+      label: t('nav.adminGroups.observability'),
+      icon: ChartIcon,
+      expandOnly: true,
+      children: [
+        { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
+        { path: '/admin/connections', label: t('connections.title'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
+        { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ShieldIcon, hideInSimpleMode: true },
+      ],
+    },
+    {
+      path: '/admin/security-audit',
+      label: t('nav.securityAudit'),
+      icon: ShieldIcon,
+      expandOnly: true,
+      featureFlag: flagRiskControl,
+      children: [
+        { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: ShieldIcon },
+        { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: ShieldIcon },
+        { path: '/admin/user-request-audit', label: t('nav.userRequestAudit'), icon: ShieldIcon },
+      ],
+    },
+    {
+      path: '/admin/site-operations',
+      label: t('nav.adminGroups.siteOperations'),
+      icon: BellIcon,
+      expandOnly: true,
+      children: [
+        { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
+        { path: '/admin/checkin', label: '签到管理', icon: CreditCardIcon },
+        { path: '/admin/lottery', label: '抽奖管理', icon: GiftIcon },
+        { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: TicketIcon, hideInSimpleMode: true },
+        { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: GiftIcon, hideInSimpleMode: true },
+        { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
+      ],
+    },
   ]
 
-  const visible = applyFeatureFlags(baseItems)
+  const filtered = filterAvailableNavItems(baseItems, authStore.isSimpleMode)
 
   // 简单模式下，在系统设置前插入 API密钥
   if (authStore.isSimpleMode) {
-    const filtered = visible.filter(item => !item.hideInSimpleMode)
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
     if (flagMCP()) filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })
-    filtered.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
-    for (const cm of customMenuItemsForAdmin.value) {
-      filtered.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })
-    }
-    return applyMenuLabels(filterVisibleMenus(filtered, menuVisibility.value), menuLabels.value)
   }
 
-  visible.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
+  filtered.push(
+    { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon },
+    { path: '/admin/settings', label: t('nav.settings'), icon: CogIcon },
+  )
   for (const cm of customMenuItemsForAdmin.value) {
-    visible.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })
+    filtered.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })
   }
-  return applyMenuLabels(filterVisibleMenus(visible, menuVisibility.value), menuLabels.value)
+  return applyMenuLabels(filterVisibleMenus(filtered, menuVisibility.value), menuLabels.value)
 })
 
 function toggleSidebar() {
@@ -931,8 +964,16 @@ function isActive(path: string): boolean {
 }
 
 function isGroupActive(item: NavItem): boolean {
-  if (!item.children) return false
-  return item.children.some(child => route.path === child.path)
+  return activeGroupChildPath(item) !== undefined
+}
+
+function activeGroupChildPath(item: NavItem): string | undefined {
+  // 详情页沿用所属菜单；订单列表和发票等共用前缀时，选择更具体的入口。
+  let activePath: string | undefined
+  for (const child of item.children ?? []) {
+    if (isActive(child.path) && (!activePath || child.path.length > activePath.length)) activePath = child.path
+  }
+  return activePath
 }
 
 function isGroupExpanded(item: NavItem): boolean {
@@ -945,15 +986,12 @@ function toggleGroup(item: NavItem) {
   groupExpandOverrides.value.set(item.path, !isGroupExpanded(item))
 }
 
-/**
- * Click handler for collapsible parent items.
- * - When sidebar is collapsed: do nothing (children are not visible).
- * - When `expandOnly` is true: only toggle expand state.
- * - Otherwise (default, e.g. /admin/orders): navigate to the parent path
- *   (router-link semantics) and ensure the group is expanded.
- */
 function handleGroupClick(item: NavItem) {
-  if (sidebarCollapsed.value) return
+  if (sidebarCollapsed.value) {
+    appStore.setSidebarCollapsed(false)
+    groupExpandOverrides.value.set(item.path, true)
+    return
+  }
   if (item.expandOnly) {
     toggleGroup(item)
     return

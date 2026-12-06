@@ -319,6 +319,10 @@
             <button @click="handleToggleSchedulable(row)" :disabled="togglingSchedulable === row.id" class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800" :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']" :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')">
               <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out" :class="[row.schedulable ? 'translate-x-4' : 'translate-x-0']" />
             </button>
+            <span v-if="isRateGuardPaused(row)"
+              class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">{{ t('admin.accounts.automation.paused') }}</span>
+            <button v-if="row.type === 'apikey'" type="button" class="rounded-md p-1 text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
+              :aria-label="t('admin.accounts.automation.title')" :title="t('admin.accounts.automation.title')" @click.stop="automationAccount = row"><Icon name="cog" size="sm" /></button>
             <button type="button" class="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700" :aria-label="t('accountTimer.title')" :title="t('accountTimer.title')" @click.stop="timerAccount = row"><Icon name="clock" size="sm" /></button>
             </div>
           </template>
@@ -486,6 +490,9 @@
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @completed="handleAccountTestCompleted" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
     <AccountTimerModal :show="!!timerAccount" :account-id="timerAccount?.id ?? null" :account-name="timerAccount?.name" @close="timerAccount = null" />
+    <BaseDialog v-if="automationAccount" :show="true" :title="t('admin.accounts.automation.title')" width="wide" @close="closeAutomation">
+      <AccountAutomationPanel :key="automationAccount.id" :id="automationAccount.id" :extra="automationAccount.extra" />
+    </BaseDialog>
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
     <CodexTicketDashboard v-if="CODEX_TICKET_ENABLED" :show="showCodexTickets" :account="codexTicketAcc" @close="showCodexTickets = false" @updated="handleAccountUpdated" />
     <CodexDiagnosticModal :show="showCodexDiagnostic" :account="codexDiagnosticAcc" @close="showCodexDiagnostic = false" @completed="handleCodexDiagnosticCompleted" />
@@ -554,6 +561,8 @@ import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
 import AccountStatsModal from '@/components/admin/account/AccountStatsModal.vue'
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
 import AccountTimerModal from '@/components/admin/account/AccountTimerModal.vue'
+import AccountAutomationPanel from '@/components/account/AccountAutomationPanel.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
@@ -633,6 +642,15 @@ const selTypes = computed<AccountType[]>(() => {
 const showCreate = ref(false)
 const showEdit = ref(false)
 const timerAccount = ref<Account | null>(null)
+const automationAccount = ref<Account | null>(null)
+function isRateGuardPaused(row: Account) {
+  return (row.extra?.account_automation_state as { rate_paused?: boolean } | undefined)?.rate_paused === true
+}
+function closeAutomation() {
+  automationAccount.value = null
+  void reload()
+}
+
 const showCodexTickets = ref(false)
 const codexTicketAcc = ref<Account | null>(null)
 const showCodexDiagnostic = ref(false)

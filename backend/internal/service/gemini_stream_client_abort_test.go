@@ -78,13 +78,14 @@ func TestGeminiForwardNative_ClientDisconnectAfterFinalChunkBillsCollectedUsage(
 	require.Zero(t, result.ImageCount)
 }
 
-func TestGeminiForwardNative_ClientDisconnectWithoutUsageStaysUnbilled(t *testing.T) {
+func TestGeminiForwardNative_ClientDisconnectWithTextButNoUsageBillsEstimate(t *testing.T) {
 	reqBody := []byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
 	svc, c, _ := newGeminiAbortingStreamService(t, "/v1beta/models/gemini-3-flash-preview:streamGenerateContent", reqBody, geminiAbortTextChunk, true)
 
 	result, err := svc.ForwardNative(context.Background(), c, geminiGatewayTestAccount(""), "gemini-3-flash-preview", "streamGenerateContent", true, reqBody)
-	require.ErrorIs(t, err, context.Canceled)
-	require.Nil(t, result)
+	require.NoError(t, err)
+	require.True(t, result.ClientDisconnect)
+	require.Equal(t, 2, result.Usage.OutputTokens)
 }
 
 func TestGeminiForwardNative_UpstreamReadErrorWithLiveClientStaysError(t *testing.T) {
@@ -152,8 +153,9 @@ func TestGeminiForwardAsChatCompletions_ClientDisconnectAfterFinalChunkBillsColl
 	t.Run("client gone before usage", func(t *testing.T) {
 		svc, c, _ := newGeminiAbortingStreamService(t, "/v1/chat/completions", reqBody, geminiAbortTextChunk, true)
 		result, err := svc.ForwardAsChatCompletions(context.Background(), c, geminiGatewayTestAccount(""), reqBody)
-		require.ErrorIs(t, err, context.Canceled)
-		require.Nil(t, result)
+		require.NoError(t, err)
+		require.True(t, result.ClientDisconnect)
+		require.Equal(t, 2, result.Usage.OutputTokens)
 	})
 }
 

@@ -440,7 +440,7 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	applyCtx, cancelApply := detachedBillingContext(ctx)
-	result, err := repo.Apply(applyCtx, cmd)
+	result, err := applyUsageBillingWithRetry(applyCtx, repo, cmd)
 	cancelApply()
 	if err == nil && IsUniversalFunding(p.APIKey) {
 		if hold := InflightReservationFromContext(ctx); hold != nil {
@@ -1610,3 +1610,25 @@ func optionalSubscriptionID(subscription *UserSubscription) *int64 {
 
 // addCacheStorageToAccountStatsCost 把显式缓存存储费按官方价叠加到账号统计成本。
 // 账号统计定价只覆盖 token 部分；统计成本为空时成本统计回落 total_cost，其中已含存储费。
+
+// 同一请求幂等键只对确定被数据库回滚的事务重试，避免不确定结果时发起第二笔结算。
+func applyUsageBillingWithRetry(ctx context.Context, repo UsageBillingRepository, cmd *UsageBillingCommand) (*UsageBillingApplyResult, error) {
+	res, err := repo.Apply(ctx, cmd)
+	var state interface{ SQLState() string }
+	if !errors.As(err, &state) || ctx.Err() != nil {
+		return res, err
+	}
+	switch state.SQLState() {
+	case "40001", "40P01", "55P03":
+		timer := time.NewTimer(30 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-timer.C:
+			return repo.Apply(ctx, cmd)
+		}
+	default:
+		return res, err
+	}
+}

@@ -221,7 +221,7 @@ func (a *Account) IsSchedulable() bool {
 			return false
 		}
 	}
-	if !a.IsActive() || !a.Schedulable {
+	if !a.IsActive() || !a.Schedulable || a.UpstreamRatePaused() {
 		return false
 	}
 	now := time.Now()

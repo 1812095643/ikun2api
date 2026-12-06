@@ -13,6 +13,7 @@ type ResponsesToAnthropicOptions struct {
 	// 文本工具适配器自行执行模型参数策略，不能套用原生 Messages 的强制工具限制。
 	SkipNativeModelPolicy bool
 	AllowImageURLs        bool
+	OriginalModel         string
 }
 
 // ResponsesToAnthropicRequest 复用消息和工具转换；默认保留原生模型策略，调用方可显式选择文本工具适配策略。
@@ -47,9 +48,13 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest, options ...ResponsesToAn
 	if req.MaxOutputTokens != nil && *req.MaxOutputTokens > 0 {
 		out.MaxTokens = *req.MaxOutputTokens
 	}
+	var familyDefault bool
 	if out.MaxTokens == 0 {
-		// Anthropic requires max_tokens; default to a sensible value.
-		out.MaxTokens = 8192
+		var original string
+		if len(options) > 0 {
+			original = options[0].OriginalModel
+		}
+		out.MaxTokens, familyDefault = defaultAnthropicOutputLimit(req.Model, original)
 	}
 
 	// Convert tools
@@ -148,10 +153,11 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest, options ...ResponsesToAn
 		out.OutputConfig = &AnthropicOutputConfig{Effort: effort}
 		// Enable thinking for non-low efforts
 		if effort != "low" {
-			out.Thinking = &AnthropicThinking{
-				Type:         "enabled",
-				BudgetTokens: defaultThinkingBudget(effort),
+			budget := defaultThinkingBudget(effort)
+			if familyDefault && budget >= out.MaxTokens {
+				budget = out.MaxTokens - 4096
 			}
+			out.Thinking = &AnthropicThinking{Type: "enabled", BudgetTokens: budget}
 		}
 	}
 	ensureMaxTokensAboveThinkingBudget(out)

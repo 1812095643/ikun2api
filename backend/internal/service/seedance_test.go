@@ -59,6 +59,7 @@ func TestSeedanceStatusAndDelete(t *testing.T) {
 				require.Zero(t, result.Usage.OutputTokens)
 			}
 			require.Zero(t, result.VideoCount, "must use token billing, not Grok seconds")
+			require.Equal(t, status == "succeeded", result.SeedanceVideoDelivered)
 		})
 	}
 	upstream := &grokMediaContentUpstreamStub{response: grokMediaContentStatusResponse("")}

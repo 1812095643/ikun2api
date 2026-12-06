@@ -10,8 +10,8 @@ const LOCALE_KEY = 'sub2api_locale'
 const DEFAULT_LOCALE: LocaleCode = 'en'
 
 const localeLoaders: Record<LocaleCode, () => Promise<{ default: LocaleMessages }>> = {
-  en: () => import('./locales/en'),
-  zh: () => import('./locales/zh')
+  en: () => import('./locales/en/user'),
+  zh: () => import('./locales/zh/user')
 }
 
 function isLocaleCode(value: string): value is LocaleCode {
@@ -57,6 +57,24 @@ export async function loadLocaleMessages(locale: LocaleCode): Promise<void> {
   loadedLocales.add(locale)
 }
 
+const adminLocaleLoaders = {
+  en: () => import('./locales/en/adminMessages'),
+  zh: () => import('./locales/zh/adminMessages'),
+}
+const activeAdminLoads = new Map<LocaleCode, Promise<void>>()
+
+export async function loadAdminLocaleMessages(locale: LocaleCode = getLocale()): Promise<void> {
+  let load = activeAdminLoads.get(locale)
+  if (!load) {
+    load = (async () => {
+      await loadLocaleMessages(locale)
+      i18n.global.mergeLocaleMessage(locale, (await adminLocaleLoaders[locale]()).default)
+    })().catch(error => { activeAdminLoads.delete(locale); throw error })
+    activeAdminLoads.set(locale, load)
+  }
+  await load
+}
+
 export async function initI18n(): Promise<void> {
   const current = getLocale()
   await loadLocaleMessages(current)
@@ -69,6 +87,9 @@ export async function setLocale(locale: string): Promise<void> {
   }
 
   await loadLocaleMessages(locale)
+  const { useAuthStore } = await import('@/stores/auth')
+  const authStore = useAuthStore()
+  if (authStore.isAdmin) await loadAdminLocaleMessages(locale)
   i18n.global.locale.value = locale
   localStorage.setItem(LOCALE_KEY, locale)
   document.documentElement.setAttribute('lang', locale)
@@ -77,11 +98,9 @@ export async function setLocale(locale: string): Promise<void> {
   const { resolveRouteDocumentTitle } = await import('@/router/title')
   const { default: router } = await import('@/router')
   const { useAppStore } = await import('@/stores/app')
-  const { useAuthStore } = await import('@/stores/auth')
   const { useAdminSettingsStore } = await import('@/stores/adminSettings')
   const route = router.currentRoute.value
   const appStore = useAppStore()
-  const authStore = useAuthStore()
   const adminSettingsStore = useAdminSettingsStore()
   const customMenuItems = [
     ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),

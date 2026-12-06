@@ -42,6 +42,9 @@ func ParseSeedanceRequest(body []byte) (GrokMediaRequestInfo, error) {
 		return info, fmt.Errorf("content must be a non-empty array")
 	}
 	info.Model = strings.TrimSpace(model.String())
+	info.Resolution = gjson.GetBytes(body, "resolution").String()
+	info.DurationSeconds = int(gjson.GetBytes(body, "duration").Int())
+	info.WithAudio = readVideoAudioFlag(gjson.ParseBytes(body), "generate_audio", "with_audio", "audio", "sound")
 	var texts []string
 	for _, item := range content.Array() {
 		switch item.Get("type").String() {
@@ -86,6 +89,7 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		return nil, err
 	}
 	model, upstreamModel := "", ""
+	var input GrokMediaRequestInfo
 	method := http.MethodGet
 	switch endpoint {
 	case SeedanceEndpointCreate:
@@ -93,6 +97,7 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		if parseErr != nil {
 			return nil, parseErr
 		}
+		input = info
 		model = info.Model
 		upstreamModel = account.GetMappedModel(model)
 		body, err = sjson.SetBytes(body, "model", upstreamModel)
@@ -143,6 +148,9 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 			return nil, fmt.Errorf("seedance create response missing task ID")
 		}
 		result.ResponseID = SeedanceTaskKey(id)
+		result.VideoResolution = input.Resolution
+		result.VideoDurationSeconds = input.DurationSeconds
+		result.VideoWithAudio = input.WithAudio
 	}
 	if endpoint == SeedanceEndpointStatus {
 		result.ResponseID = taskID
@@ -151,6 +159,10 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		switch state := gjson.GetBytes(responseBody, "status").String(); state {
 		case "succeeded":
 			if gjson.GetBytes(responseBody, "content.video_url").String() != "" {
+				result.SeedanceVideoDelivered = true
+				result.VideoResolution = gjson.GetBytes(responseBody, "resolution").String()
+				result.VideoDurationSeconds = int(gjson.GetBytes(responseBody, "duration").Int())
+				result.VideoWithAudio = readVideoAudioFlag(gjson.ParseBytes(responseBody), "generate_audio", "with_audio", "audio", "sound")
 				monitor.Task("media.completed", taskID, "deliverable_confirmed", map[string]float64{"deliverable": 1, "billing_expected": 1}, time.Now())
 			}
 		case "failed", "expired":

@@ -419,7 +419,11 @@ func TestGeminiForwardNative_StreamWithoutDataEventsIsEmpty(t *testing.T) {
 			_, err := svc.ForwardNative(context.Background(), c, geminiSignalTestAccount(),
 				"gemini-3.7-flash", "streamGenerateContent", true, geminiSignalTestRequest())
 			require.NoError(t, err)
-			require.Equal(t, body, rec.Body.String())
+			want := map[string]string{
+				"keepalive comments only": geminiKeepalive + geminiKeepalive,
+				"done marker only":        "data: [DONE]\n\n",
+			}[name]
+			require.Equal(t, want, rec.Body.String())
 			streamErrs := GetOpsStreamErrors(c)
 			require.Len(t, streamErrs, 1)
 			require.Equal(t, geminiSignalEmptyStreamReason, streamErrs[0].Code)

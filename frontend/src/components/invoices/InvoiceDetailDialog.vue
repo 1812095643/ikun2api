@@ -6,12 +6,13 @@ import { useClipboard } from '@/composables/useClipboard'
 import { invoiceClipboardText } from './invoiceClipboard'
 import InvoicePaper from './InvoicePaper.vue'
 import InvoiceReviewForm from './InvoiceReviewForm.vue'
+import InvoiceBalancePay from './InvoiceBalancePay.vue'
 import { invoiceAmount } from '@/types/invoices'
 import type { InvoiceApproval, InvoiceRequest, InvoiceTemplate } from '@/types/invoices'
 
-const props = defineProps<{ invoice: InvoiceRequest; admin: boolean; template?: InvoiceTemplate; busy: boolean; error: string }>()
+const props = defineProps<{ invoice: InvoiceRequest; admin: boolean; template?: InvoiceTemplate; onlinePayment?: boolean; busy: boolean; error: string }>()
 const emit = defineEmits<{
-  close: []; refresh: []; confirm: []; revise: [note: string, email: string, amount: string]; resend: []; pay: []; upload: [];
+  close: []; refresh: []; confirm: []; revise: [note: string, email: string, amount: string]; resend: []; pay: []; payBalance: [usd: string]; upload: [];
   review: [form: InvoiceApproval]; reject: [note: string]
 }>()
 const { copyToClipboard } = useClipboard()
@@ -24,7 +25,7 @@ const invoice = computed(() => props.invoice)
 const canReview = computed(() => ['pending_review', 'awaiting_confirmation', 'needs_revision'].includes(invoice.value.status))
 const hasFooter = computed(() => view.value
   || (props.admin ? canReview.value || ['awaiting_issue', 'delivery_failed'].includes(invoice.value.status)
-    : ['awaiting_confirmation', 'awaiting_payment'].includes(invoice.value.status) || canResend.value))
+    : invoice.value.status === 'awaiting_confirmation' || (props.onlinePayment && invoice.value.status === 'awaiting_payment') || canResend.value))
 const canResend = computed(() => invoice.value.status === 'completed' && invoice.value.sent_at && !invoice.value.resend_requested_at &&
   invoice.value.attachment_expires_at && Date.parse(invoice.value.attachment_expires_at) > Date.now())
 const expired = computed(() => invoice.value.attachment_expires_at && Date.parse(invoice.value.attachment_expires_at) <= Date.now())
@@ -94,6 +95,7 @@ function open(next: typeof view.value) {
               <dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.fee') }} · {{ t(invoice.platform_pays ? 'invoices.platform' : 'invoices.customer') }}</dt>
               <dd class="font-mono text-base font-semibold">{{ money }}</dd>
             </div>
+            <div v-if="invoice.balance_paid_usd"><dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.balancePaid') }}</dt><dd class="font-mono">{{ invoiceAmount(invoice.balance_paid_usd, 'USD') }}</dd></div>
             <div v-if="invoice.payment_order_id"><dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.payOrder') }}</dt><dd class="font-mono">#{{ invoice.payment_order_id }}</dd></div>
             <div v-if="invoice.number"><dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.billNumber') }}</dt><dd class="break-all font-mono text-sm">{{ invoice.number }}</dd></div>
             <div v-if="invoice.sent_at"><dt class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.sentAt') }}</dt><dd class="text-sm">{{ date(invoice.sent_at) }}</dd></div>
@@ -113,6 +115,11 @@ function open(next: typeof view.value) {
           </section>
         </aside>
       </div>
+      <InvoiceBalancePay v-if="!admin && invoice.status === 'awaiting_payment' && invoice.balance_payment_usd"
+        :usd="invoice.balance_payment_usd" :busy="busy" @pay="emit('payBalance', $event)" />
+      <p v-if="!admin && invoice.status === 'awaiting_payment' && !invoice.balance_payment_usd && !onlinePayment" class="text-sm text-gray-500 dark:text-gray-400">
+        {{ t('invoices.paymentUnavailable') }}
+      </p>
       <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
     </div>
     <template #footer>
@@ -132,7 +139,7 @@ function open(next: typeof view.value) {
             <button type="button" class="btn btn-secondary" :disabled="busy" @click="open('comment')">{{ t('invoices.addComment') }}</button>
             <button type="button" class="btn btn-primary" :disabled="busy" @click="open('confirm')">{{ t('invoices.confirm') }}</button>
           </template>
-          <button v-else-if="invoice.status === 'awaiting_payment'" type="button" class="btn btn-primary" :disabled="busy" @click="emit('pay')">{{ t('invoices.pay') }}</button>
+          <button v-else-if="invoice.status === 'awaiting_payment' && onlinePayment" type="button" class="btn btn-primary" :disabled="busy" @click="emit('pay')">{{ t('invoices.pay') }}</button>
           <button v-else-if="canResend" type="button" class="btn btn-secondary" :disabled="busy" @click="open('resend')">{{ t('invoices.resend') }}</button>
         </template>
       </template>

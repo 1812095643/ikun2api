@@ -39,7 +39,12 @@ export interface ChannelTimePricing {
   periods: ChannelTimePricingPeriod[]
 }
 
+export interface ChannelVideoRateTier { resolution?: string; seconds?: number; audio?: boolean; price: number }
+export interface ChannelVideoRate { unit: 'second' | 'request'; tiers?: ChannelVideoRateTier[] }
+export interface ChannelPricingOptions { currency?: 'USD' | 'CNY'; cny_per_usd?: number; video?: ChannelVideoRate }
+
 export interface ChannelModelPricing {
+  pricing_options?: ChannelPricingOptions
   apply_to_downstream?: boolean
   id?: number
   platform: string

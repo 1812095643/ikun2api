@@ -36,6 +36,9 @@ export const invoicesAPI = {
   async confirm(id: number, version: number) {
     return (await apiClient.post<InvoiceRequest>(`${userRequests}/${id}/confirm`, { version })).data
   },
+  async payBalance(id: number, version: number, usd: string) {
+    return (await apiClient.post<InvoiceRequest>(`${userRequests}/${id}/pay-balance`, { version, usd })).data
+  },
   async resend(id: number) {
     return (await apiClient.post<InvoiceRequest>(`${userRequests}/${id}/resend`)).data
   },

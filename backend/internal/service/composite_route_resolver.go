@@ -4,7 +4,11 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/MACOS-DO/sub4api/internal/domain"
 )
@@ -35,11 +39,36 @@ func (d CompositeRouteDecision) AmbiguousMessage() string {
 
 type CompositeRouteResolver struct {
 	repo                   CompositeModelRouteRepository
+	reads                  singleflight.Group
 	modelOwnershipResolver CompositeModelOwnershipResolver
 }
 
 func NewCompositeRouteResolver(repo CompositeModelRouteRepository) *CompositeRouteResolver {
 	return &CompositeRouteResolver{repo: repo}
+}
+
+// 只合并并发中的读请求，不保存已读的路由；后台编辑一完成，新读仍可直接看到数据库。
+func (r *CompositeRouteResolver) listLiveRoutes(ctx context.Context, groupID int64) ([]CompositeModelRoute, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	result := r.reads.DoChan(strconv.FormatInt(groupID, 10), func() (any, error) {
+		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		return r.repo.ListByGroup(readCtx, groupID, false)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case out := <-result:
+		if out.Err != nil {
+			return nil, out.Err
+		}
+		if routes, ok := out.Val.([]CompositeModelRoute); ok {
+			return routes, nil
+		}
+		return nil, nil
+	}
 }
 
 func (r *CompositeRouteResolver) SetModelOwnershipResolver(resolver CompositeModelOwnershipResolver) {
@@ -53,7 +82,7 @@ func (r *CompositeRouteResolver) ListExactPublicModels(ctx context.Context, grou
 	if r == nil || r.repo == nil || groupID <= 0 {
 		return nil, nil
 	}
-	routes, err := r.repo.ListByGroup(ctx, groupID, false)
+	routes, err := r.listLiveRoutes(ctx, groupID)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +108,7 @@ func (r *CompositeRouteResolver) FilterCodexModels(ctx context.Context, groupID 
 	if r == nil || r.repo == nil || groupID <= 0 {
 		return models, nil
 	}
-	routes, err := r.repo.ListByGroup(ctx, groupID, false)
+	routes, err := r.listLiveRoutes(ctx, groupID)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +140,7 @@ func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, mod
 	}
 
 	if r != nil && r.repo != nil && groupID > 0 {
-		routes, err := r.repo.ListByGroup(ctx, groupID, false)
+		routes, err := r.listLiveRoutes(ctx, groupID)
 		if err != nil {
 			return decision, fmt.Errorf("list composite routes: %w", err)
 		}

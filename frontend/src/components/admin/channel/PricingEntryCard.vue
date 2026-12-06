@@ -90,6 +90,7 @@
               @update:modelValue="emit('update', {
                 ...entry,
                 billing_mode: $event as BillingMode,
+                pricing_options: entry.pricing_options && { ...entry.pricing_options, video: undefined },
                 intervals: [],
                 time_pricing: { ...entry.time_pricing, periods: [] },
               })"
@@ -99,6 +100,7 @@
           </div>
         </div>
 
+        <ChannelPricingControls v-if="enablePricingOptions" :entry="entry" :platform="platform" @update="emit('update', $event)" />
         <label v-if="enableDownstreamScope" class="mt-3 flex cursor-pointer items-center gap-2 text-sm text-gray-600 dark:text-gray-300"><input type="checkbox" :checked="entry.apply_to_downstream !== false" data-test="pricing-downstream-scope" @change="emit('update', { ...entry, apply_to_downstream: ($event.target as HTMLInputElement).checked })" />{{ t('business.applyToDownstream') }}</label>
 
         <!-- Token mode -->
@@ -180,7 +182,7 @@
                 + {{ t('admin.channels.form.addInterval') }}
               </button>
             </div>
-            <div v-if="entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
+            <div v-if="!entry.pricing_options?.video && entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
               <IntervalRow
                 v-for="(iv, idx) in entry.intervals"
                 :key="idx"
@@ -206,7 +208,7 @@
           <!-- Default per-request price -->
           <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
             {{ t('admin.channels.form.defaultPerRequestPrice') }}
-            <span class="ml-1 font-normal text-gray-400">$</span>
+            <span class="ml-1 font-normal text-gray-400">{{ entry.pricing_options?.currency === 'CNY' ? '¥' : '$' }}</span>
           </label>
           <div class="mt-1 w-48">
             <input :value="entry.per_request_price" @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)"
@@ -222,7 +224,7 @@
               + {{ t('admin.channels.form.addTier') }}
             </button>
           </div>
-          <div v-if="entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
+          <div v-if="!entry.pricing_options?.video && entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
             <IntervalRow
               v-for="(iv, idx) in entry.intervals"
               :key="idx"
@@ -241,8 +243,8 @@
         <div v-else-if="entry.billing_mode === 'image' || entry.billing_mode === 'video'">
           <!-- Default image price (per-request, same as per_request mode) -->
           <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
-            {{ entry.billing_mode === 'video' ? t('admin.channels.form.defaultVideoPrice') : t('admin.channels.form.defaultImagePrice') }}
-            <span class="ml-1 font-normal text-gray-400">$</span>
+            {{ entry.billing_mode === 'video' ? t(entry.pricing_options?.video?.unit === 'request' ? 'admin.channels.form.defaultVideoPerRequest' : 'admin.channels.form.defaultVideoPrice') : t('admin.channels.form.defaultImagePrice') }}
+            <span class="ml-1 font-normal text-gray-400">{{ entry.pricing_options?.currency === 'CNY' ? '¥' : '$' }}</span>
           </label>
           <div class="mt-1 w-48">
             <input :value="entry.per_request_price" @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)"
@@ -250,7 +252,7 @@
           </div>
 
           <!-- Image tiers -->
-          <div class="mt-3 flex items-center justify-between">
+          <div v-if="!entry.pricing_options?.video" class="mt-3 flex items-center justify-between">
             <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
               {{ entry.billing_mode === 'video' ? t('admin.channels.form.videoTiers') : t('admin.channels.form.imageTiers') }}
             </label>
@@ -258,7 +260,7 @@
               + {{ t('admin.channels.form.addTier') }}
             </button>
           </div>
-          <div v-if="entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
+          <div v-if="!entry.pricing_options?.video && entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
             <IntervalRow
               v-for="(iv, idx) in entry.intervals"
               :key="idx"
@@ -318,6 +320,7 @@ import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import IntervalRow from './IntervalRow.vue'
 import ModelTagInput from './ModelTagInput.vue'
+import ChannelPricingControls from './ChannelPricingControls.vue'
 import TimePricingSection from './TimePricingSection.vue'
 import type { PricingFormEntry, IntervalFormEntry } from './types'
 import { perTokenToMTok, getPlatformTagClass, isValidPositiveMultiplier, validateReasoningEffortMultipliers } from './types'
@@ -334,6 +337,7 @@ const props = withDefaults(defineProps<{
   enableTimePricing?: boolean
   enableTierMultipliers?: boolean
   enableDownstreamScope?: boolean
+  enablePricingOptions?: boolean
 }>(), {
   hideTokenIntervals: false,
   enableTimePricing: false,
@@ -424,12 +428,14 @@ function removeInterval(idx: number) {
   emit('update', { ...props.entry, intervals })
 }
 
+function usesCNY() { return props.entry.pricing_options?.currency === 'CNY' }
+
 async function onModelsUpdate(newModels: string[]) {
   const oldModels = props.entry.models
   emit('update', { ...props.entry, models: newModels })
 
   // 只为空条目首次加入的单个模型填充默认价，避免给多个模型套用同一个价格。
-  if (oldModels.length !== 0 || newModels.length !== 1) return
+  if (oldModels.length !== 0 || newModels.length !== 1 || usesCNY()) return
 
   // 检查是否所有价格字段都为空
   const e = props.entry
@@ -440,7 +446,7 @@ async function onModelsUpdate(newModels: string[]) {
   // 查询第一个新增模型的默认价格
   try {
     const result = await channelsAPI.getModelDefaultPricing(newModels[0])
-    if (result.found) {
+    if (result.found && (props.entry.models === oldModels || (props.entry.models.length === 1 && props.entry.models[0] === newModels[0])) && !usesCNY()) {
       emit('update', {
         ...props.entry,
         models: newModels,

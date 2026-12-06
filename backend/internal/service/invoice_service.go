@@ -14,13 +14,15 @@ import (
 )
 
 type InvoiceService struct {
-	db       *dbent.Client
-	settings *SettingService
-	email    invoiceMailer
+	db           *dbent.Client
+	settings     *SettingService
+	email        invoiceMailer
+	billingCache *BillingCacheService
+	authCache    APIKeyAuthCacheInvalidator
 }
 
-func NewInvoiceService(db *dbent.Client, settings *SettingService, email *EmailService) *InvoiceService {
-	return &InvoiceService{db: db, settings: settings, email: email}
+func NewInvoiceService(db *dbent.Client, settings *SettingService, email *EmailService, billingCache *BillingCacheService, authCache APIKeyAuthCacheInvalidator) *InvoiceService {
+	return &InvoiceService{db: db, settings: settings, email: email, billingCache: billingCache, authCache: authCache}
 }
 
 func (s *InvoiceService) Template(ctx context.Context) (InvoiceTemplate, error) {
@@ -54,6 +56,13 @@ func (s *InvoiceService) SaveTemplate(ctx context.Context, tpl InvoiceTemplate) 
 			return err
 		}
 		tpl.Policy = current.Policy
+	}
+	if tpl.Policy.BalancePayEnabled {
+		rate, err := parseInvoiceBalanceRate(tpl.Policy.BalanceCNYPerUSD)
+		if err != nil {
+			return err
+		}
+		tpl.Policy.BalanceCNYPerUSD = rate.String()
 	}
 	if err := tpl.Policy.validate(); err != nil {
 		return err
@@ -309,6 +318,14 @@ func (s *InvoiceService) Get(ctx context.Context, userID, id int64) (*InvoiceReq
 	inv, err := loadInvoice(ctx, s.db, userID, id, false)
 	if err != nil {
 		return nil, err
+	}
+	if userID > 0 && inv.Status == invoicePayment && inv.PaymentOrderID == nil {
+		tpl, policyErr := s.Template(ctx)
+		if policyErr == nil && tpl.Policy.BalancePayEnabled {
+			if debit, _, quoteErr := invoiceBalanceQuote(inv, *tpl.Policy); quoteErr == nil {
+				inv.BalancePaymentUSD = debit.String()
+			}
+		}
 	}
 	if userID == 0 && inv.Applicant != nil {
 		inv.Applicant.PaidRecharges, err = s.paidRecharges(ctx, inv.UserID)

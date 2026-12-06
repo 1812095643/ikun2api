@@ -428,6 +428,8 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		input.Credentials = creds
 	}
 
+	delete(accountExtra, AccountAutomationKey)
+	delete(accountExtra, AccountAutomationStateKey)
 	accountExtra, err = NormalizeAccountModelAllowlistExtra(accountExtra)
 	if err != nil {
 		return nil, err
@@ -1140,6 +1142,8 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	delete(input.Extra, OllamaCloudUsageSessionExtraKey)
 	delete(input.Extra, OllamaCloudUsageAutoRefreshExtraKey)
 	delete(input.Extra, OllamaCloudUsageSnapshotExtraKey)
+	delete(input.Extra, AccountAutomationKey)
+	delete(input.Extra, AccountAutomationStateKey)
 	delete(input.Extra, OpenCodeGoUsageAutoRefreshExtraKey)
 	delete(input.Extra, OpenCodeGoUsageSnapshotExtraKey)
 

@@ -16,10 +16,13 @@ func geminiStreamAbortedWithBillableOutput(c *gin.Context, err error, usage *Cla
 	if err == nil || errors.Is(err, io.EOF) {
 		return false
 	}
-	clientGone := errors.Is(err, context.Canceled) ||
-		(c != nil && c.Request != nil && c.Request.Context().Err() != nil)
-	if !clientGone {
+	if !geminiClientStreamAborted(c, err) {
 		return false
 	}
 	return usage.hasObservedTokens() || observedGeminiImageOutputs(c) > 0
+}
+
+func geminiClientStreamAborted(c *gin.Context, err error) bool {
+	return errors.Is(err, context.Canceled) ||
+		(c != nil && c.Request != nil && c.Request.Context().Err() != nil)
 }

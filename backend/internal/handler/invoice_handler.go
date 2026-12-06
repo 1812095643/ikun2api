@@ -188,6 +188,23 @@ func (h *InvoiceHandler) Confirm(c *gin.Context) {
 	invoiceReply(c, v, err)
 }
 
+func (h *InvoiceHandler) PayBalance(c *gin.Context) {
+	user, ok := requireInvoiceUser(c)
+	if !ok {
+		return
+	}
+	id, ok := invoiceID(c)
+	if !ok {
+		return
+	}
+	var input service.InvoiceBalancePaymentInput
+	if !bindInvoiceInput(c, &input) {
+		return
+	}
+	v, err := h.service.PayBalance(c.Request.Context(), user, id, input)
+	invoiceReply(c, v, err)
+}
+
 func (h *InvoiceHandler) Resend(c *gin.Context) {
 	user, ok := requireInvoiceUser(c)
 	if !ok {

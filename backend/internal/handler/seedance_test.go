@@ -10,6 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/DATA-DOG/go-sqlmock"
+	dbent "github.com/MACOS-DO/sub4api/ent"
+
 	middleware "github.com/MACOS-DO/sub4api/internal/server/middleware"
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -18,6 +23,20 @@ import (
 
 func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 	h, slots, bindings, upstream := newGrokMediaSlotHandler(t, false, false, service.PlatformOpenAI)
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	entClient := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+	t.Cleanup(func() { _ = entClient.Close() })
+	h.billingCacheService = service.ProvideBillingCacheService(nil, nil, nil, nil, nil, nil, h.cfg, nil, entClient)
+	t.Cleanup(h.billingCacheService.Stop)
+	mock.ExpectExec("INSERT INTO universal_media_funding").
+		WithArgs("seedance:task-ark", int64(10), int64(20), service.FundingSourceBalance, nil).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	allowFundingLookup := func() {
+		mock.ExpectQuery("SELECT f.source,f.hold_id,h.subscription_id,h.amount FROM universal_media_funding").
+			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillReturnRows(sqlmock.NewRows([]string{"source", "hold_id", "subscription_id", "amount"}))
+	}
 	var owner int64
 	upstream.call = func(req *http.Request, id int64) (*http.Response, error) {
 		body := `{"id":"task-ark","status":"queued"}`
@@ -48,6 +67,7 @@ func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 	slots.assertReleased(t)
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
 		c, w = newContext(method)
+		allowFundingLookup()
 		h.SeedanceTasks(c)
 		require.Equal(t, 200, w.Code, w.Body.String())
 		slots.assertReleased(t)
@@ -69,6 +89,7 @@ func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 			c.Params = gin.Params{{Key: "request_id", Value: "task-ark"}}
 		}
 		before := upstream.calls
+		allowFundingLookup()
 		if other == "provider" {
 			h.GrokVideoStatus(c)
 		} else {
@@ -94,4 +115,5 @@ func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 		}
 	}
 	require.Len(t, bindings.billed, 1)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

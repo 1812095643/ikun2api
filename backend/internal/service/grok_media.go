@@ -75,6 +75,7 @@ type GrokMediaRequestInfo struct {
 	ImageResolution string
 	Resolution      string
 	DurationSeconds int
+	WithAudio       *bool
 	InputImageURLs  []string
 	MaskImageURL    string
 	Uploads         []OpenAIImagesUpload
@@ -156,6 +157,7 @@ func parseGrokMediaJSONRequest(body []byte, info *GrokMediaRequestInfo) {
 		return
 	}
 	info.Model = strings.TrimSpace(gjson.GetBytes(body, "model").String())
+	info.WithAudio = readVideoAudioFlag(gjson.ParseBytes(body), "generate_audio", "with_audio", "audio", "sound")
 	info.Prompt = strings.TrimSpace(gjson.GetBytes(body, "prompt").String())
 	info.Size = strings.TrimSpace(gjson.GetBytes(body, "size").String())
 	info.AspectRatio = strings.TrimSpace(gjson.GetBytes(body, "aspect_ratio").String())
@@ -187,6 +189,16 @@ func parseGrokMediaJSONRequest(body []byte, info *GrokMediaRequestInfo) {
 	appendJSONImageURLs(gjson.GetBytes(body, "images"))
 	appendJSONImageURLs(gjson.GetBytes(body, "reference_images"))
 	info.MaskImageURL = extractGrokMediaImageURL(gjson.GetBytes(body, "mask"))
+}
+
+func readVideoAudioFlag(value gjson.Result, keys ...string) *bool {
+	for _, key := range keys {
+		if f := value.Get(key); f.Type == gjson.True || f.Type == gjson.False {
+			audio := f.Bool()
+			return &audio
+		}
+	}
+	return nil
 }
 
 func extractGrokMediaImageURL(value gjson.Result) string {
@@ -391,6 +403,7 @@ type GrokVideoPendingBilling struct {
 	UpstreamModel        string `json:"upstream_model,omitempty"`
 	VideoResolution      string `json:"video_resolution,omitempty"`
 	VideoDurationSeconds int    `json:"video_duration_seconds,omitempty"`
+	VideoWithAudio       *bool  `json:"video_with_audio,omitempty"`
 	OriginalModel        string `json:"original_model,omitempty"`
 	// CreatedAt is when the gateway accepted the async create (RFC3339Nano UTC).
 	// duration_ms for deferred billing is measured from this instant until the
@@ -596,6 +609,7 @@ func ExtractGrokVideoBillingFromStatusBody(statusBody []byte, pending *GrokVideo
 	upstreamModel := ""
 	resolution := ""
 	durationSeconds := 0
+	audio := readVideoAudioFlag(gjson.GetBytes(statusBody, "video"), "has_audio", "with_audio", "audio")
 
 	if gjson.ValidBytes(statusBody) {
 		// Official: top-level model.
@@ -621,6 +635,9 @@ func ExtractGrokVideoBillingFromStatusBody(statusBody []byte, pending *GrokVideo
 		}
 		// Official status has no resolution — always take create request when available.
 		resolution = pending.VideoResolution
+		if audio == nil {
+			audio = pending.VideoWithAudio
+		}
 		if durationSeconds <= 0 {
 			durationSeconds = pending.VideoDurationSeconds
 		}
@@ -651,6 +668,7 @@ func ExtractGrokVideoBillingFromStatusBody(statusBody []byte, pending *GrokVideo
 		VideoCount:           1,
 		VideoResolution:      resolution,
 		VideoDurationSeconds: durationSeconds,
+		VideoWithAudio:       audio,
 	}
 }
 
@@ -829,6 +847,7 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		VideoCount:           usage.VideoCount,
 		VideoResolution:      usage.VideoResolution,
 		VideoDurationSeconds: usage.VideoDurationSeconds,
+		VideoWithAudio:       requestInfo.WithAudio,
 	}, nil
 }
 

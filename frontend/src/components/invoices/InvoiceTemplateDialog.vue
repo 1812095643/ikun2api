@@ -33,6 +33,13 @@ const form = reactive({ ...props.template, policy: { ...props.template.policy } 
       <div class="border-t border-gray-200 pt-3 dark:border-dark-700">
         <label class="flex items-center gap-2 text-sm font-medium"><input v-model="form.enabled" type="checkbox" />{{ t('invoices.enabled') }}</label>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.enableHint') }}</p>
+        <label class="mt-3 flex items-center gap-2 text-sm font-medium">
+          <input v-model="form.policy.balance_pay_enabled" type="checkbox" />{{ t('invoices.allowBalancePay') }}
+        </label>
+        <label v-if="form.policy.balance_pay_enabled" class="mt-2 block">
+          <span class="input-label">{{ t('invoices.balanceRate') }}</span>
+          <input v-model.trim="form.policy.balance_cny_per_usd" class="input font-mono" inputmode="decimal" pattern="[0-9]{1,5}(\.[0-9]{1,6})?" placeholder="7.20" required />
+        </label>
       </div>
       <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
     </form>

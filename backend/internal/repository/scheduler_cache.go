@@ -1562,6 +1562,12 @@ func (c *schedulerCache) mgetChunked(ctx context.Context, keys []string) ([]any,
 
 func buildSchedulerMetadataAccount(account service.Account) service.Account {
 	extra := filterSchedulerExtra(account.Extra)
+	if account.UpstreamRatePaused() {
+		if extra == nil {
+			extra = make(map[string]any)
+		}
+		extra[service.AccountAutomationStateKey] = map[string]any{"rate_paused": true}
+	}
 	if account.Platform == service.PlatformAnthropic {
 		if extra == nil {
 			extra = make(map[string]any)

@@ -199,6 +199,15 @@ function confirm() {
   const current = active.value
   if (current) return mutate(() => invoicesAPI.confirm(current.id, current.version))
 }
+function payBalance(usd: string) {
+  const current = active.value
+  if (!current || current.balance_payment_usd !== usd) return
+  return mutate(async () => {
+    const updated = await invoicesAPI.payBalance(current.id, current.version, usd)
+    void auth.refreshUser().catch(() => {})
+    return updated
+  }, 'invoices.paid')
+}
 function resend() {
   const id = active.value?.id
   if (id) return mutate(() => invoicesAPI.resend(id), 'invoices.resendQueued')
@@ -298,7 +307,7 @@ onMounted(async () => {
       :busy="busy" :error="dialogError" @close="overlay = undefined" @submit="create" />
     <InvoiceDetailDialog v-if="active" :key="detailKey" :invoice="active" :admin="!!admin" :template="template"
       :busy="busy" :error="overlay ? '' : dialogError" @close="closeDetail" @refresh="showDetail(active.id)"
-      @confirm="confirm" @revise="revise" @resend="resend" @pay="pay" @review="review" @reject="reject" @upload="openUpload" />
+      @confirm="confirm" @revise="revise" @resend="resend" :online-payment="app.cachedPublicSettings?.payment_enabled" @pay="pay" @pay-balance="payBalance" @review="review" @reject="reject" @upload="openUpload" />
     <InvoiceTemplateDialog v-if="overlay === 'template' && template" :template="template" :busy="busy" :error="dialogError" @close="overlay = undefined" @save="saveTemplate" />
     <InvoiceUploadDialog v-if="overlay === 'upload' && active" :number="active.number" :busy="busy" :error="dialogError" @close="overlay = undefined" @submit="upload" />
   </div>

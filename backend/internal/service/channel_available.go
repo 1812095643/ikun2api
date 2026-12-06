@@ -125,6 +125,9 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 // 可用渠道与模型广场共用。
 func fillGlobalPricingFallback(pricingService *PricingService, models []SupportedModel) {
 	for i := range models {
+		if p := models[i].Pricing; p != nil && p.Options != nil && p.Options.Currency == "CNY" {
+			models[i].Pricing = channelPricingInUSD(*p)
+		}
 		if pricingService != nil && pricingNeedsFallback(models[i].Pricing) {
 			if lp := pricingService.GetModelPricing(models[i].Name); lp != nil {
 				models[i].Pricing = synthesizePricingFromLiteLLM(lp, models[i].Pricing)

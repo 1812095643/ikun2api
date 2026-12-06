@@ -469,6 +469,7 @@
               <div v-else class="space-y-2">
                 <PricingEntryCard
                   enable-downstream-scope
+                  enable-pricing-options
                   v-for="(entry, idx) in section.model_pricing"
                   :key="idx"
                   :entry="entry"
@@ -1124,6 +1125,7 @@ function accountStatsRulesToAPI(): AccountStatsPricingRule[] {
             platform: section.platform,
             models: p.models,
             billing_mode: p.billing_mode,
+            pricing_options: p.pricing_options,
             apply_to_downstream: p.apply_to_downstream !== false,
             input_price: mTokToPerToken(p.input_price),
             output_price: mTokToPerToken(p.output_price),
@@ -1170,6 +1172,7 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
         platform: section.platform,
         models: entry.models,
         billing_mode: entry.billing_mode,
+        pricing_options: entry.pricing_options,
         apply_to_downstream: entry.apply_to_downstream !== false,
         input_price: mTokToPerToken(entry.input_price),
         output_price: mTokToPerToken(entry.output_price),
@@ -1269,6 +1272,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
       .map(p => ({
         models: p.models || [],
         billing_mode: p.billing_mode,
+        pricing_options: p.pricing_options,
         // 回填已保存的下游范围，避免关闭状态被表单默认值覆盖。
         apply_to_downstream: p.apply_to_downstream !== false,
         input_price: perTokenToMTok(p.input_price),
@@ -1471,6 +1475,7 @@ function distributeRulesToPlatforms(apiRules: AccountStatsPricingRule[]) {
       pricing: (apiRule.pricing || []).map(p => ({
         models: [...(p.models || [])],
         billing_mode: p.billing_mode,
+        pricing_options: p.pricing_options,
         apply_to_downstream: p.apply_to_downstream !== false,
         input_price: perTokenToMTok(p.input_price),
         output_price: perTokenToMTok(p.output_price),

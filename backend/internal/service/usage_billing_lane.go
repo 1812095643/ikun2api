@@ -180,6 +180,7 @@ func (c *UsageBillingLaneCombiner) drain(shard *usageBillingLaneShard, userID in
 			return
 		}
 		c.execute(batch)
+		clear(batch)
 	}
 }
 
@@ -197,7 +198,7 @@ func (c *UsageBillingLaneCombiner) take(shard *usageBillingLaneShard, userID int
 		return batch
 	}
 	batch := lane.pending[:c.maxBatch:c.maxBatch]
-	lane.pending = append([]*usageBillingLaneRequest(nil), lane.pending[c.maxBatch:]...)
+	lane.pending = lane.pending[c.maxBatch:]
 	return batch
 }
 

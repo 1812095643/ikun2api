@@ -88,7 +88,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	totpService := service.NewTotpService(userRepository, secretEncryptor, totpCache, settingService, emailService, emailQueueService)
 	userService := service.NewUserService(userRepository, settingRepository, apiKeyAuthCacheInvalidator, billingCache)
 	teamHandlers := handler.ProvideTeamHandlers(teamRepository, teamBillingRepository, teamPlatformHooks, billingCacheService, apiKeyService, usageService, totpService, userService, configConfig)
-	invoiceService := service.NewInvoiceService(client, settingService, emailService)
+	invoiceService := service.NewInvoiceService(client, settingService, emailService, billingCacheService, apiKeyAuthCacheInvalidator)
 	invoiceHandler := handler.NewInvoiceHandler(invoiceService)
 	adminGroupRepository := repository.NewAdminGroupRepository(client, db)
 	adminAccountRepository := repository.NewAdminAccountRepository(client, db, schedulerCache)

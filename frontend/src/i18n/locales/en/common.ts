@@ -247,6 +247,13 @@ export default {
   },
   nav: {
     userGroups: { workspace: 'Workspace', tools: 'AI tools', billing: 'Billing & quota', account: 'Services & account', reorder: 'Reorder', done: 'Done', collapseAll: 'Collapse all', expandAll: 'Expand all', moveUp: 'Move {group} up', moveDown: 'Move {group} down' },
+    adminGroups: {
+      gatewayResources: 'Accounts & Groups',
+      customerService: 'Users & Resellers',
+      business: 'Business',
+      observability: 'Operations & Diagnostics',
+      siteOperations: 'Site Operations',
+    },
     dashboard: 'Dashboard',
     announcements: 'Announcements',
     apiKeys: 'API Keys',

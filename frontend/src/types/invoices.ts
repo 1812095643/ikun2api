@@ -27,7 +27,12 @@ export interface InvoiceApplication {
   currency: string
 }
 
-export interface InvoicePolicy { minimum: string; daily_limit: number }
+export interface InvoicePolicy {
+  minimum: string
+  daily_limit: number
+  balance_pay_enabled?: boolean
+  balance_cny_per_usd?: string
+}
 export interface InvoiceOrderOption { id: number; available: string; created_at: string }
 export interface InvoiceStats { today: number; pending: number; payment: number; issue: number; completed: number; issued_amounts: Record<string, string> }
 
@@ -73,6 +78,8 @@ export interface InvoiceRequest {
   fee: string
   fee_currency: string
   platform_pays: boolean
+  balance_payment_usd?: string
+  balance_paid_usd?: string
   payment_order_id: number | null
   number: string | null
   attachment_expires_at: string | null

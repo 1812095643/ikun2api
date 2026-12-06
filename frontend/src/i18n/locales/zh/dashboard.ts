@@ -483,7 +483,7 @@ export default {
     outputRateMode: 'tok/s 口径',
     outputRateGeneration: '扣除首字等待',
     outputRateTotal: '按总耗时',
-    outputRateGenerationHint: '输出 Token 数 ÷（总耗时 − 首字等待）；无首字记录、首字等于总耗时或结果超过 3000 tok/s 时，该条按总耗时计算。耗时单位为秒。',
+    outputRateGenerationHint: '输出 Token 数 ÷（总耗时 − 上游首字等待），耗时单位为秒。',
     outputRateTotalHint: '输出 Token 数 ÷ 总耗时，耗时单位为秒。',
     outputRateUnavailable: '缺少有效总耗时或首字耗时异常，暂无法计算。',
     time: '时间',

@@ -247,6 +247,13 @@ export default {
   },
   nav: {
     userGroups: { workspace: '工作台', tools: 'AI 工具', billing: '计费与额度', account: '服务与账户', reorder: '调整顺序', done: '完成', collapseAll: '全部折叠', expandAll: '全部展开', moveUp: '上移{group}', moveDown: '下移{group}' },
+    adminGroups: {
+      gatewayResources: '账号与分组',
+      customerService: '用户与下游',
+      business: '业务管理',
+      observability: '运维与诊断',
+      siteOperations: '站点运营',
+    },
     dashboard: '仪表盘',
     announcements: '公告',
     apiKeys: 'API 密钥',

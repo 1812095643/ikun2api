@@ -38,14 +38,18 @@ func (h *OpenAIGatewayHandler) SeedanceTasks(c *gin.Context) {
 	h.handleGrokMedia(c, endpoint, taskID)
 }
 
-// Ark reports actual completion tokens. Never infer tokens from duration or use
-// Grok's per-second video tariff. Repeated polls share the durable task dedup key.
+// 默认按 Ark 实际返回的 Token 计费。仅渠道明确启用视频价档后才按秒或按次结算。
+// 同一任务多次查询沿用原有去重键。
 func prepareSeedanceCompletionBilling(ctx context.Context, h *OpenAIGatewayHandler, key *service.APIKey, subject middleware.AuthSubject, taskID string, result *service.OpenAIForwardResult) *service.OpenAIForwardResult {
-	if result == nil || result.Usage.OutputTokens <= 0 {
+	if result == nil || (result.Usage.OutputTokens <= 0 && !result.SeedanceVideoDelivered) {
 		return nil
 	}
 	pending, err := h.gatewayService.LoadGrokVideoPendingBilling(ctx, taskID, subject.UserID, key.ID)
 	if err != nil || pending == nil {
+		return nil
+	}
+	useVideoRate := result.SeedanceVideoDelivered && h.gatewayService.HasStructuredChannelVideoRate(ctx, key, firstNonEmptyString(pending.BillingModel, pending.Model))
+	if !useVideoRate && result.Usage.OutputTokens <= 0 {
 		return nil
 	}
 	claimed, err := h.gatewayService.ClaimGrokVideoBilling(ctx, taskID, subject.UserID, key.ID)
@@ -53,6 +57,20 @@ func prepareSeedanceCompletionBilling(ctx context.Context, h *OpenAIGatewayHandl
 		return nil
 	}
 	merged := *result
+	if useVideoRate {
+		merged.VideoCount = 1
+		if merged.VideoDurationSeconds <= 0 {
+			merged.VideoDurationSeconds = pending.VideoDurationSeconds
+		}
+		if merged.VideoResolution == "" {
+			merged.VideoResolution = pending.VideoResolution
+		}
+		if merged.VideoWithAudio == nil {
+			merged.VideoWithAudio = pending.VideoWithAudio
+		}
+	} else {
+		merged.VideoCount = 0
+	}
 	merged.Model = pending.Model
 	merged.BillingModel = firstNonEmptyString(pending.BillingModel, pending.Model)
 	merged.UpstreamModel = firstNonEmptyString(pending.UpstreamModel, result.UpstreamModel)

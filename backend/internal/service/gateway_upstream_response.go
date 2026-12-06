@@ -21,6 +21,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 
+	"github.com/MACOS-DO/sub4api/internal/pkg/apicompat"
 	"github.com/gin-gonic/gin"
 )
 
@@ -914,7 +915,11 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 
 	needModelReplace := originalModel != mappedModel
 	clientModel := compositeClientModel(ctx, "")
-	clientDisconnected := false // 客户端断开标志，断开后继续读取上游以获取完整usage
+	clientDisconnected := false
+	var partial apicompat.PartialOutputMeter
+	defer func() {
+		usage.OutputTokens = partial.Finish(usage.OutputTokens, clientDisconnected || (c.Request != nil && c.Request.Context().Err() != nil))
+	}() // 客户端断开标志，断开后继续读取上游以获取完整usage
 	toolNameRestorer := newToolNameStreamRestorer(toolNameRewriteFromContext(c))
 	sawTerminalEvent := false
 	useNoopDeltaKeepalive := c != nil && c.Request != nil && shouldUseClaudeCodeNoopDeltaKeepalive(c.GetHeader("User-Agent"))
@@ -1205,6 +1210,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				pendingEventLines = pendingEventLines[:0]
 				// usage 与首 token 时间按原事件算一次，还原器可能把这一事件拆成多个块或整段扣住。
 				if data != "" {
+					partial.ObserveAnthropic(data, "")
 					if firstTokenMs == nil && data != "[DONE]" {
 						ms := int(time.Since(startTime).Milliseconds())
 						firstTokenMs = &ms

@@ -67,8 +67,10 @@ type InvoiceApplication struct {
 }
 
 type InvoicePolicy struct {
-	Minimum    string `json:"minimum"`
-	DailyLimit int    `json:"daily_limit"`
+	Minimum           string `json:"minimum"`
+	DailyLimit        int    `json:"daily_limit"`
+	BalancePayEnabled bool   `json:"balance_pay_enabled"`
+	BalanceCNYPerUSD  string `json:"balance_cny_per_usd,omitempty"`
 }
 
 type InvoiceTemplate struct {
@@ -123,6 +125,8 @@ type InvoiceRequest struct {
 	Fee                 string            `json:"fee"`
 	FeeCurrency         string            `json:"fee_currency"`
 	PlatformPays        bool              `json:"platform_pays"`
+	BalancePaymentUSD   string            `json:"balance_payment_usd,omitempty"`
+	BalancePaidUSD      string            `json:"balance_paid_usd,omitempty"`
 	PaymentOrderID      *int64            `json:"payment_order_id"`
 	Number              *string           `json:"number"`
 	AttachmentExpiresAt *time.Time        `json:"attachment_expires_at"`
@@ -211,7 +215,7 @@ func invoiceRow(ctx context.Context, db *dbent.Client, query string, args []any,
 }
 
 const invoiceColumns = `id,user_id,source_order_id,requested_minor,currency,header,status,preview,version,confirmed_at,fee_cents,
-platform_pays,payment_order_id,invoice_number,attachment_expires_at,sent_at,resend_requested_at,resent_at,mail_error IS NOT NULL,created_at,updated_at,ARRAY(SELECT a.order_id FROM invoice_order_allocations a WHERE a.invoice_id=invoice_requests.id ORDER BY a.order_id)`
+platform_pays,payment_order_id,invoice_number,attachment_expires_at,sent_at,resend_requested_at,resent_at,mail_error IS NOT NULL,created_at,updated_at,ARRAY(SELECT a.order_id FROM invoice_order_allocations a WHERE a.invoice_id=invoice_requests.id ORDER BY a.order_id),COALESCE((SELECT trim_scale(p.debit_usd)::text FROM invoice_balance_payments p WHERE p.invoice_id=invoice_requests.id), '')`
 
 func invoiceScan(rows interface{ Scan(...any) error }) (*InvoiceRequest, error) {
 	req := &InvoiceRequest{FeeCurrency: InvoiceFeeCurrency}
@@ -220,7 +224,7 @@ func invoiceScan(rows interface{ Scan(...any) error }) (*InvoiceRequest, error) 
 	if err := rows.Scan(&req.ID, &req.UserID, &req.SourceOrderID, &requested, &req.Currency, &header,
 		&req.Status, &preview, &req.Version, &req.ConfirmedAt, &fee, &req.PlatformPays, &req.PaymentOrderID,
 		&req.Number, &req.AttachmentExpiresAt, &req.SentAt, &req.ResendRequestedAt, &req.ResentAt, &req.MailFailed,
-		&req.CreatedAt, &req.UpdatedAt, pq.Array(&req.SourceOrderIDs), &applicant); err != nil {
+		&req.CreatedAt, &req.UpdatedAt, pq.Array(&req.SourceOrderIDs), &req.BalancePaidUSD, &applicant); err != nil {
 		return nil, err
 	}
 	if len(applicant) > 0 {

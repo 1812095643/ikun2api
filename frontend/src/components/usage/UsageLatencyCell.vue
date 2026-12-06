@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
-import { getOutputRate } from '@/utils/outputRate'
+import { measureOutputRate } from '@/utils/outputRate'
 import {
   LATENCY_BAR_CLASSES, LATENCY_BAR_FROM_CLASSES, LATENCY_BAR_TO_CLASSES,
   LATENCY_TEXT_CLASSES, durationSeverity, firstTokenSeverity
@@ -11,6 +11,7 @@ import {
 const props = defineProps<{
   row: {
     output_tokens: number
+    stream?: boolean
     duration_ms?: number | null
     first_token_ms?: number | null
     client_first_token_ms?: number | null
@@ -23,8 +24,9 @@ const props = defineProps<{
 const { t } = useI18n()
 const appStore = useAppStore()
 const mode = computed(() => appStore.cachedPublicSettings?.usage_output_rate_mode === 'total' ? 'total' : 'generation')
-const rate = computed(() => getOutputRate(props.row, mode.value))
-const rateHint = computed(() => t(rate.value == null ? 'usage.outputRateUnavailable' : mode.value === 'generation' ? 'usage.outputRateGenerationHint' : 'usage.outputRateTotalHint'))
+const measurement = computed(() => measureOutputRate(props.row, mode.value))
+const rate = computed(() => measurement.value?.value ?? null)
+const rateHint = computed(() => t(measurement.value == null ? 'usage.outputRateUnavailable' : measurement.value.basis === 'generation' ? 'usage.outputRateGenerationHint' : 'usage.outputRateTotalHint'))
 // total duration remains measured from the final upstream attempt for tok/s;
 // add pre-forward time only for the displayed end-to-end latency.
 const firstToken = computed(() => props.row.client_first_token_ms ?? props.row.first_token_ms ?? null)

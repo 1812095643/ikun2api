@@ -81,7 +81,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		return nil, err
 	}
 	responsesReq.Model = mappedModel
-	anthropicReq, err := apicompat.ResponsesToAnthropicRequest(responsesReq)
+	anthropicReq, err := apicompat.ResponsesToAnthropicRequest(responsesReq, apicompat.ResponsesToAnthropicOptions{OriginalModel: originalModel})
 	if err != nil {
 		if isClaude55SignedThinkingModel(mappedModel) {
 			writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -476,7 +476,10 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 	stream := newAnthropicCompatStream(s.cfg, c, resp, "forward_as_cc", requestID)
 	defer stream.stop()
 
+	var partial apicompat.PartialOutputMeter
 	resultWithUsage := func() *ForwardResult {
+		disconnected := stream.clientDisconnected || (c.Request != nil && c.Request.Context().Err() != nil)
+		usage.OutputTokens = partial.Finish(usage.OutputTokens, disconnected)
 		return &ForwardResult{
 			UpstreamResponseModel:         observer.Model(),
 			UpstreamResponseModelConflict: observer.Conflict(),
@@ -490,7 +493,7 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 			Stream:                        true,
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  firstTokenMs,
-			ClientDisconnect:              stream.clientDisconnected,
+			ClientDisconnect:              disconnected,
 		}
 	}
 
@@ -569,6 +572,8 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 		if !ok {
 			continue
 		}
+
+		partial.ObserveAnthropic(payload, "")
 
 		var restored [2][]byte
 		n := 1

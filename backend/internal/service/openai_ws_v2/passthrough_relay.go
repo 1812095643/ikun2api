@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/MACOS-DO/sub4api/internal/pkg/apicompat"
 	"io"
 	"net"
 	"strconv"
@@ -143,6 +144,7 @@ type observedUpstreamEvent struct {
 }
 
 type relayTurnTiming struct {
+	partial               apicompat.PartialOutputMeter
 	startAt               time.Time
 	firstTokenMs          *int
 	firstResponseModel    string
@@ -383,6 +385,9 @@ func Relay(
 	<-upstreamDone
 
 	emitTurnComplete(options.OnTurnComplete, state, finalizePendingBareError(state, nowFn()))
+	if (firstExit.stage == "read_client" || firstExit.stage == "write_client") && isDisconnectError(firstExit.err) {
+		emitTurnComplete(options.OnTurnComplete, state, finalizeClientAbortUsage(state, nowFn()))
+	}
 	enrichResult(&result, state, nowFn().Sub(startAt))
 	result.ClientToUpstreamFrames = clientToUpstreamFrames.Load()
 	result.UpstreamToClientFrames = upstreamToClientFrames.Load()
@@ -790,6 +795,9 @@ func observeUpstreamMessage(
 	} else {
 		// delta 等 token 事件不携带 response.id，归属当前活跃 turn。
 		turnTiming = state.activeTurn
+	}
+	if turnTiming != nil {
+		turnTiming.partial.ObserveOpenAI(string(message), eventType)
 	}
 	// 每个 turn 独立记录首 token；连接级 firstTokenMs 只反映整条连接的第一个 token。
 	if turnTiming != nil && turnTiming.firstTokenMs == nil && state.startsFirstToken(eventType, message) {
@@ -1367,4 +1375,19 @@ func waitRelayExit(exitCh <-chan relayExitSignal, timeout time.Duration) (relayE
 	case <-time.After(timeout):
 		return relayExitSignal{}, false
 	}
+}
+
+// 只为已经分配上游响应 ID 的未结束轮次补记，保留原有按回合的幂等键。
+func finalizeClientAbortUsage(state *relayState, now time.Time) observedUpstreamEvent {
+	id := openAIWSRelayActiveTurnID(state)
+	if id == "" {
+		return observedUpstreamEvent{}
+	}
+	output := state.activeTurn.partial.Finish(state.turnUsage.OutputTokens, true)
+	if output == 0 {
+		return observedUpstreamEvent{}
+	}
+	state.turnUsage.OutputTokens = output
+	state.terminalEventType = "client_disconnected"
+	return finalizeObservedRelayTerminal(state, observedUpstreamEvent{eventType: state.terminalEventType, responseID: id}, now)
 }

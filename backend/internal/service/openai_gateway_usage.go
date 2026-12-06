@@ -897,6 +897,13 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 	return s.billingService.CalculateImageCost(billingModel, sizeTier, result.ImageCount, groupConfig, multiplier)
 }
 
+// HasStructuredChannelVideoRate 判断渠道是否明确设置按秒或按次。
+func (s *OpenAIGatewayService) HasStructuredChannelVideoRate(ctx context.Context, key *APIKey, model string) bool {
+	r := s.resolveOpenAIChannelPricing(ctx, model, key)
+	return r != nil && r.Source == PricingSourceChannel && r.Mode == BillingModeVideo &&
+		r.channelPricing != nil && r.channelPricing.Options != nil && r.channelPricing.Options.Video != nil
+}
+
 func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 	ctx context.Context,
 	billingModel string,
@@ -943,17 +950,19 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 			units = float64(videoCount * durationSeconds)
 		}
 		cost, err := s.billingService.CalculateCostUnified(CostInput{IsDownstream: isDownstreamAPIKey(apiKey),
-			Ctx:             ctx,
-			Model:           billingModel,
-			GroupID:         &gid,
-			Group:           apiKey.Group,
-			RequestCount:    videoCount,
-			UsageUnits:      units,
-			SizeTier:        resolution,
-			ReasoningEffort: optionalStringValue(result.ReasoningEffort),
-			RateMultiplier:  multiplier,
-			Resolver:        s.resolver,
-			Resolved:        resolved,
+			Ctx:                  ctx,
+			Model:                billingModel,
+			GroupID:              &gid,
+			Group:                apiKey.Group,
+			RequestCount:         videoCount,
+			UsageUnits:           units,
+			VideoDurationSeconds: durationSeconds,
+			VideoWithAudio:       result.VideoWithAudio,
+			SizeTier:             resolution,
+			ReasoningEffort:      optionalStringValue(result.ReasoningEffort),
+			RateMultiplier:       multiplier,
+			Resolver:             s.resolver,
+			Resolved:             resolved,
 		})
 		if err == nil {
 			cost.BillingMode = string(BillingModeVideo)

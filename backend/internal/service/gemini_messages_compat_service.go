@@ -21,6 +21,7 @@ import (
 
 	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/pkg/antigravity"
+	"github.com/MACOS-DO/sub4api/internal/pkg/apicompat"
 	"github.com/MACOS-DO/sub4api/internal/pkg/ctxkey"
 	"github.com/MACOS-DO/sub4api/internal/pkg/gemini"
 	"github.com/MACOS-DO/sub4api/internal/pkg/geminicli"
@@ -2291,6 +2292,7 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 
 	var firstTokenMs *int
 	var usage ClaudeUsage
+	var partial apicompat.PartialOutputMeter
 	finishReason := ""
 	sawToolUse := false
 
@@ -2309,6 +2311,9 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 	for {
 		line, err := reader.ReadLineString()
 		if err != nil && !errors.Is(err, io.EOF) {
+			if geminiClientStreamAborted(c, err) {
+				usage.OutputTokens = partial.Finish(usage.OutputTokens, true)
+			}
 			if geminiStreamAbortedWithBillableOutput(c, err, &usage) {
 				logger.LegacyPrintf("service.gemini_messages_compat", "[GeminiAPI] Client disconnected during messages stream, billing collected usage: %v", err)
 				return &geminiStreamResult{
@@ -2343,6 +2348,7 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 		if observer == nil {
 			observer = beginUpstreamResponseModelObservation(c)
 		}
+		partial.ObserveGemini(unwrappedBytes)
 		observer.ObserveGemini(unwrappedBytes)
 		observeGeminiImageOutputs(c, unwrappedBytes)
 
@@ -2997,79 +3003,73 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 	clientDisconnect := false
 	finished := false
 
+	stream := geminiNativeWire{writer: c.Writer, flush: flusher.Flush}
+	read := reader.ReadLineString
+	ctx := c.Request.Context()
+	stop := func() {}
+	if s.cfg != nil && s.cfg.Gateway.StreamKeepaliveInterval > 0 {
+		read, stop = geminiNativeReadWithKeepalive(ctx, resp.Body, read, time.Duration(s.cfg.Gateway.StreamKeepaliveInterval)*time.Second, stream.ping)
+	}
+	defer stop()
+	var meter apicompat.PartialOutputMeter
 	for {
-		line, err := reader.ReadLineString()
-		// 读错误时 line 是未以换行结尾的残行，不透传也不参与用量统计；EOF 时的末行完整有效。
+		line, err := read()
+		// 非 EOF 读错误中的残行不会进入计费或发给客户端。
 		if len(line) > 0 && (err == nil || errors.Is(err, io.EOF)) {
-			trimmed := strings.TrimRight(line, "\r\n")
-			if strings.HasPrefix(trimmed, "data:") {
-				payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
-				// Keepalive / done markers
-				if payload == "" || payload == "[DONE]" {
-					_, _ = io.WriteString(c.Writer, line)
-					flusher.Flush()
-				} else {
-					var rawToWrite string
-					rawToWrite = payload
-
-					var rawBytes []byte
-					if isOAuth {
-						innerBytes, err := unwrapGeminiResponse([]byte(payload))
-						if err == nil {
-							rawToWrite = string(innerBytes)
-							rawBytes = innerBytes
-						}
-					} else {
-						rawBytes = []byte(payload)
+			if payload, isData := stream.line(line, sawDataEvent, fallback); isData {
+				raw := []byte(payload)
+				if isOAuth {
+					if inner, unwrapErr := unwrapGeminiResponse(raw); unwrapErr == nil {
+						raw = inner
 					}
-
+				}
+				if isGeminiObjectKeepalive(raw) {
+					stream.ping()
+				} else {
 					sawDataEvent = true
-					if sig, ok := detectGeminiResponseSignal(rawBytes); ok && sig.Kind > best.Kind {
+					if sig, ok := detectGeminiResponseSignal(raw); ok && sig.Kind > best.Kind {
 						best = sig
 					}
-					if u := extractGeminiUsage(rawBytes); u != nil {
-						usage = u
+					if u := extractGeminiUsage(raw); u != nil {
+						usage = mergeGeminiStreamUsage(usage, u, gjson.GetBytes(raw, "usageMetadata.candidatesTokenCount").Exists())
 					}
-					observer.ObserveGemini(rawBytes)
-					observeGeminiImageOutputs(c, rawBytes)
-
-					if gjson.GetBytes(rawBytes, "candidates.0.finishReason").String() != "" {
+					observer.ObserveGemini(raw)
+					observeGeminiImageOutputs(c, raw)
+					meter.ObserveGemini(raw)
+					if gjson.GetBytes(raw, "candidates.0.finishReason").String() != "" {
 						finished = true
+						stream.terminal = true
 					}
-
+					if reason := gjson.GetBytes(raw, "promptFeedback.blockReason").String(); reason != "" && reason != "BLOCKED_REASON_UNSPECIFIED" {
+						stream.terminal = true
+					}
 					if firstTokenMs == nil {
 						ms := int(time.Since(startTime).Milliseconds())
 						firstTokenMs = &ms
 					}
-
-					if isOAuth {
-						// SSE format requires double newline (\n\n) to separate events
-						_, _ = fmt.Fprintf(c.Writer, "data: %s\n\n", rawToWrite)
-					} else {
-						// Pass-through for AI Studio responses.
-						_, _ = io.WriteString(c.Writer, line)
-					}
-					flusher.Flush()
+					stream.data(raw)
 				}
-			} else {
-				if !sawDataEvent {
-					fallback.AddLine(trimmed)
-				}
-				_, _ = io.WriteString(c.Writer, line)
-				flusher.Flush()
 			}
 		}
-
+		clientDisconnect = stream.writeErr != nil || errors.Is(err, context.Canceled) || ctx.Err() != nil
+		if clientDisconnect {
+			usage.OutputTokens = meter.Finish(usage.OutputTokens, true)
+			if !usage.hasObservedTokens() && observedGeminiImageOutputs(c) == 0 {
+				if stream.writeErr != nil {
+					return nil, stream.writeErr
+				}
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				return nil, context.Canceled
+			}
+			break
+		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			if !geminiStreamAbortedWithBillableOutput(c, err, usage) {
-				return nil, err
-			}
-			clientDisconnect = true
-			logger.LegacyPrintf("service.gemini_messages_compat", "[GeminiAPI] Client disconnected during native stream (account=%d), billing collected usage: %v", account.ID, err)
-			break
+			return nil, err
 		}
 	}
 

@@ -343,6 +343,7 @@ func (s *UpstreamBillingProbeService) Stop() {
 func (s *UpstreamBillingProbeService) runLoop() {
 	defer s.wg.Done()
 	_ = s.RunDue(s.parentCtx)
+	s.runAccountAutomation(s.parentCtx)
 	ticker := time.NewTicker(upstreamBillingProbeCycleInterval)
 	defer ticker.Stop()
 	for {
@@ -353,6 +354,7 @@ func (s *UpstreamBillingProbeService) runLoop() {
 			if err := s.RunDue(s.parentCtx); err != nil {
 				logger.LegacyPrintf("service.upstream_billing_probe", "run_due_failed: err=%v", err)
 			}
+			s.runAccountAutomation(s.parentCtx)
 		}
 	}
 }
@@ -832,6 +834,13 @@ func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, ac
 	}
 	if err := s.updateSnapshot(ctx, account, snapshot, syncRate, group); err != nil {
 		return nil, err
+	}
+	if config := decodeAutomation[AccountAutomationConfig](account.Extra[AccountAutomationKey]); config.RateGuard != "" && config.RateGuard != "off" {
+		if latest, err := s.accountRepo.GetByID(ctx, account.ID); err == nil && latest != nil {
+			if _, err := s.applyAccountAutomation(ctx, latest, ModelSyncSettings{}, false); err != nil && !errors.Is(err, errAccountAutomationChanged) {
+				slog.Warn("evaluate rate guard after upstream probe", "account_id", account.ID, "error", err)
+			}
+		}
 	}
 	if syncRate != nil {
 		// 写回是后台任务的裸 SQL，不经过管理端路由，因此不会产生 audit_logs 行。

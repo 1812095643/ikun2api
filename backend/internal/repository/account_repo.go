@@ -811,6 +811,12 @@ func lockAndMergeAccountProbeExtra(
 	extra := service.MergeOpenAICodexTicketExtra(copyJSONMap(normalizeJSONMap(account.Extra)), currentExtra)
 	extra = service.MergeProxyFailureGuardExtra(extra, currentExtra)
 	extra = service.MergeOpenAIBPSCredentialStateExtra(account, extra, currentExtra, identityUnchanged)
+	for _, key := range []string{service.AccountAutomationKey, service.AccountAutomationStateKey} {
+		delete(extra, key)
+		if value, ok := currentExtra[key]; ok && account.Type == service.AccountTypeAPIKey {
+			extra[key] = value
+		}
+	}
 	if settings.ClaudeWebExpected != nil {
 		// 可编辑配置不能覆盖网关刚写入或管理员刚解除的模型级冷却。
 		delete(extra, "model_rate_limits")
@@ -2975,6 +2981,14 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 	}
 	updates = stripCodexFingerprintSeedFromExtraUpdate(updates)
 	updates = stripProxyFailureGuardUpdate(updates)
+	if _, a := updates[service.AccountAutomationKey]; a {
+		updates = copyJSONMap(updates)
+		delete(updates, service.AccountAutomationKey)
+	}
+	if _, a := updates[service.AccountAutomationStateKey]; a {
+		updates = copyJSONMap(updates)
+		delete(updates, service.AccountAutomationStateKey)
+	}
 	if len(updates) == 0 {
 		return nil
 	}

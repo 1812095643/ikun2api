@@ -25,6 +25,7 @@ func RegisterInvoiceRoutes(v1 *gin.RouterGroup, h *handler.InvoiceHandler, jwtAu
 	user.GET("/requests/:id", h.Detail(false))
 	user.POST("/requests/:id/revision", h.Revision)
 	user.POST("/requests/:id/confirm", h.Confirm)
+	user.POST("/requests/:id/pay-balance", limit.Heavy(), h.PayBalance)
 	user.POST("/requests/:id/resend", limit.Heavy(), h.Resend)
 
 	admin := v1.Group("/admin/invoices", gin.HandlerFunc(adminAuth), limit.Global(), gin.HandlerFunc(auditLog), middleware.AdminComplianceGuard(settings))

@@ -903,6 +903,11 @@ router.beforeEach(async (to, _from, next) => {
     authInitialized = true
   }
 
+  if (authStore.isAdmin) {
+    const { loadAdminLocaleMessages } = await import('@/i18n')
+    await loadAdminLocaleMessages()
+  }
+
   // Set page title
   const appStore = useAppStore()
   const adminSettingsStore = useAdminSettingsStore()
