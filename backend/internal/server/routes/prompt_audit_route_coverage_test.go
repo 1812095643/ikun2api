@@ -51,11 +51,16 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 		"/tts":                      {"grok_audio.go"},
 		"/web_search":               {"gateway_web_search.go"},
 		"/x_search":                 {"gateway_web_search.go"},
+		"/tools/search":             {"openai_deepseek_tools.go"},
+		"/tools/fetch":              {"openai_deepseek_tools.go"},
+		"/tools/tts":                {"openai_deepseek_tools.go"},
 	}
 	excluded := map[string]string{
 		"/messages/count_tokens":     "tokenization only; it does not execute a model request",
 		"/images/batches/:id/cancel": "control-plane cancellation with no user prompt",
 		"/stt":                       "speech transcription is not a text-generation prompt",
+		"/tools/asr":                 "speech transcription is not a text-generation prompt",
+		"/tools/ocr":                 "document recognition is not a text-generation prompt",
 		"/custom-voices":             "voice profile management has no model prompt",
 	}
 

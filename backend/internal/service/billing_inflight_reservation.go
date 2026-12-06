@@ -378,6 +378,8 @@ const (
 	InflightEstimateVideo
 	// InflightEstimateAudio 语音（tts/stt/realtime）：按 AudioMode/AudioUnits 计。
 	InflightEstimateAudio
+	// InflightEstimateDeepSeekTool 使用已确定报价的工具调用次数、页数、字符数或秒数。
+	InflightEstimateDeepSeekTool
 )
 
 // InflightEstimateRequest 单请求估算输入。
@@ -807,6 +809,14 @@ func (s *OpenAIGatewayService) EstimateInflightReservation(ctx context.Context, 
 	}
 	if s == nil {
 		return 0, false
+	}
+	if req.Kind == InflightEstimateDeepSeekTool {
+		quote, ok := ctx.Value(deepSeekToolQuoteKey{}).(deepSeekToolQuote)
+		if !ok || quote.tool.Model() != req.Model || req.Units <= 0 {
+			return 0, false
+		}
+		amount := quote.cost(req.Units).ActualCost
+		return amount, validCost(amount) || amount == 0
 	}
 	if apiKey != nil {
 		if _, exists := ctx.Value(openAIRequestServiceTierContextKey{}).(openAIRequestServiceTierContext); !exists {

@@ -137,10 +137,10 @@ export function useModelSquare() {
       (group) => !platform.value || group.platform === platform.value
     )
   )
+  const selectedGroups = computed(() => groups.value.filter(item => !group.value || String(item.id) === group.value))
   const filteredGroups = computed(() => {
     const query = search.value.trim().toLowerCase()
-    return groups.value
-      .filter(item => !group.value || String(item.id) === group.value)
+    return selectedGroups.value
       .map(item => ({
         ...item,
         models: item.models.filter(model => matchesModelBilling(model, billing.value) && (!query || model.name.toLowerCase().includes(query))),
@@ -193,6 +193,7 @@ export function useModelSquare() {
     platformCounts,
     totalModels,
     groups,
+    selectedGroups,
     entries,
     filteredGroups,
     load

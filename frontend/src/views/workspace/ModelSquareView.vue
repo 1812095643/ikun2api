@@ -9,6 +9,7 @@ import PlazaCurrencyToggle from '@/components/modelPlaza/PlazaCurrencyToggle.vue
 import { useModelPlazaCurrency } from '@/composables/useModelPlazaCurrency'
 import ModelCard from '@/components/workspace/models/ModelCard.vue'
 import ModelPriceList from '@/components/workspace/models/ModelPriceList.vue'
+import ModelToolPrices from '@/components/workspace/models/ModelToolPrices.vue'
 import ModelDetailDrawer from '@/components/workspace/models/ModelDetailDrawer.vue'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import { useModelSquare, type ModelEntry, type ModelBillingFilter } from '@/composables/workspace/useModelSquare'
@@ -16,7 +17,7 @@ import { platformLabel } from '@/utils/platformColors'
 import coverImage from '@/assets/workspace/model-cover.webp'
 
 const { data, loading, error, search, platform, group, mode, billing, selected, platforms,
-  platformCounts, totalModels, groups, entries, filteredGroups, load } = useModelSquare()
+  platformCounts, totalModels, groups, selectedGroups, entries, filteredGroups, load } = useModelSquare()
 const { currency } = useModelPlazaCurrency(() => data.value?.credits_per_cny)
 const { t } = useI18n()
 const drawerGroup = shallowRef<number>()
@@ -34,6 +35,17 @@ function openOffer(group: ModelPlazaGroup, model: PlazaModel) {
 const billingSections = computed(() => ['token', 'per_request', 'image', 'video'].map(mode => ({
   mode, entries: entries.value.filter(entry => (entry.billingMode || 'token') === mode)
 })).filter(section => section.entries.length))
+const toolOffers = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return selectedGroups.value.flatMap(group => {
+    const tools = (group.tool_prices ?? []).filter(tool => (
+      (billing.value === 'all' || (billing.value === 'per_request') === (tool.unit === 'request')) &&
+      (!query || [tool.path, 'deepseek-tools-' + tool.tool, t('modelPlaza.toolPrices.names.' + tool.tool)]
+        .some(text => text.toLowerCase().includes(query)))
+    ))
+    return tools.length ? [{ group, tools }] : []
+  })
+})
 function selectPlatform(value: string) {
   platform.value = value
   group.value = ''
@@ -65,7 +77,7 @@ function resetFilters() {
           <span>{{ t('modelPlaza.workspace.counts', { models: entries.length, groups: filteredGroups.length }) }}</span>
         </header>
         <div class="catalog-toolbar">
-          <label class="model-search"><Icon name="search" size="sm" /><input v-model="search" class="ws-input" placeholder="搜索模型名称" aria-label="搜索模型名称" /></label>
+          <label class="model-search"><Icon name="search" size="sm" /><input v-model="search" class="ws-input" :placeholder="t('modelPlaza.toolPrices.search')" :aria-label="t('modelPlaza.toolPrices.search')" /></label>
           <div class="catalog-preferences">
             <PlazaCurrencyToggle v-model="currency" :credits-per-cny="data?.credits_per_cny" />
             <div class="model-view-toggle billing-toggle" role="group" :aria-label="t('modelPlaza.workspace.billingFilter')">
@@ -90,9 +102,10 @@ function resetFilters() {
           </div>
         </div>
         <div v-if="error" class="ws-error" role="alert">{{ error }}<button @click="load">重试</button></div>
-        <div v-if="loading && !entries.length" class="ws-empty" role="status"><Icon name="refresh" class="ws-spin" /><p>正在读取模型…</p></div>
-        <div v-else-if="!entries.length" class="ws-empty"><Icon name="search" size="lg" /><h2>没有匹配的模型</h2><button class="ws-button" @click="resetFilters">重置筛选</button></div>
-        <div v-else-if="mode === 'cards'" class="space-y-6">
+        <ModelToolPrices v-if="toolOffers.length" :offers="toolOffers" :currency="currency" :credits-per-cny="data?.credits_per_cny" />
+        <div v-if="loading && !entries.length && !toolOffers.length" class="ws-empty" role="status"><Icon name="refresh" class="ws-spin" /><p>正在读取模型…</p></div>
+        <div v-else-if="!entries.length && !toolOffers.length" class="ws-empty"><Icon name="search" size="lg" /><h2>{{ t('modelPlaza.toolPrices.noResults') }}</h2><button class="ws-button" @click="resetFilters">重置筛选</button></div>
+        <div v-else-if="entries.length && mode === 'cards'" class="space-y-6">
           <section v-for="section in billingSections" :key="section.mode" :data-billing-mode="section.mode">
             <h3 class="mb-3 text-sm font-medium">{{ t('modelPlaza.billingSections.' + section.mode) }} <span class="ml-1 text-xs text-gray-500">{{ section.entries.length }}</span></h3>
             <div class="model-grid">
@@ -100,7 +113,7 @@ function resetFilters() {
             </div>
           </section>
         </div>
-        <ModelPriceList v-else :groups="filteredGroups" :currency="currency" :credits-per-cny="data?.credits_per_cny" @detail="openOffer" />
+        <ModelPriceList v-else-if="entries.length" :groups="filteredGroups" :currency="currency" :credits-per-cny="data?.credits_per_cny" @detail="openOffer" />
       </section>
     </div>
     <ModelDetailDrawer :entry="selected" :group-id="drawerGroup" :currency="currency" :credits-per-cny="data?.credits_per_cny" @close="selected = null" />

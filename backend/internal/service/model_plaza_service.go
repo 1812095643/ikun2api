@@ -37,6 +37,13 @@ type PlazaModel struct {
 	Metadata    *PlazaModelMetadata
 }
 
+type PlazaToolPrice struct {
+	Tool      DeepSeekTool `json:"tool"`
+	Path      string       `json:"path"`
+	Unit      string       `json:"unit"`
+	UnitPrice float64      `json:"unit_price"`
+}
+
 // PlazaGroup 模型广场中以分组为顶层的条目。
 //
 // 与 AvailableGroupRef 相比多了 Description 与 Models；Models 来自该分组关联渠道的
@@ -72,6 +79,7 @@ type PlazaGroup struct {
 	// LongContextPricingEnabled 分组是否按上下文长度应用阶梯价；关闭时模型展示的是最低档。
 	LongContextPricingEnabled bool
 	Models                    []PlazaModel
+	ToolPrices                []PlazaToolPrice
 }
 
 // ModelPlazaService 聚合模型广场数据。
@@ -112,11 +120,15 @@ func NewModelPlazaService(
 //   - token 模型的单价与阶梯按实收口径合成（见 ResolveContextPricingSchedule），
 //     图片计费模型的档位价按实收口径合成（见 plazaImageDisplayPricing）；
 //   - 每个模型附带官方参考价（查不到为 nil）；
-//   - 只返回 Models 非空的分组；分组按 RateMultiplier 升序（同倍率按名称），
+//   - 只返回有模型或独立工具的分组；分组按 RateMultiplier 升序（同倍率按名称），
 //     组内模型按名称排序。
 //
 // 可见性过滤（专属分组）不在此层做，由 handler 按登录态裁剪。
 func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error) {
+	return s.listGroups(ctx, nil)
+}
+
+func (s *ModelPlazaService) listGroups(ctx context.Context, listModels func(context.Context, *Group) []string) ([]PlazaGroup, error) {
 	channels, err := s.channelRepo.ListAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
@@ -168,6 +180,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 			}
 			for j := range supported {
 				m := supported[j]
+				if m.Platform == PlatformDeepseek && isDeepSeekToolBillingLabel(m.Name) {
+					continue
+				}
 				if pg.Platform == PlatformComposite {
 					if !isConcreteRequestPlatform(m.Platform) {
 						continue
@@ -197,7 +212,12 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	out := make([]PlazaGroup, 0, len(order))
 	for _, gid := range order {
 		pg := byGroup[gid]
-		if len(pg.Models) == 0 {
+		g := groupEnt[gid]
+		if len(pg.Models) == 0 && listModels != nil && isConcreteRequestPlatform(g.Platform) {
+			pg.Models = plazaWorkspaceModels(ctx, g, listModels)
+		}
+		pg.ToolPrices = s.plazaDeepSeekToolPrices(ctx, g)
+		if len(pg.Models) == 0 && len(pg.ToolPrices) == 0 {
 			continue
 		}
 		sort.SliceStable(pg.Models, func(i, j int) bool {
@@ -206,7 +226,6 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 			}
 			return pg.Models[i].Platform < pg.Models[j].Platform
 		})
-		g := groupEnt[gid]
 		for j := range pg.Models {
 			s.fillDisplayPricing(ctx, &pg.Models[j], g)
 			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
@@ -221,6 +240,22 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+func (s *ModelPlazaService) plazaDeepSeekToolPrices(ctx context.Context, group *Group) []PlazaToolPrice {
+	if group.Platform != PlatformDeepseek || group.AccountCount <= 0 {
+		return nil
+	}
+	var channels *ChannelService
+	if s.resolver != nil {
+		channels = s.resolver.channelService
+	}
+	prices := make([]PlazaToolPrice, 0, len(deepSeekTools))
+	for _, tool := range deepSeekTools {
+		price, _, unit := resolveDeepSeekToolUnitPrice(ctx, channels, group, group.ID, tool)
+		prices = append(prices, PlazaToolPrice{Tool: tool, Path: tool.Path(), Unit: unit, UnitPrice: price})
+	}
+	return prices
 }
 
 // fillDisplayPricing 把模型的展示定价换成实收口径：

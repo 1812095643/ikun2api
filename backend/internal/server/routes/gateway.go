@@ -33,6 +33,12 @@ func RegisterGatewayRoutes(
 	bodyMemoryBudget := pkghttputil.NewBodyMemoryBudget(cfg.Gateway.RequestBodyMemoryBudgetBytes)
 	bodyLimit := middleware.RequestBodyLimit(cfg.Gateway.MaxBodySize, bodyMemoryBudget)
 	textBodyLimit := middleware.RequestBodyLimit(cfg.Gateway.TextMaxBodySize, bodyMemoryBudget)
+	toolBodyLimits := make(map[string]gin.HandlerFunc, 5)
+	for _, tool := range []service.DeepSeekTool{
+		service.DeepSeekToolSearch, service.DeepSeekToolFetch, service.DeepSeekToolOCR, service.DeepSeekToolTTS, service.DeepSeekToolASR,
+	} {
+		toolBodyLimits[tool.Path()] = middleware.RequestBodyLimit(min(cfg.Gateway.MaxBodySize, tool.RequestLimit()), bodyMemoryBudget)
+	}
 	// 分组链上的中间件（白名单、字段歧义检查、合成路由）会在 handler 之前读完
 	// 请求体，路由级的上限来不及生效；纯文本入口的上限必须在分组层按路由选择。
 	textBodyRoutes := map[string]bool{
@@ -42,6 +48,10 @@ func RegisterGatewayRoutes(
 		"/backend-api/codex/alpha/search": true,
 	}
 	groupBodyLimit := func(c *gin.Context) {
+		if limit := toolBodyLimits[c.FullPath()]; limit != nil {
+			limit(c)
+			return
+		}
 		if textBodyRoutes[c.FullPath()] {
 			textBodyLimit(c)
 			return
@@ -370,6 +380,11 @@ func RegisterGatewayRoutes(
 			}
 			h.Gateway.XSearch(c)
 		})
+		gateway.POST("/tools/search", h.OpenAIGateway.DeepSeekTool(service.DeepSeekToolSearch))
+		gateway.POST("/tools/fetch", h.OpenAIGateway.DeepSeekTool(service.DeepSeekToolFetch))
+		gateway.POST("/tools/ocr", h.OpenAIGateway.DeepSeekTool(service.DeepSeekToolOCR))
+		gateway.POST("/tools/tts", h.OpenAIGateway.DeepSeekTool(service.DeepSeekToolTTS))
+		gateway.POST("/tools/asr", h.OpenAIGateway.DeepSeekTool(service.DeepSeekToolASR))
 	}
 
 	// Gemini 原生 API 兼容层（Gemini SDK/CLI 直连）

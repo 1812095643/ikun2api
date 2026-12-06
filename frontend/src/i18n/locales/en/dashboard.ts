@@ -791,6 +791,12 @@ export default {
     contextWindow: 'Context', maxOutput: 'Max output', contextTiers: 'Context tier pricing',
     weekdayPricing: 'Weekday time pricing', timePricing: 'Time pricing', peakPricing: 'Group peak pricing',
     billingSections: { token: 'Token billing', per_request: 'Per request', image: 'Image billing', video: 'Video billing' },
+    toolPrices: {
+      title: 'DeepSeek tools', tool: 'Tool / endpoint', unit: 'Billing unit', base: 'Base price', paid: 'Your price',
+      group: 'Price group', search: 'Search models or tools', noResults: 'No matching models or tools',
+      names: { search: 'Web search', fetch: 'Web fetch', ocr: 'Document OCR', tts: 'Text to speech', asr: 'Speech to text' },
+      units: { request: 'Per request', page: 'Per page', million_characters: 'Per million billed characters', hour: 'Per audio hour' },
+    },
     capabilities: { vision: 'Vision', audio_input: 'Audio input', audio_output: 'Audio output', tools: 'Tool calling', reasoning: 'Reasoning', json: 'Structured output', cache: 'Caching' },
     title: 'Model Plaza',
     description: 'Browse available models and pricing by group',

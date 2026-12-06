@@ -315,7 +315,8 @@ type OpenAIForwardResult struct {
 	// SearchCount is Grok-native web_search / tool search call count (per 1k pricing).
 	SearchCount int
 	// AudioUsage carries Voice billing units when present.
-	AudioUsage *AudioUsage
+	AudioUsage        *AudioUsage
+	deepSeekToolUsage *deepSeekToolUsage
 
 	// Internal model rounds retain their own pricing context. Summed prompt
 	// tokens must not turn several short rounds into one long-context request.

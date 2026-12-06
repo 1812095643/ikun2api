@@ -84,6 +84,13 @@ export interface PlazaModel {
   time_pricing?: PlazaTimePricing
 }
 
+export interface PlazaToolPrice {
+  tool: 'search' | 'fetch' | 'ocr' | 'tts' | 'asr'
+  path: string
+  unit: 'request' | 'page' | 'million_characters' | 'hour'
+  unit_price: number
+}
+
 export interface ModelPlazaGroup {
   allow_messages_dispatch?: boolean
   claude_code_only?: boolean
@@ -115,6 +122,7 @@ export interface ModelPlazaGroup {
   /** 分组是否启用长上下文阶梯计费；false 时实付列只展示最低档，官方阶梯仅供参考。 */
   long_context_pricing_enabled: boolean
   models: PlazaModel[]
+  tool_prices?: PlazaToolPrice[]
 }
 
 export interface ModelPlazaResponse {

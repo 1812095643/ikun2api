@@ -293,7 +293,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		result.UpstreamResponseModel,
 		result.UpstreamResponseModelConflict,
 		result.ImageCount > 0 || result.VideoCount > 0 || result.WebSearchCalls > 0 ||
-			result.AudioUsage != nil || result.SearchCount > 0,
+			result.AudioUsage != nil || result.SearchCount > 0 || result.deepSeekToolUsage != nil,
 	); responseModel != "" && !strings.EqualFold(responseModel, baselineBillingModel) {
 		if identified, responseChannelPriced := s.hasIdentifiedOpenAIResponsePricing(ctx, responseModel, apiKey); identified {
 			responseModels := s.filterCNProviderBillingModelCandidates(ctx, account, apiKey, usageBillingModelCandidates(responseModel))
@@ -471,6 +471,8 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.RateMultiplier = videoMultiplier
 	} else if result.ImageCount > 0 && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
 		usageLog.RateMultiplier = imageMultiplier
+	} else if result.deepSeekToolUsage != nil {
+		usageLog.RateMultiplier = result.deepSeekToolUsage.quote.multiplier
 	} else {
 		usageLog.RateMultiplier = multiplier
 	}
@@ -631,6 +633,10 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	pricingAt time.Time,
 	accounts ...*Account,
 ) (*CostBreakdown, error) {
+	if result != nil && result.deepSeekToolUsage != nil {
+		usage := result.deepSeekToolUsage
+		return usage.quote.cost(usage.units), nil
+	}
 	var tierAccount *Account
 	if len(accounts) > 0 {
 		tierAccount = accounts[0]
