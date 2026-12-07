@@ -97,6 +97,7 @@ export interface TeamMember {
   user_id: number
   email?: string
   username: string
+  nickname?: string
   role: TeamRole
   status: TeamMemberStatus
   quota_limit?: number | null
@@ -242,6 +243,7 @@ export interface UpdateTeamRequest {
 }
 
 export interface UpdateTeamMemberRequest {
+  nickname?: string
   role?: 'admin' | 'member'
   status?: 'active' | 'suspended'
   quota_limit?: number

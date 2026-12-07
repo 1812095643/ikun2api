@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import en from '../locales/en'
+import enUser from '../locales/en/user'
 import zh from '../locales/zh'
+import zhUser from '../locales/zh/user'
 
 type LocaleValue = Record<string, unknown>
 
@@ -86,5 +88,42 @@ describe('locale key completeness', () => {
   it('contains every statically referenced production key', () => {
     expect(missingKeys(usedKeys, enKeys), 'English locale is missing referenced keys').toEqual([])
     expect(missingKeys(usedKeys, zhKeys), 'Chinese locale is missing referenced keys').toEqual([])
+  })
+
+  it.each([
+    ['en', enUser, enKeys],
+    ['zh', zhUser, zhKeys],
+  ] as const)('loads shared user-facing messages without the %s admin pack', (_, messages, fullKeys) => {
+    const userKeys = new Set(flattenLeafKeys(messages))
+    const sharedKeys = [
+      'admin.dashboard.modelDistribution',
+      'admin.dashboard.groupDistribution',
+      'admin.dashboard.metricTokens',
+      'admin.dashboard.metricActualCost',
+      'admin.dashboard.tokenUsageTrend',
+      'admin.dashboard.noDataAvailable',
+      'admin.dashboard.model',
+      'admin.dashboard.group',
+      'admin.dashboard.noGroup',
+      'admin.dashboard.requests',
+      'admin.dashboard.tokens',
+      'admin.dashboard.actual',
+      'admin.dashboard.standard',
+      'admin.usage.cacheCreation1hTokens',
+      'admin.usage.cacheReadCost',
+      'admin.usage.requestIdCopied',
+      'admin.groups.rateLabel',
+      'admin.users.daysRemaining',
+      'admin.pool.navAccounts',
+      'admin.pool.navUsage',
+      'admin.pool.user.empty',
+      'admin.pool.usage.columns.model',
+      'admin.pool.sharePool',
+      'admin.pool.shareInvalid',
+    ]
+
+    expect(missingKeys(sharedKeys, userKeys)).toEqual([])
+    expect(missingKeys([...userKeys], fullKeys)).toEqual([])
+    expect(userKeys.has('admin.dashboard.totalAccounts')).toBe(false)
   })
 })

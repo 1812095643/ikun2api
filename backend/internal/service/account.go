@@ -1040,7 +1040,8 @@ func (a *Account) isModelMappingSupported(requestedModel string) bool {
 			return isOpenAIOAuthServableModel(requestedModel)
 		}
 		if a.Platform == PlatformDeepseek {
-			return isDeepseekServableModel(requestedModel)
+			// 显式白名单允许管理员声明中转支持的自定义模型；空名单沿用厂商默认。
+			return policy.Enabled || isDeepseekServableModel(requestedModel)
 		}
 		return true // 无映射 = 允许所有
 	}
@@ -1720,10 +1721,32 @@ func (a *Account) GetOpenAIFormatBaseURL() string {
 	if a == nil || !a.IsAnthropicProtocol() {
 		return a.GetOpenAIBaseURL()
 	}
+	if baseURL := strings.TrimSpace(a.GetCredential("base_url")); IsCNProvider(a.Platform) && baseURL != "" && !a.isOfficialCNBaseURL(baseURL) {
+		return baseURL
+	}
 	if baseURL := a.defaultProviderBaseURL(APIProtocolChatCompletions); baseURL != "" {
 		return baseURL
 	}
 	return a.GetOpenAIBaseURL()
+}
+
+func (a *Account) isOfficialCNBaseURL(baseURL string) bool {
+	target, err := url.Parse(baseURL)
+	if err != nil || target.Scheme != "https" || target.User != nil || target.Host == "" {
+		return false
+	}
+	profile := a.providerProfile()
+	if profile == nil {
+		return false
+	}
+	for _, endpoints := range profile.Modes {
+		for _, value := range endpoints.BaseURLs {
+			if official, err := url.Parse(value); err == nil && strings.EqualFold(target.Host, official.Host) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // GetCNAPIKey 返回国产 OpenAI 兼容供应商账号的 api_key 凭据（kimi/zhipu/deepseek）。
@@ -2513,6 +2536,15 @@ func (a *Account) IsAnthropicAPIKeyPassthroughEnabled() bool {
 	}
 	enabled, ok := a.Extra["anthropic_passthrough"].(bool)
 	return ok && enabled
+}
+
+// IsCNAPIKeyPassthroughEnabled 仅控制同协议的国产 API Key 转发。
+func (a *Account) IsCNAPIKeyPassthroughEnabled() bool {
+	if a == nil || a.Type != AccountTypeAPIKey || !IsCNProvider(a.Platform) {
+		return false
+	}
+	enabled, _ := a.Extra["cn_passthrough"].(bool)
+	return enabled
 }
 
 // WebSearch 模拟三态常量

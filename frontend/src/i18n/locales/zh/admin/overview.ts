@@ -1,6 +1,9 @@
+import sharedAdmin from '../sharedAdmin'
+
 export default {
     // Dashboard
     dashboard: {
+      ...sharedAdmin.dashboard,
       title: '管理控制台',
       description: '系统概览与统计数据',
       apiKeys: 'API 密钥',
@@ -17,8 +20,6 @@ export default {
       todayCost: '今日消费',
       totalCost: '总消费',
       newUsersToday: '今日新增用户',
-      actual: '实际',
-      standard: '标准',
       accountCost: '成本',
       todayTokens: '今日 Token',
       totalTokens: '总 Token',
@@ -32,22 +33,7 @@ export default {
       ok: '正常',
       err: '错误',
       create: '创建',
-      timeRange: '时间范围',
-      granularity: '粒度',
-      day: '按天',
-      hour: '按小时',
-      modelDistribution: '模型分布',
-      groupDistribution: '分组使用分布',
-      metricTokens: '按 Token',
-      metricActualCost: '按实际消费',
-      tokenUsageTrend: 'Token 使用趋势',
       userUsageTrend: '用户使用趋势（Top 12）',
-      noDataAvailable: '暂无数据',
-      model: '模型',
-      group: '分组',
-      noGroup: '无分组',
-      requests: '请求',
-      tokens: 'Token',
       cache: '缓存',
       recentUsage: '最近使用',
       actualSpending: '实际消费 ($)',
@@ -494,6 +480,7 @@ export default {
 
     // Users Management
     users: {
+      ...sharedAdmin.users,
       title: '用户管理',
       description: '管理用户账户和权限',
       createUser: '创建用户',
@@ -596,8 +583,6 @@ export default {
       publicGroupCount: '+{count} 公开',
       exclusiveLabel: '专属',
       publicLabel: '公开',
-      daysRemaining: '{days}天',
-      expired: '已过期',
       disable: '禁用',
       enable: '启用',
       disableUser: '禁用用户',
@@ -844,6 +829,7 @@ export default {
 
     // Groups Management
     groups: {
+      ...sharedAdmin.groups,
       title: '分组管理',
       description: '管理 API 密钥分组和费率配置',
       searchGroups: '搜索分组...',
@@ -998,7 +984,6 @@ export default {
       public: '公开',
       rateAndAccounts: '{rate}x 费率 · {count} 个账号',
       accountsCount: '{count} 个账号',
-      rateLabel: '倍率',
       weeklyResetPriority: {
         title: '7d 时间临近优先调度',
         hint: '优先使用 7 天额度即将刷新的可用账号，覆盖账号优先级。'

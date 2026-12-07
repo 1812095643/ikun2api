@@ -140,6 +140,9 @@ func (s *CNProviderBalanceService) queryBalanceForAccount(ctx context.Context, a
 	}
 
 	targetURL := cnBalanceURL(account)
+	if targetURL == "" {
+		return nil, infraerrors.BadRequest("CN_BALANCE_NO_ENDPOINT", "No provider balance endpoint is configured for this account")
+	}
 	// 探测发起前过出站 URL 安全策略（与网关转发/Grok 探测同一套校验）：
 	// DeepSeek 端点由账号 base_url 衍生，不得把 API key 发往策略外主机。
 	validatedURL, err := cnValidateProbeURL(s.cfg, targetURL)
@@ -314,11 +317,14 @@ func (s *CNProviderBalanceService) resolveProxyURL(ctx context.Context, account 
 
 // cnBalanceURL 解析账号的余额端点。
 //
-//   - Kimi：固定 https://api.moonshot.cn/v1/users/me/balance（与 base_url 无关，Moonshot 仅此一处）
+//   - Kimi：官方账号固定查 Moonshot；自定义中转不向 Moonshot 发送账号密钥。
 //   - DeepSeek：基于 base_url 拼接 /user/balance（支持自定义域名）
 func cnBalanceURL(account *Account) string {
 	switch account.Platform {
 	case PlatformKimi:
+		if !account.isOfficialCNBaseURL(account.GetOpenAIBaseURL()) {
+			return ""
+		}
 		return "https://api.moonshot.cn/v1/users/me/balance"
 	case PlatformDeepseek:
 		// Anthropic 协议账号的凭证 base_url 指向 /anthropic 端点，余额探测需回退

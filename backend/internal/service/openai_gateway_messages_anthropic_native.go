@@ -52,6 +52,10 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 
 	billingModel := resolveOpenAIForwardModel(account, originalModel, defaultMappedModel)
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
+	passthrough := account.IsCNAPIKeyPassthroughEnabled()
+	if passthrough {
+		billingModel, upstreamModel = originalModel, originalModel
+	}
 	if upstreamModel != originalModel {
 		rewritten, err := sjson.SetBytes(body, "model", upstreamModel)
 		if err != nil {
@@ -59,8 +63,10 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 		}
 		body = rewritten
 	}
-	if normalized, changed := NormalizeGLM53AnthropicThinking(body, upstreamModel); changed {
-		body = normalized
+	if !passthrough {
+		if normalized, changed := NormalizeGLM53AnthropicThinking(body, upstreamModel); changed {
+			body = normalized
+		}
 	}
 
 	// 记录客户端请求的推理强度：优先 Claude 协议的 output_config.effort；
@@ -75,13 +81,14 @@ func (s *OpenAIGatewayService) forwardAnthropicViaNativeAnthropicEndpoint(
 
 	// 与 Anthropic 平台 passthrough 相同的 pre-filter：剥离空文本块与上游
 	// 无法接受的 web-search 历史块（GLM/Kimi/DeepSeek 对 server_tool_use 400）。
-	body = StripEmptyTextBlocks(body)
-	body = FilterWebSearchHistoryBlocks(body, upstreamModel)
+	if !passthrough {
+		body = StripEmptyTextBlocks(body)
+		body = FilterWebSearchHistoryBlocks(body, upstreamModel)
 
-	// thinking 模式下 DeepSeek 要求工具续接历史回传 thinking 块；缺失时上游
-	// 自动恢复失败会返回 400。仅对 DeepSeek 官方账号、thinking 启用时生效。
-	if shouldRepairDeepSeekAnthropicThinking(account, body) {
-		body = ensureDeepSeekAnthropicThinkingBlocks(body)
+		// 官方 DeepSeek 需要在工具续接时补齐思考历史。
+		if shouldRepairDeepSeekAnthropicThinking(account, body) {
+			body = ensureDeepSeekAnthropicThinkingBlocks(body)
+		}
 	}
 
 	logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] account=%d(%s) platform=%s model=%s upstream=%s stream=%v",
@@ -145,10 +152,9 @@ func (s *OpenAIGatewayService) nativeAnthropicTargetURL(account *Account) (strin
 }
 
 // nativeAnthropicMessagesURL 由已校验的 Anthropic 协议基址拼出 messages 端点，转发与
-// 连接测试共用。按模型分流的聚合平台（OpenCode、Command Code 等）的基址可能沿用带 /v1
-// 的 Chat Completions 基址，用版本感知拼接避免 /v1/v1/messages；其余供应商朴素拼接。
+// 连接测试共用。兼容网关的自定义基址可能已带版本段，不能重复拼接 /v1。
 func nativeAnthropicMessagesURL(account *Account, validatedBaseURL string) string {
-	if account.routesByModel() {
+	if account.routesByModel() || IsCNProvider(account.Platform) {
 		return buildOpenAIEndpointURL(validatedBaseURL, "/v1/messages")
 	}
 	return strings.TrimRight(validatedBaseURL, "/") + "/v1/messages"

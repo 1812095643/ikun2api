@@ -52,9 +52,11 @@
           <label class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
           <input
             v-model="editBaseUrl"
+            data-testid="edit-account-base-url"
             type="text"
             class="input"
             :placeholder="
+              customCnEndpointAccount ? defaultBaseUrl :
               account.platform === 'openai'
                 ? 'https://api.openai.com'
                 : account.platform === 'gemini'
@@ -89,9 +91,12 @@
               <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
                 {{ t(`admin.accounts.cnProviders.apiProtocol.${item.labelKey}`) }}
               </label>
-              <input v-model="editAdaptiveBaseUrls[item.value]" type="text" class="input" />
+              <input v-model="editAdaptiveBaseUrls[item.value]" type="text" class="input"
+                :placeholder="customCnEndpointAccount ? editCnEndpointDefaults[item.value] : undefined"
+                :data-testid="`edit-cn-adaptive-base-url-${item.value}`" />
             </div>
           </div>
+          <p v-if="customCnEndpointAccount" class="input-hint">{{ t('admin.accounts.cnProviders.baseUrlHint') }}</p>
           <p v-if="!cnSupportsNativeResponses(account.platform, currentOpenCodeOrCNMode())" class="input-hint">
             {{ t('admin.accounts.cnProviders.apiProtocol.responsesFallbackDesc') }}
           </p>
@@ -203,7 +208,7 @@
                   ? 'border-primary-500 bg-primary-50 font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
                   : 'border-gray-200 text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:text-gray-300 dark:hover:border-gray-600'
               ]"
-              @click="editApiProtocol = opt.value"
+              @click="selectEditApiProtocol(opt.value)"
             >
               {{ t(`admin.accounts.cnProviders.apiProtocol.${opt.labelKey}`) }}
             </button>
@@ -3437,8 +3442,15 @@
         data-tour="account-form-groups"
       />
 
-      <ClaudeModelAllowlistField v-if="hasClaudeSchedulingControls && !isClaudeWeb" v-model="claudeModelAllowlist"
-        :key="account.id" :account-id="account.id" />
+      <div v-if="customCnEndpointAccount" class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div>
+          <p id="edit-cn-passthrough-label" class="input-label mb-0">{{ t('admin.accounts.cnProviders.passthrough') }}</p>
+          <p class="input-hint">{{ t('admin.accounts.cnProviders.passthroughHint') }}</p>
+        </div>
+        <Toggle v-model="editCnPassthroughEnabled" aria-labelledby="edit-cn-passthrough-label" data-testid="edit-cn-passthrough" />
+      </div>
+      <ClaudeModelAllowlistField v-if="customCnEndpointAccount || (hasClaudeSchedulingControls && !isClaudeWeb)"
+        v-model="claudeModelAllowlist" :key="account.id" :account-id="account.id" :platform="account.platform" />
     </form>
 
     <template #footer>
@@ -3583,8 +3595,10 @@ import {
   splitHeaderOverridesObject,
   validateHeaderOverrideRows,
   cnSupportsNativeResponses,
+  configuredCNBaseUrls,
   defaultCNAdaptiveBaseUrls,
   defaultCNBaseUrl,
+  switchCNBaseUrl,
   isCNProviderPlatform,
   HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY,
   HEADER_OVERRIDES_CREDENTIAL_KEY,
@@ -3768,6 +3782,7 @@ onMounted(() => {
 // Platform-specific hint for Base URL
 const baseUrlHint = computed(() => {
   if (!props.account) return t('admin.accounts.baseUrlHint')
+  if (customCnEndpointAccount.value) return t('admin.accounts.cnProviders.baseUrlHint')
   if (props.account.platform === 'openai') return t('admin.accounts.openai.baseUrlHint')
   if (props.account.platform === 'gemini') return t('admin.accounts.gemini.baseUrlHint')
   if (props.account.platform === 'grok' || props.account.platform === 'typesafe') return ''
@@ -3803,6 +3818,9 @@ const editApiKey = ref('')
 // 覆盖全部多协议 API Key 供应商（国产厂商、OpenCode 与走通用表单的供应商）。
 const isCNApiKeyAccount = computed(
   () => props.account?.type === 'apikey' && isMultiProtocolApiKeyPlatform(props.account.platform)
+)
+const customCnEndpointAccount = computed(
+  () => isCNApiKeyAccount.value && isCNProviderPlatform(props.account?.platform ?? '')
 )
 // 前端没有专属界面、走通用表单的多协议供应商：模式 / 协议 / 默认端点来自 profile。
 const isGenericMultiProtocolAccount = computed(
@@ -3843,6 +3861,7 @@ const editAdaptiveBaseUrls = ref<Record<CnNativeApiProtocol, string>>({
   anthropic: '',
   responses: ''
 })
+const editCnEndpointDefaults = computed(() => defaultCNAdaptiveBaseUrls(props.account?.platform ?? '', editAccountMode.value))
 // 回填窗口标志：syncFormFromAccount 会同步改写 editAccountMode / editApiProtocol，
 // 而 watcher（pre-flush）在同步代码执行完之后才触发——若不抑制，会把刚恢复的
 // 存储版 base_url（可能是用户自定义/中转地址）覆盖为官方预设并在下次保存时持久化。
@@ -3877,7 +3896,7 @@ const cnProtocolOptions = computed<Array<{ value: CnApiProtocol; labelKey: strin
   ...editAdaptiveProtocolOptions.value
 ])
 watch(editApiProtocol, (protocol, previousProtocol) => {
-  if (!isCNApiKeyAccount.value || syncingForm.value) return
+  if (!isCNApiKeyAccount.value || customCnEndpointAccount.value || syncingForm.value) return
   if (protocol === 'adaptive') {
     const defaults = defaultCNAdaptiveBaseUrls(adaptivePresetPlatform.value, currentOpenCodeOrCNMode())
     for (const item of editAdaptiveProtocolOptions.value) {
@@ -3905,6 +3924,7 @@ watch(editAccountMode, (mode, previousMode) => {
     editAccountMode.value = effectiveMode
     return
   }
+  if (customCnEndpointAccount.value) return
   if (providerRoutesByModel(props.account!.platform)) {
     const previousRules = JSON.stringify(defaultProviderProtocolRules(props.account!.platform, previousMode))
     if (JSON.stringify(editOpenCodeGoProtocolRules.value) === previousRules) {
@@ -3948,6 +3968,12 @@ watch(editOpenCodeAccountMode, (mode, previousMode) => {
 const cnProtocolDescKey = computed(
   () => cnProtocolOptions.value.find(o => o.value === editApiProtocol.value)?.labelKey ?? 'chatCompletions'
 )
+function selectEditApiProtocol(protocol: CnApiProtocol) {
+  if (customCnEndpointAccount.value && props.account) {
+    editBaseUrl.value = switchCNBaseUrl(props.account.platform, editAccountMode.value, editApiProtocol.value, protocol, editBaseUrl.value, editAdaptiveBaseUrls.value)
+  }
+  editApiProtocol.value = protocol
+}
 // 点击预设端点：回填 base url 与对应模式/协议。
 function onCnPresetSelect(preset: { mode: CnAccountMode; protocol: CnApiProtocol; url: string }) {
   editAccountMode.value = preset.mode
@@ -3979,6 +4005,7 @@ const openAICompactModelMappings = ref<ModelMapping[]>([])
 const modelRestrictionMode = ref<'whitelist' | 'mapping'>('whitelist')
 const allowedModels = ref<string[]>([])
 const claudeModelAllowlist = ref<AccountModelAllowlist>({ enabled: false, models: [] })
+const editCnPassthroughEnabled = ref(false)
 const DEFAULT_POOL_MODE_RETRY_COUNT = 3
 const MAX_POOL_MODE_RETRY_COUNT = 10
 const DEFAULT_POOL_MODE_RETRY_STATUS_CODES = [401, 403, 429]
@@ -4846,6 +4873,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 	allowOverages.value = extra?.allow_overages === true
   const savedAllowlist = extra?.model_allowlist as AccountModelAllowlist | undefined
   claudeModelAllowlist.value = { enabled: savedAllowlist?.enabled === true, models: [...(savedAllowlist?.models || [])] }
+  editCnPassthroughEnabled.value = extra?.cn_passthrough === true
 	upstreamRequestIdHeader.value = readUpstreamRequestIdHeader(extra)
 	openAIImagesUrlToB64JsonEnabled.value = extra?.images_url_to_b64_json === true
 	openAIImageSizeTiers.value = readOpenAIImageSizeTiers(extra)
@@ -5122,9 +5150,9 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         ? storedBaseUrls.responses.trim()
         : ''
       const nextAdaptiveBaseUrls: Record<CnNativeApiProtocol, string> = {
-        chat_completions: storedChatBaseUrl || adaptiveDefaults.chat_completions,
-        anthropic: storedAnthropicBaseUrl || adaptiveDefaults.anthropic,
-        responses: storedResponsesBaseUrl || adaptiveDefaults.responses
+        chat_completions: storedChatBaseUrl || (customCnEndpointAccount.value ? '' : adaptiveDefaults.chat_completions),
+        anthropic: storedAnthropicBaseUrl || (customCnEndpointAccount.value ? '' : adaptiveDefaults.anthropic),
+        responses: storedResponsesBaseUrl || (customCnEndpointAccount.value ? '' : adaptiveDefaults.responses)
       }
       const legacyProtocol: CnNativeApiProtocol = editApiProtocol.value === 'anthropic'
         ? 'anthropic'
@@ -5136,7 +5164,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         : legacyProtocol === 'responses'
           ? storedResponsesBaseUrl
           : storedChatBaseUrl
-      if (legacyBaseUrl && !storedLegacyBaseUrl) {
+      if (legacyBaseUrl && !storedLegacyBaseUrl && (!customCnEndpointAccount.value || editApiProtocol.value === 'adaptive')) {
         nextAdaptiveBaseUrls[legacyProtocol] = legacyBaseUrl
       }
       editAdaptiveBaseUrls.value = nextAdaptiveBaseUrls
@@ -5165,7 +5193,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
               : 'https://api.anthropic.com'
     editBaseUrl.value = isCNApiKeyAccount.value && editApiProtocol.value === 'adaptive'
       ? editAdaptiveBaseUrls.value.chat_completions
-      : (credentials.base_url as string) || platformDefaultUrl
+      : (credentials.base_url as string) || (customCnEndpointAccount.value ? '' : platformDefaultUrl)
 
     // Load model mappings and detect mode
     loadModelRestrictionFromMapping(credentials.model_mapping as Record<string, unknown> | undefined)
@@ -5845,6 +5873,14 @@ const persistGrokMediaEligibility = async (accountID: number, updatedAccount: Ac
 const submitUpdateAccount = async (accountID: number, updatePayload: Record<string, unknown>) => {
   submitting.value = true
   try {
+    if (customCnEndpointAccount.value && props.account) {
+      const { enabled, models } = claudeModelAllowlist.value
+      updatePayload.extra = {
+        ...((updatePayload.extra as Record<string, unknown> | undefined) ?? props.account.extra),
+        cn_passthrough: editCnPassthroughEnabled.value,
+        model_allowlist: { enabled, models },
+      }
+    }
     if (hasClaudeSchedulingControls.value && props.account) {
       const extra: Record<string, unknown> = {
         ...((updatePayload.extra as Record<string, unknown>) || props.account.extra || {}),
@@ -5886,6 +5922,10 @@ const submitUpdateAccount = async (accountID: number, updatePayload: Record<stri
 
 const handleSubmit = async () => {
   if (!props.account) return
+  if (customCnEndpointAccount.value && claudeModelAllowlist.value.enabled && !claudeModelAllowlist.value.models.length) {
+    appStore.showError(t('admin.accounts.cnProviders.emptyAllowlist'))
+    return
+  }
   const accountID = props.account.id
 
   if (form.status !== 'active' && form.status !== 'inactive' && form.status !== 'error') {
@@ -5933,7 +5973,7 @@ const handleSubmit = async () => {
     // For apikey type, handle credentials update
     if (props.account.type === 'apikey') {
       const currentCredentials = (props.account.credentials as Record<string, unknown>) || {}
-      const newBaseUrl = editBaseUrl.value.trim() || defaultBaseUrl.value
+      const newBaseUrl = editBaseUrl.value.trim() || (customCnEndpointAccount.value ? '' : defaultBaseUrl.value)
       const shouldApplyModelMapping = !isOpenAIModelRestrictionDisabled.value
 
       // Always update credentials for apikey type to handle model mapping changes
@@ -5946,7 +5986,11 @@ const handleSubmit = async () => {
       if (isCNApiKeyAccount.value) {
         newCredentials.account_mode = currentOpenCodeOrCNMode()
         newCredentials.api_protocol = editApiProtocol.value
-        if (editApiProtocol.value === 'adaptive') {
+        if (customCnEndpointAccount.value && editApiProtocol.value === 'adaptive') {
+          const urls = configuredCNBaseUrls(editAdaptiveBaseUrls.value, editAdaptiveProtocolOptions.value.map(item => item.value))
+          newCredentials.api_base_urls = urls
+          newCredentials.base_url = urls.chat_completions ?? ''
+        } else if (editApiProtocol.value === 'adaptive') {
           const defaults = defaultCNAdaptiveBaseUrls(adaptivePresetPlatform.value, currentOpenCodeOrCNMode())
           const protocolBaseUrls: Record<string, string> = {}
           for (const item of editAdaptiveProtocolOptions.value) {

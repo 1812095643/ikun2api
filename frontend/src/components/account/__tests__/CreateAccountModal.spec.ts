@@ -771,6 +771,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       const wrapper = mountModal()
       await wrapper.get('[data-testid="platform-button-acme_router"]').trigger('click')
       await selectButtonByText(wrapper, 'Kimi')
+      expect(wrapper.get('[data-testid="cn-adaptive-base-url-chat_completions"]').attributes('placeholder')).toBe('https://api.moonshot.cn/v1')
       await wrapper.get('form#create-account-form input[type="text"]').setValue('kimi')
       await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-kimi')
 
@@ -779,7 +780,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
       expect(createAccountMock.mock.calls[0]?.[0]?.credentials).toMatchObject({
         account_mode: 'payg',
-        base_url: 'https://api.moonshot.cn/v1',
+        base_url: '',
       })
       expect(createAccountMock.mock.calls[0]?.[0]?.credentials).not.toHaveProperty('protocol_rules')
     })
@@ -817,11 +818,15 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(payload?.credentials?.api_base_urls).not.toHaveProperty('anthropic')
   })
 
-  it('submits adaptive Kimi protocol endpoints', async () => {
+  it('uses placeholders and saves only explicit adaptive Kimi endpoints', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'Kimi')
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Kimi adaptive')
     await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-kimi')
+    const messages = wrapper.get<HTMLInputElement>('[data-testid="cn-adaptive-base-url-anthropic"]')
+    expect(messages.element.value).toBe('')
+    expect(messages.attributes('placeholder')).toBe('https://api.moonshot.cn/anthropic')
+    await messages.setValue('https://relay.example.com/v1')
 
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
@@ -830,11 +835,9 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock.mock.calls[0]?.[0]?.credentials).toMatchObject({
       account_mode: 'payg',
       api_protocol: 'adaptive',
-      base_url: 'https://api.moonshot.cn/v1',
+      base_url: '',
       api_base_urls: {
-        chat_completions: 'https://api.moonshot.cn/v1',
-        anthropic: 'https://api.moonshot.cn/anthropic',
-        responses: 'https://api.moonshot.cn/v1'
+        anthropic: 'https://relay.example.com/v1'
       }
     })
   })
@@ -845,6 +848,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await selectButtonByText(wrapper, 'admin.accounts.cnProviders.accountMode.coding')
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Kimi coding')
     await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-kimi-coding')
+    expect(wrapper.get('[data-testid="cn-adaptive-base-url-responses"]').attributes('placeholder')).toBe('https://api.kimi.com/coding/v1')
 
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
@@ -853,12 +857,8 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock.mock.calls[0]?.[0]?.credentials).toMatchObject({
       account_mode: 'coding',
       api_protocol: 'adaptive',
-      base_url: 'https://api.kimi.com/coding/v1',
-      api_base_urls: {
-        chat_completions: 'https://api.kimi.com/coding/v1',
-        anthropic: 'https://api.kimi.com/coding',
-        responses: 'https://api.kimi.com/coding/v1'
-      }
+      base_url: '',
+      api_base_urls: {}
     })
   })
 
@@ -875,12 +875,31 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock.mock.calls[0]?.[0]?.credentials).toMatchObject({
       account_mode: 'payg',
       api_protocol: 'adaptive',
-      base_url: 'https://api.minimaxi.com/v1',
-      api_base_urls: {
-        chat_completions: 'https://api.minimaxi.com/v1',
-        anthropic: 'https://api.minimaxi.com/anthropic',
-        responses: 'https://api.minimaxi.com/v1'
-      }
+      base_url: '',
+      api_base_urls: {}
+    })
+  })
+
+  it('keeps a fixed DeepSeek relay when switching to Messages and saves the passthrough and allowlist', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'DeepSeek')
+    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.apiProtocol.responses')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('DeepSeek relay')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-relay')
+    const relay = wrapper.get<HTMLInputElement>('[data-testid="create-account-base-url"]')
+    await relay.setValue('https://relay.example.com/v1')
+    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.apiProtocol.anthropic')
+    expect(relay.element.value).toBe('https://relay.example.com/v1')
+    await wrapper.get('[data-testid="create-cn-passthrough"]').trigger('click')
+    const allowlist = wrapper.get('[data-testid="cn-account-allowlist"]')
+    await allowlist.get('input[type="checkbox"]').setValue(true)
+    await allowlist.get('[data-testid="model-whitelist-selector"]').trigger('click')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
+      credentials: { api_protocol: 'anthropic', base_url: 'https://relay.example.com/v1' },
+      extra: { cn_passthrough: true, model_allowlist: { enabled: true, models: ['public-glm'] } },
     })
   })
 

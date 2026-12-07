@@ -71,7 +71,7 @@ func shouldPreserveOpenAIResponsesNoneReasoningEffort(account *Account) bool {
 	if account == nil {
 		return false
 	}
-	if account.IsOpenAIPassthroughEnabled() {
+	if account.IsOpenAIPassthroughEnabled() || (account.IsCNAPIKeyPassthroughEnabled() && account.UsesNativeCNResponses()) {
 		return true
 	}
 	if account.IsOpenAIOAuthLike() {

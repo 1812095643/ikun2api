@@ -1,6 +1,9 @@
+import sharedAdmin from '../sharedAdmin'
+
 export default {
     // Dashboard
     dashboard: {
+      ...sharedAdmin.dashboard,
       title: 'Admin Dashboard',
       description: 'System overview and real-time statistics',
       apiKeys: 'API Keys',
@@ -29,26 +32,9 @@ export default {
       err: 'err',
       activeUsers: 'active users',
       create: 'Create',
-      timeRange: 'Time Range',
-      granularity: 'Granularity',
-      day: 'Day',
-      hour: 'Hour',
-      modelDistribution: 'Model Distribution',
-      groupDistribution: 'Group Usage Distribution',
-      metricTokens: 'By Tokens',
-      metricActualCost: 'By Actual Cost',
-      tokenUsageTrend: 'Token Usage Trend',
       userUsageTrend: 'User Usage Trend (Top 12)',
-      model: 'Model',
-      group: 'Group',
-      noGroup: 'No Group',
-      requests: 'Requests',
-      tokens: 'Tokens',
       cache: 'Cache',
-      actual: 'Actual',
-      standard: 'Standard',
       accountCost: 'Cost',
-      noDataAvailable: 'No data available',
       recentUsage: 'Recent Usage',
       actualSpending: 'Actual spending ($)',
       viewModelDistribution: 'Model Distribution',
@@ -494,6 +480,7 @@ export default {
 
     // Users
     users: {
+      ...sharedAdmin.users,
       title: 'User Management',
       description: 'Manage users and their permissions',
       createUser: 'Create User',
@@ -618,8 +605,6 @@ export default {
       publicGroupCount: '+{count} public',
       exclusiveLabel: 'exclusive',
       publicLabel: 'public',
-      daysRemaining: '{days}d',
-      expired: 'Expired',
       disable: 'Disable',
       enable: 'Enable',
       disableUser: 'Disable User',
@@ -847,6 +832,7 @@ export default {
 
     // Groups
     groups: {
+      ...sharedAdmin.groups,
       title: 'Group Management',
       description: 'Manage API key groups and rate multipliers',
       searchGroups: 'Search groups...',
@@ -902,7 +888,6 @@ export default {
       accountsUnit: 'accounts',
       rateAndAccounts: '{rate}x rate · {count} accounts',
       accountsCount: '{count} accounts',
-      rateLabel: 'rate',
       weeklyResetPriority: {
         title: 'Prefer accounts nearing their 7d reset',
         hint: 'Prioritize eligible accounts with the soonest weekly reset over account priority.'

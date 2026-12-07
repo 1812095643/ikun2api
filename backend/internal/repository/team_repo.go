@@ -1055,7 +1055,7 @@ func (r *teamRepository) ListMembers(ctx context.Context, teamID int64) ([]servi
 		return []service.TeamMember{}, nil
 	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT tm.id, tm.team_id, tm.user_id, COALESCE(u.email, ''), COALESCE(u.username, ''),
+		`SELECT tm.id, tm.team_id, tm.user_id, COALESCE(u.email, ''), COALESCE(u.username, ''), tm.nickname,
 		        tm.role, tm.status, tm.quota_limit::double precision, tm.quota_used::double precision,
 		        tm.invited_by, tm.joined_at, tm.created_at, tm.updated_at
 		   FROM team_members tm
@@ -1075,7 +1075,7 @@ func (r *teamRepository) ListMembers(ctx context.Context, teamID int64) ([]servi
 		var quotaLimit, quotaUsed float64
 		var invitedBy sql.NullInt64
 		if err := rows.Scan(
-			&m.ID, &m.TeamID, &m.UserID, &m.Email, &m.Username,
+			&m.ID, &m.TeamID, &m.UserID, &m.Email, &m.Username, &m.Nickname,
 			&m.Role, &m.Status, &quotaLimit, &quotaUsed,
 			&invitedBy, &m.JoinedAt, &m.CreatedAt, &m.UpdatedAt,
 		); err != nil {
@@ -1135,6 +1135,10 @@ func (r *teamRepository) UpdateMemberAtomic(
 		return nil, false, service.ErrTeamNotMember
 	}
 	if actorRole != service.TeamRoleOwner && actorRole != service.TeamRoleAdmin {
+		return nil, false, service.ErrTeamForbidden
+	}
+	// 在成员锁内校验拥有者角色，避免转让所有权后仍能修改备注。
+	if input.Nickname != nil && actorRole != service.TeamRoleOwner {
 		return nil, false, service.ErrTeamForbidden
 	}
 
@@ -1207,11 +1211,12 @@ func (r *teamRepository) UpdateMemberAtomic(
 		    SET role = $1,
 		        status = $2,
 		        quota_limit = COALESCE($3::numeric, quota_limit),
+		        nickname = COALESCE($4::text, nickname),
 		        updated_at = NOW()
-		  WHERE id = $4 AND deleted_at IS NULL
-		  RETURNING role, status, quota_limit::double precision, quota_used::double precision, updated_at`,
-		newRole, newStatus, newQuotaLimitArg, target.ID,
-	).Scan(&target.Role, &target.Status, &updatedQuotaLimit, &updatedQuotaUsed, &target.UpdatedAt); err != nil {
+		  WHERE id = $5 AND deleted_at IS NULL
+		  RETURNING role, status, quota_limit::double precision, quota_used::double precision, nickname, updated_at`,
+		newRole, newStatus, newQuotaLimitArg, input.Nickname, target.ID,
+	).Scan(&target.Role, &target.Status, &updatedQuotaLimit, &updatedQuotaUsed, &target.Nickname, &target.UpdatedAt); err != nil {
 		return nil, false, fmt.Errorf("update team member row: %w", err)
 	}
 	target.QuotaLimit = &updatedQuotaLimit

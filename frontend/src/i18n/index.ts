@@ -68,7 +68,12 @@ export async function loadAdminLocaleMessages(locale: LocaleCode = getLocale()):
   if (!load) {
     load = (async () => {
       await loadLocaleMessages(locale)
-      i18n.global.mergeLocaleMessage(locale, (await adminLocaleLoaders[locale]()).default)
+      const { default: adminMessages } = await adminLocaleLoaders[locale]()
+      // 管理端包包含完整的 admin 词条，替换该命名空间，避免原地改写公共包的共享对象。
+      i18n.global.setLocaleMessage(locale, {
+        ...i18n.global.getLocaleMessage(locale),
+        ...adminMessages,
+      })
     })().catch(error => { activeAdminLoads.delete(locale); throw error })
     activeAdminLoads.set(locale, load)
   }

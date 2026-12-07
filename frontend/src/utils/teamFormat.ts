@@ -1,6 +1,11 @@
 import { formatDateTime } from '@/utils/format'
+import type { TeamMember } from '@/types/teams'
 
 export type TeamBadgeColor = 'primary' | 'info' | 'success' | 'warning' | 'error' | 'neutral'
+
+export function teamMemberName(member: TeamMember): string {
+  return member.nickname || member.username || member.email || '#' + member.user_id
+}
 
 export function formatTeamUsd(value: number | null | undefined, digits = 2): string {
   const num = Number(value ?? 0)
@@ -70,5 +75,6 @@ export function teamKeyStatusColor(status: string | null | undefined): TeamBadge
 export function teamErrorText(error: unknown, t: (key: string) => string): string {
   const detail = error as { reason?: string; message?: string } | null
   if (detail?.reason === 'TEAM_VERIFICATION_REQUIRED') return t('teams.ui.password') + ' / ' + t('teams.ui.authenticator')
+  if (detail?.reason === 'TEAM_INVALID_MEMBER_NICKNAME') return t('teams.ui.invalidMemberNickname')
   return detail?.message || t('teams.states.loadFailed')
 }

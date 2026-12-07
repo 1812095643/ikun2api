@@ -10,6 +10,8 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
 	"github.com/MACOS-DO/sub4api/internal/pkg/pagination"
@@ -136,6 +138,7 @@ type UpdateTeamRequest struct {
 }
 
 type UpdateTeamMemberRequest struct {
+	Nickname   *string  `json:"nickname"`
 	Role       *string  `json:"role"`
 	Status     *string  `json:"status"`
 	QuotaLimit *float64 `json:"quota_limit"`
@@ -574,6 +577,16 @@ func (s *TeamService) UpdateMember(
 	var in TeamMemberUpdateInput
 	hasChange := false
 
+	if req.Nickname != nil {
+		nickname := strings.TrimSpace(*req.Nickname)
+		if utf8.RuneCountInString(nickname) > 64 || strings.IndexFunc(nickname, func(r rune) bool {
+			return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029'
+		}) >= 0 {
+			return nil, infraerrors.BadRequest("TEAM_INVALID_MEMBER_NICKNAME", "Member nickname must be a single line of up to 64 characters")
+		}
+		in.Nickname = &nickname
+		hasChange = true
+	}
 	if req.Role != nil {
 		r := strings.ToLower(strings.TrimSpace(*req.Role))
 		if r != TeamRoleAdmin && r != TeamRoleMember {
@@ -613,7 +626,7 @@ func (s *TeamService) UpdateMember(
 	if err != nil {
 		return nil, err
 	}
-	if s.hooks != nil {
+	if s.hooks != nil && (in.Role != nil || in.Status != nil || in.QuotaLimit != nil) {
 		if deactivated {
 			s.hooks.AfterMemberDeactivated(ctx, teamID, targetUserID)
 		}

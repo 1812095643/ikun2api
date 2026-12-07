@@ -260,7 +260,14 @@ jobs:
         working-directory: backend
         run: >-
           go test -tags unit ./internal/service ./internal/repository ./internal/handler ./internal/server/middleware ./internal/server/routes
-          -run 'Test(.*AccountModelAllowlist|ClaudeForwardChecksAccountModelPolicy|.*PoolModeModelNotFound|.*RejectConflicting.*|.*AlphaSearch)' -count=1 -timeout=180s
+          -run 'Test(CNAccount|.*AccountModelAllowlist|ClaudeForwardChecksAccountModelPolicy|.*PoolModeModelNotFound|.*RejectConflicting.*|.*AlphaSearch)' -count=1 -timeout=180s
+
+      - name: 国产账号表单与用量图表回归
+        working-directory: frontend
+        run: >-
+          pnpm exec vitest run src/components/account/__tests__/CreateAccountModal.spec.ts
+          src/components/account/__tests__/EditAccountModal.spec.ts
+          src/components/charts/__tests__/TokenUsageTrend.spec.ts
 
       - name: 上游 0.2.26 与本地档位兼容回归
         working-directory: backend
@@ -277,13 +284,13 @@ jobs:
           cd ../frontend
           pnpm exec vitest run src/composables/__tests__/useBalanceActivity.spec.ts src/composables/__tests__/useTableLoader.spec.ts src/components/account/__tests__/AccountTodayStatsCell.spec.ts src/components/common/__tests__/ProxySelector.accountCount.spec.ts src/views/admin/__tests__/AccountsView.lite.spec.ts src/views/admin/__tests__/ChannelsView.exposeResponseModel.spec.ts src/components/auth/__tests__/PendingOAuthCreateAccountForm.spec.ts
 
-      - name: 扣费合批与汇总并发写入回归
+      - name: 扣费合批、汇总并发与团队备注权限回归
         working-directory: backend
         env:
           SUB2API_TEST_POSTGRES_IMAGE: postgres:17-alpine
         run: >-
           go test -tags integration ./internal/repository
-          -run 'TestUsageBillingRepositoryApplyBatch|TestUsageBillingLaneCombiner_ConcurrentRequestsOfOneUser|TestAccountRepositoryBatchUpdateLastUsed|TestGroupUsageRollup|TestGetByKeyForAuthCarriesGroupForceOpenAI|TestSchedulerSnapshotConfiguredMembership|TestChannelUltrafastPricing'
+          -run 'TestUsageBillingRepositoryApplyBatch|TestUsageBillingLaneCombiner_ConcurrentRequestsOfOneUser|TestAccountRepositoryBatchUpdateLastUsed|TestGroupUsageRollup|TestGetByKeyForAuthCarriesGroupForceOpenAI|TestSchedulerSnapshotConfiguredMembership|TestChannelUltrafastPricing|TestTeamMemberNicknamesStayInTeam'
           -count=1 -timeout=240s
 
       - name: 失效重登与新模型目录计价回归

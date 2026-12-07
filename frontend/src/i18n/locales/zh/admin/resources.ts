@@ -1,3 +1,5 @@
+import sharedAdmin from '../sharedAdmin'
+
 export default {
     scheduledTests: {
       title: '定时测试',
@@ -510,6 +512,7 @@ export default {
 
     // Usage Records
     usage: {
+      ...sharedAdmin.usage,
       title: '使用记录',
       description: '查看和管理所有用户的使用记录',
       userFilter: '用户',
@@ -520,38 +523,12 @@ export default {
       user: '用户',
       username: '用户名',
       account: '账户',
-      group: '分组',
       requestId: '请求ID',
       upstreamRequestId: '上游ID',
-      requestIdCopied: '请求ID已复制',
-      upstreamRequestIdCopied: '上游ID已复制',
-      allModels: '全部模型',
       allAccounts: '全部账户',
-      allGroups: '全部分组',
-      allTypes: '全部类型',
-      inputCost: '输入费用',
-      outputCost: '输出费用',
       longContext: '长上下文',
       longContextPricingTooltip: '已应用长上下文计费。输入和输出费率取决于定价档位，并非统一倍率。',
-      cacheCreationCost: '缓存创建费用',
-      cacheReadCost: '缓存读取费用',
-      inputTokens: '输入 Token',
-      outputTokens: '输出 Token',
-      cacheCreationTokens: '缓存创建 Token',
-      cacheCreation5mTokens: '缓存创建',
-      cacheCreation1hTokens: '缓存创建',
-      cacheReadTokens: '缓存读取 Token',
       failedToLoad: '加载使用记录失败',
-      billingType: '计费类型',
-      allBillingTypes: '全部计费类型',
-      billingTypeBalance: '钱包余额',
-      billingTypeSubscription: '订阅套餐',
-      billingMode: '计费模式',
-      billingModeToken: '按量',
-      billingModePerRequest: '按次',
-      billingModeImage: '按次(图片)',
-      billingModeVideo: '按次(视频)',
-      allBillingModes: '全部计费模式',
 	  upstreamModelAudit: '上游模型审计',
 	  allUpstreamModelAudit: '全部响应模型状态',
 	  upstreamModelMismatchOnly: '仅不一致',

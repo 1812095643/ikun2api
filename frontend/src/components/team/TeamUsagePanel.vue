@@ -9,7 +9,7 @@ import Select from '@/components/common/Select.vue'
 import type { Column } from '@/components/common/types'
 import { useTeamPagedTable } from '@/composables/useTeamPagedTable'
 import type { TeamMember, TeamUsageSummary } from '@/types/teams'
-import { formatTeamDateTime, teamErrorText } from '@/utils/teamFormat'
+import { formatTeamDateTime, teamErrorText, teamMemberName } from '@/utils/teamFormat'
 
 const props = defineProps<{ teamId: number; manager: boolean; revision: number }>()
 const { t, locale } = useI18n()
@@ -25,7 +25,7 @@ const filter = computed(() => ({
 }))
 const memberOptions = computed(() => [
   { value: '', label: t('teams.usage.allMembers') },
-  ...members.value.map(member => ({ value: member.user_id, label: member.username || member.email || '#' + member.user_id })),
+  ...members.value.map(member => ({ value: member.user_id, label: teamMemberName(member) })),
 ])
 const summary = shallowRef<TeamUsageSummary>()
 const summaryError = shallowRef<unknown>()
