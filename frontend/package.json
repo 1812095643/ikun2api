@@ -1,7 +1,7 @@
 {
   "name": "ikun2api-frontend",
   "private": true,
-  "version": "1.8.7",
+  "version": "1.8.8",
   "type": "module",
   "scripts": {
     "dev": "vite --config vite.config.ts",

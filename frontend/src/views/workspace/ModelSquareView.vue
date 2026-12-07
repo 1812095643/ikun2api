@@ -35,16 +35,41 @@ function openOffer(group: ModelPlazaGroup, model: PlazaModel) {
 const billingSections = computed(() => ['token', 'per_request', 'image', 'video'].map(mode => ({
   mode, entries: entries.value.filter(entry => (entry.billingMode || 'token') === mode)
 })).filter(section => section.entries.length))
-const toolOffers = computed(() => {
+const visibleGroups = computed(() => {
   const query = search.value.trim().toLowerCase()
-  return selectedGroups.value.flatMap(group => {
-    const tools = (group.tool_prices ?? []).filter(tool => (
+  const modelsByGroup = new Map(filteredGroups.value.map(group => [group.id, group.models]))
+  return selectedGroups.value.map(group => ({
+    ...group,
+    models: modelsByGroup.get(group.id) ?? [],
+    tool_prices: (group.tool_prices ?? []).filter(tool => (
       (billing.value === 'all' || (billing.value === 'per_request') === (tool.unit === 'request')) &&
       (!query || [tool.path, 'deepseek-tools-' + tool.tool, t('modelPlaza.toolPrices.names.' + tool.tool)]
         .some(text => text.toLowerCase().includes(query)))
-    ))
-    return tools.length ? [{ group, tools }] : []
-  })
+    )),
+  })).filter(group => group.models.length || group.tool_prices.length)
+})
+const cardToolPlacement = computed(() => {
+  // 模型卡片仍合并同模型的报价，工具跟在各自分组最后一张可见卡片后。
+  const lastCardByGroup = new Map<number, ModelEntry>()
+  for (const section of billingSections.value) {
+    for (const entry of section.entries) {
+      for (const { group } of entry.offers) lastCardByGroup.set(group.id, entry)
+    }
+  }
+  const afterCard = new Map<ModelEntry, ModelPlazaGroup[]>()
+  const toolOnlyGroups: ModelPlazaGroup[] = []
+  for (const group of visibleGroups.value) {
+    if (!group.tool_prices.length) continue
+    const entry = lastCardByGroup.get(group.id)
+    if (!entry) {
+      toolOnlyGroups.push(group)
+    } else {
+      const groups = afterCard.get(entry) ?? []
+      groups.push(group)
+      afterCard.set(entry, groups)
+    }
+  }
+  return { afterCard, toolOnlyGroups }
 })
 function selectPlatform(value: string) {
   platform.value = value
@@ -66,7 +91,7 @@ function resetFilters() {
         @platform="selectPlatform" @group="group = $event" @reset="resetFilters" />
       <section class="catalog-content" :class="{ 'catalog-list': mode === 'groups' }">
         <div v-if="mode === 'cards'" class="catalog-cover" :style="{ backgroundImage: 'linear-gradient(100deg, #153f68dd, #204f8ca6), url(' + coverImage + ')' }">
-          <div><h2>{{ platform ? platformLabel(platform) : '全部模型' }}</h2><span class="cover-count">{{ t("modelPlaza.workspace.counts", { models: entries.length, groups: filteredGroups.length }) }}</span></div>
+          <div><h2>{{ platform ? platformLabel(platform) : '全部模型' }}</h2><span class="cover-count">{{ t("modelPlaza.workspace.counts", { models: entries.length, groups: visibleGroups.length }) }}</span></div>
           <div class="cover-mark" aria-hidden="true">
             <ProviderIcon v-if="platform" :provider="platform" :size="35" />
             <Icon v-else name="sparkles" size="xl" />
@@ -74,7 +99,7 @@ function resetFilters() {
         </div>
         <header v-else class="catalog-list-title">
           <h2>{{ platform ? platformLabel(platform) : '全部模型' }}</h2>
-          <span>{{ t('modelPlaza.workspace.counts', { models: entries.length, groups: filteredGroups.length }) }}</span>
+          <span>{{ t('modelPlaza.workspace.counts', { models: entries.length, groups: visibleGroups.length }) }}</span>
         </header>
         <div class="catalog-toolbar">
           <label class="model-search"><Icon name="search" size="sm" /><input v-model="search" class="ws-input" :placeholder="t('modelPlaza.toolPrices.search')" :aria-label="t('modelPlaza.toolPrices.search')" /></label>
@@ -102,18 +127,23 @@ function resetFilters() {
           </div>
         </div>
         <div v-if="error" class="ws-error" role="alert">{{ error }}<button @click="load">重试</button></div>
-        <ModelToolPrices v-if="toolOffers.length" :offers="toolOffers" :currency="currency" :credits-per-cny="data?.credits_per_cny" />
-        <div v-if="loading && !entries.length && !toolOffers.length" class="ws-empty" role="status"><Icon name="refresh" class="ws-spin" /><p>正在读取模型…</p></div>
-        <div v-else-if="!entries.length && !toolOffers.length" class="ws-empty"><Icon name="search" size="lg" /><h2>{{ t('modelPlaza.toolPrices.noResults') }}</h2><button class="ws-button" @click="resetFilters">重置筛选</button></div>
-        <div v-else-if="entries.length && mode === 'cards'" class="space-y-6">
+        <div v-if="loading && !visibleGroups.length" class="ws-empty" role="status"><Icon name="refresh" class="ws-spin" /><p>正在读取模型…</p></div>
+        <div v-else-if="!visibleGroups.length" class="ws-empty"><Icon name="search" size="lg" /><h2>{{ t('modelPlaza.toolPrices.noResults') }}</h2><button class="ws-button" @click="resetFilters">重置筛选</button></div>
+        <div v-else-if="mode === 'cards'" class="space-y-6">
           <section v-for="section in billingSections" :key="section.mode" :data-billing-mode="section.mode">
             <h3 class="mb-3 text-sm font-medium">{{ t('modelPlaza.billingSections.' + section.mode) }} <span class="ml-1 text-xs text-gray-500">{{ section.entries.length }}</span></h3>
             <div class="model-grid">
-              <ModelCard v-for="entry in section.entries" :key="entry.platform + ':' + entry.name + ':' + entry.billingMode" :entry="entry" :currency="currency" :credits-per-cny="data?.credits_per_cny" @detail="openEntry(entry)" />
+              <template v-for="entry in section.entries" :key="entry.platform + ':' + entry.name + ':' + entry.billingMode">
+                <ModelCard :entry="entry" :currency="currency" :credits-per-cny="data?.credits_per_cny" @detail="openEntry(entry)" />
+                <ModelToolPrices v-for="toolGroup in cardToolPlacement.afterCard.get(entry)" :key="toolGroup.id"
+                  class="model-grid-tools" :group="toolGroup" :currency="currency" :credits-per-cny="data?.credits_per_cny" />
+              </template>
             </div>
           </section>
+          <ModelToolPrices v-for="toolGroup in cardToolPlacement.toolOnlyGroups" :key="toolGroup.id"
+            :group="toolGroup" :currency="currency" :credits-per-cny="data?.credits_per_cny" />
         </div>
-        <ModelPriceList v-else-if="entries.length" :groups="filteredGroups" :currency="currency" :credits-per-cny="data?.credits_per_cny" @detail="openOffer" />
+        <ModelPriceList v-else :groups="visibleGroups" :currency="currency" :credits-per-cny="data?.credits_per_cny" @detail="openOffer" />
       </section>
     </div>
     <ModelDetailDrawer :entry="selected" :group-id="drawerGroup" :currency="currency" :credits-per-cny="data?.credits_per_cny" @close="selected = null" />
@@ -144,6 +174,7 @@ function resetFilters() {
 .catalog-actions { display: flex; align-items: center; gap: 5px; margin-inline-start: auto; }
 .catalog-actions .catalog-refresh { min-height: 36px; padding: 6px 8px; font-size: 12px; white-space: nowrap; }
 .model-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px; }
+.model-grid-tools { grid-column: 1 / -1; }
 @media (min-width: 1700px) { .model-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1100px) { .catalog-layout { display: block; } }
 @container (max-width: 680px) { .catalog-toolbar { gap: 7px; padding: 9px; } .model-search { flex-basis: 100%; } }

@@ -49,13 +49,21 @@ func (f *flushBeforeUpstreamRead) Read(p []byte) (int, error) {
 
 // newUpstreamSSEScanner 构造读取上游 SSE 流的行扫描器，按配置放大单行上限。
 func (s *OpenAIGatewayService) newUpstreamSSEScanner(r io.Reader) *bufio.Scanner {
+	return s.newUpstreamSSEScannerWithWireMode(r, false)
+}
+
+func (s *OpenAIGatewayService) newUpstreamSSEScannerWithWireMode(r io.Reader, preserveWire bool) *bufio.Scanner {
 	scanner := bufio.NewScanner(r)
 	maxLineSize := defaultMaxLineSize
 	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
 		maxLineSize = s.cfg.Gateway.MaxLineSize
 	}
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
-	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
+	var split bufio.SplitFunc
+	if preserveWire {
+		split = scanSSELinesPreservingEndings
+	}
+	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, split))
 	return scanner
 }
 
@@ -211,14 +219,17 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	bearerToken string,
 	userAgent string,
 	grokCacheIdentity string,
+	preserveBody bool,
 ) (*http.Response, error) {
 	// DeepSeek thinking mode 要求历史 assistant 回传 reasoning_content。
 	// Responses→CC 回退在加密-only / 缺 reasoning item 且缓存未命中时会漏掉该
 	// 字段，上游 400 "The `reasoning_content` in the thinking mode must be
 	// passed back to the API"。在共用出站点补空格占位，真实明文不覆盖。
-	body = ensureDeepSeekChatReasoningPlaceholders(account, body)
-	// AI Studio rejects replayed tool calls without a Gemini thought signature.
-	body = ensureGeminiChatThoughtSignatures(account, body)
+	if !preserveBody {
+		body = ensureDeepSeekChatReasoningPlaceholders(account, body)
+		// AI Studio 会拒绝缺少 Gemini thought signature 的工具回执。
+		body = ensureGeminiChatThoughtSignatures(account, body)
+	}
 	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 	upstreamReq, err := http.NewRequestWithContext(upstreamCtx, http.MethodPost, targetURL, bytes.NewReader(body))
 	releaseUpstreamCtx()

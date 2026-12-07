@@ -87,6 +87,7 @@ func parseChatRequestForBridge(body []byte, platform string, req *apicompat.Chat
 // 当前路由策略：
 //   - CN 账号以 credentials.api_protocol 为权威；adaptive/chat_completions 入站 Chat
 //     直转原生 CC，anthropic 走原生 Anthropic，responses 走 Responses
+//   - DeepSeek 固定 Responses 且开启透传时，Chat 入站优先直转同源 Chat 端点。
 //   - 其他 APIKey 账号仍按覆盖模式/探测标记分流（详见
 //     openai_compat.ShouldUseResponsesAPI）
 func (s *OpenAIGatewayService) ForwardAsChatCompletions(
@@ -170,7 +171,20 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	if account.IsOpenCodeGo() && IsOpenCodeUnsupportedModel(routingModel) {
 		return nil, writeOpenCodeUnsupportedModelError(c, false, routingModel)
 	}
-	switch s.resolveUpstreamProtocolFor(ctx, account, inbound, routingModel) {
+	upstreamProtocol := s.resolveUpstreamProtocolFor(ctx, account, inbound, routingModel)
+	nativeChatUnavailable := false
+	if !isResponsesShape && upstreamProtocol == APIProtocolResponses && account.Platform == PlatformDeepseek &&
+		account.IsCNAPIKeyPassthroughEnabled() {
+		// 固定 Responses 仍用于 Responses 客户端。真正的 Chat 请求优先使用同一上游的 Chat 端点，避免转换丢字段。
+		result, err := s.forwardAsRawChatCompletionsWithStartTime(ctx, c, account, body, defaultMappedModel, time.Now(), true)
+		if !errors.Is(err, errDeepSeekChatEndpointUnavailable) {
+			return result, err
+		}
+		nativeChatUnavailable = true
+		logger.L().Debug("deepseek chat endpoint unavailable, using configured Responses bridge",
+			zap.Int64("account_id", account.ID))
+	}
+	switch upstreamProtocol {
 	case APIProtocolAnthropic:
 		if convertResponsesShape {
 			return s.forwardResponsesViaNativeAnthropic(ctx, c, account, body, "")
@@ -435,7 +449,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 			}
 			return s.forwardAsChatCompletions(markAgentIdentityTaskRecoveryTried(ctx), c, account, body, promptCacheKey, defaultMappedModel, compatPromptCacheTenantIsolated)
 		}
-		if account.Type == AccountTypeAPIKey &&
+		if !nativeChatUnavailable && account.Type == AccountTypeAPIKey &&
 			!account.routesByModel() &&
 			openai_compat.ResolveResponsesSupport(account.Extra) == openai_compat.ResponsesSupportUnknown &&
 			!isResponsesEndpointSupportedByStatus(resp.StatusCode) {
