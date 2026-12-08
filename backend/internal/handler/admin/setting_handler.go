@@ -151,6 +151,8 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		ClaudeWebEnabled:                                       settings.ClaudeWebEnabled,
 		ClaudeWebSimulateCache:                                 settings.ClaudeWebSimulateCache,
 		ClaudeWebCachePercent:                                  settings.ClaudeWebCachePercent,
+		ClaudeWebIdleCleanupEnabled:                            settings.ClaudeWebIdleCleanupEnabled,
+		ClaudeWebIdleTimeoutMinutes:                            settings.ClaudeWebIdleTimeoutMinutes,
 		StepUpEnabled:                                          settings.StepUpEnabled,
 		AuditLogRetentionDays:                                  settings.AuditLogRetentionDays,
 		PoolUserSyntheticCount:                                 settings.PoolUserSyntheticCount,

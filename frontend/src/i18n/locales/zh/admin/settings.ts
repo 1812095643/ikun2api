@@ -1,6 +1,18 @@
 export default {
     settings: {
-      claudeWeb: { title: 'Anthropic Web 账号', hint: '关闭时同步关闭所有 Web 账号的调度。', simulateCache: 'Messages 模拟缓存', simulateCacheHint: '开启后最多保留 2 个普通输入 token。首轮剩余输入全部计入缓存创建；每轮续聊的读取占比在设置值上下 3 个百分点内随机取值，余量计入创建。关闭后全部计入普通输入。', cachePercent: '续聊缓存读取中心值（%）', cachePercentInvalid: '请输入 0–100 之间的百分比。' },
+      claudeWeb: {
+        title: 'Anthropic Web 账号',
+        hint: '关闭后停止所有 Web 账号的调度；已启用的空闲清理只处理本站记录，不请求上游。',
+        simulateCache: 'Messages 模拟缓存',
+        simulateCacheHint: '开启后最多保留 2 个普通输入 token。首轮剩余输入全部计入缓存创建；每轮续聊的读取占比在设置值上下 3 个百分点内随机取值，余量计入创建。关闭后全部计入普通输入。',
+        cachePercent: '续聊缓存读取中心值（%）',
+        cachePercentInvalid: '请输入 0–100 之间的百分比。',
+        idleCleanup: '自动清理空闲会话',
+        idleHint: '按最后一次聊天请求计时；排队和回复中的会话会保留。关闭后暂停清理和待重试的删除任务。',
+        idleMinutes: '空闲时长',
+        minuteUnit: '分钟',
+        idleMinutesInvalid: '空闲时长请输入 1–43,200 之间的整数（分钟）。',
+      },
       title: '系统设置',
       telemetry: {
         title: 'Claude 遥测',

@@ -7091,14 +7091,11 @@
 
 	        <!-- Tab: Features (功能开关) -->
         <div v-show="activeTab === 'features'" class="space-y-6">
-          <section class="card flex items-center justify-between gap-4 px-6 py-4" data-testid="claude-web-setting">
-            <div>
-              <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('admin.settings.claudeWeb.title') }}</h2>
-              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.settings.claudeWeb.hint') }}</p>
-            </div>
-            <Toggle v-model="form.claude_web_enabled" />
-          </section>
-          <ClaudeWebCacheSettings v-model:enabled="form.claude_web_simulate_cache" v-model:percent="form.claude_web_cache_percent" />
+          <ClaudeWebSettings
+            v-model:enabled="form.claude_web_enabled" v-model:simulate-cache="form.claude_web_simulate_cache"
+            v-model:percent="form.claude_web_cache_percent" v-model:cleanup="form.claude_web_idle_cleanup_enabled"
+            v-model:minutes="form.claude_web_idle_timeout_minutes"
+          />
           <section class="card" data-testid="model-plaza-settings">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
               <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('admin.settings.features.modelPlaza.title') }}</h2>
@@ -8897,7 +8894,7 @@ import {
 } from "@/composables/useStepUp";
 import AdminAccessKeysSettings from "@/components/admin/settings/AdminAccessKeysSettings.vue";
 import ClaudeTelemetrySettings from "@/components/admin/settings/ClaudeTelemetrySettings.vue";
-import ClaudeWebCacheSettings from "@/components/admin/settings/ClaudeWebCacheSettings.vue";
+import ClaudeWebSettings from "@/components/admin/settings/ClaudeWebSettings.vue";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSimpleUser } from "@/api/admin/affiliates";
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
@@ -9651,6 +9648,8 @@ const form = reactive<SettingsForm & { openai_request_timezone_settings: { auto_
   claude_web_enabled: false,
   claude_web_simulate_cache: false,
   claude_web_cache_percent: 90,
+  claude_web_idle_cleanup_enabled: true,
+  claude_web_idle_timeout_minutes: 20,
   step_up_enabled: false,
   audit_log_retention_days: 180,
   login_agreement_enabled: false,
@@ -11263,6 +11262,10 @@ const siteBillingModeHint = computed(() =>
 );
 
 async function saveSettings() {
+  if (!Number.isInteger(form.claude_web_idle_timeout_minutes) || form.claude_web_idle_timeout_minutes < 1 || form.claude_web_idle_timeout_minutes > 43200) {
+    appStore.showError(t('admin.settings.claudeWeb.idleMinutesInvalid'));
+    return;
+  }
   if (!Number.isFinite(form.claude_web_cache_percent) || form.claude_web_cache_percent < 0 || form.claude_web_cache_percent > 100) {
     appStore.showError(t('admin.settings.claudeWeb.cachePercentInvalid'));
     return;
@@ -11467,6 +11470,8 @@ async function saveSettings() {
       claude_web_enabled: form.claude_web_enabled,
       claude_web_simulate_cache: form.claude_web_simulate_cache,
       claude_web_cache_percent: form.claude_web_cache_percent,
+      claude_web_idle_cleanup_enabled: form.claude_web_idle_cleanup_enabled,
+      claude_web_idle_timeout_minutes: form.claude_web_idle_timeout_minutes,
       step_up_enabled: form.step_up_enabled,
       // 清空数字框时 v-model.number 会得到空串，后端 int 字段解析空串会 400 拒绝整次保存；
       // 空/非法值回退默认 180（与后端 parseAuditLogRetentionDays("") 语义一致，0 仍表示永久保留）。

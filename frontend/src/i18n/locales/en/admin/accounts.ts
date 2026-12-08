@@ -40,12 +40,14 @@ export default {
           model: 'Model',
           turns: 'Turns',
           turnId: 'Turn ID',
-          lastActivity: 'Last activity',
+          idleExpiry: 'Chats are deleted after {minutes} minutes without a chat request. Queued and streaming chats are not deleted.',
+          idleExpiryOff: 'Automatic cleanup is off. Idle chats are kept.',
+          lastActivity: 'Last request',
           empty: 'No matching sessions',
           noTurns: 'No turns yet',
           loadFailed: 'Could not load sessions. Try refreshing.',
           actionFailed: 'Could not update sessions. Try again shortly.',
-          confirmClose: 'End the {count} selected sessions? Their turn records will remain, but these sessions cannot be resumed.',
+          confirmClose: 'End the {count} selected sessions? They cannot be resumed. Their records will be removed during idle cleanup.',
           result: '{updated} updated · {closed} already ended · {busy} busy and skipped · {missing} not found',
           turnStates: { prepared: 'Ready', sent: 'Sent', unknown: 'Awaiting confirmation', completed: 'Completed', delivered: 'Delivered', failed: 'Incomplete', invalid_output: 'Output validation failed', parameter_rejected: 'Unsupported parameter', refused: 'Model refused' }
         }

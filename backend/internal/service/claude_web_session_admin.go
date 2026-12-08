@@ -69,11 +69,10 @@ func (s *ClaudeWebService) ListAccountSessions(ctx context.Context, account *Acc
 		return nil, 0, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id::text,c.web_uuid::text,c.model,activity.turns,activity.pending,c.created_at,
-		GREATEST(c.created_at,activity.last_at),c.verify_requested_at,c.closed_at
-		FROM (SELECT id,web_uuid,model,created_at,verify_requested_at,closed_at FROM claude_web_conversations WHERE `+filter+`
+		c.last_request_at,c.verify_requested_at,c.closed_at
+		FROM (SELECT id,web_uuid,model,created_at,last_request_at,verify_requested_at,closed_at FROM claude_web_conversations WHERE `+filter+`
 			ORDER BY created_at DESC,id DESC LIMIT $4 OFFSET $5) c
-		CROSS JOIN LATERAL (SELECT COUNT(*) AS turns,COUNT(*) FILTER (WHERE state IN ('sent','unknown')) AS pending,
-			MAX(updated_at) AS last_at FROM claude_web_turns WHERE conversation_id=c.id) activity
+		CROSS JOIN LATERAL (SELECT COUNT(*) AS turns,COUNT(*) FILTER (WHERE state IN ('sent','unknown')) AS pending FROM claude_web_turns WHERE conversation_id=c.id) activity
 		ORDER BY c.created_at DESC,c.id DESC`, account.ID, search, state, limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -177,6 +176,10 @@ func updateClaudeWebSession(ctx context.Context, tx *sql.Tx, accountID int64, id
 	var closed bool
 	if err := tx.QueryRowContext(ctx, `SELECT closed_at IS NOT NULL FROM claude_web_conversations
 		WHERE account_id=$1 AND id=$2`, accountID, id).Scan(&closed); err != nil {
+		// 空闲清理可能在首次读取后先取得锁并删除该行，不能因此回滚整批。
+		if errors.Is(err, sql.ErrNoRows) {
+			return "not_found", nil
+		}
 		return "", err
 	}
 	if closed {

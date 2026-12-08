@@ -42,9 +42,18 @@ func (h *AccountHandler) ListClaudeWebSessions(c *gin.Context) {
 	}
 	page, size := response.ParsePagination(c)
 	items, total, err := h.claudeWebSessions.ListAccountSessions(c.Request.Context(), account, c.Query("search"), c.Query("state"), size, (page-1)*size)
-	if !response.ErrorFrom(c, err) {
-		response.Paginated(c, items, total, page, size)
+	if response.ErrorFrom(c, err) {
+		return
 	}
+	data := struct {
+		response.PaginatedData
+		IdleCleanup *service.ClaudeWebIdlePolicy `json:"idle_cleanup,omitempty"`
+	}{PaginatedData: response.NewPaginatedData(items, total, page, size)}
+	// 策略读取失败时仍可管理会话，但不把未知状态显示成“已启用”。
+	if policy, err := h.claudeWebSessions.IdleSessionPolicy(c.Request.Context()); err == nil {
+		data.IdleCleanup = &policy
+	}
+	response.Success(c, data)
 }
 
 func (h *AccountHandler) ListClaudeWebSessionTurns(c *gin.Context) {

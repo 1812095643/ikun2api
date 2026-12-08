@@ -390,6 +390,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		PluginManager: pluginManager,
 		Workspace:     workspaceHandler,
 		Cleanup:       v,
+		Settings:      settingService,
 	}
 	return application, nil
 }
@@ -397,6 +398,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 // wire.go:
 
 type Application struct {
+	Settings      *service.SettingService
 	Workspace     *workspace.Handler
 	Server        *http.Server
 	PromptAudit   *securityaudit.PromptService

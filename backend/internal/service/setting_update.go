@@ -185,6 +185,13 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 		return nil, infraerrors.BadRequest("INVALID_CACHE_PERCENT", "Cache percentage must be between 0 and 100.")
 	}
 	updates[SettingKeyClaudeWebCachePercent] = strconv.FormatFloat(settings.ClaudeWebCachePercent, 'f', -1, 64)
+	updates[SettingKeyClaudeWebIdleCleanupEnabled] = strconv.FormatBool(settings.ClaudeWebIdleCleanupEnabled)
+	if minutes := settings.ClaudeWebIdleTimeoutMinutes; minutes != 0 {
+		if minutes < 1 || minutes > webIdleMaxMinutes {
+			return nil, infraerrors.BadRequest("INVALID_WEB_IDLE_TIMEOUT", "Idle timeout must be between 1 and 43200 minutes.")
+		}
+		updates[SettingKeyClaudeWebIdleTimeoutMinutes] = strconv.Itoa(minutes)
+	}
 	updates[SettingKeyAuditLogRetentionDays] = strconv.Itoa(settings.AuditLogRetentionDays)
 	updates[SettingKeyPoolUserSyntheticCount] = strconv.Itoa(clampPoolSyntheticCount(settings.PoolUserSyntheticCount))
 	updates[SettingKeyPoolUserSyntheticBanned] = strconv.Itoa(clampPoolSyntheticCount(settings.PoolUserSyntheticBanned))

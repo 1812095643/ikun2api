@@ -40,12 +40,14 @@ export default {
           model: '模型',
           turns: '轮次',
           turnId: '轮次 ID',
-          lastActivity: '最近活动',
+          idleExpiry: '连续 {minutes} 分钟没有聊天请求的会话会自动删除；正在排队或回复的会话不受影响。',
+          idleExpiryOff: '自动清理已关闭，空闲会话将保留。',
+          lastActivity: '最近请求',
           empty: '没有符合条件的会话',
           noTurns: '此会话暂无轮次记录',
           loadFailed: '暂时无法读取会话，请刷新重试',
           actionFailed: '暂时无法操作会话，请稍后重试',
-          confirmClose: '结束选中的 {count} 条会话？轮次记录会保留，这些会话将无法继续。',
+          confirmClose: '结束选中的 {count} 条会话？这些会话将无法继续，记录在空闲清理时删除。',
           result: '已处理 {updated} 条 · 原已结束 {closed} 条 · 处理中跳过 {busy} 条 · 未找到 {missing} 条',
           turnStates: { prepared: '待发送', sent: '已发送', unknown: '待核对', completed: '已完成', delivered: '已交付', failed: '未完成', invalid_output: '输出未通过校验', parameter_rejected: '参数不受支持', refused: '模型已拒绝' }
         }

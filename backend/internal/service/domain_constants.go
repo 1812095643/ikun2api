@@ -291,10 +291,12 @@ const (
 	SettingKeySessionBindingEnabled = "session_binding_enabled" // 会话 IP/UA 绑定（变更即失效），默认关闭
 
 	// 敏感操作 step-up 2FA 设置
-	SettingKeyClaudeWebEnabled       = "claude_web_enabled"
-	SettingKeyClaudeWebSimulateCache = "claude_web_simulate_cache"
-	SettingKeyClaudeWebCachePercent  = "claude_web_cache_percent"
-	SettingKeyStepUpEnabled          = "step_up_enabled" // 敏感操作（导出/备份/S3配置/提升管理员等）要求 step-up 2FA，默认关闭
+	SettingKeyClaudeWebEnabled            = "claude_web_enabled"
+	SettingKeyClaudeWebSimulateCache      = "claude_web_simulate_cache"
+	SettingKeyClaudeWebCachePercent       = "claude_web_cache_percent"
+	SettingKeyClaudeWebIdleCleanupEnabled = "claude_web_idle_cleanup_enabled"
+	SettingKeyClaudeWebIdleTimeoutMinutes = "claude_web_idle_timeout_minutes"
+	SettingKeyStepUpEnabled               = "step_up_enabled" // 敏感操作（导出/备份/S3配置/提升管理员等）要求 step-up 2FA，默认关闭
 
 	// 面板 API 限流设置（JSON：PanelRateLimitSettings）
 	SettingKeyPanelRateLimitSettings = "panel_rate_limit_settings"

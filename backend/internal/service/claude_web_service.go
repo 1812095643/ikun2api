@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -39,6 +40,8 @@ var ErrClaudeWebAccountChanged = infraerrors.Conflict("CLAUDE_WEB_CONFIG_CHANGED
 var ErrClaudeWebDisabled = infraerrors.Forbidden("CLAUDE_WEB_DISABLED", "Anthropic Web 已关闭，请先在系统设置开启")
 
 type ClaudeWebService struct {
+	queueMu           sync.Mutex
+	queues            map[int64]*webConversationQueue
 	diagnostics       *claudeWebDiagnosticWriter
 	lastPrune         atomic.Int64
 	db                *sql.DB
@@ -101,8 +104,10 @@ func (s *SettingService) claudeWebSettingVersion(ctx context.Context) (time.Time
 
 func (s *SettingService) persistSystemSettings(ctx context.Context, updates map[string]string) error {
 	value, changesWeb := updates[SettingKeyClaudeWebEnabled]
-	if changesWeb && s.claudeWeb != nil {
-		// 写总开关和批量停调必须串行，不能让重新开启穿过尚未完成的停调。
+	_, changesCleanup := updates[SettingKeyClaudeWebIdleCleanupEnabled]
+	_, changesTimeout := updates[SettingKeyClaudeWebIdleTimeoutMinutes]
+	if (changesWeb || changesCleanup || changesTimeout) && s.claudeWeb != nil {
+		// 总开关、停调及清理策略与清理任务的删除提交、出队串行。
 		release, err := s.claudeWeb.switchLease(ctx, false)
 		if err != nil {
 			return err

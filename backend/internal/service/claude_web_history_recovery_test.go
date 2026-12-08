@@ -286,17 +286,29 @@ func TestClaudeWebAutomaticHistoryRecoveryPostgres(t *testing.T) {
 		require.Equal(t, claudeWebRootParent, chat.Messages[2].ParentUUID)
 		require.NotEqual(t, chat.Messages[0].Text, chat.Messages[2].Text)
 		upstream.streamBody = nil
-		_, msg, err := send(session, []map[string]any{user("unrelated edit"), assistant("old content"), user("try again")}, false)
+		otherBranch := []map[string]any{user("unrelated edit"), assistant("old content"), user("try again")}
+		oldReply := chat.Messages[3]
+		chat.Messages = chat.Messages[:3]
+		_, msg, err := send(session, otherBranch, false)
 		require.ErrorIs(t, err, errClaudeWebTurnNotVisible)
 		require.NotContains(t, msg, "start a new conversation")
 		require.Equal(t, before+1, upstream.completionCalls)
+		chat.Messages = append(chat.Messages, oldReply)
+		fresh, _, err := send(session, otherBranch, false)
+		require.NoError(t, err)
+		require.Equal(t, before+2, upstream.completionCalls)
+		require.Equal(t, claudeWebRootParent, chat.Messages[4].ParentUUID)
+		require.NotContains(t, chat.Messages[4].Text, "original section")
+		freshReplay, _, err := send(session, otherBranch, true)
+		require.NoError(t, err)
+		require.Equal(t, fresh.RequestID, freshReplay.RequestID)
 		recovered, body, err := send(session, history, false)
 		require.NoError(t, err)
 		require.Contains(t, body, "OK confirmed")
 		replay, _, err := send(session, history, true)
 		require.NoError(t, err)
 		require.Equal(t, recovered.RequestID, replay.RequestID)
-		require.Equal(t, before+1, upstream.completionCalls)
+		require.Equal(t, before+2, upstream.completionCalls)
 	})
 }
 

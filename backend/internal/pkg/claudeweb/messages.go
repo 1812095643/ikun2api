@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/santhosh-tekuri/jsonschema/v5"
 )
 
 type Message struct {
@@ -45,14 +44,14 @@ type MessagesRequest struct {
 }
 
 type PreparedMessages struct {
-	ResponseSchema      *jsonschema.Schema
+	ResponseSchema      *localSchema
 	formatInstruction   string
 	Request             MessagesRequest
 	Raw                 json.RawMessage
 	History             []json.RawMessage
 	Messages            []Message
 	System              string
-	Schemas             map[string]*jsonschema.Schema
+	Schemas             map[string]*localSchema
 	HasPendingToolCalls bool
 	receipts            map[receiptPosition]string
 }
@@ -113,7 +112,7 @@ func textContent(raw json.RawMessage) (string, error) {
 }
 
 func PrepareMessages(raw []byte) (*PreparedMessages, error) {
-	p := &PreparedMessages{Raw: append([]byte(nil), raw...), Schemas: make(map[string]*jsonschema.Schema)}
+	p := &PreparedMessages{Raw: append([]byte(nil), raw...), Schemas: make(map[string]*localSchema)}
 	if err := json.Unmarshal(raw, &p.Request); err != nil {
 		return nil, errors.New("请求 JSON 无法读取")
 	}
@@ -243,24 +242,13 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 		encoded, _ := json.Marshal(schema)
 		compiled, err := compileLocalSchema("tool.json", encoded)
 		if err != nil {
-			return nil, fmt.Errorf("工具 %s 的 Schema 需要检查", name)
+			return nil, &RequestError{Message: fmt.Sprintf("Invalid input_schema for tool %q. Check the schema and use local references only.", name), Cause: err}
 		}
 		p.Schemas[name] = compiled
 	}
 	p.HasPendingToolCalls = len(calls) != 0
 	p.receipts = linkAnthropicReceipts(p.Messages)
 	return p, nil
-}
-
-func compileLocalSchema(name string, raw []byte) (*jsonschema.Schema, error) {
-	compiler := jsonschema.NewCompiler()
-	compiler.LoadURL = func(string) (io.ReadCloser, error) {
-		return nil, errors.New("remote schema references are unavailable")
-	}
-	if err := compiler.AddResource(name, bytes.NewReader(raw)); err != nil {
-		return nil, err
-	}
-	return compiler.Compile(name)
 }
 
 func (p *PreparedMessages) validateFinalText(text string) error {
@@ -376,7 +364,15 @@ func (p *PreparedMessages) Prompt(messages []json.RawMessage, inheritConfig ...b
 	} else {
 		parts := []string{"No external tools are available for this turn. Return only the next assistant response as plain text."}
 		for _, m := range logical {
-			parts = append(parts, fmt.Sprintf("<%s>\n%s\n</%s>", m.Role, m.Content, m.Role))
+			// 压缩后客户端可能不再声明之前使用的工具。保留历史调用与回执，不把它们重新列为本轮可用工具。
+			switch {
+			case len(m.ToolCalls) > 0:
+				parts = appendAssistant(parts, m, true)
+			case m.Role == "tool" && m.receipt != nil:
+				parts = append(parts, "Client tool receipt: "+string(mustJSON(m.receipt)), "<tool_result_json>"+string(mustJSON(m.Content))+"</tool_result_json>")
+			default:
+				parts = append(parts, fmt.Sprintf("<%s>\n%s\n</%s>", m.Role, m.Content, m.Role))
+			}
 		}
 		prompt.Text = strings.Join(parts, "\n\n")
 	}
@@ -443,6 +439,7 @@ func (p *PreparedMessages) DecodeOutput(text string) ([]map[string]any, string, 
 }
 
 var ErrEmptyOutput = errors.New("网页本轮尚未返回正文")
+var ErrIncompleteToolOutput = errors.New("网页返回的工具协议不完整，请检查本轮状态")
 
 type ToolSchemaError struct {
 	Name   string
@@ -456,10 +453,63 @@ func (e *ToolSchemaError) Error() string {
 	return "网页工具参数不符合本轮声明：" + e.Name
 }
 
+// 两种回复格式必须经过同一个选择器；强制调用工具时也不能提前把最终正文刷给客户端。
+func (p *PreparedMessages) allowsToolOutput(calls []TaggedToolCall) bool {
+	var choice struct {
+		Type     string `json:"type"`
+		Name     string `json:"name"`
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+		Single bool `json:"disable_parallel_tool_use"`
+	}
+	if len(p.Request.ToolChoice) > 0 && json.Unmarshal(p.Request.ToolChoice, &choice) != nil {
+		if json.Unmarshal(p.Request.ToolChoice, &choice.Type) != nil {
+			return false
+		}
+	}
+	if choice.Single && len(calls) > 1 {
+		return false
+	}
+	switch choice.Type {
+	case "", "auto":
+		return true
+	case "none":
+		return len(calls) == 0
+	case "any", "required":
+		return len(calls) > 0
+	case "tool", "function":
+		name := choice.Name
+		if choice.Type == "function" && choice.Function.Name != "" {
+			name = choice.Function.Name
+		}
+		if name == "" || len(calls) == 0 {
+			return false
+		}
+		for _, call := range calls {
+			if call.Name != name {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+// AllowsFinalAnswer 表示本轮允许不调用工具、直接交付正文。
+func (p *PreparedMessages) AllowsFinalAnswer() bool { return p.allowsToolOutput(nil) }
+
 func (p *PreparedMessages) validateTaggedOutput(text string) (TaggedOutput, error) {
 	parsed, err := ParseTaggedOutput(text)
 	if err != nil {
-		return parsed, errors.New("网页返回的工具协议不完整，请检查本轮状态")
+		// 有些完整工具调用前会有一句进度说明。只接收另起一行且唯一、闭合的终止块，不执行正文中的示例。
+		if block, ok := prefacedWebToolBlock(text); ok {
+			parsed, err = ParseTaggedOutput(block)
+		}
+	}
+	if err != nil || !p.allowsToolOutput(parsed.ToolCalls) {
+		return parsed, ErrIncompleteToolOutput
 	}
 	for _, call := range parsed.ToolCalls {
 		schema := p.Schemas[call.Name]

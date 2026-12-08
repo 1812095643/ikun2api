@@ -341,6 +341,16 @@ func TestClaudeWebGenerationAdmissionRechecksSettingsAndIdentity(t *testing.T) {
 	check(http.StatusForbidden)
 	current.GroupIDs = account.GroupIDs
 	pausedUntil := time.Now().Add(time.Minute)
+	current.RateLimitResetAt = &pausedUntil
+	check(http.StatusTooManyRequests)
+	err := web.admitGeneration(context.Background(), account, &group, model)
+	require.Equal(t, 60, claudeWebRetryAfter(err, pausedUntil.Add(-59500*time.Millisecond)))
+	current.Schedulable = false
+	check(http.StatusServiceUnavailable)
+	current.Schedulable = true
+	current.TempUnschedulableUntil = &pausedUntil
+	check(http.StatusServiceUnavailable)
+	current.RateLimitResetAt = nil
 	current.TempUnschedulableUntil = &pausedUntil
 	check(http.StatusServiceUnavailable)
 	current.TempUnschedulableUntil = nil
@@ -459,10 +469,11 @@ func TestClaudeWebSharedSchedulingControls(t *testing.T) {
 	require.False(t, s.isAccountSchedulableForRPM(capped, account, true))
 
 	firstBinding := &claudeWebBinding{Client: "scoped-session"}
-	firstBinding.NewID = firstBinding.newConversationID()
-	require.Equal(t, firstBinding.NewID, (&claudeWebBinding{Client: "scoped-session"}).newConversationID())
+	firstBinding.NewID = "first-database-id"
 	first := context.WithValue(ctx, claudeWebBindingKey{}, firstBinding)
-	replay := context.WithValue(ctx, claudeWebBindingKey{}, &claudeWebBinding{ID: firstBinding.NewID})
+	replay := context.WithValue(ctx, claudeWebBindingKey{}, &claudeWebBinding{ID: firstBinding.NewID, Client: firstBinding.Client})
+	concurrent := context.WithValue(ctx, claudeWebBindingKey{}, &claudeWebBinding{NewID: "different-candidate", Client: firstBinding.Client})
+	require.Equal(t, claudeWebSchedulingSessionID(first), claudeWebSchedulingSessionID(concurrent))
 	second := context.WithValue(ctx, claudeWebBindingKey{}, &claudeWebBinding{NewID: "another-chat"})
 	require.True(t, s.checkAndRegisterSession(first, account, "first-message-hash"))
 	require.True(t, s.checkAndRegisterSession(replay, account, "follow-up-message-hash"))

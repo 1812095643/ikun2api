@@ -747,6 +747,31 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it("同一卡片内独立调整清理开关和时限，关闭后保留时限", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, claude_web_enabled: true, claude_web_idle_cleanup_enabled: true, claude_web_idle_timeout_minutes: 60 });
+    const wrapper = mountView();
+    await flushPromises();
+    const parent = wrapper.get('[data-testid="claude-web-setting"]');
+    expect(parent.find('[data-testid="claude-web-cache-setting"]').exists()).toBe(true);
+    const row = parent.get('[data-testid="claude-web-cleanup-setting"]');
+    const input = row.get('input[type="number"]');
+    expect((input.element as HTMLInputElement).value).toBe('60');
+    for (const invalid of [0, 1.5, 43201, '']) {
+      await input.setValue(invalid);
+      await wrapper.find('form').trigger('submit.prevent');
+      await flushPromises();
+      expect(updateSettings).not.toHaveBeenCalled();
+    }
+    await input.setValue(45);
+    await input.setValue('');
+    await row.get('input[type="checkbox"]').setValue(false);
+    expect(row.find('input[type="number"]').exists()).toBe(false);
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ claude_web_enabled: true, claude_web_idle_cleanup_enabled: false, claude_web_idle_timeout_minutes: 45 }));
+    wrapper.unmount();
+  });
+
   it("loads, validates and saves the model plaza recharge ratio", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, model_plaza_credits_per_cny: 10 });
     const wrapper = mountView();
