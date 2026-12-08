@@ -34,6 +34,8 @@ const (
 
 	openAIImagesGenerationsURL = "https://api.openai.com/v1/images/generations"
 	openAIImagesEditsURL       = "https://api.openai.com/v1/images/edits"
+	openAIImagesDefaultSize    = "1024x1024"
+	openAIImagesDefaultQuality = "medium"
 
 	openAIChatGPTStartURL                  = "https://chatgpt.com/"
 	openAIChatGPTFilesURL                  = "https://chatgpt.com/backend-api/files"
@@ -250,7 +252,6 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 		}
 	}
 
-	applyOpenAIImagesDefaults(req)
 	// Composite middleware preserves multipart bodies, including their public
 	// alias. Validate and forward the resolved model without altering uploads.
 	if platform, _ := ResolvedTargetPlatformFromContext(c.Request.Context()); platform == PlatformOpenAI {
@@ -258,6 +259,7 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 			req.Model = model
 		}
 	}
+	applyOpenAIImagesDefaults(req)
 	if err := validateCompatibleImagesModel(req.Model); err != nil {
 		return nil, err
 	}
@@ -546,11 +548,20 @@ func applyOpenAIImagesDefaults(req *OpenAIImagesRequest) {
 	if req.N <= 0 {
 		req.N = 1
 	}
-	if strings.TrimSpace(req.Model) != "" {
-		req.Model = strings.TrimSpace(req.Model)
-		return
+	req.Model = strings.TrimSpace(req.Model)
+	if req.Model == "" {
+		req.Model = "gpt-image-2"
 	}
-	req.Model = "gpt-image-2"
+	// 默认值须在选号前确定，但不把缺省值标记为用户显式参数。
+	// 兼容模型沿用各自协议，不向 Gemini、Grok 注入 GPT 图片参数。
+	if IsGPTImageGenerationModel(req.Model) {
+		if strings.TrimSpace(req.Size) == "" {
+			req.Size = openAIImagesDefaultSize
+		}
+		if strings.TrimSpace(req.Quality) == "" {
+			req.Quality = openAIImagesDefaultQuality
+		}
+	}
 }
 
 func isOpenAIImageGenerationModel(model string) bool {
@@ -979,6 +990,18 @@ func rewriteOpenAIImagesModel(body []byte, contentType string, model string) ([]
 	if err != nil {
 		return nil, "", fmt.Errorf("rewrite image request model: %w", err)
 	}
+	if IsGPTImageGenerationModel(model) {
+		for _, field := range openAIImagesDefaultFields {
+			value := gjson.GetBytes(rewritten, field.key)
+			if value.Exists() && value.Type != gjson.Null && (value.Type != gjson.String || strings.TrimSpace(value.String()) != "") {
+				continue
+			}
+			rewritten, err = sjson.SetBytes(rewritten, field.key, field.value)
+			if err != nil {
+				return nil, "", fmt.Errorf("set image request %s: %w", field.key, err)
+			}
+		}
+	}
 	return rewritten, contentType, nil
 }
 
@@ -996,6 +1019,13 @@ func rewriteOpenAIImagesMultipartModel(body []byte, contentType string, model st
 	var buffer bytes.Buffer
 	writer := multipart.NewWriter(&buffer)
 	modelWritten := false
+	defaultFields := make(map[string]string, len(openAIImagesDefaultFields))
+	defaultFieldsWritten := make(map[string]bool, len(openAIImagesDefaultFields))
+	if IsGPTImageGenerationModel(model) {
+		for _, field := range openAIImagesDefaultFields {
+			defaultFields[field.key] = field.value
+		}
+	}
 
 	for {
 		part, err := reader.NextPart()
@@ -1023,6 +1053,21 @@ func rewriteOpenAIImagesMultipartModel(body []byte, contentType string, model st
 			_ = part.Close()
 			continue
 		}
+		if value, isDefaultField := defaultFields[formName]; isDefaultField && part.FileName() == "" {
+			data, readErr := io.ReadAll(part)
+			_ = part.Close()
+			if readErr != nil {
+				return nil, "", fmt.Errorf("read multipart %s: %w", formName, readErr)
+			}
+			if strings.TrimSpace(string(data)) == "" {
+				data = []byte(value)
+			}
+			if _, err := target.Write(data); err != nil {
+				return nil, "", fmt.Errorf("write multipart %s: %w", formName, err)
+			}
+			defaultFieldsWritten[formName] = true
+			continue
+		}
 		if _, err := io.Copy(target, part); err != nil {
 			_ = part.Close()
 			return nil, "", fmt.Errorf("copy multipart part: %w", err)
@@ -1033,6 +1078,13 @@ func rewriteOpenAIImagesMultipartModel(body []byte, contentType string, model st
 	if !modelWritten {
 		if err := writer.WriteField("model", model); err != nil {
 			return nil, "", fmt.Errorf("append multipart model field: %w", err)
+		}
+	}
+	for _, field := range openAIImagesDefaultFields {
+		if value, enabled := defaultFields[field.key]; enabled && !defaultFieldsWritten[field.key] {
+			if err := writer.WriteField(field.key, value); err != nil {
+				return nil, "", fmt.Errorf("append multipart %s: %w", field.key, err)
+			}
 		}
 	}
 	if err := writer.Close(); err != nil {

@@ -59,6 +59,10 @@ jobs:
 
       # ---------------- 验证 ----------------
 
+      - name: GPT 生图默认参数与原有图片链路回归
+        working-directory: backend
+        run: go test -tags unit ./internal/service ./internal/handler -run 'Test.*(Images|ImageDefaults|ImageSize|ImageGeneration|ImageOnly|ImageTool|ImageIntent)' -count=1 -timeout=240s
+
       - name: 前端类型、文案与生产构建
         working-directory: frontend
         env:

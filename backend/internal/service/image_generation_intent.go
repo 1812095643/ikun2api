@@ -328,12 +328,21 @@ func openAIRequestBodyImageGenerationToolNeedsNormalization(body []byte) bool {
 		if openAIJSONString(item.Get("type")) != "image_generation" {
 			return true
 		}
-		// 只有旧字段或明确的模型不兼容字段需要修正时才进入 map 修改。
+		// 只有缺省参数、旧字段或模型不兼容字段需要修正时才进入 map 修改。
 		if item.Get("format").Exists() || item.Get("compression").Exists() {
 			needsNormalization = true
 			return false
 		}
 		imageModel := strings.ToLower(strings.TrimSpace(item.Get("model").String()))
+		if imageModel == "" || IsGPTImageGenerationModel(imageModel) {
+			for _, field := range openAIImagesDefaultFields {
+				value := item.Get(field.key)
+				if !value.Exists() || value.Type == gjson.Null || (value.Type == gjson.String && strings.TrimSpace(value.String()) == "") {
+					needsNormalization = true
+					return false
+				}
+			}
+		}
 		if strings.HasPrefix(imageModel, "gpt-image-2") && item.Get("input_fidelity").Exists() {
 			needsNormalization = true
 			return false

@@ -956,6 +956,9 @@ func normalizeOpenAIResponsesImageGenerationTools(reqBody map[string]any) bool {
 			modified = true
 		}
 		imageModel := strings.ToLower(strings.TrimSpace(firstNonEmptyString(toolMap["model"])))
+		if applyOpenAIImageToolDefaults(toolMap, reqBody) {
+			modified = true
+		}
 		if strings.HasPrefix(imageModel, "gpt-image-2") {
 			if _, ok := toolMap["input_fidelity"]; ok {
 				delete(toolMap, "input_fidelity")
@@ -1250,6 +1253,9 @@ func normalizeOpenAIResponsesImageOnlyModel(reqBody map[string]any) bool {
 		modified = true
 	}
 	reqBody["model"] = mainModel
+	if normalizeOpenAIResponsesImageGenerationTools(reqBody) {
+		modified = true
+	}
 	return modified
 }
 
