@@ -20,6 +20,7 @@ export default {
 
   // Version Badge
   version: {
+    entryTitle: 'Version and updates',
     currentVersion: 'Current Version',
     latestVersion: 'Latest Version',
     upToDate: "You're running the latest version.",
@@ -277,7 +278,7 @@ export default {
       },
       keyManage: {
         title: 'Create and use an API key',
-        description: '<p>Open <b>API Keys</b>, select <b>Create Key</b>, enter a name, and choose the service group.</p><p>Copy the key and select <b>Use Key</b> to configure a client. The tutorial in the header provides detailed instructions. Keep your key private.</p>'
+        description: '<p>Open <b>API Keys</b>, select <b>Create Key</b>, enter a name, and choose the service group.</p><p>Copy the key and select <b>Use Key</b> to configure a client. The tutorial at the bottom of the sidebar provides detailed instructions. Keep your key private.</p>'
       },
       usage: {
         title: 'Check usage and spending',
@@ -289,7 +290,7 @@ export default {
       },
       tutorial: {
         title: 'Find detailed instructions',
-        description: '<p>The <b>Tutorial</b> in the header covers the website, client setup, and API access. It opens in a new tab.</p><p>You are ready to begin. Restart this tour anytime from your profile menu.</p>'
+        description: '<p>The <b>Tutorial</b> at the bottom of the sidebar covers the website, client setup, and API access. It opens in a new tab.</p><p>You are ready to begin. Restart this tour anytime from your profile menu.</p>'
       }
     }
   },

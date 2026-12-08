@@ -114,7 +114,7 @@ export function getUserSteps(t: (key: string) => string, siteName = DEFAULT_SITE
   const extras = [
     { selector: '[data-tour="sidebar-image-studio"]', title: '打开生图工作室', description: '点击这里会在新标签页打开独立生图工作室。按工作室页面选择模型、填写提示词并查看作品；提交生成任务前请核对费用。' },
     { selector: '[data-tour="header-user-menu"]', title: '从头像菜单管理个人资料', description: '点击右上角头像，再选择「个人资料」，即可维护账号信息和安全设置。也可以在同一菜单中重新查看新手引导。' },
-    { selector: '[data-tour="header-tutorial"]', title: '需要详细步骤时查看教程', description: '顶部「新手教程」会在新标签页打开完整文档，包含网站使用、购买兑换、客户端导入和团队空间等操作说明。' },
+    { selector: '[data-tour="sidebar-tutorial"]', title: '需要详细步骤时查看教程', description: '侧栏底部的「新手教程」会在新标签页打开完整文档，包含网站使用、购买兑换、客户端导入和团队空间等操作说明。' },
   ]
   for (const extra of extras) {
     if (document.querySelector(extra.selector)) steps.push({ element: extra.selector, popover: { title: extra.title, description: extra.description, side: 'bottom' } })

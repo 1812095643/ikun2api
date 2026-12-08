@@ -1,189 +1,93 @@
-<template>
-  <aside
-    class="sidebar"
-    :class="[
-      sidebarCollapsed ? 'w-[72px]' : 'w-64',
-      { '-translate-x-full lg:translate-x-0': !mobileOpen }
-    ]"
-  >
-    <!-- Logo/Brand -->
-    <div class="sidebar-header" :class="{ 'sidebar-header-collapsed': sidebarCollapsed }">
-      <!-- Custom Logo or Default Logo -->
-      <router-link
-        :to="homePath"
-        class="sidebar-logo flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl shadow-glow transition-opacity hover:opacity-80"
-        @click="handleMenuItemClick"
-      >
-        <img v-if="settingsLoaded" :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
-      </router-link>
-      <div class="sidebar-brand" :class="{ 'sidebar-brand-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
-        <router-link
-          :to="homePath"
-          class="sidebar-brand-title text-lg font-bold text-gray-900 transition-colors hover:text-primary-600 dark:text-white dark:hover:text-primary-400"
-          @click="handleMenuItemClick"
-        >
-          {{ siteName }}
-        </router-link>
-        <!-- Version Badge -->
-        <VersionBadge v-if="isAdmin" />
-      </div>
-    </div>
-
-    <!-- Navigation -->
-    <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
-      <!-- Admin View: Admin menu first, then personal menu -->
-      <template v-if="isAdmin">
-        <!-- Admin Section -->
-        <div class="sidebar-section">
-          <template v-for="item in adminNavItems" :key="item.path">
-            <!-- Collapsible group (has children) -->
-            <template v-if="item.children?.length">
-              <button
-                type="button"
-                class="sidebar-link mb-1 w-full"
-                :class="{
-                  'sidebar-link-active': isGroupActive(item) && (sidebarCollapsed || !isGroupExpanded(item)),
-                  'sidebar-link-collapsed': sidebarCollapsed
-                }"
-                :title="sidebarCollapsed ? item.label : undefined"
-                :aria-label="navigationLabel(item, groupBadge(item))"
-                :aria-expanded="!sidebarCollapsed && isGroupExpanded(item)"
-                @click="handleGroupClick(item)"
-              >
-                <component :is="item.icon" class="h-5 w-5 flex-shrink-0" />
-                <SidebarBadge v-if="sidebarCollapsed" :badge="groupBadge(item)" collapsed />
-                <span
-                  class="sidebar-label sidebar-label-flex"
-                  :class="{ 'sidebar-label-collapsed': sidebarCollapsed }"
-                  :aria-hidden="sidebarCollapsed ? 'true' : 'false'"
-                >
-                  <span class="min-w-0 truncate">{{ item.label }}</span>
-                  <SidebarBadge v-if="!sidebarCollapsed" :badge="groupBadge(item)" />
-                  <ChevronDownIcon
-                    class="h-4 w-4 flex-shrink-0 transition-transform duration-200"
-                    :class="isGroupExpanded(item) ? 'rotate-180' : ''"
-                  />
-                </span>
-              </button>
-              <!-- Children -->
-              <div v-if="!sidebarCollapsed && isGroupExpanded(item)" class="mb-1 ml-4 border-l border-gray-200 pl-2 dark:border-dark-600">
-                <router-link
-                  v-for="child in item.children"
-                  :key="child.path"
-                  :id="adminTourTargets[child.path]"
-                  :to="child.path"
-                  :aria-label="navigationLabel(child)"
-                  class="sidebar-link mb-0.5 py-1.5 text-sm"
-                  :class="{ 'sidebar-link-active': activeGroupChildPath(item) === child.path }"
-                  @click="handleMenuItemClick"
-                >
-                  <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
-                  <span>{{ child.label }}</span>
-                  <SidebarBadge :badge="notices.badge(child.path)" />
-                </router-link>
-              </div>
-            </template>
-            <!-- Normal item (no children) -->
-            <router-link
-              v-else
-              :to="item.path"
-              class="sidebar-link mb-1"
-              :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
-              :title="sidebarCollapsed ? item.label : undefined"
-              :aria-label="navigationLabel(item)"
-              :id="adminTourTargets[item.path]"
-              @click="handleMenuItemClick"
-            >
-              <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-              <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
-              <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
-              <SidebarBadge :badge="notices.badge(item.path)" :collapsed="sidebarCollapsed" />
-            </router-link>
-          </template>
-        </div>
-
-        <!-- Personal Section for Admin (hidden in simple mode) -->
-        <div v-if="!authStore.isSimpleMode" class="sidebar-section">
-          <div class="sidebar-section-title" :class="{ 'sidebar-section-title-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
-            <span class="sidebar-section-title-text" :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }">
-              {{ t('nav.myAccount') }}
-            </span>
-          </div>
-
-          <UserSidebarGroups :items="personalNavItems" :layout="appStore.cachedPublicSettings?.user_menu_layout" :rail="sidebarCollapsed"
-            :active="isActive" :badge="notices.badge" :accessible-label="navigationLabel" :tour-targets="selfTourTargets"
-            @select="handleMenuItemClick" />
-        </div>
-      </template>
-
-      <UserSidebarGroups v-else-if="!appStore.backendModeEnabled" :items="userNavItems" :layout="appStore.cachedPublicSettings?.user_menu_layout"
-        :rail="sidebarCollapsed" :active="isActive" :badge="notices.badge" :accessible-label="navigationLabel"
-        :tour-targets="selfTourTargets" @select="handleMenuItemClick" />
-    </nav>
-
-    <!-- Bottom Section -->
-    <div class="mt-auto border-t border-gray-100 p-3 dark:border-dark-800">
-      <!-- Theme Toggle -->
-      <button
-        @click="toggleTheme"
-        class="sidebar-link mb-2 w-full"
-        :class="{ 'sidebar-link-collapsed': sidebarCollapsed }"
-        :title="sidebarCollapsed ? (isDark ? t('nav.lightMode') : t('nav.darkMode')) : undefined"
-      >
-        <SunIcon v-if="isDark" class="h-5 w-5 flex-shrink-0 text-amber-500" />
-        <MoonIcon v-else class="h-5 w-5 flex-shrink-0" />
-        <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{
-          isDark ? t('nav.lightMode') : t('nav.darkMode')
-        }}</span>
-      </button>
-
-      <!-- Collapse Button -->
-      <button
-        @click="toggleSidebar"
-        class="sidebar-link w-full"
-        :class="{ 'sidebar-link-collapsed': sidebarCollapsed }"
-        :title="sidebarCollapsed ? t('nav.expand') : t('nav.collapse')"
-      >
-        <ChevronDoubleLeftIcon v-if="!sidebarCollapsed" class="h-5 w-5 flex-shrink-0" />
-        <ChevronDoubleRightIcon v-else class="h-5 w-5 flex-shrink-0" />
-        <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ t('nav.collapse') }}</span>
-      </button>
-    </div>
-  </aside>
-
-  <!-- Mobile Overlay -->
-  <transition name="fade">
-    <div
-      v-if="mobileOpen"
-      class="fixed inset-0 z-30 bg-black/50 lg:hidden"
-      @click="closeMobile"
-    ></div>
-  </transition>
-</template>
-
 <script setup lang="ts">
 import { nativeMenuIDs, imageStudioUrl } from '@/router/workspace'
 import { filterVisibleMenus } from '@/config/menuPages'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { useMenuLabels } from '@/composables/useMenuLabels'
 import { applyMenuLabels, resolveMenuLabel } from '@/config/menuPages'
-import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useMediaQuery } from '@vueuse/core'
+import { LayoutSider } from 'ant-design-vue/es/layout'
+import AntButton from 'ant-design-vue/es/button'
+import AntDrawer from 'ant-design-vue/es/drawer'
+import AntMenu, { type ItemType } from 'ant-design-vue/es/menu'
+import type { MenuInfo } from 'ant-design-vue/es/menu/src/interface'
+import {
+  AccountBookOutlined,
+  ApartmentOutlined,
+  ApiOutlined,
+  AppstoreOutlined,
+  AreaChartOutlined,
+  AuditOutlined,
+  BankOutlined,
+  BarcodeOutlined,
+  BellOutlined,
+  BookOutlined,
+  BranchesOutlined,
+  CalendarOutlined,
+  CheckSquareOutlined,
+  ClockCircleOutlined,
+  CloudServerOutlined,
+  CodeSandboxOutlined,
+  ContactsOutlined,
+  CreditCardOutlined,
+  CustomerServiceOutlined,
+  DashboardOutlined,
+  DatabaseOutlined,
+  DeploymentUnitOutlined,
+  DesktopOutlined,
+  DownOutlined,
+  FileImageOutlined,
+  FileOutlined,
+  FileSearchOutlined,
+  FileTextOutlined,
+  FilterOutlined,
+  FolderOpenOutlined,
+  GiftOutlined,
+  HistoryOutlined,
+  IdcardOutlined,
+  KeyOutlined,
+  LineChartOutlined,
+  LinkOutlined,
+  LockOutlined,
+  OrderedListOutlined,
+  PercentageOutlined,
+  PictureOutlined,
+  ProfileOutlined,
+  ReadOutlined,
+  SafetyCertificateOutlined,
+  SettingOutlined,
+  ShareAltOutlined,
+  ShopOutlined,
+  ShoppingCartOutlined,
+  SwapOutlined,
+  TagOutlined,
+  TagsOutlined,
+  TeamOutlined,
+  ThunderboltOutlined,
+  ToolOutlined,
+  UserAddOutlined,
+  UserOutlined,
+  UserSwitchOutlined,
+  WalletOutlined,
+} from '@ant-design/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
-import VersionBadge from '@/components/common/VersionBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
+import TutorialLink from '@/components/common/TutorialLink.vue'
+import VersionBadge from '@/components/common/VersionBadge.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
-import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { useSidebarNotices } from '@/composables/useSidebarNotices'
 import SidebarBadge from './SidebarBadge.vue'
-import UserSidebarGroups from './UserSidebarGroups.vue'
+import { buildSidebarGroups } from './userSidebarGroups'
+import { DEFAULT_SITE_NAME } from '@/utils/branding'
 import { prefetchRoutePaths, cancelMenuPrefetch } from '@/composables/useRoutePrefetch'
-import { onLayoutPageChange } from '@/components/layout/layoutShell'
 import type { NavigationBadge } from '@/api/navigation'
+
+type SidebarSection = 'admin' | 'personal'
 
 interface NavItem {
   path: string
@@ -221,6 +125,8 @@ function filterAvailableNavItems(items: NavItem[], simpleMode: boolean): NavItem
   return out
 }
 
+const emit = defineEmits<{ groupChange: [label: string] }>()
+
 const { t } = useI18n()
 
 const route = useRoute()
@@ -244,454 +150,40 @@ function navigationLabel(item: Pick<NavItem, 'path' | 'label'>, badge = notices.
   return badge.count > 0 || badge.dot ? `${item.label}，${badge.label}` : item.label
 }
 
-const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
-const mobileOpen = computed(() => appStore.mobileOpen)
+const desktop = useMediaQuery('(min-width: 1024px)')
+const sidebarCollapsed = computed(() => desktop.value && appStore.sidebarCollapsed)
+const mobileOpen = computed(() => !desktop.value && appStore.mobileOpen)
 const isAdmin = computed(() => authStore.isAdmin)
+const showPinnedSettings = computed(() => isAdmin.value && menuVisible('/admin/settings'))
+const showPinnedTutorial = computed(() => authStore.isAuthenticated && !isAdmin.value && menuVisible('/tutorial'))
+const settingsLabel = computed(() => resolveMenuLabel('/admin/settings', t('nav.settings'), menuLabels.value))
 const sidebarNavRef = ref<HTMLElement | null>(null)
-const isDark = ref(document.documentElement.classList.contains('dark'))
+const inlineOpenOverrides = shallowRef<Partial<Record<SidebarSection, string[]>>>({})
+const flyoutOpen = shallowRef<{ section: SidebarSection; keys: string[] } | null>(null)
+const sidebarContainer = computed(() => desktop.value ? LayoutSider : AntDrawer)
+const sidebarProps = computed(() => desktop.value ? {
+  class: 'ikun-sider',
+  theme: 'light',
+  width: 'var(--ikun-sider-expanded-width)',
+  collapsedWidth: 'var(--ikun-sider-collapsed-width)',
+  collapsed: sidebarCollapsed.value,
+  trigger: null,
+} : {
+  open: mobileOpen.value,
+  placement: 'left',
+  width: 'min(280px, calc(100vw - 32px))',
+  closable: false,
+  forceRender: true,
+  bodyStyle: { padding: 0 },
+  rootClassName: 'ikun-mobile-nav',
+})
 
-const homePath = computed(() => (isAdmin.value ? '/admin/dashboard' : '/dashboard'))
-
-// Per-group expand/collapse overrides. A group with no entry follows the
-// automatic behavior (expanded while the active route is one of its children);
-// a chevron click records the user's choice, which wins over the automatic
-// state so an active group can still be collapsed manually.
-const groupExpandOverrides = ref<Map<string, boolean>>(new Map())
-// 侧边栏常驻后不再随页面重建：换页时清掉手动展开/收起，回到按当前页面自动展开（与原行为一致）
-onLayoutPageChange(() => { groupExpandOverrides.value = new Map() })
-
-// Site settings from appStore (cached, no flicker)
-const siteName = computed(() => appStore.siteName)
-const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
-const settingsLoaded = computed(() => appStore.publicSettingsLoaded)
-
-// SVG Icon Components
-const DashboardIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z'
-        })
-      ]
-    )
-}
-
-const KeyIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z'
-        })
-      ]
-    )
-}
-
-const BatchImageIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.25 2.25 0 00-1.906-1.059H9.554a2.25 2.25 0 00-1.906 1.059l-.821 1.316z'
-        }),
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0zM18.75 10.5h.008v.008h-.008V10.5z'
-        })
-      ]
-    )
-}
-
-const ChartIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z'
-        })
-      ]
-    )
-}
-
-const GiftIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M21 11.25v8.25a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 109.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1114.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z'
-        })
-      ]
-    )
-}
-
-const UsersIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z'
-        })
-      ]
-    )
-}
-
-const FolderIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z'
-        })
-      ]
-    )
-}
-
-const ChannelIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M6.429 9.75L2.25 12l4.179 2.25m0-4.5l5.571 3 5.571-3m-11.142 0L2.25 7.5 12 2.25l9.75 5.25-4.179 2.25m0 0l4.179 2.25L12 17.25 2.25 12m15.321-2.25l4.179 2.25L12 17.25l-9.75-5.25'
-        })
-      ]
-    )
-}
-
-const CreditCardIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z'
-        })
-      ]
-    )
-}
-
-const RechargeSubscriptionIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'currentColor', viewBox: '0 0 1024 1024' },
-      [
-        h('path', {
-          d: 'M512 992C247.3 992 32 776.7 32 512S247.3 32 512 32s480 215.3 480 480c0 84.4-22.2 167.4-64.2 240-8.9 15.3-28.4 20.6-43.7 11.7-15.3-8.8-20.5-28.4-11.7-43.7 36.4-62.9 55.6-134.8 55.6-208 0-229.4-186.6-416-416-416S96 282.6 96 512s186.6 416 416 416c17.7 0 32 14.3 32 32s-14.3 32-32 32z'
-        }),
-        h('path', {
-          d: 'M640 512H384c-17.7 0-32-14.3-32-32s14.3-32 32-32h256c17.7 0 32 14.3 32 32s-14.3 32-32 32zM640 640H384c-17.7 0-32-14.3-32-32s14.3-32 32-32h256c17.7 0 32 14.3 32 32s-14.3 32-32 32z'
-        }),
-        h('path', {
-          d: 'M512 480c-8.2 0-16.4-3.1-22.6-9.4l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l128 128c12.5 12.5 12.5 32.8 0 45.3-6.3 6.3-14.5 9.4-22.7 9.4z'
-        }),
-        h('path', {
-          d: 'M512 480c-8.2 0-16.4-3.1-22.6-9.4-12.5-12.5-12.5-32.8 0-45.3l128-128c12.5-12.5 32.8-12.5 45.3 0s12.5 32.8 0 45.3l-128 128c-6.3 6.3-14.5 9.4-22.7 9.4z'
-        }),
-        h('path', {
-          d: 'M512 736c-17.7 0-32-14.3-32-32V448c0-17.7 14.3-32 32-32s32 14.3 32 32v256c0 17.7-14.3 32-32 32zM896 992H512c-17.7 0-32-14.3-32-32s14.3-32 32-32h306.8l-73.4-73.4c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l128 128c9.2 9.2 11.9 22.9 6.9 34.9S908.9 992 896 992z'
-        })
-      ]
-    )
-}
-
-const DatabaseIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 0v3.75m-16.5-3.75v3.75m16.5 0v3.75C20.25 16.153 16.556 18 12 18s-8.25-1.847-8.25-4.125v-3.75m16.5 0c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125'
-        })
-      ]
-    )
-}
-
-const GlobeIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418'
-        })
-      ]
-    )
-}
-
-const ServerIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M5.25 14.25h13.5m-13.5 0a3 3 0 01-3-3m3 3a3 3 0 100 6h13.5a3 3 0 100-6m-16.5-3a3 3 0 013-3h13.5a3 3 0 013 3m-19.5 0a4.5 4.5 0 01.9-2.7L5.737 5.1a3.375 3.375 0 012.7-1.35h7.126c1.062 0 2.062.5 2.7 1.35l2.587 3.45a4.5 4.5 0 01.9 2.7m0 0a3 3 0 01-3 3m0 3h.008v.008h-.008v-.008zm0-6h.008v.008h-.008v-.008zm-3 6h.008v.008h-.008v-.008zm0-6h.008v.008h-.008v-.008z'
-        })
-      ]
-    )
-}
-
-const PluginIcon = {
-  render: () => h(Icon, { name: 'cube' })
-}
+const siteName = computed(() => appStore.siteName || DEFAULT_SITE_NAME)
 
 const MCPIcon = {
-  render: () => h(Icon, { name: 'mcp' })
+  render: () => h(Icon, { name: 'mcp' }),
 }
 
-const BellIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75V9a6 6 0 10-12 0v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0'
-        })
-      ]
-    )
-}
-
-const TicketIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M16.5 6v.75m0 3v.75m0 3v.75m0 3V18m-9-5.25h5.25M7.5 15h3M3.375 5.25c-.621 0-1.125.504-1.125 1.125v3.026a2.999 2.999 0 010 5.198v3.026c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-3.026a2.999 2.999 0 010-5.198V6.375c0-.621-.504-1.125-1.125-1.125H3.375z'
-        })
-      ]
-    )
-}
-
-const CogIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z'
-        }),
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M15 12a3 3 0 11-6 0 3 3 0 016 0z'
-        })
-      ]
-    )
-}
-
-const SunIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z'
-        })
-      ]
-    )
-}
-
-const MoonIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z'
-        })
-      ]
-    )
-}
-
-const ChevronDoubleLeftIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'm18.75 4.5-7.5 7.5 7.5 7.5m-6-15L5.25 12l7.5 7.5'
-        })
-      ]
-    )
-}
-
-const OrderIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15a2.25 2.25 0 012.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25zM6.75 12h.008v.008H6.75V12zm0 3h.008v.008H6.75V15zm0 3h.008v.008H6.75V18z'
-        })
-      ]
-    )
-}
-
-const OrderListIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z'
-        })
-      ]
-    )
-}
-
-const ChevronDoubleRightIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'm5.25 4.5 7.5 7.5-7.5 7.5m6-15 7.5 7.5-7.5 7.5'
-        })
-      ]
-    )
-}
-
-const SignalIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M9.348 14.651a3.75 3.75 0 010-5.303m5.304 0a3.75 3.75 0 010 5.303m-7.425 2.122a6.75 6.75 0 010-9.546m9.546 0a6.75 6.75 0 010 9.546M5.106 18.894c-3.808-3.807-3.808-9.98 0-13.788m13.788 0c3.808 3.807 3.808 9.98 0 13.788M12 12h.008v.008H12V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z'
-        })
-      ]
-    )
-}
-
-const ShieldIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z'
-        })
-      ]
-    )
-}
-
-const PriceTagIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 005.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 009.568 3z'
-        }),
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M6 6h.008v.008H6V6z'
-        })
-      ]
-    )
-}
-
-const ChevronDownIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'm19.5 8.25-7.5 7.5-7.5-7.5'
-        })
-      ]
-    )
-}
-
-// Public-settings flags go through the registry in utils/featureFlags.ts,
-// which handles the opt-in vs opt-out fallback when settings haven't loaded
-// yet. Admin-only flags (not in public settings) stay inline below.
 const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
 const flagPayment = makeSidebarFlag(FeatureFlags.payment)
 const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
@@ -734,28 +226,28 @@ const selfTourTargets: Record<string, string> = {
 function buildSelfNavItems(withDashboard: boolean): NavItem[] {
   const items: NavItem[] = []
   if (withDashboard) {
-    items.push({ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon })
+    items.push({ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardOutlined })
   }
   items.push(
-    { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
-    { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
-    { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
-    { path: '/teams', label: t('teams.title'), icon: UsersIcon, hideInSimpleMode: true },
-    { path: '/pool', label: t('admin.pool.title'), icon: DatabaseIcon, hideInSimpleMode: true },
-    { path: '/model-square', label: '模型广场', icon: FolderIcon },
-    { path: imageStudioUrl, label: resolveMenuLabel('/image-studio', '生图工作室', menuLabels.value), icon: BatchImageIcon, external: true },
-    { path: '/news', label: '时事新闻', icon: BellIcon },
-    { path: '/reset-monitor', label: 'FUCK TIBO', icon: SignalIcon },
-    { path: '/tickets', label: '我的工单', icon: TicketIcon },
-    { path: '/lottery', label: '幸运抽奖', icon: GiftIcon },
-    { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
-    { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
-    { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
-    { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
-    { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
-    { path: '/invoices', label: t('invoices.title'), icon: OrderListIcon, hideInSimpleMode: true },
-    { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
-    { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
+    { path: '/keys', label: t('nav.apiKeys'), icon: KeyOutlined },
+    { path: '/batch-image', label: t('nav.batchImage'), icon: FileImageOutlined, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
+    { path: '/usage', label: t('nav.usage'), icon: HistoryOutlined, hideInSimpleMode: true },
+    { path: '/teams', label: t('teams.title'), icon: TeamOutlined, hideInSimpleMode: true },
+    { path: '/pool', label: t('admin.pool.title'), icon: DatabaseOutlined, hideInSimpleMode: true },
+    { path: '/model-square', label: '模型广场', icon: AppstoreOutlined },
+    { path: imageStudioUrl, label: resolveMenuLabel('/image-studio', '生图工作室', menuLabels.value), icon: PictureOutlined, external: true },
+    { path: '/news', label: '时事新闻', icon: ReadOutlined },
+    { path: '/reset-monitor', label: 'FUCK TIBO', icon: ClockCircleOutlined },
+    { path: '/tickets', label: '我的工单', icon: CustomerServiceOutlined },
+    { path: '/lottery', label: '幸运抽奖', icon: GiftOutlined },
+    { path: '/available-channels', label: t('nav.availableChannels'), icon: ApiOutlined, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
+    { path: '/monitor', label: t('nav.channelStatus'), icon: LineChartOutlined, featureFlag: flagChannelMonitor },
+    { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CalendarOutlined, hideInSimpleMode: true, featureFlag: flagSubscription },
+    { path: '/purchase', label: purchaseNavLabel.value, icon: WalletOutlined, hideInSimpleMode: true, featureFlag: flagPayment },
+    { path: '/orders', label: t('nav.myOrders'), icon: OrderedListOutlined, hideInSimpleMode: true, featureFlag: flagPayment },
+    { path: '/invoices', label: t('invoices.title'), icon: FileTextOutlined, hideInSimpleMode: true },
+    { path: '/redeem', label: t('nav.redeem'), icon: BarcodeOutlined, hideInSimpleMode: true },
+    { path: '/affiliate', label: t('nav.affiliate'), icon: ShareAltOutlined, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
     ...customMenuItemsForUser.value.map((item): NavItem => ({
       path: `/custom/${item.id}`,
@@ -803,204 +295,312 @@ const adminTourTargets: Record<string, string> = {
 // 新增父项只用于折叠；实际页面路径仍独立管理显隐，不挂到已有父项的显隐开关上。
 const adminNavItems = computed((): NavItem[] => {
   const baseItems: NavItem[] = [
-    { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
+    { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardOutlined },
     {
       path: '/admin/gateway-resources',
       label: t('nav.adminGroups.gatewayResources'),
-      icon: GlobeIcon,
+      icon: ApartmentOutlined,
       expandOnly: true,
       children: [
-        { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
-        { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
-        { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
-        { path: '/admin/account-vault', label: '账号资料库', icon: KeyIcon },
-        { path: '/admin/relogin', label: '失效重登', icon: KeyIcon },
-        { path: '/admin/account-warmup', label: '自动热身', icon: SignalIcon },
-        { path: '/admin/upstream-balances', label: '上游余额', icon: CreditCardIcon },
-        { path: '/admin/pool', label: t('admin.pool.title'), icon: DatabaseIcon },
+        { path: '/admin/accounts', label: t('nav.accounts'), icon: IdcardOutlined },
+        { path: '/admin/groups', label: t('nav.groups'), icon: FolderOpenOutlined },
+        { path: '/admin/proxies', label: t('nav.proxies'), icon: CloudServerOutlined },
+        { path: '/admin/account-vault', label: '账号资料库', icon: LockOutlined },
+        { path: '/admin/relogin', label: '失效重登', icon: UserSwitchOutlined },
+        { path: '/admin/account-warmup', label: '自动热身', icon: ThunderboltOutlined },
+        { path: '/admin/upstream-balances', label: '上游余额', icon: WalletOutlined },
+        { path: '/admin/pool', label: t('admin.pool.title'), icon: DatabaseOutlined },
       ],
     },
     {
       path: '/admin/channels',
       label: t('nav.channelManagement'),
-      icon: ChannelIcon,
+      icon: DeploymentUnitOutlined,
       hideInSimpleMode: true,
       expandOnly: true,
       children: [
-        { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
-        { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+        { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: TagOutlined },
+        { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: LineChartOutlined, featureFlag: flagChannelMonitor },
       ],
     },
     {
       path: '/admin/customer-service',
       label: t('nav.adminGroups.customerService'),
-      icon: UsersIcon,
+      icon: ContactsOutlined,
       expandOnly: true,
       children: [
-        { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
-        { path: '/admin/downstreams', label: t('business.downstreams'), icon: UsersIcon, hideInSimpleMode: true },
-        { path: '/admin/teams', label: t('admin.teams.title'), icon: UsersIcon, hideInSimpleMode: true },
-        { path: '/admin/tickets', label: '工单管理', icon: TicketIcon },
+        { path: '/admin/users', label: t('nav.users'), icon: UserOutlined, hideInSimpleMode: true },
+        { path: '/admin/downstreams', label: t('business.downstreams'), icon: BranchesOutlined, hideInSimpleMode: true },
+        { path: '/admin/teams', label: t('admin.teams.title'), icon: TeamOutlined, hideInSimpleMode: true },
+        { path: '/admin/tickets', label: '工单管理', icon: CustomerServiceOutlined },
       ],
     },
     {
       path: '/admin/orders',
       label: t('nav.orderManagement'),
-      icon: OrderIcon,
+      icon: ShoppingCartOutlined,
       hideInSimpleMode: true,
       expandOnly: true,
       children: [
-        { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: ChartIcon, featureFlag: flagAdminPayment },
-        { path: '/admin/orders', label: t('nav.orderManagement'), icon: OrderIcon, featureFlag: flagAdminPayment },
-        { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: CreditCardIcon, featureFlag: flagAdminPayment },
-        { path: '/admin/orders/invoices', label: t('invoices.adminTitle'), icon: OrderListIcon },
+        { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: AreaChartOutlined, featureFlag: flagAdminPayment },
+        { path: '/admin/orders', label: t('nav.orderManagement'), icon: OrderedListOutlined, featureFlag: flagAdminPayment },
+        { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: TagsOutlined, featureFlag: flagAdminPayment },
+        { path: '/admin/orders/invoices', label: t('invoices.adminTitle'), icon: FileTextOutlined },
       ],
     },
     {
       path: '/admin/business-management',
       label: t('nav.adminGroups.business'),
-      icon: CreditCardIcon,
+      icon: BankOutlined,
       hideInSimpleMode: true,
       expandOnly: true,
       children: [
-        { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, featureFlag: flagSubscription },
-        { path: '/admin/receivables', label: t('business.ledger'), icon: CreditCardIcon },
+        { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CalendarOutlined, featureFlag: flagSubscription },
+        { path: '/admin/receivables', label: t('business.ledger'), icon: AccountBookOutlined },
       ],
     },
     {
       path: '/admin/affiliates',
       label: t('nav.affiliateManagement'),
-      icon: UsersIcon,
+      icon: ShareAltOutlined,
       hideInSimpleMode: true,
       expandOnly: true,
       featureFlag: flagAffiliate,
       children: [
-        { path: '/admin/affiliates/invites', label: t('nav.affiliateInviteRecords'), icon: UsersIcon },
-        { path: '/admin/affiliates/rebates', label: t('nav.affiliateRebateRecords'), icon: OrderIcon },
-        { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: CreditCardIcon },
+        { path: '/admin/affiliates/invites', label: t('nav.affiliateInviteRecords'), icon: UserAddOutlined },
+        { path: '/admin/affiliates/rebates', label: t('nav.affiliateRebateRecords'), icon: PercentageOutlined },
+        { path: '/admin/affiliates/transfers', label: t('nav.affiliateTransferRecords'), icon: SwapOutlined },
       ],
     },
     {
       path: '/admin/observability',
       label: t('nav.adminGroups.observability'),
-      icon: ChartIcon,
+      icon: ToolOutlined,
       expandOnly: true,
       children: [
-        { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
-        { path: '/admin/connections', label: t('connections.title'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
-        { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ShieldIcon, hideInSimpleMode: true },
+        { path: '/admin/ops', label: t('nav.ops'), icon: LineChartOutlined, featureFlag: flagOpsMonitoring },
+        { path: '/admin/connections', label: t('connections.title'), icon: LinkOutlined, featureFlag: flagOpsMonitoring },
+        { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ProfileOutlined, hideInSimpleMode: true },
       ],
     },
     {
       path: '/admin/security-audit',
       label: t('nav.securityAudit'),
-      icon: ShieldIcon,
+      icon: SafetyCertificateOutlined,
       expandOnly: true,
       featureFlag: flagRiskControl,
       children: [
-        { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: ShieldIcon },
-        { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: ShieldIcon },
-        { path: '/admin/user-request-audit', label: t('nav.userRequestAudit'), icon: ShieldIcon },
+        { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: FilterOutlined },
+        { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: FileSearchOutlined },
+        { path: '/admin/user-request-audit', label: t('nav.userRequestAudit'), icon: AuditOutlined },
       ],
     },
     {
       path: '/admin/site-operations',
       label: t('nav.adminGroups.siteOperations'),
-      icon: BellIcon,
+      icon: ShopOutlined,
       expandOnly: true,
       children: [
-        { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
-        { path: '/admin/checkin', label: '签到管理', icon: CreditCardIcon },
-        { path: '/admin/lottery', label: '抽奖管理', icon: GiftIcon },
-        { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: TicketIcon, hideInSimpleMode: true },
-        { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: GiftIcon, hideInSimpleMode: true },
-        { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
+        { path: '/admin/announcements', label: t('nav.announcements'), icon: BellOutlined },
+        { path: '/admin/checkin', label: '签到管理', icon: CheckSquareOutlined },
+        { path: '/admin/lottery', label: '抽奖管理', icon: GiftOutlined },
+        { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: BarcodeOutlined, hideInSimpleMode: true },
+        { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: PercentageOutlined, hideInSimpleMode: true },
+        { path: '/admin/plugins', label: t('nav.plugins'), icon: CodeSandboxOutlined, featureFlag: flagPluginManagement },
       ],
     },
   ]
 
   const filtered = filterAvailableNavItems(baseItems, authStore.isSimpleMode)
 
-  // 简单模式下，在系统设置前插入 API密钥
+  // 简单模式下保留 API 密钥入口
   if (authStore.isSimpleMode) {
-    filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
+    filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyOutlined })
     if (flagMCP()) filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })
   }
 
-  filtered.push(
-    { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon },
-    { path: '/admin/settings', label: t('nav.settings'), icon: CogIcon },
-  )
+  filtered.push({ path: '/admin/usage', label: t('nav.usage'), icon: HistoryOutlined })
   for (const cm of customMenuItemsForAdmin.value) {
     filtered.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })
   }
   return applyMenuLabels(filterVisibleMenus(filtered, menuVisibility.value), menuLabels.value)
 })
 
-function toggleSidebar() {
-  appStore.toggleSidebar()
-}
-
-function toggleTheme() {
-  isDark.value = !isDark.value
-  document.documentElement.classList.toggle('dark', isDark.value)
-  localStorage.setItem('theme', isDark.value ? 'dark' : 'light')
-}
 
 function closeMobile() {
   appStore.setMobileOpen(false)
 }
 
-function handleMenuItemClick() {
-  if (mobileOpen.value) {
-    setTimeout(() => {
-      appStore.setMobileOpen(false)
-    }, 150)
+function handleMenuItemClick(path: string, external = false) {
+  if (mobileOpen.value && (path === route.path || external)) closeMobile()
+  if (sidebarCollapsed.value) flyoutOpen.value = null
+}
+
+const workspaceLabels = computed(() => ({
+  admin: t('admin.dashboard.title'),
+  personal: t('nav.myAccount'),
+}))
+
+const hasPersonalNavigation = computed(() => isAdmin.value && !authStore.isSimpleMode && personalNavItems.value.length > 0)
+
+const userGroupIcons: Record<string, Component> = {
+  workspace: DesktopOutlined,
+  tools: ToolOutlined,
+  billing: CreditCardOutlined,
+  account: ContactsOutlined,
+}
+
+const accountNav = computed<NavItem[]>(() => {
+  if (!isAdmin.value && appStore.backendModeEnabled) return []
+  return buildSidebarGroups(
+    isAdmin.value ? personalNavItems.value : userNavItems.value,
+    appStore.cachedPublicSettings?.user_menu_layout,
+  ).map(group => ({
+    path: 'user-nav-' + group.id,
+    label: group.label || t('nav.userGroups.' + group.id),
+    icon: userGroupIcons[group.id] || FolderOpenOutlined,
+    children: group.items,
+    expandOnly: true,
+  }))
+})
+
+function locatePage(items: readonly NavItem[]) {
+  let match: { item: NavItem; group?: NavItem } | undefined
+  for (const item of items) {
+    for (const child of item.children ?? [item]) {
+      if (child.external || !(route.path === child.path || route.path.startsWith(child.path + '/'))) continue
+      if (!match || child.path.length > match.item.path.length) {
+        match = { item: child, group: item.children ? item : undefined }
+      }
+    }
   }
+  return match
 }
 
-function isActive(path: string): boolean {
-  return route.path === path || route.path.startsWith(path + '/')
-}
-
-function isGroupActive(item: NavItem): boolean {
-  return activeGroupChildPath(item) !== undefined
-}
-
-function activeGroupChildPath(item: NavItem): string | undefined {
-  // 详情页沿用所属菜单；订单列表和发票等共用前缀时，选择更具体的入口。
-  let activePath: string | undefined
-  for (const child of item.children ?? []) {
-    if (isActive(child.path) && (!activePath || child.path.length > activePath.length)) activePath = child.path
+const routeSection = computed<SidebarSection>(() => isAdmin.value &&
+  (route.meta.requiresAdmin || locatePage(adminNavItems.value)?.item.path.startsWith('/custom/') || !hasPersonalNavigation.value)
+  ? 'admin' : 'personal')
+const selected = computed(() => locatePage(routeSection.value === 'admin' ? adminNavItems.value : accountNav.value))
+const sidebarSections = computed(() => {
+  const sections: { key: SidebarSection; items: NavItem[] }[] = []
+  if (isAdmin.value && !(hasPersonalNavigation.value && onboardingStore.userPreview)) {
+    sections.push({ key: 'admin', items: adminNavItems.value })
   }
-  return activePath
-}
+  if (!isAdmin.value || hasPersonalNavigation.value) {
+    sections.push({ key: 'personal', items: accountNav.value })
+  }
+  return sections.filter(section => section.items.length > 0)
+})
+const groupKey = (item: NavItem) => 'group:' + item.path
+const guided = computed(() => !!onboardingStore.getDriverInstance())
 
-function isGroupExpanded(item: NavItem): boolean {
-  const override = groupExpandOverrides.value.get(item.path)
-  if (override !== undefined) return override
-  return isGroupActive(item)
-}
+watch(() => selected.value?.group?.label ?? '', (label) => emit('groupChange', label), { immediate: true })
 
-function toggleGroup(item: NavItem) {
-  groupExpandOverrides.value.set(item.path, !isGroupExpanded(item))
-}
-
-function handleGroupClick(item: NavItem) {
+function getOpenKeys(section: SidebarSection, items: NavItem[]): string[] {
   if (sidebarCollapsed.value) {
-    appStore.setSidebarCollapsed(false)
-    groupExpandOverrides.value.set(item.path, true)
-    return
+    return flyoutOpen.value?.section === section ? flyoutOpen.value.keys : []
   }
-  if (item.expandOnly) {
-    toggleGroup(item)
-    return
+  const groups = items.filter(item => item.children?.length).map(groupKey)
+  if (guided.value) return groups
+  return inlineOpenOverrides.value[section] ?? (isAdmin.value ? [] : groups)
+}
+
+function updateOpenKeys(section: SidebarSection, keys: (string | number)[]) {
+  const open = keys.map(String)
+  if (sidebarCollapsed.value) {
+    if (open.length) flyoutOpen.value = { section, keys: open }
+    else if (flyoutOpen.value?.section === section) flyoutOpen.value = null
+  } else if (!guided.value) {
+    inlineOpenOverrides.value = { ...inlineOpenOverrides.value, [section]: open }
   }
-  // Push to path and ensure expanded
-  if (route.path !== item.path) {
-    router.push(item.path)
+}
+
+function closeFlyout() {
+  flyoutOpen.value = null
+}
+
+watch(() => route.path, () => {
+  closeFlyout()
+  if (mobileOpen.value) closeMobile()
+})
+watch(sidebarCollapsed, closeFlyout)
+watch(desktop, (wide) => {
+  if (wide) closeMobile()
+})
+
+function renderIcon(item: NavItem) {
+  const svg = item.iconSvg ? sanitizeSvg(item.iconSvg) : ''
+  const attrs = { class: 'ikun-nav-icon', 'aria-hidden': 'true' }
+  if (svg) return h('span', { ...attrs, class: 'ikun-nav-icon sidebar-svg-icon', innerHTML: svg })
+  return h((item.icon || FileOutlined) as Component, attrs)
+}
+
+function toMenuItem(item: NavItem, currentPath?: string): ItemType {
+  const icon = renderIcon(item)
+  const badge = item.children?.length ? groupBadge(item) : notices.badge(item.path)
+  const noticeClass = badge.count > 0 || badge.dot ? 'ikun-nav-has-notice' : undefined
+  const label = navigationLabel(item, badge)
+  if (item.children?.length) {
+    return {
+      key: groupKey(item),
+      icon,
+      class: noticeClass ? `ikun-nav-submenu ${noticeClass}` : 'ikun-nav-submenu',
+      popupClassName: 'ikun-nav-flyout',
+      expandIcon: () => h(DownOutlined, { class: 'ikun-nav-caret', 'aria-hidden': 'true' }),
+      label: h('span', { class: 'ikun-nav-group-label', 'aria-label': label, title: label }, [
+        h('span', { class: 'ikun-nav-label' }, item.label),
+        h(SidebarBadge, { badge }),
+      ]),
+      children: item.children.map(child => toMenuItem(child, currentPath)),
+    }
   }
-  groupExpandOverrides.value.set(item.path, true)
+  const current = currentPath === item.path
+  const attrs = {
+    class: 'ikun-menu-link',
+    id: adminTourTargets[item.path],
+    tabindex: -1,
+    'aria-label': label,
+    'aria-current': current ? 'page' : undefined,
+    'data-tour': selfTourTargets[item.path],
+    'data-tour-path': item.path,
+    onClick: () => handleMenuItemClick(item.path, item.external),
+  }
+  const content = () => [
+    h('span', { class: 'ikun-nav-label' }, item.label),
+    h(SidebarBadge, { badge }),
+    item.external ? h(Icon, { name: 'externalLink', size: 'xs', class: 'ikun-nav-external', 'aria-hidden': 'true' }) : null,
+  ]
+  return {
+    key: item.path,
+    icon,
+    class: [noticeClass, item.external ? 'ikun-nav-external-item' : undefined].filter(Boolean).join(' '),
+    title: label,
+    label: item.external
+      ? h('a', { ...attrs, href: item.path, target: '_blank', rel: 'noopener noreferrer' }, content())
+      : h(RouterLink as Component, { ...attrs, to: item.path }, { default: content }),
+  }
+}
+
+const menus = computed(() => sidebarSections.value.map(({ key, items }) => {
+  const currentPath = routeSection.value === key ? selected.value?.item.path : undefined
+  return {
+    key,
+    label: workspaceLabels.value[key],
+    items: items.filter(item => !item.expandOnly || item.children?.length).map(item => toMenuItem(item, currentPath)),
+    selectedKeys: currentPath ? [currentPath] : [],
+    openKeys: getOpenKeys(key, items),
+    entries: new Map(items.flatMap(item => item.children ?? [item]).map(item => [item.path, item] as const)),
+  }
+}))
+
+function onMenuClick(entries: ReadonlyMap<string, NavItem>, { key, domEvent }: MenuInfo) {
+  // 文本区域是真实链接；键盘或点击图标则由菜单行完成导航。
+  if (domEvent.target instanceof Element && domEvent.target.closest('a')) return
+  const item = entries.get(String(key))
+  if (!item) return
+  if (item.external) window.open(item.path, '_blank', 'noopener,noreferrer')
+  else if (route.path !== item.path) void router.push(item.path)
+  handleMenuItemClick(item.path, item.external)
 }
 
 // 空闲时预加载当前可见菜单的页面代码：首次点开任一菜单不用再等下载（已加载过的自动跳过）。
@@ -1015,6 +615,7 @@ const prefetchMenuPaths = computed(() => {
   if (isAdmin.value) {
     walk(adminNavItems.value)
     walk(personalNavItems.value)
+    if (showPinnedSettings.value) paths.push('/admin/settings')
   } else {
     walk(userNavItems.value)
   }
@@ -1025,16 +626,6 @@ watch(() => [authStore.user?.id, authStore.user?.role], () => {
   prefetchRoutePaths(router, prefetchMenuPaths.value)
 })
 watch(prefetchMenuPaths, (paths) => prefetchRoutePaths(router, paths), { immediate: true })
-
-// Initialize theme
-const savedTheme = localStorage.getItem('theme')
-if (
-  savedTheme === 'dark' ||
-  (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)
-) {
-  isDark.value = true
-  document.documentElement.classList.add('dark')
-}
 
 // Fetch admin settings (for feature-gated nav items like Ops).
 watch(
@@ -1070,135 +661,60 @@ onBeforeUnmount(() => {
 })
 </script>
 
+<template>
+  <component :is="sidebarContainer" v-bind="sidebarProps" @close="closeMobile">
+    <div
+      class="ikun-sidebar"
+      :role="!desktop ? 'dialog' : undefined"
+      :aria-modal="!desktop ? 'true' : undefined"
+      :aria-label="!desktop ? t('common.toggleMenu') : undefined"
+    >
+      <div v-if="!desktop" class="ikun-drawer-heading">
+        <strong>{{ siteName }}</strong>
+        <AntButton type="text" class="ikun-sidebar-close" :aria-label="t('common.close')" @click="closeMobile">
+          <template #icon><Icon name="x" size="md" /></template>
+        </AntButton>
+      </div>
+      <div ref="sidebarNavRef" class="sidebar-nav ikun-sidebar-nav">
+        <nav v-for="menu in menus" :key="menu.key" class="ikun-sidebar-section" :aria-label="menu.label">
+          <div v-if="menu.key === 'personal' && isAdmin && !sidebarCollapsed" class="ikun-sidebar-section-label">
+            {{ menu.label }}
+          </div>
+          <AntMenu
+            class="ikun-navigation-menu" theme="light" mode="inline" :inline-indent="14"
+            :inline-collapsed="sidebarCollapsed" :items="menu.items"
+            :selected-keys="menu.selectedKeys" :open-keys="menu.openKeys"
+            @update:open-keys="updateOpenKeys(menu.key, $event)" @click="onMenuClick(menu.entries, $event)"
+          />
+        </nav>
+      </div>
+      <footer
+        v-if="isAdmin || showPinnedTutorial"
+        class="ikun-sidebar-pinned" :class="{ 'is-rail': sidebarCollapsed }"
+      >
+        <VersionBadge v-if="isAdmin" :collapsed="sidebarCollapsed" />
+        <RouterLink
+          v-if="showPinnedSettings" to="/admin/settings" class="ikun-sidebar-pinned-link"
+          data-tour-path="/admin/settings" :title="settingsLabel" :aria-label="settingsLabel"
+          @click="handleMenuItemClick('/admin/settings')"
+        >
+          <SettingOutlined class="ikun-nav-icon" aria-hidden="true" />
+          <span v-if="!sidebarCollapsed" class="ikun-nav-label">{{ settingsLabel }}</span>
+        </RouterLink>
+        <TutorialLink
+          v-else-if="showPinnedTutorial" class="ikun-sidebar-pinned-link" data-tour="sidebar-tutorial"
+          :collapsed="sidebarCollapsed" :badge="notices.badge('/tutorial')"
+          @click="handleMenuItemClick('/tutorial', true)"
+        >
+          <template #icon><BookOutlined class="ikun-nav-icon" aria-hidden="true" /></template>
+        </TutorialLink>
+      </footer>
+    </div>
+  </component>
+</template>
+
 <style scoped>
-.sidebar-link {
-  position: relative;
-}
-
-.sidebar-logo {
-  flex: 0 0 2.25rem;
-  min-width: 2.25rem;
-}
-
-.sidebar-header-collapsed {
-  gap: 0;
-  padding-left: 1.125rem;
-  padding-right: 1.125rem;
-}
-
-.sidebar-brand {
-  min-width: 0;
-  flex: 1 1 auto;
-  white-space: nowrap;
-  transition:
-    max-width 0.22s ease,
-    opacity 0.14s ease,
-    transform 0.14s ease;
-  max-width: 12rem;
-}
-
-.sidebar-brand-collapsed {
-  max-width: 0;
-  overflow: hidden;
-  opacity: 0;
-  transform: translateX(-4px);
-  pointer-events: none;
-}
-
-.sidebar-brand-title {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sidebar-link-collapsed {
-  gap: 0;
-  padding-left: 0.875rem;
-  padding-right: 0.875rem;
-}
-
-.sidebar-section-title {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 1.25rem;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.sidebar-section-title-text {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition:
-    opacity 0.16s ease,
-    transform 0.16s ease;
-}
-
-.sidebar-section-title::after {
-  content: '';
-  position: absolute;
-  left: 0.75rem;
-  right: 0.75rem;
-  top: 50%;
-  height: 1px;
-  background: rgb(229 231 235);
-  opacity: 0;
-  transform: translateY(-50%);
-  transition: opacity 0.18s ease;
-}
-
-.dark .sidebar-section-title::after {
-  background: rgb(55 65 81);
-}
-
-.sidebar-section-title-text-collapsed {
-  opacity: 0;
-  transform: translateX(-4px);
-}
-
-.sidebar-section-title-collapsed::after {
-  opacity: 1;
-  transition-delay: 0.08s;
-}
-
-.sidebar-label {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition:
-    max-width 0.2s ease,
-    opacity 0.12s ease,
-    transform 0.12s ease;
-  max-width: 12rem;
-}
-
-.sidebar-label-flex {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.sidebar-label-collapsed {
-  max-width: 0;
-  opacity: 0;
-  transform: translateX(-4px);
-  pointer-events: none;
-}
-
-/* Custom SVG icon in sidebar: constrain size without overriding uploaded SVG colors */
 .sidebar-svg-icon {
   color: currentColor;
-}
-
-.sidebar-svg-icon :deep(svg) {
-  display: block;
-  width: 1.25rem;
-  height: 1.25rem;
 }
 </style>

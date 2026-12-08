@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import AnnouncementTimeline from '../AnnouncementTimeline.vue'
 import AnnouncementBell from '../AnnouncementBell.vue'
+import UserDashboardAnnouncements from '@/components/user/dashboard/UserDashboardAnnouncements.vue'
 import { useAnnouncementStore } from '@/stores/announcements'
 import type { UserAnnouncement } from '@/types'
 
@@ -15,6 +16,45 @@ const items: UserAnnouncement[] = [
  { id: 1, title: '服务更新', content: '第二条公告', notify_mode: 'silent', read_at: '2026-10-01T12:00:00Z', created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z' }
 ]
 describe('announcement timeline', () => {
+ it('仪表盘最多显示最新六条公告，打开指定正文并同步已读', async () => {
+   setActivePinia(createPinia())
+   const store = useAnnouncementStore()
+   store.announcements = [
+     { ...items[1], id: 3, title: '结算通知', starts_at: '2026-11-05T00:00:00Z' },
+     { ...items[0], id: 4, title: '维护公告', created_at: '2026-09-10T00:00:00Z' },
+     ...structuredClone(items),
+   ]
+   const fetch = vi.spyOn(store, 'fetchAnnouncements').mockResolvedValue()
+   const markRead = vi.spyOn(store, 'markAsRead').mockImplementation(async id => {
+     const item = store.announcements.find(item => item.id === id)
+     if (item) item.read_at = '2026-11-06T00:00:00Z'
+   })
+   mount(AnnouncementBell, { attachTo: document.body })
+   const card = mount(UserDashboardAnnouncements, { attachTo: document.body })
+   const entries = card.findAll('.dash-announcement-entry')
+   expect(entries.map(entry => entry.attributes('title'))).toEqual(['结算通知', '模型上新', '服务更新', '维护公告'])
+   await entries[3].trigger('click')
+   await flushPromises()
+   expect(document.querySelector('[role="dialog"] h2')?.textContent?.trim()).toBe('维护公告')
+   expect(markRead.mock.calls).toEqual([[4]])
+   expect(entries[3].find('.is-unread').exists()).toBe(false)
+   expect(fetch).not.toHaveBeenCalled()
+   document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close modal"]')!.click()
+   await flushPromises()
+   await card.get('.dash-inline-action').trigger('click')
+   await flushPromises()
+   expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+   expect(document.querySelector('.timeline-entry')).not.toBeNull()
+   expect(fetch.mock.calls).toEqual([[true]])
+
+   store.announcements.push(...['历史公告一', '历史公告二', '历史公告三'].map((title, index) => ({
+     ...items[1], id: index + 5, title, created_at: `2026-08-0${3 - index}T00:00:00Z`,
+   })))
+   await flushPromises()
+   expect(card.findAll('.dash-announcement-entry').map(entry => entry.attributes('title'))).toEqual([
+     '结算通知', '模型上新', '服务更新', '维护公告', '历史公告一', '历史公告二',
+   ])
+ })
  it('groups entries by month, shows status and never renders preview HTML', async () => {
    const wrapper = mount(AnnouncementTimeline, { props: { items, loading: false } })
    expect(wrapper.findAll('h3')).toHaveLength(2)

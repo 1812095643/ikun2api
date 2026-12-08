@@ -1,266 +1,64 @@
-<template>
-  <header class="glass sticky top-0 z-30 border-b border-gray-200/50 dark:border-dark-700/50">
-    <div class="flex h-16 items-center justify-between gap-2 px-2 sm:px-4 md:px-6">
-      <!-- Left: Mobile Menu Toggle + Page Title -->
-      <div class="flex shrink-0 items-center gap-2 sm:gap-4">
-        <button
-          @click="toggleMobileSidebar"
-          class="btn-ghost btn-icon lg:hidden"
-          :aria-label="t('common.toggleMenu')"
-        >
-          <Icon name="menu" size="md" />
-        </button>
-
-        <div class="hidden lg:block">
-          <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
-            {{ pageTitle }}
-          </h1>
-          <p v-if="pageDescription" class="text-xs text-gray-500 dark:text-dark-400">
-            {{ pageDescription }}
-          </p>
-        </div>
-      </div>
-
-      <!-- 公告、语言、订阅、余额与用户菜单 -->
-      <div class="flex min-w-0 items-center gap-1 sm:gap-3">
-        <TutorialLink
-          v-if="menuVisible('/tutorial')"
-          compact
-          data-tour="header-tutorial"
-          :badge="navigationStore.badge('/tutorial')"
-          class="flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
-        />
-        <!-- Announcement Bell -->
-        <AnnouncementBell v-if="user && menuVisible('/announcements')" />
-
-        <!-- Language Switcher -->
-        <LocaleSwitcher />
-
-        <!-- Subscription Progress (for users with active subscriptions; not mounted at all when the feature is off) -->
-        <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
-
-        <!-- Balance Display -->
-        <div
-          v-if="user"
-          class="header-balance group relative hidden items-center gap-2 rounded-xl bg-primary-50 px-3 py-1.5 text-primary-500 dark:bg-primary-900/20 dark:text-primary-400 sm:flex"
-          :data-active="balanceActive || undefined"
-          :aria-label="`${balanceAvailableText} ${formatHeaderMoney(availableBalance)}`"
-          tabindex="0"
-        >
-          <svg
-            class="h-4 w-4 text-primary-600 dark:text-primary-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z"
-            />
-          </svg>
-          <span class="text-sm font-semibold text-primary-700 dark:text-primary-300">
-            {{ formatHeaderMoney(availableBalance) }}
-          </span>
-          <span
-            v-if="frozenBalance > 0"
-            class="rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/40 dark:text-amber-200"
-          >
-            {{ balanceFrozenLabel }}
-          </span>
-          <div
-            class="pointer-events-none absolute right-0 top-full mt-2 hidden w-56 rounded-lg border border-gray-200 bg-white p-3 text-xs shadow-lg group-hover:block group-focus-within:block dark:border-dark-700 dark:bg-dark-800"
-          >
-            <div class="flex items-center justify-between">
-              <span class="text-gray-500 dark:text-dark-400">{{ balanceAvailableText }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ formatHeaderMoney(availableBalance) }}</span>
-            </div>
-            <div class="mt-2 flex items-center justify-between">
-              <span class="text-gray-500 dark:text-dark-400">{{ balanceFrozenText }}</span>
-              <span class="font-medium text-amber-700 dark:text-amber-200">{{ formatHeaderMoney(frozenBalance) }}</span>
-            </div>
-            <div class="mt-2 border-t border-gray-100 pt-2 dark:border-dark-700">
-              <div class="flex items-center justify-between">
-                <span class="text-gray-500 dark:text-dark-400">{{ balanceTotalText }}</span>
-                <span class="font-semibold text-gray-900 dark:text-white">{{ formatHeaderMoney(totalBalance) }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- User Dropdown -->
-        <div v-if="user" class="relative" ref="dropdownRef">
-          <button
-            @click="toggleDropdown"
-            class="flex items-center gap-2 rounded-xl p-1.5 transition-colors hover:bg-gray-100 dark:hover:bg-dark-800"
-            :aria-label="t('common.userMenu')"
-            :aria-expanded="dropdownOpen"
-            data-tour="header-user-menu"
-          >
-            <div class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-medium text-white shadow-sm">
-              <img
-                v-if="avatarUrl"
-                :src="avatarUrl"
-                :alt="displayName"
-                class="h-full w-full object-cover"
-              >
-              <span v-else>{{ userInitials }}</span>
-            </div>
-            <div class="hidden text-left md:block">
-              <div class="text-sm font-medium text-gray-900 dark:text-white">
-                {{ displayName }}
-              </div>
-              <div class="text-xs text-gray-500 dark:text-dark-400">
-                {{ t('admin.users.roles.' + user.role) }}
-              </div>
-            </div>
-            <Icon name="chevronDown" size="sm" class="hidden text-gray-400 md:block" />
-          </button>
-
-          <!-- Dropdown Menu -->
-          <transition name="dropdown">
-            <div v-if="dropdownOpen" class="dropdown right-0 mt-2 w-56">
-              <!-- User Info -->
-              <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
-                <div class="text-sm font-medium text-gray-900 dark:text-white">
-                  {{ displayName }}
-                </div>
-                <div class="text-xs text-gray-500 dark:text-dark-400">{{ user.email }}</div>
-              </div>
-
-              <!-- Balance (mobile only) -->
-              <div class="border-b border-gray-100 px-4 py-2 dark:border-dark-700 sm:hidden">
-                <div class="text-xs text-gray-500 dark:text-dark-400">
-                  {{ t('common.balance') }}
-                </div>
-                <div class="text-sm font-semibold text-primary-600 dark:text-primary-400">
-                  {{ formatHeaderMoney(availableBalance) }}
-                </div>
-                <div v-if="frozenBalance > 0" class="mt-1 text-xs text-amber-600 dark:text-amber-300">
-                  {{ balanceFrozenText }} {{ formatHeaderMoney(frozenBalance) }}
-                </div>
-              </div>
-
-              <div class="py-1">
-                <router-link to="/profile" @click="closeDropdown" class="dropdown-item">
-                  <Icon name="user" size="sm" />
-                  {{ t('nav.profile') }}
-                </router-link>
-
-                <router-link v-if="menuVisible('/keys')" to="/keys" @click="closeDropdown" class="dropdown-item">
-                  <Icon name="key" size="sm" />
-                  {{ t('nav.apiKeys') }}
-                </router-link>
-
-              </div>
-
-              <!-- Contact Support -->
-              <div class="border-t border-gray-100 py-1 dark:border-dark-700">
-                <button type="button" class="dropdown-item w-full" aria-haspopup="dialog" @click="openSupportContacts">
-                  <svg
-                    class="h-3.5 w-3.5 flex-shrink-0"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155"
-                    />
-                  </svg>
-                  <span class="min-w-0 flex-1 text-left">
-                    {{ t('common.contactSupport') }}
-                    <span v-if="contactInfo" class="mt-0.5 block truncate text-xs text-gray-500 dark:text-dark-300">{{ contactInfo }}</span>
-                  </span>
-                  <Icon name="chevronRight" size="xs" />
-                </button>
-              </div>
-
-              <div v-if="showOnboardingButton" class="border-t border-gray-100 py-1 dark:border-dark-700">
-                <button @click="handleReplayGuide" class="dropdown-item w-full">
-                  <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
-                    <path
-                      d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 14a1 1 0 110 2 1 1 0 010-2zm1.07-7.75c0-.6-.49-1.25-1.32-1.25-.7 0-1.22.4-1.43 1.02a1 1 0 11-1.9-.62A3.41 3.41 0 0111.8 5c2.02 0 3.25 1.4 3.25 2.9 0 2-1.83 2.55-2.43 3.12-.43.4-.47.75-.47 1.23a1 1 0 01-2 0c0-1 .16-1.82 1.1-2.7.69-.64 1.82-1.05 1.82-2.06z"
-                    />
-                  </svg>
-                  {{ $t('onboarding.restartTour') }}
-                </button>
-              </div>
-
-              <div class="border-t border-gray-100 py-1 dark:border-dark-700">
-                <button
-                  @click="handleLogout"
-                  class="dropdown-item w-full text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                >
-                  <svg
-                    class="h-4 w-4"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75"
-                    />
-                  </svg>
-                  {{ t('nav.logout') }}
-                </button>
-              </div>
-            </div>
-          </transition>
-        </div>
-      </div>
-    </div>
-    <SupportContactsDialog v-if="supportContactsOpen" @close="supportContactsOpen = false" />
-  </header>
-</template>
-
 <script setup lang="ts">
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
-import { useMenuLabels } from '@/composables/useMenuLabels'
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { computed, shallowRef } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { LayoutHeader } from 'ant-design-vue/es/layout'
+import {
+  CompassOutlined,
+  CustomerServiceOutlined,
+  DownOutlined,
+  KeyOutlined,
+  LogoutOutlined,
+  UserOutlined,
+  WalletOutlined,
+} from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntAvatar from 'ant-design-vue/es/avatar'
+import AntDropdown from 'ant-design-vue/es/dropdown'
+import AntMenu, { MenuDivider, MenuItem, MenuItemGroup } from 'ant-design-vue/es/menu'
+import AntPopover from 'ant-design-vue/es/popover'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
-import { useAdminSettingsStore } from '@/stores/adminSettings'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import SupportContactsDialog from '@/components/common/SupportContactsDialog.vue'
-import TutorialLink from '@/components/common/TutorialLink.vue'
-import { useNavigationStore } from '@/stores/navigation'
 import { onLayoutPageChange } from '@/components/layout/layoutShell'
 import Icon from '@/components/icons/Icon.vue'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
-import { resolveRouteMetaKeys } from '@/router/title'
-import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBalanceActivity } from '@/composables/useBalanceActivity'
+import { sanitizeUrl } from '@/utils/url'
+import { DEFAULT_SITE_NAME } from '@/utils/branding'
+
+const props = defineProps<{ dark: boolean }>()
+const emit = defineEmits<{ toggleTheme: [] }>()
 
 const router = useRouter()
-const route = useRoute()
 const { t } = useI18n()
+const themeAction = computed(() => t(props.dark ? 'nav.lightMode' : 'nav.darkMode'))
 const { menuVisible } = useMenuVisibility()
 const appStore = useAppStore()
+const sidebarAction = computed(() => t(appStore.sidebarCollapsed ? 'nav.expand' : 'nav.collapse'))
 const authStore = useAuthStore()
-const adminSettingsStore = useAdminSettingsStore()
 const onboardingStore = useOnboardingStore()
-const navigationStore = useNavigationStore()
 
+const siteName = computed(() => appStore.siteName || DEFAULT_SITE_NAME)
+const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
+const homePath = computed(() => authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
 const user = computed(() => authStore.user)
 const balanceActive = useBalanceActivity(() => authStore.user)
-const dropdownOpen = ref(false)
-const supportContactsOpen = ref(false)
-const dropdownRef = ref<HTMLElement | null>(null)
+const dropdownOpen = shallowRef(false)
+const supportContactsOpen = shallowRef(false)
+const balanceOpen = shallowRef(false)
 // 顶栏常驻后不再随页面重建：换页时收起下拉菜单（原来由重建完成）
-onLayoutPageChange(() => { dropdownOpen.value = false; supportContactsOpen.value = false })
+onLayoutPageChange(() => {
+  dropdownOpen.value = false
+  balanceOpen.value = false
+  supportContactsOpen.value = false
+})
 const contactInfo = computed(() => appStore.contactInfo)
 function openSupportContacts() {
-  closeDropdown()
+  dropdownOpen.value = false
   supportContactsOpen.value = true
 }
 const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')
@@ -299,87 +97,177 @@ const displayName = computed(() => {
 // 订阅功能关闭时不挂载顶栏订阅徽章（组件 onMounted 会拉取订阅接口）。
 const subscriptionFeatureEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.subscription))
 
-// /purchase 的标题/描述随站点计费模式切换，与 document.title 共用同一解析。
-const routeMetaKeys = computed(() => resolveRouteMetaKeys(route, {
-  billingMode: resolveSiteBillingMode(appStore.cachedPublicSettings),
-}))
-
-const { menuLabel } = useMenuLabels()
-const pageTitle = computed(() => {
-  const override = menuLabel(route.path, '')
-  if (override) return override
-  // For custom pages, use the menu item's label instead of generic "自定义页面"
-  if (route.name === 'CustomPage') {
-    const id = route.params.id as string
-    const publicItems = appStore.cachedPublicSettings?.custom_menu_items ?? []
-    const menuItem = publicItems.find((item) => item.id === id)
-      ?? (authStore.isAdmin ? adminSettingsStore.customMenuItems.find((item) => item.id === id) : undefined)
-    if (menuItem?.label) return menuItem.label
-  }
-  const titleKey = routeMetaKeys.value.titleKey
-  if (titleKey) {
-    return t(titleKey)
-  }
-  return (route.meta.title as string) || ''
-})
-
-const pageDescription = computed(() => {
-  const descKey = routeMetaKeys.value.descriptionKey
-  if (descKey) {
-    return t(descKey)
-  }
-  return (route.meta.description as string) || ''
-})
-
 function toggleMobileSidebar() {
   appStore.toggleMobileSidebar()
 }
 
-function toggleDropdown() {
-  dropdownOpen.value = !dropdownOpen.value
-}
-
-function closeDropdown() {
+async function handleAccountAction({ key }: { key: string | number }) {
   dropdownOpen.value = false
-}
-
-async function handleLogout() {
-  closeDropdown()
-  try {
-    await authStore.logout()
-  } catch (error) {
-    // Ignore logout errors - still redirect to login
-    console.error('Logout error:', error)
+  if (key === 'contact') return openSupportContacts()
+  if (key === 'tour') return onboardingStore.replay()
+  if (key === 'logout') {
+    try {
+      await authStore.logout()
+    } catch (error) {
+      // 远端退出失败时，仍回到登录页。
+      console.error('Logout error:', error)
+    }
+    await router.push('/login')
+    return
   }
-  await router.push('/login')
-}
-
-function handleReplayGuide() {
-  closeDropdown()
-  onboardingStore.replay()
+  if (key === 'profile' || key === 'keys') await router.push('/' + key)
 }
 
 function formatHeaderMoney(value: number) {
-  if (!Number.isFinite(value)) return '$0.00'
-  return `$${value.toFixed(2)}`
+  return Number.isFinite(value) ? '$' + value.toFixed(2) : '$0.00'
+}
+</script>
+
+<template>
+  <LayoutHeader class="ikun-topbar" :class="{ 'is-sidebar-collapsed': appStore.sidebarCollapsed }">
+    <div class="ikun-topbar-inner">
+      <div class="ikun-masthead-brand">
+        <div class="ikun-masthead-identity">
+          <RouterLink :to="homePath" class="ikun-masthead-logo" :title="siteName" :aria-label="siteName">
+            <img :src="siteLogo || '/logo.svg'" alt="" />
+            <span class="ikun-masthead-site-name">{{ siteName }}</span>
+          </RouterLink>
+        </div>
+        <AntButton
+          type="text" class="ikun-topbar-control ikun-desktop-menu-trigger"
+          :title="sidebarAction" :aria-label="sidebarAction" :aria-expanded="!appStore.sidebarCollapsed"
+          @click="appStore.toggleSidebar()"
+        >
+          <template #icon><Icon name="panelLeft" size="sm" :stroke-width="1.7" aria-hidden="true" /></template>
+        </AntButton>
+        <AntButton
+          type="text" class="ikun-topbar-control ikun-mobile-menu-trigger"
+          :aria-label="t('common.toggleMenu')" aria-haspopup="dialog" :aria-expanded="appStore.mobileOpen"
+          @click="toggleMobileSidebar"
+        >
+          <template #icon><Icon name="panelLeft" size="sm" :stroke-width="1.7" aria-hidden="true" /></template>
+        </AntButton>
+      </div>
+
+      <slot name="breadcrumb" />
+
+      <div class="ikun-topbar-actions">
+        <AnnouncementBell v-if="user && menuVisible('/announcements')" />
+        <div class="ikun-masthead-tools">
+          <LocaleSwitcher show-name class="ikun-language-control" />
+          <AntButton
+            type="text" class="ikun-topbar-control ikun-theme-control" :title="themeAction" :aria-label="themeAction"
+            @click="emit('toggleTheme')"
+          >
+            <template #icon><Icon :name="dark ? 'sun' : 'moon'" size="sm" aria-hidden="true" /></template>
+            <span class="ikun-theme-label">{{ themeAction }}</span>
+          </AntButton>
+          <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" class="ikun-subscription-control" />
+        </div>
+        <div v-if="user" class="ikun-topbar-account">
+          <AntPopover v-model:open="balanceOpen" placement="bottomRight" :trigger="['click']" overlay-class-name="ikun-balance-popover">
+            <template #content>
+              <dl class="ikun-balance-breakdown">
+                <dt>{{ balanceAvailableText }}</dt><dd>{{ formatHeaderMoney(availableBalance) }}</dd>
+                <dt>{{ balanceFrozenText }}</dt><dd>{{ formatHeaderMoney(frozenBalance) }}</dd>
+                <dt>{{ balanceTotalText }}</dt><dd>{{ formatHeaderMoney(totalBalance) }}</dd>
+              </dl>
+            </template>
+            <AntButton
+              type="text" class="ikun-topbar-control ikun-topbar-balance header-balance" :data-active="balanceActive || undefined"
+              :aria-label="balanceAvailableText + ' ' + formatHeaderMoney(availableBalance)"
+            >
+              <template #icon><WalletOutlined aria-hidden="true" /></template>
+              <span>{{ formatHeaderMoney(availableBalance) }}</span>
+              <span v-if="frozenBalance > 0" class="ikun-balance-frozen">{{ balanceFrozenLabel }}</span>
+            </AntButton>
+          </AntPopover>
+
+          <AntDropdown
+            v-model:open="dropdownOpen" :trigger="['click']" placement="bottomRight"
+            :auto-focus="true" overlay-class-name="ikun-account-dropdown"
+          >
+            <AntButton
+              type="text" class="ikun-topbar-control ikun-topbar-avatar-trigger"
+              :aria-label="t('common.userMenu')" aria-haspopup="menu" :aria-expanded="dropdownOpen"
+              data-tour="header-user-menu"
+            >
+              <AntAvatar :size="26" class="ikun-topbar-avatar" :src="avatarUrl || undefined">
+                {{ userInitials }}
+              </AntAvatar>
+              <span class="ikun-topbar-user-name">{{ displayName }}</span>
+              <DownOutlined class="ikun-topbar-user-chevron" aria-hidden="true" />
+            </AntButton>
+            <template #overlay>
+              <AntMenu @click="handleAccountAction" :selectable="false" class="ikun-account-menu">
+                <MenuItemGroup key="identity">
+                  <template #title>
+                    <div class="ikun-account-identity">
+                      <strong>{{ displayName }}</strong><span>{{ user.email }}</span>
+                      <span class="ikun-account-mobile-balance">
+                        {{ balanceAvailableText }} <b>{{ formatHeaderMoney(availableBalance) }}</b>
+                      </span>
+                      <span v-if="frozenBalance > 0" class="ikun-account-mobile-balance">{{ balanceFrozenLabel }}</span>
+                    </div>
+                  </template>
+                  <MenuItem key="profile">
+                    <template #icon><UserOutlined aria-hidden="true" /></template>
+                    {{ t('nav.profile') }}
+                  </MenuItem>
+                  <MenuItem v-if="menuVisible('/keys')" key="keys">
+                    <template #icon><KeyOutlined aria-hidden="true" /></template>
+                    {{ t('nav.apiKeys') }}
+                  </MenuItem>
+                </MenuItemGroup>
+                <MenuDivider />
+                <MenuItem key="contact" :title="contactInfo || undefined">
+                  <template #icon><CustomerServiceOutlined aria-hidden="true" /></template>
+                  {{ t('common.contactSupport') }}
+                </MenuItem>
+                <MenuItem v-if="showOnboardingButton" key="tour">
+                  <template #icon><CompassOutlined aria-hidden="true" /></template>
+                  {{ t('onboarding.restartTour') }}
+                </MenuItem>
+                <MenuDivider />
+                <MenuItem key="logout" danger>
+                  <template #icon><LogoutOutlined aria-hidden="true" /></template>
+                  {{ t('nav.logout') }}
+                </MenuItem>
+              </AntMenu>
+            </template>
+          </AntDropdown>
+        </div>
+      </div>
+    </div>
+    <SupportContactsDialog v-if="supportContactsOpen" @close="supportContactsOpen = false" />
+  </LayoutHeader>
+</template>
+<style scoped>
+@property --ikun-balance-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
 }
 
-function handleClickOutside(event: MouseEvent) {
-  if (dropdownRef.value && !dropdownRef.value.contains(event.target as Node)) {
-    closeDropdown()
+@supports (mask-composite: exclude) {
+  .header-balance[data-active]::before {
+    position: absolute;
+    inset: -1px;
+    padding: 1px;
+    border-radius: inherit;
+    background: conic-gradient(from var(--ikun-balance-angle), transparent 260deg, currentColor 335deg, transparent 360deg);
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    animation: balance-border-travel 2.8s linear infinite;
+    pointer-events: none;
+    content: '';
   }
 }
 
-onMounted(() => {
-  document.addEventListener('click', handleClickOutside)
-})
+@keyframes balance-border-travel {
+  to { --ikun-balance-angle: 360deg; }
+}
 
-onBeforeUnmount(() => {
-  document.removeEventListener('click', handleClickOutside)
-})
-</script>
-
-<style scoped>
 .header-balance::after {
   content: '';
   position: absolute;
@@ -400,20 +288,10 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .header-balance[data-active]::before { content: none; }
   .header-balance[data-active]::after {
     animation: none;
     opacity: 0.6;
   }
-}
-
-.dropdown-enter-active,
-.dropdown-leave-active {
-  transition: all 0.2s ease;
-}
-
-.dropdown-enter-from,
-.dropdown-leave-to {
-  opacity: 0;
-  transform: scale(0.95) translateY(-4px);
 }
 </style>

@@ -20,6 +20,7 @@ export default {
 
   // Version Badge
   version: {
+    entryTitle: '版本与更新',
     currentVersion: '当前版本',
     latestVersion: '最新版本',
     upToDate: '已是最新版本',
@@ -296,7 +297,7 @@ export default {
       },
       keyManage: {
         title: '创建并使用 API Key',
-        description: '<p>进入<b>API 密钥</b>，点击<b>创建密钥</b>，填写名称并选择对应的服务分组。</p><p>创建后复制 Key，通过<b>使用密钥</b>配置客户端；具体接入步骤可查看顶部的新手教程。请妥善保管密钥。</p>'
+        description: '<p>进入<b>API 密钥</b>，点击<b>创建密钥</b>，填写名称并选择对应的服务分组。</p><p>创建后复制 Key，通过<b>使用密钥</b>配置客户端；具体接入步骤可查看侧栏底部的新手教程。请妥善保管密钥。</p>'
       },
       usage: {
         title: '查看用量与消费',
@@ -308,7 +309,7 @@ export default {
       },
       tutorial: {
         title: '随时查阅新手教程',
-        description: '<p>顶部的<b>新手教程</b>包含网站使用说明、客户端配置和 API 接入步骤，点击后会在新标签页打开。</p><p>现在可以开始使用了。需要重看本引导时，打开右上角头像菜单即可。</p>'
+        description: '<p>侧栏底部的<b>新手教程</b>包含网站使用说明、客户端配置和 API 接入步骤，点击后会在新标签页打开。</p><p>现在可以开始使用了。需要重看本引导时，打开右上角头像菜单即可。</p>'
       }
     }
   },

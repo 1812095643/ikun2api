@@ -62,7 +62,7 @@ describe('可操作的用户新手引导', () => {
         tour = useOnboardingTour({ autoStart: true })
         return () => h('div', [
           ...paths.map(path => h(RouterLink, { to: path, 'data-tour-path': path }, { default: () => h('span', { class: 'sidebar-label' }, path) })),
-          h('a', { 'data-tour': 'header-tutorial', href: '/tutorial', target: '_blank' }, '新手教程'),
+          role === 'user' && h('a', { 'data-tour': 'sidebar-tutorial', href: '/tutorial', target: '_blank' }, '新手教程'),
           h('button', { 'data-tour': 'header-announcements' }, '公告'),
           h('button', { 'data-tour': 'header-user-menu' }, '用户菜单'),
           h(RouterView),

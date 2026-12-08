@@ -1,11 +1,21 @@
 export default {
     // Dashboard
     dashboard: {
+      accountCount: "{count} accounts",
+      newUsersShort: "+{count} today",
+      operatingOverview: "Operations overview",
+      accountHealth: "Upstream account status",
+      rateLimited: "Rate limited",
+      overloaded: "Overloaded",
+      lastFiveMinutes: "5-minute throughput",
+      todayActiveUsers: "{count} active users today",
+      costBreakdown: 'Actual spend / Account cost / Standard cost / Gross profit',
+      delayedStats: "Stats update delayed",
       title: 'Admin Dashboard',
       description: 'System overview and real-time statistics',
       apiKeys: 'API Keys',
       totalApiKeys: 'Total API Keys',
-      activeApiKeys: 'Active Keys',
+      unreadTickets: 'Unread tickets',
       accounts: 'Accounts',
       totalAccounts: 'Total Accounts',
       activeAccounts: 'Active Accounts',

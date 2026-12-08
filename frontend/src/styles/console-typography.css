@@ -1,0 +1,43 @@
+/* 中文界面用全宽宋体，常用字分包；未收录字形沿字体栈回退。 */
+@font-face {
+  font-family: 'Noto Serif SC Console';
+  src: url('../assets/console/noto-serif-sc-0.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  unicode-range: U+3001-5FB7;
+}
+@font-face {
+  font-family: 'Noto Serif SC Console';
+  src: url('../assets/console/noto-serif-sc-1.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  unicode-range: U+5FC3-7EEA;
+}
+@font-face {
+  font-family: 'Noto Serif SC Console';
+  src: url('../assets/console/noto-serif-sc-2.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  unicode-range: U+7EED-FF1F;
+}
+
+/* 缺字时继续用系统宋体回退，仅匹配中日韩表意文字及标点，不覆盖西文。 */
+@font-face {
+  font-family: 'Console Songti Fallback';
+  src: local('Noto Serif CJK SC'), local('NotoSerifCJKsc-Regular'), local('Songti SC'), local('STSongti-SC-Regular'), local('SimSun');
+  font-style: normal;
+  unicode-range: U+2E80-303F, U+31C0-31EF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+20000-2FA1F, U+30000-323AF;
+}
+
+:root {
+  --ikun-font-ui: 'Noto Serif SC Console', 'Console Songti Fallback', theme('fontFamily.sans');
+}
+
+body:has(.ikun-console) {
+  font-family: var(--ikun-font-ui);
+  font-weight: 400;
+  font-variant-ligatures: none;
+}

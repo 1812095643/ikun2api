@@ -29,6 +29,17 @@ async function openDetail(item: UserAnnouncement) {
   selectedID.value = item.id
   if (!item.read_at) await store.markAsRead(item.id)
 }
+function handleOpenRequest(event: Event) {
+  const id = (event as CustomEvent<unknown>).detail
+  const item = typeof id === 'number' ? announcements.value.find(announcement => announcement.id === id) : undefined
+  unreadOnly.value = false
+  if (item) {
+    isModalOpen.value = true
+    void openDetail(item)
+  } else {
+    openModal()
+  }
+}
 async function markAll() {
   marking.value = true
   try { await store.markAllAsRead(); appStore.showSuccess(t('announcements.allMarkedAsRead')) }
@@ -36,11 +47,11 @@ async function markAll() {
   finally { marking.value = false }
 }
 onMounted(() => {
-  window.addEventListener('ikun-open-announcements', openModal)
+  window.addEventListener('ikun-open-announcements', handleOpenRequest)
   window.addEventListener('ikun-tour-close-announcements', closeModal)
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('ikun-open-announcements', openModal)
+  window.removeEventListener('ikun-open-announcements', handleOpenRequest)
   window.removeEventListener('ikun-tour-close-announcements', closeModal)
 })
 </script>

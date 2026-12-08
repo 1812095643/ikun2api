@@ -1,6 +1,3 @@
-.native-workspace > .pointer-events-none {
-  display: none;
-}
 .workspace {
   --ws-surface: #fff;
   --ws-soft: #f5f7f8;

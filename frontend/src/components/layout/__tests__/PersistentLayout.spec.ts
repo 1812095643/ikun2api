@@ -27,6 +27,8 @@ vi.mock('../AppHeader.vue', () => ({
   }),
 }))
 
+vi.mock('../ConsolePageHeading.vue', () => ({ default: defineComponent({ render: () => h('div') }) }))
+
 const { default: PersistentLayout } = await import('../PersistentLayout.vue')
 const { default: AppLayout } = await import('../AppLayout.vue')
 

@@ -14,6 +14,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 import UserDashboardStats from '../UserDashboardStats.vue'
+import UserPlatformUsage from '../UserPlatformUsage.vue'
 import type { UserDashboardStats as UserStatsType, PlatformDashboardStats } from '@/api/usage'
 import type { PlatformQuotaItem } from '@/types'
 
@@ -70,8 +71,8 @@ function quota(over: Partial<PlatformQuotaItem> & { platform: string }): Platfor
 }
 
 function mountStats(stats: UserStatsType, platformQuotas: PlatformQuotaItem[] | null = null, isSimple = false) {
-  return mount(UserDashboardStats, {
-    props: { stats, balance: 0, isSimple, platformQuotas },
+  return mount(UserPlatformUsage, {
+    props: { stats, isSimple, platformQuotas },
     global: { stubs: { Icon: true } },
   })
 }
@@ -81,7 +82,31 @@ function cardPlatforms(w: VueWrapper): string[] {
   return w.findAll('[data-testid="platform-card"]').map((c) => c.attributes('data-platform') ?? '')
 }
 
-describe('UserDashboardStats 按平台拆分', () => {
+describe('用户仪表盘费用概况', () => {
+  it('按今日和累计分别展示实际消费与标准费用，不显示密钥统计', () => {
+    const wrapper = mount(UserDashboardStats, {
+      props: {
+        stats: makeStats({ total_requests: 20, average_duration_ms: 5300, today_actual_cost: 1.25, today_cost: 2, total_actual_cost: 10.1, total_cost: 25 }),
+        balance: 3,
+        isSimple: false,
+      },
+    })
+    const rows = wrapper.findAll('.dash-cost-row')
+    expect(rows.map(row => row.findAll('.dash-cost-amount').map(amount => amount.text()))).toEqual([
+      ['$1.2500', '$2.0000'],
+      ['$10.1000', '$25.0000'],
+    ])
+    expect(rows.map(row => row.find('.dash-cost-divider').text())).toEqual(['/', '/'])
+    const metrics = wrapper.findAll('.dash-metrics > .dash-metric')
+    expect(metrics.map(metric => metric.get('dt').text())).toEqual([
+      'common.availableBalance', 'dashboard.todayRequests', 'dashboard.todayTokens', 'dashboard.avgResponse', 'dashboard.costBreakdown',
+    ])
+    expect(metrics.find(metric => metric.get('dt').text() === 'dashboard.avgResponse')?.get('dd').text()).toBe('5.30s')
+    expect(wrapper.find('.dash-overview-detail').exists()).toBe(false)
+  })
+})
+
+describe('UserPlatformUsage 按平台拆分', () => {
   it('只有用量的平台才产生卡片；三档全空的限额记录不产生卡片', () => {
     const w = mountStats(
       makeStats({ total_actual_cost: 0.03, today_actual_cost: 0.03, by_platform: [usage('grok', 0.03)] }),
@@ -104,7 +129,7 @@ describe('UserDashboardStats 按平台拆分', () => {
     )
     // 固定顺序：openai 排在 grok 前
     expect(cardPlatforms(w)).toEqual(['openai', 'grok'])
-    expect(w.text()).toContain('dashboard.platformQuota.title')
+    expect(w.find('[role="group"][aria-label="dashboard.platformQuota.title"]').exists()).toBe(true)
     expect(w.text()).toContain('dashboard.platformCount:{"count":2}')
   })
 
@@ -114,7 +139,7 @@ describe('UserDashboardStats 按平台拆分', () => {
       [quota({ platform: 'openai', daily_limit_usd: 10, daily_usage_usd: 1 })]
     )
     expect(cardPlatforms(w)).toEqual(['openai'])
-    expect(w.text()).toContain('dashboard.platformQuota.title')
+    expect(w.find('[role="group"][aria-label="dashboard.platformQuota.title"]').exists()).toBe(true)
   })
 
   it('限额为 0 的平台视为已配置，渲染禁用态', () => {
@@ -151,12 +176,12 @@ describe('UserDashboardStats 按平台拆分', () => {
 
   it('没有任何用量也没有配置限额时不渲染整块', () => {
     const w = mountStats(makeStats(), [quota({ platform: 'anthropic' }), quota({ platform: 'openai' })])
-    expect(w.html()).not.toContain('dashboard.platformBreakdown')
+    expect(w.html()).not.toContain('dashboard.platformSpend')
     expect(cardPlatforms(w)).toEqual([])
   })
 
   it('简易模式不渲染整块', () => {
     const w = mountStats(makeStats({ by_platform: [usage('openai', 1)] }), null, true)
-    expect(w.html()).not.toContain('dashboard.platformBreakdown')
+    expect(w.html()).not.toContain('dashboard.platformSpend')
   })
 })

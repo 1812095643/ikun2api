@@ -44,6 +44,7 @@ const icons = {
   chevronDown: 'M19.5 8.25l-7.5 7.5-7.5-7.5',
   chevronRight: 'M8.25 4.5l7.5 7.5-7.5 7.5',
   chevronLeft: 'M15.75 19.5L8.25 12l7.5-7.5',
+  panelLeft: 'M5.5 4.5h13a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2ZM9 4.5v15',
 
   // UI Elements
   check: 'M4.5 12.75l6 6 9-13.5',

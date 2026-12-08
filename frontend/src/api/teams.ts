@@ -39,8 +39,8 @@ import type {
   UpdateTeamRequest,
 } from '@/types/teams'
 
-export async function listMyTeams(): Promise<TeamSummary[]> {
-  const { data } = await apiClient.get<{ items?: TeamSummary[] } | TeamSummary[]>('/teams')
+export async function listMyTeams(signal?: AbortSignal): Promise<TeamSummary[]> {
+  const { data } = await apiClient.get<{ items?: TeamSummary[] } | TeamSummary[]>('/teams', { signal })
   if (Array.isArray(data)) return data
   return Array.isArray(data?.items) ? data.items : []
 }

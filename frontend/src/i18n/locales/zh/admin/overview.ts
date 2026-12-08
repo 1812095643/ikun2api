@@ -1,11 +1,21 @@
 export default {
     // Dashboard
     dashboard: {
+      accountCount: "共 {count} 个账号",
+      newUsersShort: "今日 +{count}",
+      operatingOverview: "运营概况",
+      accountHealth: "上游账号状态",
+      rateLimited: "限流",
+      overloaded: "过载",
+      lastFiveMinutes: "近 5 分钟吞吐量",
+      todayActiveUsers: "今日活跃 {count} 人",
+      costBreakdown: '实际消费 / 账号成本 / 标准费用 / 毛利润',
+      delayedStats: "统计更新延迟",
       title: '管理控制台',
       description: '系统概览与统计数据',
       apiKeys: 'API 密钥',
       totalApiKeys: 'API 密钥总数',
-      activeApiKeys: '活跃密钥',
+      unreadTickets: '未读工单',
       users: '用户',
       totalUsers: '用户总数',
       activeUsers: '活跃用户',
