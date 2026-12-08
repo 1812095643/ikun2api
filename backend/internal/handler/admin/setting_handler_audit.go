@@ -32,6 +32,12 @@ func (h *SettingHandler) auditSettingsUpdate(c *gin.Context, before *service.Sys
 
 func diffSettings(before *service.SystemSettings, after *service.SystemSettings, beforeAuthSourceDefaults *service.AuthSourceDefaultSettings, afterAuthSourceDefaults *service.AuthSourceDefaultSettings, req UpdateSettingsRequest) []string {
 	changed := make([]string, 0, 20)
+	if req.ClaudeWebIdleCleanupEnabled != nil && before.ClaudeWebIdleCleanupEnabled != after.ClaudeWebIdleCleanupEnabled {
+		changed = append(changed, service.SettingKeyClaudeWebIdleCleanupEnabled)
+	}
+	if req.ClaudeWebIdleTimeoutMinutes != nil && before.ClaudeWebIdleTimeoutMinutes != after.ClaudeWebIdleTimeoutMinutes {
+		changed = append(changed, service.SettingKeyClaudeWebIdleTimeoutMinutes)
+	}
 	if before.RegistrationEnabled != after.RegistrationEnabled {
 		changed = append(changed, "registration_enabled")
 	}

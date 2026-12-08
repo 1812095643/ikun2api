@@ -215,6 +215,36 @@ func (claudeAI *ClaudeAI) CreateConversationWithID(model string, think bool, con
 	return out.UUID, nil
 }
 
+// DeleteConversation 只删除指定组织内的单条会话；重复执行和上游已不存在均视为成功。
+func (c *ClaudeAI) DeleteConversation(id string) error {
+	chatID, err := uuid.Parse(id)
+	if err != nil || chatID == uuid.Nil || chatID.String() != id {
+		return errors.New("网页会话编号无效")
+	}
+	if c.orgUUID == "" || c.orgUUID == "." || c.orgUUID == ".." || strings.ContainsAny(c.orgUUID, "/\\?#%") {
+		return errors.New("网页组织编号无效")
+	}
+	path := claudeAIBaseURL + "/api/organizations/" + url.PathEscape(c.orgUUID) + "/chat_conversations/" + id
+	body, _ := json.Marshal(map[string]string{"uuid": id})
+	req, err := c.request(http.MethodDelete, path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Referer", claudeAIBaseURL+"/chat/"+id)
+	resp, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusNoContent, http.StatusNotFound, http.StatusGone:
+		return nil
+	}
+	return upstreamHTTPResponseError("delete", resp, data, "Upstream conversation deletion was not confirmed.")
+}
+
 // GetConversation 读取原 chat 的完整消息树；只对明确 404/410 判定丢失，其他故障保留原绑定。
 func (claudeAI *ClaudeAI) GetConversation(convID string) (*WebConversation, error) {
 	if _, err := uuid.Parse(convID); err != nil {

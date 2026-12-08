@@ -1178,10 +1178,13 @@ export interface ClaudeWebSessionTurn {
 export type ClaudeWebSessionAction = 'verify' | 'close'
 export type ClaudeWebSessionActionStatus = 'updated' | 'closed' | 'busy' | 'not_found'
 
+export interface ClaudeWebIdlePolicy { enabled: boolean; minutes: number }
+type ClaudeWebSessionPage = PaginatedResponse<ClaudeWebSession> & { idle_cleanup?: ClaudeWebIdlePolicy }
+
 export async function listClaudeWebSessions(
   accountId: number, page: number, pageSize: number, search: string, state: string, signal?: AbortSignal
-): Promise<PaginatedResponse<ClaudeWebSession>> {
-  const { data } = await apiClient.get<PaginatedResponse<ClaudeWebSession>>(`/admin/accounts/${accountId}/claude-web/sessions`, {
+): Promise<ClaudeWebSessionPage> {
+  const { data } = await apiClient.get<ClaudeWebSessionPage>(`/admin/accounts/${accountId}/claude-web/sessions`, {
     params: { page, page_size: pageSize, search, state },
     signal
   })

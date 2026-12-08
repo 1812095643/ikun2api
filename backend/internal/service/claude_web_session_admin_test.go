@@ -21,7 +21,7 @@ func TestClaudeWebSessionAdminPostgres(t *testing.T) {
 	require.NoError(t, err)
 	for _, path := range []string{
 		"285_anthropic_web.sql", "286_anthropic_web_turn_fixes.sql",
-		"287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql",
+		"287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql", "300_claude_web_idle_sessions.sql", "301_claude_web_compact_chat.sql",
 	} {
 		migration, err := migrations.FS.ReadFile(path)
 		require.NoError(t, err)

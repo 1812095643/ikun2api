@@ -31,6 +31,8 @@ type SystemSettings struct {
 	ClaudeWebEnabled                    bool                     `json:"claude_web_enabled"`
 	ClaudeWebSimulateCache              bool                     `json:"claude_web_simulate_cache"`
 	ClaudeWebCachePercent               float64                  `json:"claude_web_cache_percent"`
+	ClaudeWebIdleCleanupEnabled         bool                     `json:"claude_web_idle_cleanup_enabled"`
+	ClaudeWebIdleTimeoutMinutes         int                      `json:"claude_web_idle_timeout_minutes"`
 	RegistrationEnabled                 bool                     `json:"registration_enabled"`
 	EmailVerifyEnabled                  bool                     `json:"email_verify_enabled"`
 	RegistrationEmailSuffixWhitelist    []string                 `json:"registration_email_suffix_whitelist"`

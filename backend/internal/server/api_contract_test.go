@@ -666,6 +666,8 @@ func TestAPIContracts(t *testing.T) {
 			setup: func(t *testing.T, deps *contractDeps) {
 				t.Helper()
 				deps.settingRepo.SetAll(map[string]string{
+					service.SettingKeyClaudeWebIdleCleanupEnabled:      "false",
+					service.SettingKeyClaudeWebIdleTimeoutMinutes:      "45",
 					service.SettingKeyRegistrationEnabled:              "true",
 					service.SettingKeyEmailVerifyEnabled:               "false",
 					service.SettingKeyRegistrationEmailSuffixWhitelist: "[]",
@@ -946,6 +948,8 @@ func TestAPIContracts(t *testing.T) {
 					"claude_web_enabled": false,
 					"claude_web_simulate_cache": false,
 					"claude_web_cache_percent": 90,
+					"claude_web_idle_cleanup_enabled": false,
+					"claude_web_idle_timeout_minutes": 45,
 					"enable_anthropic_cache_ttl_1h_injection": false,
 					"rewrite_message_cache_control": false,
 					"enable_client_dateline_normalization": true,
@@ -1283,6 +1287,8 @@ func TestAPIContracts(t *testing.T) {
 					"claude_web_enabled": false,
 					"claude_web_simulate_cache": false,
 					"claude_web_cache_percent": 90,
+					"claude_web_idle_cleanup_enabled": true,
+					"claude_web_idle_timeout_minutes": 20,
 					"enable_anthropic_cache_ttl_1h_injection": false,
 					"rewrite_message_cache_control": false,
 					"enable_client_dateline_normalization": true,

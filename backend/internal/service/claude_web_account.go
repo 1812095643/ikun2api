@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -296,24 +297,30 @@ func (s *ClaudeWebService) eligibleGenerationAccount(ctx context.Context, accoun
 		return nil, err
 	}
 	if !s.settings.IsClaudeWebEnabled(ctx) {
-		return nil, &claudeWebTurnError{status: http.StatusServiceUnavailable, message: ErrClaudeWebDisabled.Message}
+		return nil, ErrClaudeWebDisabled
 	}
-	if !current.IsClaudeWeb() || !current.IsSchedulable() {
+	if !current.IsClaudeWeb() || !current.IsActive() || !current.Schedulable {
 		return nil, &claudeWebTurnError{status: http.StatusServiceUnavailable, message: "Web 原账号当前不可调度"}
+	}
+	if groupID != nil && !slices.Contains(current.GroupIDs, *groupID) {
+		return nil, &claudeWebTurnError{status: http.StatusForbidden, message: "Web 原账号已不属于当前分组"}
 	}
 	if !current.claudeWebSupportsModel(model) {
 		return nil, &claudeWebTurnError{status: http.StatusForbidden, message: "Web 账号当前不支持此模型"}
 	}
-	if current.isModelRateLimitedWithContext(ctx, model) {
-		return nil, &claudeWebTurnError{status: http.StatusTooManyRequests, message: "Web 原账号的此模型暂时不可调度"}
-	}
-	if groupID != nil {
-		for _, id := range current.GroupIDs {
-			if id == *groupID {
-				return current, nil
+	if !current.IsSchedulable() {
+		// 只有额度窗口是唯一停调原因时才报限流；手动停用、代理隔离等不能当作到时可重试。
+		if current.IsRateLimited() {
+			withoutQuota := *current
+			withoutQuota.RateLimitResetAt = nil
+			if withoutQuota.IsSchedulable() {
+				return nil, &claudeWebCooldown{until: *current.RateLimitResetAt}
 			}
 		}
-		return nil, &claudeWebTurnError{status: http.StatusForbidden, message: "Web 原账号已不属于当前分组"}
+		return nil, &claudeWebTurnError{status: http.StatusServiceUnavailable, message: "Web 原账号当前不可调度"}
+	}
+	if wait := current.GetModelRateLimitRemainingTimeWithContext(ctx, model); wait > 0 {
+		return nil, &claudeWebCooldown{until: time.Now().Add(wait)}
 	}
 	return current, nil
 }

@@ -5,9 +5,12 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/claudeweb"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
@@ -17,6 +20,7 @@ const claudeCodeCompactTranscript = "\n\nIf you need specific details from befor
 const claudeCodeCompactContinue = "\nContinue the conversation from where it left off without asking the user any further questions."
 
 var errClaudeWebCompactionUnverified = &claudeweb.RequestError{Message: "The compacted summary could not be verified for this conversation. Retry /compact from the original history."}
+var errClaudeWebCompactionSuperseded = &claudeWebTurnError{status: 409, message: "压缩后的会话已经切换，不能把迟到的请求续回旧聊天"}
 var errClaudeWebCompactionChatMissing = &claudeweb.RequestError{Message: "The original conversation is unavailable. The compacted history was not moved to a different conversation."}
 var errClaudeWebCompactionInvalidSummary = errors.New("压缩没有生成完整摘要，保留原会话和历史")
 
@@ -106,12 +110,124 @@ func claudeWebCompactedSummary(body []byte) (string, bool) {
 	return claudeWebNormalizeSummary(text), true
 }
 
-func (s *ClaudeWebService) verifyCompactContinuation(ctx context.Context, b *claudeWebBinding, summary string) (bool, error) {
-	var verified bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM claude_web_turns
-		WHERE conversation_id=$1 AND compact_summary_hash=$2 AND compact_summary_hash<>'' AND state IN ('completed','delivered'))`,
-		b.ID, s.hash([]byte(summary))).Scan(&verified)
-	return verified, err
+// 摘要可以由客户端或本站生成，同一代的后续历史会一直带着它，不能每轮都新开聊天。
+func (s *ClaudeWebService) resolveCompactTarget(ctx context.Context, b *claudeWebBinding, c *gin.Context, raw []byte) (bool, error) {
+	if b.SeedHash == "" {
+		b.Rotate = true
+		return true, nil
+	}
+	if b.SeedHash == b.SummaryHash && claudeWebCompactionRequest(c, raw) {
+		return false, nil
+	}
+	var produced, known, retired bool
+	err := s.db.QueryRowContext(ctx, `SELECT
+        EXISTS(SELECT 1 FROM claude_web_turns WHERE conversation_id=$1 AND compact_summary_hash=$2 AND state IN ('completed','delivered')),
+        EXISTS(SELECT 1 FROM claude_web_turns WHERE conversation_id=$1 AND logical_hash=$3),
+        EXISTS(SELECT 1 FROM claude_web_conversations WHERE scope_hash=$4 AND client_hash=$5 AND compact_seed_hash=$2 AND compact_retired)`, b.ID, b.SummaryHash, b.Identity.Logical, b.Scope, b.Client).Scan(&produced, &known, &retired)
+	if err != nil {
+		return false, err
+	}
+	if b.SummaryHash == b.SeedHash {
+		// 新一轮压缩可能恰好生成相同摘要，但先前已记录的请求仍必须沿用其原响应。
+		b.Rotate = produced && !known
+	} else if retired && !produced {
+		b.Superseded = true
+	} else {
+		b.Rotate = true
+	}
+	return b.Rotate || b.Superseded, nil
+}
+
+// 调用前已取得原客户端会话锁；旧绑定退休、新绑定及其固定网页 UUID 必须一起提交。
+// 保留的助手回执只按原会话范围核对，不从旧网页读取内容，也不保存摘要正文。
+func (s *ClaudeWebService) reserveCompactedChat(ctx context.Context, b *claudeWebBinding, p *claudeweb.PreparedMessages, model string) error {
+	ids, err := claudeWebRebuildReferences(p)
+	if err != nil {
+		return err
+	}
+	if ids == nil {
+		ids = []string{}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var known bool
+	err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM unnest($2::uuid[]) AS ref(id)
+        WHERE NOT (ref.id=ANY($3::uuid[])) AND NOT EXISTS(SELECT 1 FROM claude_web_turns t WHERE t.conversation_id=$1 AND t.id=ref.id AND t.state IN ('completed','delivered')))`, b.ID, pq.Array(ids), pq.Array(b.CarryIDs)).Scan(&known)
+	if err != nil {
+		return err
+	}
+	if !known {
+		return errClaudeWebHistoryConflict
+	}
+	r, err := tx.ExecContext(ctx, `UPDATE claude_web_conversations SET compact_retired=TRUE,closed_at=NOW() WHERE id=$1 AND scope_hash=$2 AND client_hash=$3 AND account_id=$4 AND org_uuid=$5 AND web_uuid=$6 AND closed_at IS NULL AND NOT compact_retired`, b.ID, b.Scope, b.Client, b.AccountID, b.Org, b.WebID)
+	if err != nil {
+		return err
+	}
+	n, err := r.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errClaudeWebSessionClosed
+	}
+	id, webID := uuid.NewString(), uuid.NewString()
+	_, err = tx.ExecContext(ctx, `INSERT INTO claude_web_conversations(id,scope_hash,client_hash,config_hash,account_id,org_uuid,web_uuid,model,compact_seed_hash,compact_carry_ids)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, id, b.Scope, b.Client, b.Config, b.AccountID, b.Org, webID, model, b.SummaryHash, pq.Array(ids))
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	b.ID, b.WebID, b.SeedHash, b.CarryIDs = id, webID, b.SummaryHash, ids
+	b.Parent, b.Matched, b.ParentConfig, b.LegacyConfig = claudeWebRootParent, 0, "", ""
+	b.Rotate, b.RebuildHistory = false, false
+	return nil
+}
+
+// 已成功交付的压缩前请求只能重放原响应，不能再次生成，也不能把当前会话指针切回旧代。
+func (s *ClaudeWebService) retiredWebReplay(ctx context.Context, b *claudeWebBinding) (*claudeWebTurn, error) {
+	if b.SeedHash == "" || b.Matched != 0 || b.Client == "" {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id::text FROM claude_web_conversations c JOIN claude_web_turns t ON t.conversation_id=c.id
+        WHERE c.scope_hash=$1 AND c.client_hash=$2 AND c.account_id=$3 AND c.org_uuid=$4 AND c.compact_retired
+        AND (t.request_hash=$5 OR t.delivery_aliases ? $5 OR t.logical_hash=$6)
+        AND NOT EXISTS(SELECT 1 FROM claude_web_turns active WHERE active.conversation_id=$7 AND (active.request_hash=$5 OR active.delivery_aliases ? $5 OR active.logical_hash=$6)) LIMIT 2`, b.Scope, b.Client, b.AccountID, b.Org, b.Identity.Delivery, b.Identity.Logical, b.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var id string
+	if rows.Next() {
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		if rows.Next() {
+			return nil, errClaudeWebHistoryConflict
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if id == "" {
+		return nil, nil
+	}
+	t, err := scanClaudeWebTurn(s.db.QueryRowContext(ctx, `SELECT `+claudeWebTurnColumns+` FROM claude_web_turns WHERE id=$1`, id))
+	if err != nil {
+		return nil, err
+	}
+	// 旧代独立清理，定位之后被删应按过期处理。
+	if t == nil {
+		return nil, errClaudeWebReplayExpired
+	}
+	if t.Hash != b.Identity.Delivery || (t.State != "completed" && t.State != "delivered") || t.Cipher == "" || !t.Expires.After(time.Now()) {
+		return nil, errClaudeWebHistoryConflict
+	}
+	return t, nil
 }
 
 func claudeWebCompactionOutput(blocks []map[string]any, stop string) string {

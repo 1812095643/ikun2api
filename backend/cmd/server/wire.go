@@ -26,6 +26,7 @@ import (
 )
 
 type Application struct {
+	Settings      *service.SettingService
 	Workspace     *workspace.Handler
 	Server        *http.Server
 	PromptAudit   *securityaudit.PromptService
@@ -58,7 +59,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		provideCleanup,
 
 		// Application struct
-		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "Workspace", "Cleanup"),
+		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "Workspace", "Cleanup", "Settings"),
 	)
 	return nil, nil
 }

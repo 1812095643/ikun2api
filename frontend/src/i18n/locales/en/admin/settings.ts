@@ -1,6 +1,18 @@
 export default {
     settings: {
-      claudeWeb: { title: 'Anthropic Web accounts', hint: 'Turning this off also disables scheduling for all Web accounts.', simulateCache: 'Messages cache simulation', simulateCacheHint: 'Keeps up to 2 regular input tokens. On the first turn, all remaining input counts as cache creation. On follow-up turns, the cache read share varies by up to 3 percentage points around the configured value. The remainder counts as creation. When disabled, all input counts as regular input.', cachePercent: 'Target follow-up cache read share (%)', cachePercentInvalid: 'Enter a percentage between 0 and 100.' },
+      claudeWeb: {
+        title: 'Anthropic Web accounts',
+        hint: 'Turning this off stops scheduling all Web accounts. If idle cleanup is enabled, only local records are removed; no upstream requests are sent.',
+        simulateCache: 'Messages cache simulation',
+        simulateCacheHint: 'Keeps up to 2 regular input tokens. On the first turn, all remaining input counts as cache creation. On follow-up turns, the cache read share varies by up to 3 percentage points around the configured value. The remainder counts as creation. When disabled, all input counts as regular input.',
+        cachePercent: 'Target follow-up cache read share (%)',
+        cachePercentInvalid: 'Enter a percentage between 0 and 100.',
+        idleCleanup: 'Delete idle chats',
+        idleHint: 'Measured from the last chat request. Queued or active chats are kept. Turning this off pauses cleanup and pending deletion retries.',
+        idleMinutes: 'Idle timeout',
+        minuteUnit: 'min',
+        idleMinutesInvalid: 'Enter a whole number of minutes between 1 and 43,200.',
+      },
       title: 'System Settings',
       telemetry: {
         title: 'Claude telemetry',

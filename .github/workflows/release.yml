@@ -109,11 +109,12 @@ jobs:
       - name: Anthropic Web 协议、账号与会话回归
         run: |
           cd backend
-          go test ./internal/pkg/claudeweb ./internal/pkg/apicompat -count=1 -timeout=120s
+          go test -tags unit ./internal/pkg/claudeweb ./internal/pkg/apicompat -count=1 -timeout=120s
           go test -tags unit ./internal/service -run '^Test(ClaudeWeb|ClaudePrivacy|GatewayRequestBodyUnicodeWireEncoding|ClaudeCodeFingerprint)' -count=1 -timeout=120s
           go test -tags unit ./internal/repository -run '^TestSchedulerCacheClaudeWeb' -count=1 -timeout=120s
           go test -tags integration ./internal/repository -run '^TestAccountRepoSuite$/^TestClaudeWeb' -count=1 -timeout=240s
           cd ../frontend
+          pnpm exec vitest run src/views/admin/__tests__/SettingsView.spec.ts -t '保存模拟缓存开关|同一卡片内独立调整清理'
           pnpm exec vitest run src/components/account/__tests__/ClaudeWebAccountFields.spec.ts src/components/account/__tests__/CreateAccountModal.spec.ts src/components/account/__tests__/EditAccountModal.spec.ts src/components/account/__tests__/ClaudeModelAllowlistField.spec.ts src/components/account/__tests__/ModelWhitelistSelector.spec.ts
       - name: Claude 每周窗口调度与分享链接导入回归
         working-directory: backend
@@ -235,7 +236,7 @@ jobs:
           export IKUN_RELOGIN_TEST_DSN="$IKUN_BUSINESS_TEST_DSN"
           export IKUN_UNIVERSAL_TEST_DSN="$IKUN_BUSINESS_TEST_DSN"
           cd backend
-          SCOPED_ADMIN_TEST_DSN="$IKUN_BUSINESS_TEST_DSN" go test -tags unit ./internal/service -run '^TestClaudeWeb(SessionAdminPostgres|ProtocolForwardPostgres)' -count=1 -timeout=120s
+          SCOPED_ADMIN_TEST_DSN="$IKUN_BUSINESS_TEST_DSN" go test -tags unit ./internal/service ./internal/handler/admin -run '^Test(ClaudeWeb|SettingHandlerClaudeWebIdlePolicy)' -count=1 -timeout=180s
           go test -tags unit ./internal/service ./internal/workspace ./internal/handler/admin -run 'Test(AdminReceivables|ManualReceivables|ValidateReceivable|OnAccount|BusinessAdmin|Downstream|Relogin|AutomaticRelogin|UpstreamBalance|PaymentFee|PaymentMethodLimitsExpose|CreateOrderInTxKeepsMethod|GetAvailableMethodLimits|UpdatePaymentConfig|ParsePaymentConfig|GetPaymentConfig|CalculateCreateOrder)' -count=1 -timeout=180s
           go test -tags unit ./internal/repository -run 'Test(UsageBillingBatchPostgres|OpenAIServiceTierPostgresPersistence|SchedulerMetadata|SchedulerSnapshotKeepsOpenAIServiceTiers|OpenAIRecoveryPostgres|ClaudeWebCredentialErrorPostgres)' -count=1 -timeout=180s
           docker exec -e PGPASSWORD=fixture-only ikun-release-business createdb -h 127.0.0.1 -U ikun_test ikun_monitor_fixture

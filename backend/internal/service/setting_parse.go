@@ -300,6 +300,7 @@ func parseForwardedClientIPHeadersSetting(value string) ([]string, error) {
 
 // parseSettings 解析设置到结构体
 func (s *SettingService) parseSettings(settings map[string]string) *SystemSettings {
+	idlePolicy := parseClaudeWebIdlePolicy(settings)
 	emailVerifyEnabled := settings[SettingKeyEmailVerifyEnabled] == "true"
 	loginAgreementDocuments := parseLoginAgreementDocuments(settings[SettingKeyLoginAgreementDocuments])
 	loginAgreementUpdatedAt := strings.TrimSpace(settings[SettingKeyLoginAgreementUpdatedAt])
@@ -341,6 +342,8 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		ClaudeWebEnabled:                       settings[SettingKeyClaudeWebEnabled] == "true",
 		ClaudeWebSimulateCache:                 settings[SettingKeyClaudeWebSimulateCache] == "true",
 		ClaudeWebCachePercent:                  parseClaudeWebCachePercent(settings[SettingKeyClaudeWebCachePercent]),
+		ClaudeWebIdleCleanupEnabled:            idlePolicy.Enabled,
+		ClaudeWebIdleTimeoutMinutes:            idlePolicy.Minutes,
 		StepUpEnabled:                          settings[SettingKeyStepUpEnabled] == "true", // 默认关闭
 		AuditLogRetentionDays:                  parseAuditLogRetentionDays(settings[SettingKeyAuditLogRetentionDays]),
 		PoolUserSyntheticCount:                 parsePoolUserSyntheticCount(settings[SettingKeyPoolUserSyntheticCount]),

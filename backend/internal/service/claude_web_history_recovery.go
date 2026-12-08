@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/claudeweb"
@@ -61,7 +62,7 @@ func claudeWebCheckpointHistory(history []json.RawMessage) (visible []json.RawMe
 }
 
 // 从所选回答反向读取本会话中带 ID 的祖先，要求顺序也相同。普通 role/content 历史无需查询。
-func (s *ClaudeWebService) matchesEchoedBranch(ctx context.Context, conversation, turn string, echoes []claudeWebEcho, tipIndex int) (bool, error) {
+func (s *ClaudeWebService) matchesEchoedBranch(ctx context.Context, b *claudeWebBinding, turn string, echoes []claudeWebEcho, tipIndex int) (bool, error) {
 	var ids []string
 	for _, echo := range echoes {
 		if echo.index >= tipIndex {
@@ -75,6 +76,10 @@ func (s *ClaudeWebService) matchesEchoedBranch(ctx context.Context, conversation
 		if err != nil || parsed.String() != id {
 			return false, nil
 		}
+		// 压缩时已核对的回执仅是带入的新聊天文本，不是新网页消息树上的祖先。
+		if slices.Contains(b.CarryIDs, id) {
+			continue
+		}
 		ids = append(ids, id)
 	}
 	if len(ids) == 0 {
@@ -84,7 +89,7 @@ func (s *ClaudeWebService) matchesEchoedBranch(ctx context.Context, conversation
 		SELECT id,parent_uuid,0 FROM claude_web_turns WHERE id=$2 AND conversation_id=$1
 		UNION ALL SELECT t.id,t.parent_uuid,b.depth+1 FROM branch b JOIN claude_web_turns t
 		ON t.conversation_id=$1 AND t.assistant_uuid=b.parent_uuid AND t.state IN ('completed','delivered') WHERE b.id<>$4
-	) CYCLE id SET looped USING visited SELECT id::text FROM branch WHERE NOT looped AND depth>0 AND id=ANY($3::uuid[]) ORDER BY depth DESC`, conversation, turn, pq.Array(ids), ids[0])
+	) CYCLE id SET looped USING visited SELECT id::text FROM branch WHERE NOT looped AND depth>0 AND id=ANY($3::uuid[]) ORDER BY depth DESC`, b.ID, turn, pq.Array(ids), ids[0])
 	if err != nil {
 		return false, err
 	}
@@ -150,22 +155,108 @@ func (s *ClaudeWebService) resolveUnmatchedHistory(ctx context.Context, b *claud
 	if err != nil {
 		return err
 	}
+	if err := s.restoreEchoedParent(ctx, b, p); err != nil {
+		return err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return slices.Contains(b.CarryIDs, id) })
 	var known int
 	var pending bool
 	err = s.db.QueryRowContext(ctx, `SELECT
-		(SELECT count(*) FROM claude_web_turns WHERE conversation_id=$1 AND id=ANY($2::uuid[])),
-		EXISTS(SELECT 1 FROM claude_web_turns WHERE conversation_id=$1 AND state IN ('sent','unknown'))`, b.ID, pq.Array(ids)).Scan(&known, &pending)
+       (SELECT count(*) FROM claude_web_turns WHERE conversation_id=$1 AND id=ANY($2::uuid[])),
+       EXISTS(SELECT 1 FROM claude_web_turns WHERE conversation_id=$1 AND state IN ('sent','unknown') AND (assistant_uuid='' OR recovery_parent<>'') AND ($3=$4 OR parent_uuid=$3))`,
+		b.ID, pq.Array(ids), b.Parent, claudeWebRootParent).Scan(&known, &pending)
 	if err != nil {
 		return err
 	}
 	if known != len(ids) {
 		return errClaudeWebHistoryConflict
 	}
+	// 没有可信父节点时，锁内先只读核对旧断流的最终节点；不能证明完成就不再生成。
 	if pending {
 		return errClaudeWebTurnNotVisible
 	}
-	// 没有可验证的精简窗口时保留根节点，只传客户端可见的历史及当前配置。
-	return s.restoreEchoedParent(ctx, b, p)
+	return nil
+}
+
+// 只核对同账号同会话中阻塞当前分支的已发送轮次，不认领、不计费，也不重发旧请求。
+// 写下已完成的上游助手节点后，原请求仍走原有的只读恢复和幂等交付；新分支只使用客户端历史。
+func (s *ClaudeWebService) reconcileBlockingTurns(ctx context.Context, client *claudeweb.ClaudeAI, b *claudeWebBinding) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT id::text,parent_uuid,prompt_hash,recovery_parent,recovery_prompt_hash FROM claude_web_turns
+        WHERE conversation_id=$1 AND state IN ('sent','unknown') AND (assistant_uuid='' OR recovery_parent<>'') AND ($2=$3 OR parent_uuid=$2)
+        ORDER BY updated_at DESC LIMIT 9`, b.ID, b.Parent, claudeWebRootParent)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type unresolved struct {
+		turn   claudeWebTurn
+		parent string
+	}
+	var unresolvedTurns []unresolved
+	for rows.Next() {
+		var u unresolved
+		if err := rows.Scan(&u.turn.ID, &u.parent, &u.turn.PromptHash, &u.turn.RecoveryParent, &u.turn.RecoveryHash); err != nil {
+			return err
+		}
+		unresolvedTurns = append(unresolvedTurns, u)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(unresolvedTurns) > 8 {
+		return errClaudeWebTurnNotVisible
+	}
+	if len(unresolvedTurns) == 0 {
+		return nil
+	}
+	conversation, err := client.GetConversation(b.WebID)
+	if err != nil {
+		return err
+	}
+	if conversation == nil || conversation.UUID != b.WebID {
+		return errClaudeWebHistoryConflict
+	}
+	for _, u := range unresolvedTurns {
+		if u.turn.RecoveryParent != "" || u.turn.RecoveryHash != "" {
+			return errClaudeWebTurnNotVisible
+		}
+		origin := *b
+		origin.Parent = u.parent
+		if _, err := s.recoverTurnFromConversation(conversation, &origin, &u.turn); err != nil {
+			return err
+		}
+		if u.turn.Assistant == "" {
+			return errClaudeWebTurnNotVisible
+		}
+		r, err := s.db.ExecContext(ctx, `UPDATE claude_web_turns SET assistant_uuid=$3 WHERE conversation_id=$1 AND id=$2 AND state IN ('sent','unknown') AND assistant_uuid=''`, b.ID, u.turn.ID, u.turn.Assistant)
+		if err != nil {
+			return err
+		}
+		n, err := r.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return errClaudeWebTurnNotVisible
+		}
+	}
+	return nil
+}
+
+// 只采纳与原请求正文及父节点唯一匹配、已经结束且符合本轮工具声明的输出。
+func (s *ClaudeWebService) reparseToolOutput(chat *claudeweb.WebConversation, b *claudeWebBinding, t *claudeWebTurn, p *claudeweb.PreparedMessages) (string, bool) {
+	if chat == nil || chat.UUID != b.WebID || len(p.Request.Tools) == 0 {
+		return "", false
+	}
+	origin := *t
+	origin.RecoveryParent, origin.RecoveryHash = "", ""
+	text, err := s.matchCompletedTurn(chat, b, &origin, t.RecoveryHash)
+	if err != nil || origin.StopReason != "end_turn" || (origin.Assistant != t.Assistant && origin.Assistant != t.RecoveryParent) || p.ValidateOutput(text) != nil {
+		return "", false
+	}
+	t.Detached = t.Detached || origin.Assistant != t.Assistant
+	t.Assistant, t.StopReason = origin.Assistant, origin.StopReason
+	return text, true
 }
 
 func claudeWebRebuildReferences(p *claudeweb.PreparedMessages) ([]string, error) {

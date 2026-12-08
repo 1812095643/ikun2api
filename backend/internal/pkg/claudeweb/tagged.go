@@ -277,6 +277,42 @@ func parseToolItems(payload any) ([]TaggedToolCall, error) {
 	return out, nil
 }
 
+// 只兼容简短的操作说明；示例、否定、代码围栏或引用仍走严格协议的纠正流程。
+var webToolIntent = regexp.MustCompile(`(?i)(?:^|[.!?。！？,:：，]\s*)(?:I(?:'ll|’ll| will| am going to)|let me|we(?:'ll| will))\b|(?:我|先|现在|接下来|接着|马上)`)
+var webToolIllustration = regexp.MustCompile(`(?i)\b(?:example|sample|illustration|demonstration|quote|quoted|never|not|instead)\b|n['’]t\b|示例|例如|举.{0,2}例|演示|不要|不能|不会|不应|请勿|而不是|仅供`)
+
+func prefacedWebToolBlock(text string) (string, bool) {
+	text = strings.TrimSpace(text)
+	i := strings.IndexByte(text, '<')
+	if i <= 0 || i > 512 {
+		return "", false
+	}
+	before := text[:i]
+	label := strings.TrimSpace(before)
+	if label == "" || !strings.HasSuffix(strings.TrimRight(before, " \t"), "\n") || strings.ContainsAny(before, "<>`{}[]\"“”") || strings.Contains(label, "\n") || strings.HasSuffix(label, ":") || strings.HasSuffix(label, "：") || !webToolIntent.MatchString(label) || webToolIllustration.MatchString(label) {
+		return "", false
+	}
+	terminal := text[i:]
+	for _, tag := range []string{"tool_calls", "tool_call"} {
+		open, close := "<"+tag+">", "</"+tag+">"
+		if !strings.HasPrefix(terminal, open) || !strings.HasSuffix(terminal, close) {
+			continue
+		}
+		// 严格读取唯一 JSON 载荷。不能用解析器忽略尾部的兼容行为把多个示例当成一次真实调用。
+		body := strings.TrimSpace(terminal[len(open) : len(terminal)-len(close)])
+		if !json.Valid([]byte(body)) {
+			return "", false
+		}
+		for _, marker := range taggedKnownTags {
+			if strings.Contains(body, marker) {
+				return "", false
+			}
+		}
+		return terminal, true
+	}
+	return "", false
+}
+
 // ParseTaggedOutput 严格解析上游模型输出的标签协议文本（非流式）。
 func ParseTaggedOutput(text string) (TaggedOutput, error) {
 	content := strings.TrimSpace(text)

@@ -22,9 +22,11 @@ import (
 
 // UpdateSettingsRequest 更新设置请求
 type UpdateSettingsRequest struct {
-	ClaudeWebEnabled       bool    `json:"claude_web_enabled"`
-	ClaudeWebSimulateCache bool    `json:"claude_web_simulate_cache"`
-	ClaudeWebCachePercent  float64 `json:"claude_web_cache_percent"`
+	ClaudeWebEnabled            bool    `json:"claude_web_enabled"`
+	ClaudeWebSimulateCache      bool    `json:"claude_web_simulate_cache"`
+	ClaudeWebCachePercent       float64 `json:"claude_web_cache_percent"`
+	ClaudeWebIdleCleanupEnabled *bool   `json:"claude_web_idle_cleanup_enabled"`
+	ClaudeWebIdleTimeoutMinutes *int    `json:"claude_web_idle_timeout_minutes" binding:"omitempty,min=1,max=43200"`
 	// 注册设置
 	RegistrationEnabled                 bool                         `json:"registration_enabled"`
 	EmailVerifyEnabled                  bool                         `json:"email_verify_enabled"`
@@ -525,6 +527,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	auditReq := settingsAuditRequest(req)
 	omitted := omittedSettingKeys(sentFields)
+	if req.ClaudeWebIdleCleanupEnabled == nil {
+		omitted[service.SettingKeyClaudeWebIdleCleanupEnabled] = struct{}{}
+	}
+	if req.ClaudeWebIdleTimeoutMinutes == nil {
+		omitted[service.SettingKeyClaudeWebIdleTimeoutMinutes] = struct{}{}
+	}
 	if req.MenuLabels == nil {
 		omitted[service.SettingKeyMenuLabels] = struct{}{}
 	}
@@ -550,6 +558,14 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 
+	idleEnabled := previousSettings.ClaudeWebIdleCleanupEnabled
+	if req.ClaudeWebIdleCleanupEnabled != nil {
+		idleEnabled = *req.ClaudeWebIdleCleanupEnabled
+	}
+	idleMinutes := previousSettings.ClaudeWebIdleTimeoutMinutes
+	if req.ClaudeWebIdleTimeoutMinutes != nil {
+		idleMinutes = *req.ClaudeWebIdleTimeoutMinutes
+	}
 	// 两个安全开关的请求字段为指针：省略字段=保持现值，避免旧客户端/脚本
 	// 用不含新字段的全量 payload 保存设置时把安全开关静默重置。
 	sessionBindingEnabled := previousSettings.SessionBindingEnabled
@@ -1629,6 +1645,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		ClaudeWebEnabled:                    req.ClaudeWebEnabled,
 		ClaudeWebSimulateCache:              req.ClaudeWebSimulateCache,
 		ClaudeWebCachePercent:               req.ClaudeWebCachePercent,
+		ClaudeWebIdleCleanupEnabled:         idleEnabled,
+		ClaudeWebIdleTimeoutMinutes:         idleMinutes,
 		StepUpEnabled:                       stepUpEnabled,
 		AuditLogRetentionDays:               req.AuditLogRetentionDays,
 		PoolUserSyntheticCount:              req.PoolUserSyntheticCount,
@@ -2342,6 +2360,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		ClaudeWebEnabled:                                       updatedSettings.ClaudeWebEnabled,
 		ClaudeWebSimulateCache:                                 updatedSettings.ClaudeWebSimulateCache,
 		ClaudeWebCachePercent:                                  updatedSettings.ClaudeWebCachePercent,
+		ClaudeWebIdleCleanupEnabled:                            updatedSettings.ClaudeWebIdleCleanupEnabled,
+		ClaudeWebIdleTimeoutMinutes:                            updatedSettings.ClaudeWebIdleTimeoutMinutes,
 		StepUpEnabled:                                          updatedSettings.StepUpEnabled,
 		AuditLogRetentionDays:                                  updatedSettings.AuditLogRetentionDays,
 		PoolUserSyntheticCount:                                 updatedSettings.PoolUserSyntheticCount,

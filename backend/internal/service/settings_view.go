@@ -15,6 +15,8 @@ type SystemSettings struct {
 	ClaudeWebEnabled                    bool
 	ClaudeWebSimulateCache              bool
 	ClaudeWebCachePercent               float64
+	ClaudeWebIdleCleanupEnabled         bool
+	ClaudeWebIdleTimeoutMinutes         int
 	RegistrationEnabled                 bool
 	EmailVerifyEnabled                  bool
 	RegistrationEmailSuffixWhitelist    []string

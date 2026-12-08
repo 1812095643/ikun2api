@@ -431,6 +431,8 @@ export interface SystemSettings {
   claude_web_enabled: boolean;
   claude_web_simulate_cache: boolean;
   claude_web_cache_percent: number;
+  claude_web_idle_cleanup_enabled: boolean;
+  claude_web_idle_timeout_minutes: number;
   step_up_enabled: boolean; // 敏感操作 step-up 2FA
   audit_log_retention_days: number; // 审计日志保留天数
   pool_user_synthetic_count: number; // 号池用户视图合成账号数量（0 关闭）
@@ -808,6 +810,8 @@ export interface UpdateSettingsRequest {
   claude_web_enabled?: boolean;
   claude_web_simulate_cache?: boolean;
   claude_web_cache_percent?: number;
+  claude_web_idle_cleanup_enabled?: boolean;
+  claude_web_idle_timeout_minutes?: number;
   step_up_enabled?: boolean; // 敏感操作 step-up 2FA
   audit_log_retention_days?: number; // 审计日志保留天数
   pool_user_synthetic_count?: number; // 号池用户视图合成账号数量（0 关闭）

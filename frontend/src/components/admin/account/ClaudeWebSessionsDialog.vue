@@ -16,6 +16,9 @@
         </div>
       </div>
       <template v-else>
+        <p v-if="idlePolicy" class="text-sm text-gray-500 dark:text-gray-400">
+          {{ idlePolicy.enabled ? t(label + 'idleExpiry', { minutes: idlePolicy.minutes }) : t(label + 'idleExpiryOff') }}
+        </p>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <form class="flex flex-wrap items-center gap-2" @submit.prevent="applyFilters">
             <input v-model="searchInput" type="search" maxlength="36" class="input sm:w-56"
@@ -131,7 +134,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { accountsAPI, type ClaudeWebSession, type ClaudeWebSessionAction, type ClaudeWebSessionTurn } from '@/api/admin/accounts'
+import { accountsAPI, type ClaudeWebIdlePolicy, type ClaudeWebSession, type ClaudeWebSessionAction, type ClaudeWebSessionTurn } from '@/api/admin/accounts'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
@@ -153,6 +156,7 @@ const working = ref(false)
 const searchInput = ref('')
 const search = ref('')
 const state = ref('')
+const idlePolicy = ref<ClaudeWebIdlePolicy | null>(null)
 const sessions = ref<ClaudeWebSession[]>([])
 const turns = ref<ClaudeWebSessionTurn[]>([])
 const detail = ref<ClaudeWebSession | null>(null)
@@ -185,6 +189,7 @@ const load = async () => {
     } else {
       const result = await accountsAPI.listClaudeWebSessions(props.account.id, page.value, pageSize, search.value, state.value, request.signal)
       if (request.signal.aborted) return
+      idlePolicy.value = result.idle_cleanup ?? null
       sessions.value = result.items
       total.value = result.total
       if (page.value > result.pages) {

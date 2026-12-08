@@ -244,6 +244,10 @@ func runMainServer() {
 	service.MarkUpgradeReady()
 	stopBackupCleanup := service.StartUpgradeBackupCleanup()
 	defer stopBackupCleanup()
+	if app.Settings != nil {
+		stopSessionCleanup := app.Settings.ClaudeWebSessionStore().StartIdleSessionCleanup()
+		defer stopSessionCleanup()
+	}
 
 	// 等待中断信号
 	quit := make(chan os.Signal, 1)
