@@ -4,6 +4,7 @@ export default {
   subscriptionProgress: {
     title: '我的订阅',
     viewDetails: '查看订阅详情',
+    remainingCredit: '订阅剩余额度',
     activeCount: '{count} 个有效订阅',
     daily: '每日',
     weekly: '每周',

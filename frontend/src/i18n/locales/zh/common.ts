@@ -84,6 +84,7 @@ export default {
 	    total: '总计',
 	    balance: '余额',
 	    availableBalance: '可用余额',
+	    availableQuota: '可用额度',
 	    frozenBalance: '冻结金额',
 	    totalBalance: '总余额',
 	    available: '可用',

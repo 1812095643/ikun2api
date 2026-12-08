@@ -4,6 +4,7 @@ export default {
   subscriptionProgress: {
     title: 'My Subscriptions',
     viewDetails: 'View subscription details',
+    remainingCredit: 'Remaining subscription credit',
     activeCount: '{count} active subscription(s)',
     daily: 'Daily',
     weekly: 'Weekly',

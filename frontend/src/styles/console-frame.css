@@ -219,7 +219,7 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout) {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
-.ikun-topbar .ikun-topbar-balance:hover {
+.ikun-topbar .ikun-topbar-balance:is(:hover, [aria-expanded="true"]) {
   border-color: var(--ikun-balance-text);
   background: var(--ikun-balance-bg);
   color: var(--ikun-balance-text);
@@ -227,16 +227,6 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout) {
 .ikun-topbar .ikun-subscription-control > button { background: transparent; }
 .ikun-topbar .ikun-subscription-control > button:hover { background: var(--ikun-nav-hover); }
 .ikun-topbar .ikun-subscription-control > button > div > span { font-size: inherit; }
-.ikun-balance-frozen { color: var(--ikun-muted); font-size: 11px; }
-.ikun-balance-breakdown {
-  display: grid;
-  grid-template-columns: auto auto;
-  align-items: baseline;
-  gap: 8px 24px;
-  padding: 2px 3px;
-  font-size: 13px;
-}
-.ikun-balance-breakdown dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; font-weight: 500; }
 
 .ikun-topbar .ikun-topbar-avatar {
   flex: none;
@@ -252,7 +242,6 @@ html.dark .ikun-topbar .ikun-topbar-avatar { background: #193c60; color: #bae0ff
 .ikun-account-menu { min-width: 204px; }
 .ikun-account-identity { display: grid; gap: 4px; max-width: min(236px, calc(100vw - 56px)); padding-block: 3px 5px; font-size: 12px; overflow-wrap: anywhere; }
 .ikun-account-identity strong { font-size: 13px; }
-.ikun-account-identity .ikun-account-mobile-balance { display: none; }
 
 .ikun-console .ikun-sider {
   grid-area: sidebar;
@@ -480,9 +469,8 @@ html.dark .ikun-topbar .ikun-topbar-avatar { background: #193c60; color: #bae0ff
   .ikun-masthead-brand, .ikun-topbar-actions { gap: 4px; }
   .ikun-masthead-logo { gap: 6px; font-size: 14px; }
   .ikun-masthead-logo img { width: 26px; height: 26px; }
-  .ikun-topbar :is(.ikun-topbar-user-name, .ikun-topbar-user-chevron, .ikun-topbar-balance) { display: none; }
-  .ikun-topbar .ikun-theme-label { display: none; }
-  .ikun-account-identity .ikun-account-mobile-balance { display: block; }
+  .ikun-topbar :is(.ikun-topbar-user-name, .ikun-topbar-user-chevron) { display: none; }
+  .ikun-topbar :is(.ikun-theme-label, .ikun-subscription-control) { display: none; }
 }
 
 @media (max-width: 600px) {

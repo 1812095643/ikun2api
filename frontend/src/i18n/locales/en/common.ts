@@ -84,6 +84,7 @@ export default {
 	    total: 'Total',
 	    balance: 'Balance',
 	    availableBalance: 'Available balance',
+	    availableQuota: 'Available credit',
 	    frozenBalance: 'Frozen balance',
 	    totalBalance: 'Total balance',
 	    available: 'Available',
