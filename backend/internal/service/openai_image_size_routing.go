@@ -334,8 +334,11 @@ func OpenAIImageSizeTierUnsupportedMessage(size string, tier string) string {
 	return fmt.Sprintf("Image size %q (%s tier) is not supported by any account in this group", strings.TrimSpace(size), tier)
 }
 
-// OpenAIResponsesImageRequestSize 返回 Responses 请求生图工具声明的尺寸，工具未声明时取顶层 size。
+// OpenAIResponsesImageRequestSize 优先取工具尺寸、再取顶层 size；GPT 生图缺省为 1024 方图，与出站补参一致。
 func OpenAIResponsesImageRequestSize(body []byte) string {
 	cfg, _ := resolveOpenAIResponsesImageBillingConfigDetailedFromBody(body, "")
+	if cfg.InputSize == "" && IsGPTImageGenerationModel(cfg.Model) {
+		return openAIImagesDefaultSize
+	}
 	return cfg.InputSize
 }

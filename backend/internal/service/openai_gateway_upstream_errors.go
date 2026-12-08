@@ -988,6 +988,17 @@ func (s *OpenAIGatewayService) handleCompatErrorResponse(
 	writeError compatErrorWriter,
 	requestedModel ...string,
 ) (*OpenAIForwardResult, error) {
+	return s.handleCompatErrorResponseWithNativeClientErrors(resp, c, account, writeError, false, requestedModel...)
+}
+
+func (s *OpenAIGatewayService) handleCompatErrorResponseWithNativeClientErrors(
+	resp *http.Response,
+	c *gin.Context,
+	account *Account,
+	writeError compatErrorWriter,
+	nativeClientErrors bool,
+	requestedModel ...string,
+) (*OpenAIForwardResult, error) {
 	body := s.readUpstreamErrorBody(resp)
 	body = s.redactAgentIdentitySensitiveBody(context.Background(), account, body)
 
@@ -1110,6 +1121,12 @@ func (s *OpenAIGatewayService) handleCompatErrorResponse(
 	}
 
 	MarkResponseCommitted(c)
+
+	if nativeClientErrors && isOpenAIDeterministicClientError(resp.StatusCode) {
+		writeOpenAIPassthroughStructuredErrorEnvelope(c, resp.StatusCode, resp.Header, body, account,
+			openAIUpstreamClientErrorFallbackType, upstreamMsg, openAIUpstreamClientErrorFallbackMessage)
+		return nil, fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg)
+	}
 
 	// Map status code to error type and write response
 	errType := "api_error"

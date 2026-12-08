@@ -1,26 +1,24 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
-import Select from '@/components/common/Select.vue'
-import type { ModelPlazaGroup, PlazaToolPrice } from '@/api/modelPlaza'
+import type { ModelPlazaGroup } from '@/api/modelPlaza'
 import { modelPlazaPaidPrice, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
 
 const props = defineProps<{
-  offers: { group: ModelPlazaGroup; tools: PlazaToolPrice[] }[]
+  group: ModelPlazaGroup
   currency: ModelPlazaCurrency
   creditsPerCny?: number
+  embedded?: boolean
 }>()
 const { t } = useI18n()
-const selectedGroup = shallowRef<number>()
+const titleId = useId()
 const icons = { search: 'search', fetch: 'globe', ocr: 'document', tts: 'play', asr: 'chat' } as const
-const offer = computed(() => props.offers.find(({ group }) => group.id === selectedGroup.value) ?? props.offers[0])
-const options = computed(() => props.offers.map(({ group }) => ({ label: group.name, value: group.id })))
-const rate = computed(() => Math.max(0, offer.value?.group.user_rate_multiplier ?? offer.value?.group.rate_multiplier ?? 0))
+const rate = computed(() => Math.max(0, props.group.user_rate_multiplier ?? props.group.rate_multiplier))
 const rows = computed(() => {
   const price = (amount: number) => modelPlazaPaidPrice(amount, 1, props.currency, props.creditsPerCny)
-  return (offer.value?.tools ?? []).map(tool => ({
+  return (props.group.tool_prices ?? []).map(tool => ({
     ...tool,
     name: t('modelPlaza.toolPrices.names.' + tool.tool),
     unitLabel: t('modelPlaza.toolPrices.units.' + tool.unit),
@@ -31,20 +29,18 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <section v-if="offer" class="tool-prices" aria-labelledby="plaza-tool-prices-title">
+  <section class="tool-prices" :class="{ 'tool-prices-embedded': embedded }" :aria-labelledby="titleId">
     <header class="tool-price-head">
       <div class="tool-price-title">
         <span class="provider-mark"><ProviderIcon provider="deepseek" :size="20" /></span>
-        <h3 id="plaza-tool-prices-title">{{ t('modelPlaza.toolPrices.title') }}</h3>
+        <component :is="embedded ? 'h4' : 'h3'" :id="titleId" class="tool-heading">{{ t('modelPlaza.toolPrices.title') }}</component>
       </div>
-      <div class="tool-group">
-        <Select v-if="options.length > 1" class="group-select" :aria-label="t('modelPlaza.toolPrices.group')"
-          :model-value="offer.group.id" :options="options" @update:model-value="selectedGroup = Number($event)" />
-        <span v-else class="group-name" :title="offer.group.name">{{ offer.group.name }}</span>
+      <div v-if="!embedded" class="tool-group">
+        <span class="group-name" :title="group.name">{{ group.name }}</span>
         <span class="group-rate">{{ rate }}×</span>
       </div>
     </header>
-    <table class="tool-table" aria-labelledby="plaza-tool-prices-title">
+    <table class="tool-table" :aria-labelledby="titleId">
       <thead>
         <tr>
           <th scope="col" class="tool-cell">{{ t('modelPlaza.toolPrices.tool') }}</th>
@@ -75,21 +71,19 @@ const rows = computed(() => {
 <style scoped>
 .tool-prices {
   container-type: inline-size;
-  margin-bottom: 22px;
   overflow: hidden;
   border: 1px solid var(--ws-line);
   border-radius: 12px;
   background: var(--ws-surface);
 }
+.tool-prices-embedded { border: 0; border-radius: 0; }
 .tool-price-head, .tool-price-title, .tool-group, .tool-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .tool-price-head { justify-content: space-between; flex-wrap: wrap; padding: 12px 16px; }
-.tool-price-title h3 { font-size: 15px; font-weight: 650; letter-spacing: -.15px; }
+.tool-heading { font-size: 15px; font-weight: 650; letter-spacing: -.15px; }
 .provider-mark, .tool-icon { display: grid; place-items: center; flex-shrink: 0; background: var(--ws-soft); color: var(--ws-primary); }
 .provider-mark { width: 34px; height: 34px; border-radius: 8px; }
 .tool-group { max-width: 100%; gap: 7px; color: var(--ws-muted); font-size: 12px; }
 .group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
-.group-select { width: clamp(130px, 26cqi, 210px); }
-.group-select :deep(.select-trigger) { border-radius: 8px; padding: 5px 9px; min-height: 32px; background: var(--ws-surface); border-color: var(--ws-line); font-size: 12px; }
 .group-rate { flex: 0 0 auto; padding: 3px 7px; border-radius: 5px; background: var(--ws-soft); color: var(--ws-text); font: 11px/1.4 ui-monospace, monospace; }
 .tool-table { table-layout: fixed; width: 100%; text-align: left; }
 .tool-table th, .tool-table td { padding: 7px 13px; vertical-align: middle; overflow-wrap: anywhere; }

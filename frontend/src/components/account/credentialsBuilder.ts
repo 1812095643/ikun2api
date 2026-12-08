@@ -614,6 +614,40 @@ export function defaultCNAdaptiveBaseUrls(
   }
 }
 
+/** 厂商地址由占位符提示；只在固定协议与自适应之间切换时转移已有地址。 */
+export function switchCNBaseUrl(
+  platform: string,
+  mode: string,
+  previous: CnApiProtocol,
+  protocol: CnApiProtocol,
+  baseUrl: string,
+  endpoints: Record<CnNativeApiProtocol, string>,
+): string {
+  if (previous === protocol) return baseUrl
+  if (previous === 'adaptive') {
+    return protocol === 'adaptive' ? baseUrl : endpoints[protocol] || baseUrl
+  }
+  const address = baseUrl.trim()
+  const custom = address.replace(/\/+$/, '') !== defaultCNBaseUrl(platform, mode, previous).replace(/\/+$/, '')
+    ? baseUrl : ''
+  if (protocol === 'adaptive' && custom.trim() && !endpoints[previous].trim()) {
+    endpoints[previous] = custom
+  }
+  return custom
+}
+
+export function configuredCNBaseUrls(
+  endpoints: Record<CnNativeApiProtocol, string>,
+  protocols: CnNativeApiProtocol[],
+): Partial<Record<CnNativeApiProtocol, string>> {
+  const urls: Partial<Record<CnNativeApiProtocol, string>> = {}
+  for (const protocol of protocols) {
+    const url = endpoints[protocol].trim()
+    if (url) urls[protocol] = url
+  }
+  return urls
+}
+
 // ===== 国产供应商用量单元格可见性（单一事实源） =====
 // CNProviderQuotaCell / CNProviderBalanceCell 与 AccountUsageCell 的占位符判定
 // 共用，避免多处复制条件后一处改另一处漏改。

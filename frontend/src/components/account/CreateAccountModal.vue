@@ -718,7 +718,7 @@
             v-for="opt in cnProtocolOptions"
             :key="opt.value"
             type="button"
-            @click="apiProtocol = opt.value"
+            @click="selectApiProtocol(opt.value)"
             :class="[
               'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
               apiProtocol === opt.value
@@ -1559,6 +1559,7 @@
           <label class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
           <input
             v-model="apiKeyBaseUrl"
+            data-testid="create-account-base-url"
             type="text"
             class="input"
             :placeholder="apiKeyBaseUrlPlaceholder"
@@ -1591,9 +1592,11 @@
                 type="text"
                 class="input"
                 :data-testid="`cn-adaptive-base-url-${item.value}`"
+                :placeholder="isCNPlatform ? cnEndpointDefaults[item.value] : undefined"
               />
             </div>
           </div>
+          <p v-if="isCNPlatform" class="input-hint">{{ t('admin.accounts.cnProviders.baseUrlHint') }}</p>
           <p v-if="!cnSupportsNativeResponses(form.platform, currentOpenCodeOrCNMode())" class="input-hint">
             {{ t('admin.accounts.cnProviders.apiProtocol.responsesFallbackDesc') }}
           </p>
@@ -3834,7 +3837,19 @@
         />
       </div>
 
-      <ClaudeModelAllowlistField v-if="form.platform === 'anthropic' && (form.type === 'oauth' || form.type === 'setup-token')" v-model="claudeModelAllowlist" />
+      <div v-if="isCNPlatform && form.type === 'apikey'" class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div>
+          <p id="create-cn-passthrough-label" class="input-label mb-0">{{ t('admin.accounts.cnProviders.passthrough') }}</p>
+          <p class="input-hint">{{ t('admin.accounts.cnProviders.passthroughHint') }}</p>
+        </div>
+        <Toggle v-model="cnPassthroughEnabled" aria-labelledby="create-cn-passthrough-label" data-testid="create-cn-passthrough" />
+      </div>
+      <ClaudeModelAllowlistField
+        v-if="(isCNPlatform && form.type === 'apikey') || (form.platform === 'anthropic' && (form.type === 'oauth' || form.type === 'setup-token'))"
+        v-model="claudeModelAllowlist"
+        :platform="form.platform"
+        :sync-credentials="isCNPlatform ? cnAllowlistSyncCredentials : undefined"
+      />
     </form>
 
     <!-- Step 2: OAuth Authorization -->
@@ -4285,8 +4300,10 @@ import {
   applyOpenCodeGoProtocolRules,
   cloneOpenCodeGoProtocolRules,
   cnSupportsNativeResponses,
+  configuredCNBaseUrls,
   defaultCNAdaptiveBaseUrls,
   defaultCNBaseUrl,
+  switchCNBaseUrl,
   defaultOpenCodeProtocolRules,
   defaultProviderProtocolRules,
   isCNProviderPlatform,
@@ -4368,6 +4385,7 @@ const withUpstreamRequestIdHeader = <T extends Record<string, unknown> | undefin
 }
 
 const baseUrlHint = computed(() => {
+  if (isCNPlatform.value) return t('admin.accounts.cnProviders.baseUrlHint')
   if (form.platform === 'openai') return t('admin.accounts.openai.baseUrlHint')
   if (form.platform === 'gemini') return t('admin.accounts.gemini.baseUrlHint')
   if (form.platform === 'grok' || form.platform === 'typesafe') return ''
@@ -4610,8 +4628,11 @@ const cnProtocolOptions = computed<Array<{ value: CnApiProtocol; labelKey: strin
 ])
 
 function resetAdaptiveBaseUrls(platform: string, mode: string) {
-  adaptiveBaseUrls.value = defaultCNAdaptiveBaseUrls(platform, mode)
+  adaptiveBaseUrls.value = isCNProviderPlatform(platform)
+    ? { chat_completions: '', anthropic: '', responses: '' }
+    : defaultCNAdaptiveBaseUrls(platform, mode)
 }
+const cnEndpointDefaults = computed(() => defaultCNAdaptiveBaseUrls(form.platform, accountMode.value))
 // 当前选中平台的品牌色（选中卡片描边 / 图标底色），与 platformColors 取色一致。
 const cnAccentActiveClass = computed(() => {
   switch (form.platform) {
@@ -4654,7 +4675,7 @@ function selectCNPlatform(platform: CnProviderPlatform) {
   apiProtocol.value = 'adaptive'
   // deepseek 无 coding 套餐（profile 仅 payg）；从其他供应商切换来的未知模式回落默认模式。
   accountMode.value = resolveProviderAccountMode(platform, accountMode.value)
-  apiKeyBaseUrl.value = defaultCNBaseUrl(platform, accountMode.value, apiProtocol.value)
+  apiKeyBaseUrl.value = ''
   resetAdaptiveBaseUrls(platform, accountMode.value)
 }
 function selectOpenCodeGoPlatform() {
@@ -4706,6 +4727,7 @@ watch(openCodeAccountMode, (mode, previousMode) => {
 })
 watch(accountMode, (mode, previousMode) => {
   if (!isMultiProtocolPlatform.value || isOpenCodeGoPlatform.value) return
+  if (isCNPlatform.value) return
   if (routesByModel.value) {
     const previousRules = JSON.stringify(defaultProviderProtocolRules(form.platform, previousMode))
     if (JSON.stringify(openCodeGoProtocolRules.value) === previousRules) {
@@ -4727,6 +4749,7 @@ watch(accountMode, (mode, previousMode) => {
 })
 watch(apiProtocol, (protocol) => {
   if (!isMultiProtocolPlatform.value) return
+  if (isCNPlatform.value) return
   if (protocol === 'adaptive') {
     const defaults = defaultCNAdaptiveBaseUrls(adaptivePresetPlatform.value, currentOpenCodeOrCNMode())
     for (const item of cnAdaptiveProtocolOptions.value) {
@@ -4738,6 +4761,12 @@ watch(apiProtocol, (protocol) => {
   apiKeyBaseUrl.value = defaultCNBaseUrl(form.platform, currentOpenCodeOrCNMode(), protocol)
 })
 // 点击预设端点：同时回填 base url、账号类型与协议。
+function selectApiProtocol(protocol: CnApiProtocol) {
+  if (isCNPlatform.value) {
+    apiKeyBaseUrl.value = switchCNBaseUrl(form.platform, accountMode.value, apiProtocol.value, protocol, apiKeyBaseUrl.value, adaptiveBaseUrls.value)
+  }
+  apiProtocol.value = protocol
+}
 function onCnPresetSelect(preset: { mode: CnAccountMode; protocol: CnApiProtocol; url: string }) {
   accountMode.value = preset.mode
   apiProtocol.value = preset.protocol
@@ -4746,8 +4775,8 @@ function onCnPresetSelect(preset: { mode: CnAccountMode; protocol: CnApiProtocol
 
 const previewBaseUrl = computed(() =>
   isMultiProtocolPlatform.value && apiProtocol.value === 'adaptive'
-    ? adaptiveBaseUrls.value.chat_completions.trim() || apiKeyBaseUrl.value.trim()
-    : apiKeyBaseUrl.value.trim()
+    ? adaptiveBaseUrls.value.chat_completions.trim() || (isCNPlatform.value ? cnEndpointDefaults.value.chat_completions : apiKeyBaseUrl.value.trim())
+    : apiKeyBaseUrl.value.trim() || (isCNPlatform.value ? defaultCNBaseUrl(form.platform, accountMode.value, apiProtocol.value) : '')
 )
 
 const upstreamGroupSource = computed(() => {
@@ -4758,6 +4787,10 @@ const upstreamGroupSource = computed(() => {
     ? { platform: form.platform, base_url: baseURL, api_key: apiKey, proxy_id: form.proxy_id }
     : null
 })
+const cnAllowlistSyncCredentials = computed(() => upstreamGroupSource.value
+  ? { ...upstreamGroupSource.value, type: 'apikey' }
+  : undefined
+)
 
 const syncPreviewCredentials = computed(() => {
   if (!apiKeyValue.value) return undefined
@@ -4789,6 +4822,7 @@ const openAICompactModelMappings = ref<ModelMapping[]>([])
 const modelRestrictionMode = ref<'whitelist' | 'mapping'>('whitelist')
 const allowedModels = ref<string[]>([])
 const claudeModelAllowlist = ref<AccountModelAllowlist>({ enabled: false, models: [] })
+const cnPassthroughEnabled = ref(false)
 const upstreamModelsPreviewed = ref(false)
 const DEFAULT_POOL_MODE_RETRY_COUNT = 3
 const MAX_POOL_MODE_RETRY_COUNT = 10
@@ -5333,7 +5367,7 @@ watch(
     // Reset base URL based on platform
     if (isMultiProtocolApiKeyPlatform(newPlatform)) {
       const mode = newPlatform === 'opencode_go' ? openCodeAccountMode.value : accountMode.value
-      apiKeyBaseUrl.value = defaultCNBaseUrl(newPlatform, mode, apiProtocol.value)
+      apiKeyBaseUrl.value = isCNProviderPlatform(newPlatform) ? '' : defaultCNBaseUrl(newPlatform, mode, apiProtocol.value)
     } else {
       apiKeyBaseUrl.value =
         (newPlatform === 'openai')
@@ -5347,6 +5381,8 @@ watch(
               : 'https://api.anthropic.com'
     }
     // Clear model-related settings
+    claudeModelAllowlist.value = { enabled: false, models: [] }
+    cnPassthroughEnabled.value = false
     allowedModels.value = []
     upstreamModelsPreviewed.value = false
     modelMappings.value = []
@@ -5840,6 +5876,7 @@ const resetForm = () => {
   apiKeyValue.value = ''
   upstreamRequestIdHeader.value = ''
   claudeModelAllowlist.value = { enabled: false, models: [] }
+  cnPassthroughEnabled.value = false
   upstreamBillingAutoProbeEnabled.value = true
   upstreamGroupSyncEnabled.value = false
   createSchedulingThresholdOverrideEnabled.value = false
@@ -6399,7 +6436,14 @@ const handleSubmit = async () => {
   if (isMultiProtocolApiKeyPlatform(form.platform)) {
     credentials.account_mode = form.platform === 'opencode_go' ? openCodeAccountMode.value : accountMode.value
     credentials.api_protocol = apiProtocol.value
-    if (apiProtocol.value === 'adaptive') {
+    if (isCNPlatform.value) {
+      credentials.base_url = apiKeyBaseUrl.value.trim()
+      if (apiProtocol.value === 'adaptive') {
+        const urls = configuredCNBaseUrls(adaptiveBaseUrls.value, cnAdaptiveProtocolOptions.value.map(item => item.value))
+        credentials.api_base_urls = urls
+        credentials.base_url = urls.chat_completions ?? ''
+      }
+    } else if (apiProtocol.value === 'adaptive') {
       const defaults = defaultCNAdaptiveBaseUrls(
         form.platform,
         form.platform === 'opencode_go' ? openCodeAccountMode.value : accountMode.value
@@ -6414,7 +6458,7 @@ const handleSubmit = async () => {
     const resolvedCNBase = (
       apiKeyBaseUrl.value.trim() || defaultCNBaseUrl(form.platform, currentOpenCodeOrCNMode(), apiProtocol.value)
     ).trim()
-    if (apiProtocol.value !== 'adaptive' && resolvedCNBase) {
+    if (!isCNPlatform.value && apiProtocol.value !== 'adaptive' && resolvedCNBase) {
       credentials.base_url = resolvedCNBase
     }
     // 智谱团队版 Coding Plan：组织/项目 ID 写入凭据（非空才写）
@@ -6493,7 +6537,19 @@ const handleSubmit = async () => {
   }
 
   form.credentials = credentials
-  const extra = buildWebSearchExtra(buildAnthropicExtra(buildOpenAIExtra()))
+  let extra = buildWebSearchExtra(buildAnthropicExtra(buildOpenAIExtra()))
+  if (isCNPlatform.value) {
+    const { enabled, models } = claudeModelAllowlist.value
+    if (enabled && !models.length) {
+      appStore.showError(t('admin.accounts.cnProviders.emptyAllowlist'))
+      return
+    }
+    extra = {
+      ...extra,
+      cn_passthrough: cnPassthroughEnabled.value,
+      model_allowlist: { enabled, models },
+    }
+  }
 
   await doCreateAccount({
     ...form,

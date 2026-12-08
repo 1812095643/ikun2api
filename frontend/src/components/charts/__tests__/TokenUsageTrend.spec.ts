@@ -1,29 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en/user'
+import zh from '@/i18n/locales/zh/user'
 
 import TokenUsageTrend from '../TokenUsageTrend.vue'
 
-const messages: Record<string, string> = {
-  'admin.dashboard.tokenUsageTrend': 'Token Usage Trend',
-  'admin.dashboard.noDataAvailable': 'No data available',
-}
-
-vi.mock('vue-i18n', async () => {
-  const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
-  return {
-    ...actual,
-    useI18n: () => ({
-      t: (key: string) => messages[key] ?? key,
-    }),
-  }
-})
-
 vi.mock('vue-chartjs', () => ({
   Line: {
+    name: 'Line',
     props: ['data', 'options'],
     template: '<div class="chart-data">{{ JSON.stringify(data) }}</div>',
   },
 }))
+
+function chartI18n(locale: 'en' | 'zh' = 'en') {
+  return createI18n({ legacy: false, locale, fallbackLocale: false, messages: { en, zh } })
+}
 
 describe('TokenUsageTrend', () => {
   it('calculates cache hit rate against all prompt tokens', () => {
@@ -43,6 +36,7 @@ describe('TokenUsageTrend', () => {
         ],
       },
       global: {
+        plugins: [chartI18n()],
         stubs: {
           LoadingSpinner: true,
         },
@@ -51,7 +45,7 @@ describe('TokenUsageTrend', () => {
 
     const chartData = JSON.parse(wrapper.find('.chart-data').text())
     const hitRateDataset = chartData.datasets.find(
-      (ds: any) => ds.label === 'Cache Hit Rate'
+      (ds: any) => ds.yAxisID === 'yPercent'
     )
     // Hit rate = 1500 / (500 + 1500 + 0) * 100 = 75%
     expect(hitRateDataset.data[0]).toBe(75)
@@ -74,6 +68,7 @@ describe('TokenUsageTrend', () => {
         ],
       },
       global: {
+        plugins: [chartI18n()],
         stubs: {
           LoadingSpinner: true,
         },
@@ -82,7 +77,7 @@ describe('TokenUsageTrend', () => {
 
     const chartData = JSON.parse(wrapper.find('.chart-data').text())
     const hitRateDataset = chartData.datasets.find(
-      (ds: any) => ds.label === 'Cache Hit Rate'
+      (ds: any) => ds.yAxisID === 'yPercent'
     )
     expect(hitRateDataset.data[0]).toBe(0)
   })
@@ -104,6 +99,7 @@ describe('TokenUsageTrend', () => {
         ],
       },
       global: {
+        plugins: [chartI18n()],
         stubs: {
           LoadingSpinner: true,
         },
@@ -112,9 +108,42 @@ describe('TokenUsageTrend', () => {
 
     const chartData = JSON.parse(wrapper.find('.chart-data').text())
     const hitRateDataset = chartData.datasets.find(
-      (ds: any) => ds.label === 'Cache Hit Rate'
+      (ds: any) => ds.yAxisID === 'yPercent'
     )
     // Hit rate = 500 / (200 + 500 + 300) * 100 = 50%
     expect(hitRateDataset.data[0]).toBe(50)
+  })
+
+  it('renders the title, legend and tooltip from the public locale and updates them on language change', async () => {
+    const i18n = chartI18n('zh')
+    const wrapper = mount(TokenUsageTrend, {
+      props: {
+        trendData: [{
+          date: '2026-12-07',
+          requests: 1,
+          input_tokens: 100,
+          output_tokens: 50,
+          cache_creation_tokens: 40,
+          cache_read_tokens: 60,
+          cost: 0.02,
+          actual_cost: 0.01,
+        }],
+      },
+      global: { plugins: [i18n] },
+    })
+    const series = () => JSON.parse(wrapper.get('.chart-data').text()).datasets
+    const tooltip = () => wrapper.getComponent({ name: 'Line' }).props('options')
+      .plugins.tooltip.callbacks.footer([{ dataIndex: 0 }])
+
+    expect(wrapper.get('h3').text()).toBe('Token 使用趋势')
+    expect(series().map((dataset: { label: string }) => dataset.label))
+      .toEqual(['输入', '输出', '缓存创建', '缓存读取', '缓存命中率'])
+    expect(tooltip()).toContain('实际:')
+
+    i18n.global.locale.value = 'en'
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('h3').text()).toBe('Token Usage Trend')
+    expect(series()[0].label).toBe('Input')
+    expect(tooltip()).toContain('Actual:')
   })
 })

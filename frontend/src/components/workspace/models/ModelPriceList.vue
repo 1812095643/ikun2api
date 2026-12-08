@@ -7,6 +7,7 @@ import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import type { BillingMode } from '@/constants/channel'
 import { modelPlazaBillingUnit, modelPlazaUnitLevels, modelPlazaImageLevelLabel, modelPlazaUnitLevelKey, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
 import { modelOfferReferenceSummary, modelOfferSummary, offerPaidPrice } from './modelOfferPricing'
+import ModelToolPrices from './ModelToolPrices.vue'
 
 const props = defineProps<{ groups: ModelPlazaGroup[]; currency: ModelPlazaCurrency; creditsPerCny?: number }>()
 const emit = defineEmits<{ detail: [group: ModelPlazaGroup, model: PlazaModel] }>()
@@ -102,6 +103,8 @@ const list = computed(() => props.groups.map(group => ({
           </tbody>
         </table>
       </section>
+      <ModelToolPrices v-if="group.tool_prices?.length" class="price-section" :group="group" :currency="currency"
+        :credits-per-cny="creditsPerCny" embedded />
     </section>
   </div>
 </template>

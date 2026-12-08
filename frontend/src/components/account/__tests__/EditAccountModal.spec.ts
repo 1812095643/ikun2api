@@ -817,8 +817,7 @@ describe('EditAccountModal', () => {
       api_protocol: 'adaptive',
       base_url: 'https://relay.example.com/v1',
       api_base_urls: {
-        chat_completions: 'https://relay.example.com/v1',
-        anthropic: 'https://open.bigmodel.cn/api/anthropic'
+        chat_completions: 'https://relay.example.com/v1'
       }
     })
   })
@@ -859,9 +858,8 @@ describe('EditAccountModal', () => {
       platform: 'zhipu',
       protocol: 'anthropic',
       baseUrl: 'https://relay.example.com/anthropic',
-      expectedBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+      expectedBaseUrl: '',
       expectedProtocolUrls: {
-        chat_completions: 'https://open.bigmodel.cn/api/paas/v4',
         anthropic: 'https://relay.example.com/anthropic'
       }
     },
@@ -870,10 +868,8 @@ describe('EditAccountModal', () => {
       platform: 'deepseek',
       protocol: 'responses',
       baseUrl: 'https://relay.example.com/responses',
-      expectedBaseUrl: 'https://api.deepseek.com',
+      expectedBaseUrl: '',
       expectedProtocolUrls: {
-        chat_completions: 'https://api.deepseek.com',
-        anthropic: 'https://api.deepseek.com/anthropic',
         responses: 'https://relay.example.com/responses'
       }
     }
@@ -902,6 +898,30 @@ describe('EditAccountModal', () => {
       api_protocol: 'adaptive',
       base_url: testCase.expectedBaseUrl,
       api_base_urls: testCase.expectedProtocolUrls
+    })
+  })
+
+  it('keeps a saved Kimi relay across fixed protocol switches and does not reset its allowlist', async () => {
+    const account = buildAccount()
+    account.platform = 'kimi'
+    account.credentials = { api_key: 'sk-kimi', account_mode: 'payg', api_protocol: 'responses', base_url: 'https://relay.example.com/v1' }
+    account.extra = { cn_passthrough: true, model_allowlist: { enabled: true, models: ['relay-model'] } }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const relay = wrapper.get<HTMLInputElement>('[data-testid="edit-account-base-url"]')
+
+    expect(relay.element.value).toBe('https://relay.example.com/v1')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.accounts.cnProviders.apiProtocol.anthropic')!.trigger('click')
+    expect(relay.element.value).toBe('https://relay.example.com/v1')
+    await relay.setValue('https://new-relay.example.com/v1')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.accounts.cnProviders.apiProtocol.responses')!.trigger('click')
+    expect(relay.element.value).toBe('https://new-relay.example.com/v1')
+    expect(wrapper.get('[data-testid="edit-cn-passthrough"]').attributes('aria-checked')).toBe('true')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]).toMatchObject({
+      credentials: { api_protocol: 'responses', base_url: 'https://new-relay.example.com/v1' },
+      extra: account.extra,
     })
   })
 

@@ -606,8 +606,10 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	}
 	targetURL = appendOpenAIResponsesRequestPathSuffix(targetURL, upstreamPathSuffix)
 
-	// DeepSeek / Kimi 原生 Responses 端点为无状态实现（见 normalizeDeepSeekResponsesRequestBody）。
-	body = normalizeDeepSeekResponsesRequestBody(account, body)
+	// 自定义透传上游可以支持会话状态，保留 store 和 previous_response_id。
+	if !account.IsCNAPIKeyPassthroughEnabled() {
+		body = normalizeDeepSeekResponsesRequestBody(account, body)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {

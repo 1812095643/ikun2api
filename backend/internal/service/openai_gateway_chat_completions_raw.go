@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -37,6 +38,28 @@ var openaiCCRawAllowedHeaders = map[string]bool{
 	"user-agent":      true,
 }
 
+var errDeepSeekChatEndpointUnavailable = errors.New("upstream does not implement Chat Completions")
+
+func isDeepSeekChatEndpointUnavailable(status int, body []byte, message string) bool {
+	if status != http.StatusNotFound && status != http.StatusMethodNotAllowed && status != http.StatusNotImplemented {
+		return false
+	}
+	// 只在明确没有这个端点时回退。模型不存在和其他请求错误仍按正常策略处理。
+	if isOpenAICompatibleModelNotFoundBody(body) || isResponsesProbeModelUnavailable(status, body) ||
+		gjson.GetBytes(body, "error.param").String() == "model" {
+		return false
+	}
+	if status != http.StatusNotFound {
+		return true
+	}
+	message = strings.ToLower(strings.TrimSpace(firstNonEmpty(message, gjson.GetBytes(body, "detail").String(), string(body))))
+	switch message {
+	case "not found", "404 not found", "404 page not found", "endpoint not found", "route not found":
+		return true
+	}
+	return strings.HasPrefix(message, "cannot post /")
+}
+
 // forwardAsRawChatCompletions 直转客户端的 Chat Completions 请求到上游
 // `{base_url}/v1/chat/completions`，**不**做 CC↔Responses 协议转换。
 //
@@ -62,7 +85,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletions(
 	body []byte,
 	defaultMappedModel string,
 ) (*OpenAIForwardResult, error) {
-	return s.forwardAsRawChatCompletionsWithStartTime(ctx, c, account, body, defaultMappedModel, time.Now())
+	return s.forwardAsRawChatCompletionsWithStartTime(ctx, c, account, body, defaultMappedModel, time.Now(), false)
 }
 
 func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
@@ -72,6 +95,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	body []byte,
 	defaultMappedModel string,
 	startTime time.Time,
+	passthrough bool,
 ) (*OpenAIForwardResult, error) {
 
 	// 1. Parse minimal fields needed for routing/billing
@@ -81,10 +105,15 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 		return nil, fmt.Errorf("missing model in request")
 	}
 	clientStream := gjson.GetBytes(body, "stream").Bool()
+	nativeDeepSeek := passthrough && account.Platform == PlatformDeepseek
+	canFallback := nativeDeepSeek && account.GetAPIProtocol() == APIProtocolResponses
 
 	// 2. Resolve model mapping (same as ForwardAsChatCompletions)
 	billingModel := resolveOpenAIForwardModel(account, originalModel, defaultMappedModel)
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
+	if passthrough {
+		billingModel, upstreamModel = originalModel, originalModel
+	}
 	if err := validateGPT61CompatRequest(body, upstreamModel, billingModel); err != nil {
 		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
@@ -131,8 +160,10 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	if upstreamModel != originalModel {
 		upstreamBody = ReplaceModelInBody(body, upstreamModel)
 	}
-	if normalizedBody, normalized := NormalizeGLMOpenAIReasoningEffort(upstreamBody, upstreamModel); normalized {
-		upstreamBody = normalizedBody
+	if !passthrough {
+		if normalizedBody, normalized := NormalizeGLMOpenAIReasoningEffort(upstreamBody, upstreamModel); normalized {
+			upstreamBody = normalizedBody
+		}
 	}
 
 	// 4. Apply OpenAI fast policy on the CC body
@@ -183,7 +214,8 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 		}
 	}
 
-	if clientStream {
+	if clientStream && gjson.GetBytes(upstreamBody, "stream_options.include_usage").Type != gjson.True {
+		// 保留计费用量请求。客户端已开启时无需改写请求体。
 		var usageErr error
 		upstreamBody, usageErr = ensureOpenAIChatStreamUsage(upstreamBody)
 		if usageErr != nil {
@@ -204,8 +236,10 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 			return nil, fmt.Errorf("sanitize Grok unsupported fields: %w", err)
 		}
 	}
-	upstreamBody = applyRawChatCompletionsReasoningCompatRequest(account, upstreamBody)
-	upstreamBody = clampOllamaCloudUpstreamMaxTokens(account, upstreamBody)
+	if !passthrough {
+		upstreamBody = applyRawChatCompletionsReasoningCompatRequest(account, upstreamBody)
+		upstreamBody = clampOllamaCloudUpstreamMaxTokens(account, upstreamBody)
+	}
 
 	logger.L().Debug("openai chat_completions raw: forwarding without protocol conversion",
 		zap.Int64("account_id", account.ID),
@@ -216,14 +250,16 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	)
 
 	// 5. Build and send upstream request via the shared CC pipeline
-	targetURL, err := s.rawChatCompletionsURL(account)
+	targetURL, err := s.rawChatCompletionsURL(account, canFallback)
 	if err != nil {
 		return nil, err
 	}
-	upstreamBody, err = normalizeStrictChatDeveloperRoles(account, targetURL, upstreamBody)
-	if err != nil {
-		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
-		return nil, err
+	if !passthrough {
+		upstreamBody, err = normalizeStrictChatDeveloperRoles(account, targetURL, upstreamBody)
+		if err != nil {
+			writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return nil, err
+		}
 	}
 	SetActualOpenAIUpstreamEndpoint(c, grokChatRawEndpoint)
 	customUA := account.GetOpenAIUserAgent()
@@ -234,7 +270,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	// the outbound request (for example GLM xhigh is forwarded as max).
 	reasoningEffort := extractOpenAIReasoningEffortFromBody(upstreamBody, upstreamModel, billingModel, originalModel)
 	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, upstreamBody, upstreamModel)
-	resp, err := s.sendCCUpstreamRequest(ctx, c, account, targetURL, upstreamBody, clientStream, token, customUA, grokCacheIdentity)
+	resp, err := s.sendCCUpstreamRequest(ctx, c, account, targetURL, upstreamBody, clientStream, token, customUA, grokCacheIdentity, nativeDeepSeek)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +278,10 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 
 	// 7. Handle error response with failover
 	if resp.StatusCode >= 400 {
-		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
+		respBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if canFallback && complete && isDeepSeekChatEndpointUnavailable(resp.StatusCode, respBody, upstreamMsg) {
+			return nil, errDeepSeekChatEndpointUnavailable
+		}
 		if account.Platform == PlatformGrok {
 			kind := "http_error"
 			if s.shouldFailoverGrokUpstreamError(resp.StatusCode, respBody) {
@@ -278,6 +317,9 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 		if foErr := s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, respBody, upstreamMsg, upstreamModel); foErr != nil {
 			return nil, foErr
 		}
+		if nativeDeepSeek {
+			return s.handleCompatErrorResponseWithNativeClientErrors(resp, c, account, writeChatCompletionsError, true, billingModel)
+		}
 		return s.handleChatCompletionsErrorResponse(resp, c, account, billingModel)
 	}
 
@@ -289,7 +331,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	var result *OpenAIForwardResult
 	var forwardErr error
 	if clientStream {
-		result, forwardErr = s.streamRawChatCompletions(c, resp, account, originalModel, billingModel, upstreamModel, reasoningEffort, serviceTier, startTime, len(body))
+		result, forwardErr = s.streamRawChatCompletions(c, resp, account, originalModel, billingModel, upstreamModel, reasoningEffort, serviceTier, startTime, len(body), nativeDeepSeek)
 	} else {
 		result, forwardErr = s.bufferRawChatCompletions(c, resp, account, originalModel, billingModel, upstreamModel, reasoningEffort, serviceTier, startTime)
 	}
@@ -300,7 +342,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	return result, forwardErr
 }
 
-func (s *OpenAIGatewayService) rawChatCompletionsURL(account *Account) (string, error) {
+func (s *OpenAIGatewayService) rawChatCompletionsURL(account *Account, useSiblingEndpoint bool) (string, error) {
 	if account.Platform == PlatformGrok {
 		targetURL, err := buildGrokChatCompletionsURL(account, s.cfg, s.settingService)
 		if err != nil {
@@ -309,7 +351,23 @@ func (s *OpenAIGatewayService) rawChatCompletionsURL(account *Account) (string, 
 		return targetURL, nil
 	}
 
-	return s.openAIChatCompletionsTargetURL(account)
+	if !useSiblingEndpoint {
+		return s.openAIChatCompletionsTargetURL(account)
+	}
+	baseURL, err := s.validateUpstreamBaseURL(account.GetOpenAIBaseURL())
+	if err != nil {
+		return "", err
+	}
+	// 固定 Responses 允许填完整端点，把 /responses 换成同一主机和路径前缀下的 Chat 地址。
+	base, err := url.Parse(baseURL)
+	if err != nil {
+		return "", err
+	}
+	if path := strings.TrimRight(base.Path, "/"); strings.HasSuffix(path, "/responses") {
+		base.Path = strings.TrimSuffix(path, "/responses")
+		base.RawPath = ""
+	}
+	return buildOpenAIChatCompletionsURL(base.String()), nil
 }
 
 // streamRawChatCompletions 透传上游 CC SSE 流到客户端，并提取 usage（包括
@@ -329,6 +387,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	serviceTier *string,
 	startTime time.Time,
 	requestBodyLen int,
+	preserveWire bool,
 ) (*OpenAIForwardResult, error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
@@ -348,7 +407,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		}
 		flushPending = false
 	}
-	scanner := s.newUpstreamSSEScanner(&flushBeforeUpstreamRead{r: resp.Body, flush: flushToClient})
+	scanner := s.newUpstreamSSEScannerWithWireMode(&flushBeforeUpstreamRead{r: resp.Body, flush: flushToClient}, preserveWire)
 	pendingLines := make([]string, 0, 8)
 	refusalDetector := newOpenAIChatSilentRefusalDetector(requestBodyLen)
 	var terminal openAIRawStreamTerminalState
@@ -365,7 +424,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		if !clientOutputStarted {
 			writeStreamHeaders()
 			for _, pending := range pendingLines {
-				if _, werr := c.Writer.WriteString(pending + "\n"); werr != nil {
+				if _, werr := c.Writer.WriteString(pending); werr != nil {
 					clientDisconnected = true
 					logger.L().Debug("openai chat_completions raw: client disconnected, continuing to drain upstream for billing",
 						zap.Error(werr),
@@ -377,7 +436,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			pendingLines = pendingLines[:0]
 			clientOutputStarted = true
 		}
-		if _, werr := c.Writer.WriteString(line + "\n"); werr != nil {
+		if _, werr := c.Writer.WriteString(line); werr != nil {
 			clientDisconnected = true
 			logger.L().Debug("openai chat_completions raw: client disconnected, continuing to drain upstream for billing",
 				zap.Error(werr),
@@ -387,7 +446,11 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	}
 
 	for scanner.Scan() {
-		line := scanner.Text()
+		wireLine := scanner.Text()
+		line := wireLine
+		if preserveWire {
+			line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		}
 		refusalDetector.ObserveSSELine(line)
 		if payload, ok := extractOpenAISSEDataLine(line); ok {
 			trimmedPayload := strings.TrimSpace(payload)
@@ -405,11 +468,12 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 				}
 			}
 		}
-		line = applyRawChatCompletionsReasoningCompatSSELine(account, line)
-		line = stripEmptyChatToolCallIdentityFromSSELine(line)
-
-		line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
-		writeLine(line)
+		if !preserveWire {
+			line = applyRawChatCompletionsReasoningCompatSSELine(account, line)
+			line = stripEmptyChatToolCallIdentityFromSSELine(line)
+			wireLine = s.replaceModelInSSELine(line, upstreamModel, originalModel) + "\n"
+		}
+		writeLine(wireLine)
 		// 不逐行 flush：scanner 下次向上游读取前统一 flush（见 flushBeforeUpstreamRead）。
 		flushPending = true
 	}
@@ -482,7 +546,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		if len(pendingLines) > 0 {
 			writeStreamHeaders()
 			for _, pending := range pendingLines {
-				if _, werr := c.Writer.WriteString(pending + "\n"); werr != nil {
+				if _, werr := c.Writer.WriteString(pending); werr != nil {
 					clientDisconnected = true
 					logger.L().Debug("openai chat_completions raw: client disconnected during final flush",
 						zap.Error(werr),

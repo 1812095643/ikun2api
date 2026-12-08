@@ -17,8 +17,8 @@ import { userGroupsAPI } from '@/api/groups'
 import { useAuthStore } from '@/stores'
 import { useClipboard } from '@/composables/useClipboard'
 import type { CreateApiKeyRequest } from '@/types'
-import type { TeamDetail, TeamInvitation, TeamMember, TeamAPIKey } from '@/types/teams'
-import { teamErrorText } from '@/utils/teamFormat'
+import type { TeamDetail, TeamInvitation, TeamMember, TeamAPIKey, UpdateTeamMemberRequest } from '@/types/teams'
+import { teamErrorText, teamMemberName } from '@/utils/teamFormat'
 
 const route = useRoute(), router = useRouter(), auth = useAuthStore()
 const { t, locale } = useI18n()
@@ -127,16 +127,29 @@ function editTeam() {
 }
 function editMember(row: TeamMember) {
   const target = id.value
-  action.value = { title: tr('editMember'), message: row.username, fields: [
+  const owner = isOwner.value
+  action.value = { title: tr('editMember'), message: row.email || row.username || teamMemberName(row), fields: [
+    ...(owner ? [{ id: 'nickname', label: t('teams.ui.memberNickname'), initial: row.nickname,
+      placeholder: t('teams.ui.memberNicknamePlaceholder'), maxLength: 64, wide: true }] : []),
     amountField('limit', tr('quota'), row.quota_limit ?? 0),
-    ...(isOwner.value ? [{ id: 'role', label: tr('memberRole'), type: 'select' as const, initial: row.role,
+    ...(owner ? [{ id: 'role', label: tr('memberRole'), type: 'select' as const, initial: row.role,
       choices: ['admin', 'member'].map(role => ({ value: role, label: t('teams.roles.' + role) })) }] : []),
-  ], submit: async form => { await teamsAPI.updateMember(target, row.user_id, { quota_limit: num(form, 'limit'),
-    role: isOwner.value ? str(form, 'role') as 'admin' | 'member' : undefined }) } }
+  ], submit: async form => {
+    const update: UpdateTeamMemberRequest = {}
+    const quota = num(form, 'limit')
+    if (quota !== (row.quota_limit ?? 0)) update.quota_limit = quota
+    if (owner) {
+      const role = str(form, 'role') as 'admin' | 'member'
+      const nickname = str(form, 'nickname')
+      if (role !== row.role) update.role = role
+      if (nickname !== (row.nickname ?? '')) update.nickname = nickname
+    }
+    if (Object.keys(update).length) await teamsAPI.updateMember(target, row.user_id, update)
+  } }
 }
 function ownership(row?: TeamMember) {
   const target = id.value
-  action.value = { title: tr(row ? 'transfer' : 'dissolve'), message: row?.username || tr('confirmMutation'), danger: true, verify: true, submitLabel: tr(row ? 'transfer' : 'dissolve'),
+  action.value = { title: tr(row ? 'transfer' : 'dissolve'), message: row ? teamMemberName(row) : tr('confirmMutation'), danger: true, verify: true, submitLabel: tr(row ? 'transfer' : 'dissolve'),
     submit: async form => {
       if (row) await teamsAPI.transferOwnership(target, { target_user_id: row.user_id, verification: verification(form) })
       else { await teamsAPI.dissolveTeam(target, { verification: verification(form) }); await router.push('/teams') }
@@ -206,12 +219,12 @@ function rotate(row: TeamAPIKey) {
 function selectMemberAction(row: TeamMember, act: string) {
   const target = id.value
   if (act === 'transfer') ownership(row)
-  if (act === 'resetQuota') confirm(act, () => teamsAPI.resetMemberQuota(target, row.user_id), row.username)
+  if (act === 'resetQuota') confirm(act, () => teamsAPI.resetMemberQuota(target, row.user_id), teamMemberName(row))
   if (act === 'status') {
     const active = row.status === 'active'
-    confirm(active ? 'suspend' : 'resume', () => teamsAPI.updateMember(target, row.user_id, { status: active ? 'suspended' : 'active' }), row.username)
+    confirm(active ? 'suspend' : 'resume', () => teamsAPI.updateMember(target, row.user_id, { status: active ? 'suspended' : 'active' }), teamMemberName(row))
   }
-  if (act === 'remove') confirm(act, () => teamsAPI.removeMember(target, row.user_id), row.username)
+  if (act === 'remove') confirm(act, () => teamsAPI.removeMember(target, row.user_id), teamMemberName(row))
 }
 function selectKeyAction(row: TeamAPIKey, act: string) {
   const target = id.value

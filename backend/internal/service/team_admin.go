@@ -153,7 +153,12 @@ func (s *TeamService) AdminGetTeamDetail(ctx context.Context, teamID int64) (*Te
 	if teamID <= 0 {
 		return nil, ErrTeamNotFound
 	}
-	return repo.AdminGetTeamDetail(ctx, teamID)
+	detail, err := repo.AdminGetTeamDetail(ctx, teamID)
+	if err != nil {
+		return nil, err
+	}
+	hideTeamMemberNicknames(detail.Members)
+	return detail, nil
 }
 
 func (s *TeamService) AdminEnsureTeamExists(ctx context.Context, teamID int64) (*Team, error) {
@@ -170,7 +175,15 @@ func (s *TeamService) AdminListMembers(ctx context.Context, teamID int64) ([]Tea
 	if _, err := s.AdminEnsureTeamExists(ctx, teamID); err != nil {
 		return nil, err
 	}
-	return s.teamRepo.ListMembers(ctx, teamID)
+	members, err := s.teamRepo.ListMembers(ctx, teamID)
+	hideTeamMemberNicknames(members)
+	return members, err
+}
+
+func hideTeamMemberNicknames(members []TeamMember) {
+	for i := range members {
+		members[i].Nickname = ""
+	}
 }
 
 func (s *TeamService) AdminListWalletLedger(ctx context.Context, teamID int64, params pagination.PaginationParams) ([]TeamWalletLedgerEntry, *pagination.PaginationResult, error) {

@@ -108,7 +108,7 @@ func TestGPTImage26DoesNotFallbackToResponses(t *testing.T) {
 }
 
 func TestOpenAIImagesComplexityLegacyBridgeAndAPIKey(t *testing.T) {
-	body := []byte(`{"model":"gpt-image-1","prompt":"draw","complexity":"low","quality":"high","custom_option":{"keep":true}}`)
+	body := []byte(`{"model":"gpt-image-1","prompt":"draw","size":"1024x1024","complexity":"low","quality":"high","custom_option":{"keep":true}}`)
 	for _, apiKey := range []bool{false, true} {
 		t.Run(fmt.Sprint(apiKey), func(t *testing.T) {
 			c, _ := newOpenAIImagesTestContext(t, body)

@@ -159,6 +159,7 @@ type TeamMember struct {
 	UserID     int64     `json:"user_id"`
 	Email      string    `json:"email,omitempty"`
 	Username   string    `json:"username"`
+	Nickname   string    `json:"nickname,omitempty"`
 	Role       string    `json:"role"`
 	Status     string    `json:"status"`
 	QuotaLimit *float64  `json:"quota_limit,omitempty"`
@@ -302,6 +303,7 @@ type TeamUpdateInput struct {
 }
 
 type TeamMemberUpdateInput struct {
+	Nickname   *string
 	Role       *string
 	Status     *string
 	QuotaLimit *decimal.Decimal

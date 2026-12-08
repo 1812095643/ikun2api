@@ -1427,6 +1427,11 @@ func (h *GatewayHandler) codexModelIDsForGroup(ctx context.Context, group *servi
 	}
 
 	availableModels := h.gatewayService.GetAvailableModels(ctx, groupID, platform)
+	if service.IsCNProvider(platform) {
+		if models, restricted := h.gatewayService.AccountAllowlistedModels(ctx, groupID, platform); restricted {
+			return group.ModelAllowlist.FilterForListing(models), nil
+		}
+	}
 	fallbackModels := defaultCodexModelIDsForPlatform(platform)
 	if group.ModelAllowlistEnabled() {
 		return group.ModelAllowlist.FilterForListing(modelListingSource(platform, availableModels, fallbackModels)), nil

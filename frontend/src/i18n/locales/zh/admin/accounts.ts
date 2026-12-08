@@ -519,6 +519,12 @@ export default {
         typesafe: 'TypeSafe / Jev',
       },
       cnProviders: {
+        baseUrlHint: '留空使用厂商默认地址；自定义地址会保留。',
+        passthrough: '请求透传',
+        passthroughHint: '同协议请求保留原模型和参数。跨协议仍自动转换，模型白名单始终生效。',
+        modelAllowlist: '额外模型白名单',
+        modelAllowlistHint: '账号只接收名单内的模型，分组限制和原有模型限制仍然生效。',
+        emptyAllowlist: '请至少选择一个允许调用的模型。',
         accountMode: {
           title: '账号类型',
           payg: '按量付费',

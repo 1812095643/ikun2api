@@ -276,6 +276,12 @@ export default {
         typesafe: 'TypeSafe / Jev',
       },
       cnProviders: {
+        baseUrlHint: 'Leave blank to use the provider default. Custom URLs are preserved.',
+        passthrough: 'Request passthrough',
+        passthroughHint: 'Preserve the model and parameters for matching protocols. Cross-protocol requests are still converted, and the model allowlist always applies.',
+        modelAllowlist: 'Additional model allowlist',
+        modelAllowlistHint: 'Allow only the selected models. Group and existing account restrictions still apply.',
+        emptyAllowlist: 'Select at least one allowed model.',
         accountMode: {
           title: 'Account Type',
           payg: 'Pay-as-you-go',

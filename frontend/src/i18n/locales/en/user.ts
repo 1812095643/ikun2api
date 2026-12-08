@@ -12,6 +12,7 @@ import channelMonitorV2 from './channelMonitorV2'
 import channelCards from './channelCards'
 import batchImage from './batchImage'
 import misc from './misc'
+import sharedAdmin from './sharedAdmin'
 
 export default {
   ...operations,
@@ -28,10 +29,9 @@ export default {
   teams,
   invoices,
   ...misc,
+  // 普通用户也会打开这些共享组件；保留原键，但不加载管理端语言包。
   admin: {
-    dashboard: { timeRange: 'Time Range', granularity: 'Granularity', day: 'Day', hour: 'Hour' },
-    usage: { allTypes: 'All Types', group: 'Group', billingType: 'Billing Type', billingMode: 'Billing Mode', allBillingTypes: 'All Billing Types', billingTypeBalance: 'Balance', billingTypeSubscription: 'Subscription', allBillingModes: 'All Billing Modes', billingModeToken: 'Token', billingModePerRequest: 'Per Request', billingModeImage: 'Image', billingModeVideo: 'Video', allGroups: 'All Groups', allModels: 'All Models' },
-    users: { columnSettings: 'Column Settings', today: 'Today', total: 'Last 30d', platformBreakdown: 'Per-platform breakdown', platformOther: 'Other', roles: { user: 'User', admin: 'Admin' }, platformQuota: { cellNotConfigured: 'Not configured', windowDaily: 'Day', windowWeekly: 'Week', windowMonthly: 'Month' } },
-    pool: { title: 'User-facing display' },
+    ...sharedAdmin,
+    users: { ...sharedAdmin.users, columnSettings: 'Column Settings', today: 'Today', total: 'Last 30d', platformBreakdown: 'Per-platform breakdown', platformOther: 'Other', roles: { user: 'User', admin: 'Admin' }, platformQuota: { cellNotConfigured: 'Not configured', windowDaily: 'Day', windowWeekly: 'Week', windowMonthly: 'Month' } },
   },
 }

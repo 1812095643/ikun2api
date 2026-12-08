@@ -7,7 +7,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import type { Column } from '@/components/common/types'
 import type { TeamMember } from '@/types/teams'
-import { formatTeamUsd, teamErrorText } from '@/utils/teamFormat'
+import { formatTeamUsd, teamErrorText, teamMemberName } from '@/utils/teamFormat'
 import { normalizeTablePageSize } from '@/utils/tablePreferences'
 import TeamRowActions from './TeamRowActions.vue'
 
@@ -27,7 +27,7 @@ const error = shallowRef<unknown>()
 const visibleMembers = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
   return !query ? members.value : members.value.filter(row =>
-    [row.username, row.email, String(row.user_id)].some(value => value?.toLocaleLowerCase().includes(query)),
+    [row.nickname, row.username, row.email, String(row.user_id)].some(value => value?.toLocaleLowerCase().includes(query)),
   )
 })
 const pagedMembers = computed(() => {
@@ -90,8 +90,8 @@ function rowActions(row: TeamMember) {
     <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ teamErrorText(error, t) }}</p>
     <DataTable class="md:card" :columns="memberColumns" :data="pagedMembers" :loading="pending" :expandable-actions="false" row-key="id">
       <template #cell-username="{ row }">
-        <span class="block break-all font-medium">{{ row.username || row.email || '#' + row.user_id }}</span>
-        <span v-if="row.email && row.username && row.email !== row.username" class="block break-all text-xs text-gray-500 dark:text-dark-300">{{ row.email }}</span>
+        <span class="block break-all font-medium">{{ teamMemberName(row) }}</span>
+        <span v-if="row.email && row.email !== teamMemberName(row)" class="block break-all text-xs text-gray-500 dark:text-dark-300">{{ row.email }}</span>
       </template>
       <template #cell-role="{ row }">{{ t('teams.roles.' + row.role) }}</template>
       <template #cell-status="{ row }">

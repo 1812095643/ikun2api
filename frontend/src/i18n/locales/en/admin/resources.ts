@@ -1,3 +1,5 @@
+import sharedAdmin from '../sharedAdmin'
+
 export default {
     scheduledTests: {
       title: 'Scheduled Tests',
@@ -513,6 +515,7 @@ export default {
 
     // Usage Records
     usage: {
+      ...sharedAdmin.usage,
       title: 'Usage Records',
       description: 'View and manage all user usage records',
       userFilter: 'User',
@@ -523,38 +526,12 @@ export default {
       user: 'User',
       username: 'Username',
       account: 'Account',
-      group: 'Group',
       requestId: 'Request ID',
       upstreamRequestId: 'Upstream ID',
-      requestIdCopied: 'Request ID copied',
-      upstreamRequestIdCopied: 'Upstream ID copied',
-      allModels: 'All Models',
       allAccounts: 'All Accounts',
-      allGroups: 'All Groups',
-      allTypes: 'All Types',
-      inputCost: 'Input Cost',
-      outputCost: 'Output Cost',
       longContext: 'Long context',
       longContextPricingTooltip: 'Long-context pricing was applied. Input and output rates depend on the pricing tier, not a uniform multiplier.',
-      cacheCreationCost: 'Cache Creation Cost',
-      cacheReadCost: 'Cache Read Cost',
-      inputTokens: 'Input Tokens',
-      outputTokens: 'Output Tokens',
-      cacheCreationTokens: 'Cache Creation Tokens',
-      cacheCreation5mTokens: 'Cache Write',
-      cacheCreation1hTokens: 'Cache Write',
-      cacheReadTokens: 'Cache Read Tokens',
       failedToLoad: 'Failed to load usage records',
-      billingType: 'Billing Type',
-      allBillingTypes: 'All Billing Types',
-      billingTypeBalance: 'Balance',
-      billingTypeSubscription: 'Subscription',
-      billingMode: 'Billing Mode',
-      billingModeToken: 'Token',
-      billingModePerRequest: 'Per Request',
-      billingModeImage: 'Image',
-      billingModeVideo: 'Video',
-      allBillingModes: 'All Billing Modes',
 	  upstreamModelAudit: 'Upstream model audit',
 	  allUpstreamModelAudit: 'All response model states',
 	  upstreamModelMismatchOnly: 'Mismatched only',
