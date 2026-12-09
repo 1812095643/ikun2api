@@ -154,6 +154,8 @@ export default {
           enabledHint: 'When off, the affiliate menu is hidden, the aff parameter is ignored at signup, and new recharges generate no rebate. Existing rebate balances can still be transferred.',
           adminRechargeRebate: 'Rebate Admin Deposits',
           adminRechargeRebateHint: 'When enabled, balance added through User Management > Deposit generates affiliate rebates. Setting a balance or withdrawing funds does not.',
+          promoTemplate: 'Referral message template',
+          promoTemplateHint: 'Use {site} for the configured site name, {link} for the invite link, and {code} for the invite code. Line breaks are preserved. Leave blank to use the default message.',
           rebateRate: 'Global Rebate Rate',
           rebateRateHint: 'Default percentage given back to the inviter on recharges (0-100, e.g. 10 = 10%).',
           freezeHours: 'Rebate Freeze Period (hours)',

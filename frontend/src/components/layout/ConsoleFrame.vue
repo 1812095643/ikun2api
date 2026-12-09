@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
-import { useMutationObserver } from '@vueuse/core'
+import { computed, shallowRef, useId } from 'vue'
+import { useMediaQuery, useMutationObserver } from '@vueuse/core'
 import AntConfigProvider from 'ant-design-vue/es/config-provider'
 import antTheme from 'ant-design-vue/es/theme'
 import antZh from 'ant-design-vue/es/locale/zh_CN'
@@ -8,6 +8,8 @@ import antEn from 'ant-design-vue/es/locale/en_US'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
 import ConsolePageHeading from './ConsolePageHeading.vue'
+import HeaderUtilities from './HeaderUtilities.vue'
+import { useAppStore } from '@/stores'
 import '@/styles/console-frame.css'
 import { useI18n } from 'vue-i18n'
 
@@ -19,6 +21,9 @@ const props = withDefaults(defineProps<{ active?: boolean; standalone?: boolean 
 })
 const { locale } = useI18n()
 
+const appStore = useAppStore()
+const desktop = useMediaQuery('(min-width: 1024px)')
+const mobileNavId = useId()
 const navGroup = shallowRef('')
 const root = document.documentElement
 const dark = shallowRef(root.classList.contains('dark'))
@@ -50,11 +55,13 @@ function toggleTheme() {
 <template>
   <div v-bind="$attrs" :class="active ? 'ikun-console' : 'contents'">
     <AntConfigProvider :theme="theme" :locale="locale.startsWith('zh') ? antZh : antEn" :auto-insert-space-in-button="false">
-      <AppHeader v-if="active" :dark="dark" @toggle-theme="toggleTheme">
+      <AppHeader v-if="active" :desktop="desktop" :mobile-nav-id="mobileNavId" :dark="dark" @toggle-theme="toggleTheme">
         <template #breadcrumb><ConsolePageHeading :group="navGroup" /></template>
       </AppHeader>
-      <AppSidebar v-if="active" @group-change="navGroup = $event" />
-      <div :class="active ? 'ikun-console-body' : 'contents'">
+      <AppSidebar v-if="active" :desktop="desktop" :mobile-nav-id="mobileNavId" @group-change="navGroup = $event">
+        <template #mobile-utilities><HeaderUtilities mobile :dark="dark" @toggle-theme="toggleTheme" /></template>
+      </AppSidebar>
+      <div :class="active ? 'ikun-console-body' : 'contents'" :inert="active && !desktop && appStore.mobileOpen">
         <component
           :is="standalone ? 'main' : 'div'"
           :class="active ? 'ikun-console-content' : 'contents'"

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
@@ -214,6 +215,30 @@ func TestSettingService_AffiliateAdminRechargeSetting(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, "true", repo.updates[SettingKeyAffiliateAdminRechargeEnabled])
+	})
+}
+
+func TestSettingService_AffiliatePromoTemplate(t *testing.T) {
+	t.Run("parses and persists the template", func(t *testing.T) {
+		const template = "{site}\n{link}\n{code}"
+		repo := &settingUpdateRepoStub{}
+		svc := NewSettingService(repo, &config.Config{})
+
+		err := svc.UpdateSettings(context.Background(), &SystemSettings{AffiliatePromoTemplate: template})
+		require.NoError(t, err)
+		require.Equal(t, template, repo.updates[SettingKeyAffiliatePromoTemplate])
+
+		settings, err := NewSettingService(&settingGetAllRepoStub{values: map[string]string{
+			SettingKeyAffiliatePromoTemplate: template,
+		}}, &config.Config{}).GetAllSettings(context.Background())
+		require.NoError(t, err)
+		require.Equal(t, template, settings.AffiliatePromoTemplate)
+	})
+
+	t.Run("rejects an oversized template", func(t *testing.T) {
+		svc := NewSettingService(&settingUpdateRepoStub{}, &config.Config{})
+		err := svc.UpdateSettings(context.Background(), &SystemSettings{AffiliatePromoTemplate: strings.Repeat("文", 2001)})
+		require.Error(t, err)
 	})
 }
 

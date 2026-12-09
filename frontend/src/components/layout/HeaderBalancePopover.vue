@@ -253,10 +253,6 @@ function closeOnEscape(event: KeyboardEvent) {
   .ikun-topbar .ikun-topbar-balance { gap: 4px; padding-inline: 5px; }
 }
 
-@media (max-width: 379px) {
-  .ikun-balance-amount { display: none; }
-}
-
 @media (pointer: coarse) {
   .ikun-balance-link { min-block-size: 44px; }
 }

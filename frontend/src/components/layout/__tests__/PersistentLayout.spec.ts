@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, onMounted, ref, shallowRef } from 'vue'
 import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
 
 const mounts = { sidebar: 0, header: 0 }
 const pageChanges = { count: 0 }
@@ -36,12 +37,16 @@ const pageA = defineComponent({ setup: () => () => h(AppLayout, { class: 'page-a
 const pageB = defineComponent({ setup: () => () => h(AppLayout, { class: 'page-b' }, () => h('p', 'B')) })
 const plain = defineComponent({ setup: () => () => h('section', { class: 'login' }, 'login') })
 
+function layoutTestOptions() {
+  return { global: { plugins: [createI18n({ legacy: false, locale: 'zh' })] } }
+}
+
 function mountShell() {
   const current = shallowRef<unknown>(pageA)
   const param = ref(0)
   const wrapper = mount(defineComponent({
     setup: () => () => h(PersistentLayout, null, () => h(current.value as never, { key: undefined, param: param.value })),
-  }))
+  }), layoutTestOptions())
   return { wrapper, current, param }
 }
 
@@ -87,7 +92,7 @@ describe('PersistentLayout', () => {
 
   it('AppLayout without a persistent shell still renders the full layout', () => {
     mounts.sidebar = 0
-    const wrapper = mount(pageA)
+    const wrapper = mount(pageA, layoutTestOptions())
     expect(wrapper.find('[data-test="sidebar"]').exists()).toBe(true)
     expect(wrapper.find('main').attributes('data-tour')).toBe('user-page-content')
     expect(wrapper.classes()).toContain('page-a')

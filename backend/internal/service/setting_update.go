@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/pkg/antigravity"
@@ -477,6 +478,10 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 
 	// Affiliate (邀请返利) feature switch
 	updates[SettingKeyAffiliateEnabled] = strconv.FormatBool(settings.AffiliateEnabled)
+	if utf8.RuneCountInString(settings.AffiliatePromoTemplate) > 2000 {
+		return nil, infraerrors.BadRequest("INVALID_AFFILIATE_PROMO_TEMPLATE", "Affiliate promo template must not exceed 2000 characters")
+	}
+	updates[SettingKeyAffiliatePromoTemplate] = settings.AffiliatePromoTemplate
 
 	// 风控中心功能开关
 	updates[SettingKeyRiskControlEnabled] = strconv.FormatBool(settings.RiskControlEnabled)

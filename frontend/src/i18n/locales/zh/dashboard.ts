@@ -35,9 +35,18 @@ export default {
     platformSpend: "平台用量与配额",
     platformLabel: "平台",
     checkin: {
-      hideRecords: '收起记录',
       title: "每日签到",
       records: "签到记录",
+      history: {
+        date: '签到日期',
+        amount: '领取余额',
+        streak: '连续签到',
+        mode: '奖励方式',
+        days: '{count} 天',
+        fixed: '固定金额',
+        random: '随机金额',
+        empty: '还没有签到记录',
+      },
       received: "今日已领取",
       reward: "今日可领取",
       claim: "立即签到",
@@ -918,14 +927,19 @@ export default {
 
   affiliate: {
     title: '邀请返利',
+    shareTitle: '邀请好友',
     description: '邀请新用户注册，并将返利额度转入账户余额',
     yourCode: '我的邀请码',
     inviteLink: '邀请链接',
     copyCode: '复制邀请码',
     copyLink: '复制链接',
+    copyPromo: '复制推广文案',
     codeCopied: '邀请码已复制',
     linkCopied: '邀请链接已复制',
-    loadFailed: '加载邀请返利数据失败',
+    promoCopied: '推广文案已复制',
+    promoIntro: '欢迎体验 {site}！通过下方链接注册，或在注册时填写邀请码。',
+    promoCode: '邀请码：{code}',
+    loadFailed: '暂时无法读取邀请返利信息，请刷新重试。',
     transferFailed: '转入余额失败',
     stats: {
       rebateRate: '我的返利比例',
@@ -940,6 +954,7 @@ export default {
       title: '返利额度转余额',
       description: '将当前可用返利额度一键转入账户余额',
       button: '转入余额',
+      shortButton: '转入余额',
       transferring: '转入中...',
       empty: '当前没有可转入额度',
       success: '已转入余额：{amount}'
@@ -950,16 +965,16 @@ export default {
       columns: {
         email: '邮箱',
         username: '用户名',
-        rebate: '返利明细',
+        rebate: '累计返利',
         joinedAt: '注册时间'
       }
     },
     tips: {
       title: '使用说明',
       line1: '将邀请码或邀请链接分享给新用户。',
-      line2: '被邀请用户充值后，你可获得 {rate} 的返利额度。',
-      line3: '返利额度可随时转入账户余额。',
-      line4: '新产生的返利需要经过冻结期后才能提现。'
+      line2: '好友完成符合条件的充值后，你可获得 {rate} 返利。',
+      line3: '可用返利可转入账户余额。',
+      line4: '冻结中的返利解冻后可转入余额。'
     }
   },
 

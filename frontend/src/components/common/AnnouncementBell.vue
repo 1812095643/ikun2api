@@ -12,6 +12,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import AnnouncementTimeline from './AnnouncementTimeline.vue'
 import AnnouncementContent from './AnnouncementContent.vue'
 
+withDefaults(defineProps<{ dialogZIndex?: number }>(), { dialogZIndex: 100 })
+
 const { t } = useI18n()
 const appStore = useAppStore()
 const store = useAnnouncementStore()
@@ -65,7 +67,7 @@ onBeforeUnmount(() => {
     </span>
     <span>{{ t('announcements.title') }}</span>
   </button>
-  <BaseDialog :show="isModalOpen" :title="t('announcements.title')" width="wide" :z-index="100" content-class="announcement-dialog" :body-class="selected ? '' : '!pb-2'" :close-on-click-outside="true" @close="closeModal">
+  <BaseDialog :show="isModalOpen" :title="t('announcements.title')" width="wide" :z-index="dialogZIndex" content-class="announcement-dialog" :body-class="selected ? '' : '!pb-2'" :close-on-click-outside="true" @close="closeModal">
     <div data-tour="announcements-panel">
       <template v-if="selected">
         <button type="button" class="mb-5 inline-flex items-center gap-1 text-xs text-gray-500 hover:text-primary-600 dark:text-dark-400" @click="selectedID = null"><Icon name="chevronLeft" size="sm" />{{ t('announcements.timeline.back') }}</button>

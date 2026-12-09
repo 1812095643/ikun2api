@@ -285,6 +285,7 @@ export default {
     promoCodes: '优惠码',
     settings: '系统设置',
     myAccount: '我的账户',
+    navigationMenu: '导航菜单',
     currentLocation: '当前位置',
     lightMode: '浅色模式',
     darkMode: '深色模式',

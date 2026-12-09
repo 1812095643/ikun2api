@@ -45,34 +45,19 @@ html.dark .dash-page {
 .dash-main-grid, .dash-detail-grid { display: grid; min-width: 0; gap: 12px; align-items: stretch; }
 .dash-metrics {
   display: grid;
+  min-width: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 0;
-  overflow: hidden;
-  gap: 1px;
-  background: var(--dash-border);
+  gap: 12px;
 }
-.dash-metric { min-width: 0; padding: 13px 15px 12px; background: var(--dash-panel); }
-.dash-metric--primary { background: var(--dash-accent-fill); }
-.dash-metric dt {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--dash-muted);
-  font-size: 12px;
-  line-height: 18px;
+.dash-metric {
+  --ikun-metric-number-size: clamp(22px, 3.35cqw, 26px);
+  padding: 14px 16px;
 }
-.dash-metric dt .anticon { flex: none; font-size: 15px; }
-.dash-metric--primary dt .anticon, .dash-metric--primary .dash-metric-value { color: var(--dash-accent); }
-.dash-metric-value {
-  margin: 4px 0 0;
-  color: var(--dash-text);
-  font-size: clamp(21px, 3.35cqw, 30px);
-  font-weight: 500;
-  letter-spacing: -.015em;
-  line-height: 1.18;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+.ikun-console .dash-metric.ikun-metric-card--accent {
+  background: linear-gradient(135deg, var(--dash-accent-fill), var(--dash-panel) 75%);
 }
+.dash-metric-value { margin: 4px 0 0; }
 .dash-metric-detail { margin: 4px 0 0; color: var(--dash-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .dash-metrics:not(.dash-metrics--with-costs) > .dash-metric:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
@@ -162,8 +147,10 @@ html.dark .dash-page {
   flex-wrap: wrap;
   max-width: 100%;
   padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--dash-muted) 22%, var(--dash-panel));
   border-radius: 6px;
   background: var(--dash-fill);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--dash-text) 4%, transparent);
 }
 .dash-segment-thumb {
   position: absolute;
@@ -311,13 +298,10 @@ html.dark .dash-page {
 }
 .dash-inline-action:hover { text-decoration: underline; text-underline-offset: 3px; }
 .dash-inline-action .anticon { font-size: 10px; }
-.dash-records-open { transform: rotate(180deg); }
 .dash-checkin { display: flex; flex-direction: column; gap: 12px; container: dash-checkin / inline-size; }
 .dash-checkin-content { display: grid; min-width: 0; gap: 14px; align-items: start; }
 .dash-checkin-overview { display: flex; flex-direction: column; align-self: stretch; min-width: 0; gap: 12px; }
 .dash-checkin .dash-checkin-calendar { max-width: 248px; justify-self: center; }
-.dash-checkin-history-records { padding-block-start: 12px; border-block-start: 1px solid var(--dash-border); }
-.dash-checkin-history-records :is(th, td) { padding-inline: 8px; white-space: nowrap; }
 @container dash-checkin (min-width: 420px) {
   .dash-checkin-content.has-calendar { grid-template-columns: minmax(0, 1fr) minmax(184px, 38%); }
   .dash-checkin .dash-checkin-calendar {
@@ -446,7 +430,7 @@ html.dark .dash-page {
 .dash-model-key { display: flex; min-width: 0; align-items: center; gap: 6px; }
 .dash-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @container (max-width: 543px) {
-  .dash-metrics--with-costs .dash-metric { padding-inline: clamp(8px, 3cqw, 15px); }
+  .dash-metrics--with-costs .dash-metric { --ikun-metric-icon-size: 24px; padding-inline: clamp(8px, 3cqw, 15px); }
   .dash-metrics--admin .dash-cost-lines { column-gap: 3px; }
   .dash-analysis-head { align-items: flex-start; flex-direction: column; }
   .dash-toolbar { width: 100%; }

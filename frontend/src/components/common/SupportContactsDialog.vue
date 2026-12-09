@@ -5,6 +5,7 @@ import { getSupportContacts, type SupportContact } from '@/api/supportContacts'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from './BaseDialog.vue'
 
+defineProps<{ zIndex?: number }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const app = useAppStore()
@@ -32,7 +33,7 @@ onScopeDispose(() => controller.abort())
 </script>
 
 <template>
-  <BaseDialog show :title="t('common.contactSupport')" width="wide" @close="emit('close')">
+  <BaseDialog show :title="t('common.contactSupport')" width="wide" :z-index="zIndex" @close="emit('close')">
     <p v-if="legacyText" class="mb-4 whitespace-pre-wrap break-words rounded-lg bg-gray-50 px-3 py-2.5 text-sm text-gray-700 [overflow-wrap:anywhere] dark:bg-dark-700 dark:text-dark-200">{{ legacyText }}</p>
     <p v-if="pending" class="py-6 text-center text-sm text-gray-500 dark:text-dark-300" role="status">{{ t('common.loading') }}</p>
     <div v-else-if="failed" class="flex flex-wrap items-center justify-between gap-3 py-3" role="alert">

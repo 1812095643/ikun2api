@@ -61,17 +61,23 @@ export function formatNumber(num: number | null | undefined): string {
 export function formatCurrency(amount: number | null | undefined, currency: string = 'USD'): string {
   if (amount === null || amount === undefined) return '$0.00'
 
-  const locale = getLocale()
+  return currencyFormatter(amount, currency).format(amount)
+}
 
-  // For very small amounts, show more decimals
+export function formatCurrencyParts(amount: number, currency: string = 'USD'): Intl.NumberFormatPart[] {
+  return currencyFormatter(amount, currency).formatToParts(amount)
+}
+
+function currencyFormatter(amount: number, currency: string): Intl.NumberFormat {
+  // 小额金额保留有效小数位，避免显示成零。
   const fractionDigits = amount > 0 && amount < 0.01 ? 6 : 2
 
-  return new Intl.NumberFormat(locale, {
+  return new Intl.NumberFormat(getLocale(), {
     style: 'currency',
     currency: currency,
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits
-  }).format(amount)
+  })
 }
 
 /**

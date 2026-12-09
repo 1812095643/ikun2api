@@ -35,8 +35,11 @@ function formatProfit(value: number, full = false): string {
 </script>
 
 <template>
-  <div class="dash-metric dash-metric--costs">
-    <dt><DollarOutlined aria-hidden="true" /> {{ label }}</dt>
+  <div class="dash-metric dash-metric--costs ikun-metric-card">
+    <dt class="ikun-metric-heading">
+      <span>{{ label }}</span>
+      <span class="ikun-metric-icon" aria-hidden="true"><DollarOutlined /></span>
+    </dt>
     <dd class="dash-cost-lines" :class="{ 'dash-cost-lines--pair': !showAccountCost }">
       <div v-for="row in rows" :key="row.period" class="dash-cost-row">
         <span class="dash-cost-period">{{ t(`dashboard.costPeriod.${row.period}`) }}</span>

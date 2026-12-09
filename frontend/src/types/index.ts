@@ -293,6 +293,7 @@ export interface PublicSettings {
   plugin_management_enabled: boolean
   service_quota_enabled: boolean
   affiliate_enabled: boolean
+  affiliate_promo_template?: string
   allow_user_view_error_requests?: boolean
   usage_output_rate_mode?: 'generation' | 'total'
   /** True when the deployment configures MCP_PUBLIC_URL; MCP is disabled otherwise. */

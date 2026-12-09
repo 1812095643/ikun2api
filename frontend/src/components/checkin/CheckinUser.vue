@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CalendarOutlined, CheckCircleOutlined, DownOutlined } from '@ant-design/icons-vue'
+import { CalendarOutlined, CheckCircleOutlined, RightOutlined } from '@ant-design/icons-vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { checkinMoney } from '@/api/checkin'
 import { useCheckin } from '@/composables/workspace/useCheckin'
@@ -11,6 +11,11 @@ import CheckinRecords from './CheckinRecords.vue'
 const { t } = useI18n()
 const { status, loading, busy, error, feedback, load, claim, changeMonth } = useCheckin()
 const showRecords = shallowRef(false)
+const recordsTrigger = useTemplateRef<HTMLButtonElement>('recordsTrigger')
+
+function restoreRecordsFocus() {
+  recordsTrigger.value?.focus({ preventScroll: true })
+}
 
 const reward = computed(() => {
   const data = status.value
@@ -29,13 +34,14 @@ const reward = computed(() => {
       <h3 id="checkin-title" class="dash-community-title">
         <CalendarOutlined aria-hidden="true" />{{ t('dashboard.checkin.title') }}
       </h3>
-      <button v-if="status" type="button" class="dash-inline-action" :aria-expanded="showRecords"
-        :aria-controls="showRecords ? 'dashboard-checkin-records' : undefined" @click="showRecords = !showRecords">
-        {{ t(showRecords ? 'dashboard.checkin.hideRecords' : 'dashboard.checkin.records') }}
-        <DownOutlined aria-hidden="true" :class="{ 'dash-records-open': showRecords }" />
+      <button v-if="status" ref="recordsTrigger" type="button" class="dash-inline-action" aria-haspopup="dialog"
+        :aria-expanded="showRecords" :aria-controls="showRecords ? 'dashboard-checkin-records' : undefined"
+        @click="showRecords = true">
+        {{ t('dashboard.checkin.records') }}
+        <RightOutlined aria-hidden="true" />
       </button>
     </div>
-    <p v-if="error" class="dash-checkin-notice" role="alert">{{ error }}</p>
+    <p v-if="error && !showRecords" class="dash-checkin-notice" role="alert">{{ error }}</p>
     <div class="dash-checkin-content" :class="{ 'has-calendar': !!status }">
       <div class="dash-checkin-overview">
         <template v-if="status">
@@ -68,7 +74,8 @@ const reward = computed(() => {
       <CheckinCalendar v-if="status" class="dash-checkin-calendar" :month="status.month" :today="status.today"
         :items="status.month_items" :loading="loading" @month="changeMonth" />
     </div>
-    <CheckinRecords v-if="showRecords && status" id="dashboard-checkin-records" class="dash-checkin-history-records"
-      :status="status" :loading="loading" :busy="busy" @page="load" @refresh="load()" />
+    <CheckinRecords v-if="status" :open="showRecords"
+      :status="status" :loading="loading || busy" :error="error" @page="load" @refresh="load()"
+      @close="showRecords = false" @closed="restoreRecordsFocus" />
   </section>
 </template>

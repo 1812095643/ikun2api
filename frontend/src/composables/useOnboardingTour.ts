@@ -97,7 +97,7 @@ export function useOnboardingTour(options: OnboardingOptions = {}) {
       if (!step.announcement) closeTourAnnouncements()
       const sidebar = isNavigation(step) || (typeof step.element === 'string' && step.element.includes('sidebar-'))
       if (sidebar) app.setSidebarCollapsed(false)
-      app.setMobileOpen(sidebar && window.innerWidth < 1024)
+      app.setMobileOpen((sidebar || step.mobileMenu === true) && window.innerWidth < 1024)
 
       // 导航步骤必须由用户点击，回退到内容步骤才自动恢复对应页面。
       if (step.route && !isNavigation(step) && route.path !== step.route) {
@@ -118,7 +118,7 @@ export function useOnboardingTour(options: OnboardingOptions = {}) {
         const element = await waitForElement(step.element, token)
         if (!element) {
           if (token === generation && !disposed) {
-            app.showWarning('页面尚未准备好，请稍后从头像菜单重新开始引导。')
+            app.showWarning('页面尚未准备好，请稍后从账户菜单重新开始引导。')
             stopTour()
           }
           return
@@ -128,7 +128,7 @@ export function useOnboardingTour(options: OnboardingOptions = {}) {
       instance.moveTo(index)
     } catch {
       if (token === generation) {
-        app.showWarning('该页面暂时无法打开，请稍后从头像菜单重新开始引导。')
+        app.showWarning('该页面暂时无法打开，请稍后从账户菜单重新开始引导。')
         stopTour()
       }
     } finally {

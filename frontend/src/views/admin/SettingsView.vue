@@ -7418,6 +7418,21 @@
               <Toggle v-model="form.affiliate_enabled" />
             </div>
 
+            <div>
+              <label for="affiliate-promo-template" class="input-label">
+                {{ t('admin.settings.features.affiliate.promoTemplate') }}
+              </label>
+              <AntTextarea
+                id="affiliate-promo-template"
+                v-model:value="form.affiliate_promo_template"
+                :rows="4"
+                :maxlength="2000"
+              />
+              <p class="mt-1 text-xs text-gray-400">
+                {{ t('admin.settings.features.affiliate.promoTemplateHint', { site: '{site}', link: '{link}', code: '{code}' }) }}
+              </p>
+            </div>
+
             <div v-if="form.affiliate_enabled" class="space-y-6">
               <div class="flex items-center justify-between">
                 <div>
@@ -8813,6 +8828,7 @@ import MenuManagementSettings from "./settings/MenuManagementSettings.vue";
 import CodexTicketCadenceSettings from '@/components/admin/account/CodexTicketCadenceSettings.vue'
 import { CODEX_TICKET_ENABLED } from '@/utils/featureFlags'
 import { ref, reactive, computed, onMounted, watch } from "vue";
+import { Textarea as AntTextarea } from "ant-design-vue/es/input";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import { useI18n } from "vue-i18n";
 import { adminAPI } from "@/api";
@@ -9664,6 +9680,7 @@ const form = reactive<SettingsForm & { openai_request_timezone_settings: { auto_
   affiliate_rebate_duration_days: 0,
   affiliate_rebate_per_invitee_cap: 0,
   affiliate_admin_recharge_enabled: false,
+  affiliate_promo_template: "",
   default_concurrency: 1,
   default_subscriptions: [],
   force_email_on_third_party_signup: false,
@@ -11799,6 +11816,7 @@ async function saveSettings() {
       plugin_management_enabled: form.plugin_management_enabled,
       // Affiliate (邀请返利) feature switch
       affiliate_enabled: form.affiliate_enabled,
+      affiliate_promo_template: form.affiliate_promo_template,
       allow_user_view_error_requests: form.allow_user_view_error_requests,
       usage_output_rate_mode: form.usage_output_rate_mode,
     };

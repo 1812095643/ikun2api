@@ -290,11 +290,11 @@ const formatCost = (value: number | null | undefined): string => {
   return safeValue.toFixed(4)
 }
 
-const formatDuration = (ms: number): string => {
+const formatDuration = (ms: number) => {
   if (ms >= 1000) {
-    return `${(ms / 1000).toFixed(2)}s`
+    return { value: (ms / 1000).toFixed(2), suffix: 's' }
   }
-  return `${Math.round(ms)}ms`
+  return { value: String(Math.round(ms)), suffix: 'ms' }
 }
 
 const goToUserUsage = (item: UserSpendingRankingItem) => {
@@ -316,14 +316,15 @@ const overview = computed(() => {
     {
       label: t('admin.dashboard.todayRequests'), value: formatTokens(data.today_requests),
       detail: total(formatNumber(data.total_requests)), fullValue: formatNumber(data.today_requests),
-      icon: ApiOutlined, primary: true,
+      icon: ApiOutlined, tone: 'accent' as const,
     },
     {
       label: t('admin.dashboard.todayTokens'), value: formatTokens(data.today_tokens),
       detail: total(formatTokens(data.total_tokens)), fullValue: formatNumber(data.today_tokens), icon: DatabaseOutlined,
     },
     {
-      label: t('admin.dashboard.avgResponse'), value: data.total_requests > 0 ? formatDuration(data.average_duration_ms) : '—',
+      label: t('admin.dashboard.avgResponse'),
+      ...(data.total_requests > 0 ? formatDuration(data.average_duration_ms) : { value: '—' }),
       detail: t('admin.dashboard.todayActiveUsers', { count: formatNumber(data.active_users) }), icon: ClockCircleOutlined,
     },
   ]
@@ -501,8 +502,11 @@ onMounted(() => {
         <DashboardMetricStrip v-if="stats" class="dash-metrics--with-costs dash-metrics--admin"
           :label="t('admin.dashboard.operatingOverview')" :items="overview">
           <template #append>
-            <div class="dash-metric dash-metric--throughput">
-              <dt><DashboardOutlined aria-hidden="true" /> {{ t('admin.dashboard.lastFiveMinutes') }}</dt>
+            <div class="dash-metric dash-metric--throughput ikun-metric-card">
+              <dt class="ikun-metric-heading">
+                <span>{{ t('admin.dashboard.lastFiveMinutes') }}</span>
+                <span class="ikun-metric-icon" aria-hidden="true"><DashboardOutlined /></span>
+              </dt>
               <dd class="dash-throughput-values">
                 <span><strong :title="formatNumber(stats.rpm)">{{ formatCompactNumber(stats.rpm) }}</strong><small>RPM</small></span>
                 <span><strong :title="formatNumber(stats.tpm)">{{ formatCompactNumber(stats.tpm) }}</strong><small>TPM</small></span>

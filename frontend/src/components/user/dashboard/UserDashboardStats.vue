@@ -13,13 +13,20 @@ const balanceFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2,
 const overview = computed(() => {
   const data = props.stats
   const ms = data.average_duration_ms
-  const responseTime = ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`
+  const responseTime = ms >= 1000 ? (ms / 1000).toFixed(2) : String(Math.round(ms))
   const total = (value: string) => t('dashboard.countTotal', { value })
   return [
-    ...(!props.isSimple ? [{ label: t('common.availableBalance'), value: `$${balanceFormat.format(props.balance)}`, icon: WalletOutlined, primary: true }] : []),
+    ...(!props.isSimple ? [{
+      label: t('common.availableBalance'),
+      value: balanceFormat.format(props.balance),
+      icon: WalletOutlined,
+      prefix: '$',
+      tone: 'balance' as const,
+    }] : []),
     {
       label: t('dashboard.todayRequests'), value: formatCompactNumber(data.today_requests),
-      detail: total(formatNumber(data.total_requests)), fullValue: formatNumber(data.today_requests), icon: ApiOutlined, primary: props.isSimple,
+      detail: total(formatNumber(data.total_requests)), fullValue: formatNumber(data.today_requests), icon: ApiOutlined,
+      tone: props.isSimple ? 'accent' as const : undefined,
     },
     {
       label: t('dashboard.todayTokens'), value: formatCompactNumber(data.today_tokens),
@@ -27,6 +34,7 @@ const overview = computed(() => {
     },
     {
       label: t('dashboard.avgResponse'), value: data.total_requests > 0 ? responseTime : '—', icon: ClockCircleOutlined,
+      suffix: data.total_requests > 0 ? (ms >= 1000 ? 's' : 'ms') : undefined,
     },
   ]
 })

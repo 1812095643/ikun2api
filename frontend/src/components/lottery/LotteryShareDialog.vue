@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import WorkspaceDialog from '@/components/workspace/WorkspaceDialog.vue'
-import Icon from '@/components/icons/Icon.vue'
+import AntModal from 'ant-design-vue/es/modal'
+import AntButton from 'ant-design-vue/es/button'
+import AntImage from 'ant-design-vue/es/image'
+import AntSpin from 'ant-design-vue/es/spin'
+import { CopyOutlined, DownloadOutlined } from '@ant-design/icons-vue'
 import { createLotteryPoster } from '@/utils/lotteryPoster'
 import { useAppStore } from '@/stores/app'
 import type { LotteryWin } from '@/api/lottery'
@@ -9,7 +12,6 @@ const props = defineProps<{ win: LotteryWin | null }>()
 const emit = defineEmits<{ close: [] }>()
 const appStore = useAppStore()
 const url = ref(''),
-  message = ref(''),
   busy = ref(false)
 let blob: Blob | null = null,
   generation = 0
@@ -23,7 +25,6 @@ watch(
   async (win) => {
     const current = ++generation
     revoke()
-    message.value = ''
     if (!win) return
     busy.value = true
     try {
@@ -33,7 +34,7 @@ watch(
       url.value = URL.createObjectURL(image)
     } catch (e) {
       if (current === generation)
-        message.value = e instanceof Error ? e.message : '海报暂时无法生成。'
+        appStore.showError(e instanceof Error ? e.message : '海报暂时无法生成。')
     } finally {
       if (current === generation) busy.value = false
     }
@@ -46,12 +47,12 @@ async function copy() {
     if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined')
       throw new Error('当前浏览器不支持复制图片，请保存海报。')
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-    message.value = '图片已复制，可以直接粘贴分享'
+    appStore.showSuccess('图片已复制，可以直接粘贴分享')
   } catch (e) {
-    message.value =
+    appStore.showError(
       e instanceof Error && e.message.includes('不支持')
         ? e.message
-        : '浏览器未允许复制图片，请使用保存海报。'
+        : '浏览器未允许复制图片，请使用保存海报。')
   }
 }
 function save() {
@@ -67,23 +68,22 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <WorkspaceDialog :open="!!win" title="中奖海报" @update:open="emit('close')">
+  <AntModal :open="!!win" title="中奖海报" :width="460" class="lottery-share-modal" @cancel="emit('close')">
     <div class="lottery-poster-preview">
-      <p v-if="busy" role="status">正在生成你的中奖海报…</p>
-      <img v-if="url" :src="url" alt="包含邮箱、用户名、中奖金额和累计中奖次数的中奖海报" />
+      <AntSpin v-if="busy" tip="正在生成海报" />
+      <AntImage v-if="url" :src="url" alt="包含邮箱、用户名、中奖金额和累计中奖次数的中奖海报" />
     </div>
     <p class="lottery-muted lottery-share-notice">海报会展示完整邮箱和用户名，分享前请确认。</p>
-    <p v-if="message" class="lottery-feedback-text" role="status">{{ message }}</p>
     <template #footer
-      ><button class="btn btn-secondary lottery-button" :disabled="!url" @click="save">
-        <Icon name="download" size="sm" />保存海报</button
-      ><button
-        class="btn btn-secondary lottery-button lottery-primary"
+      ><AntButton :disabled="!url" @click="save">
+        <template #icon><DownloadOutlined aria-hidden="true" /></template>保存海报</AntButton
+      ><AntButton
+        type="primary"
         :disabled="!url"
         @click="copy"
       >
-        <Icon name="copy" size="sm" />复制图片
-      </button></template
+        <template #icon><CopyOutlined aria-hidden="true" /></template>复制图片
+      </AntButton></template
     >
-  </WorkspaceDialog>
+  </AntModal>
 </template>

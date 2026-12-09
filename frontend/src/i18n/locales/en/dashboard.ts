@@ -35,9 +35,18 @@ export default {
     platformSpend: "Platform usage and quotas",
     platformLabel: "Platform",
     checkin: {
-      hideRecords: 'Hide history',
       title: "Daily check-in",
       records: "Check-in history",
+      history: {
+        date: 'Date',
+        amount: 'Reward',
+        streak: 'Streak',
+        mode: 'Reward type',
+        days: '{count} day | {count} days',
+        fixed: 'Fixed',
+        random: 'Random',
+        empty: 'No check-ins yet',
+      },
       received: "Received today",
       reward: "Available reward",
       claim: "Check in",
@@ -914,14 +923,19 @@ export default {
 
   affiliate: {
     title: 'Affiliate Rebates',
+    shareTitle: 'Invite friends',
     description: 'Invite new users and convert your rebate quota into account balance',
     yourCode: 'Your Affiliate Code',
     inviteLink: 'Invite Link',
     copyCode: 'Copy Code',
     copyLink: 'Copy Link',
+    copyPromo: 'Copy invite message',
     codeCopied: 'Affiliate code copied',
     linkCopied: 'Invite link copied',
-    loadFailed: 'Failed to load affiliate data',
+    promoCopied: 'Invite message copied',
+    promoIntro: 'Try {site}! Sign up using the link below or enter the invite code when you register.',
+    promoCode: 'Invite code: {code}',
+    loadFailed: 'Affiliate details are temporarily unavailable. Refresh and try again.',
     transferFailed: 'Failed to transfer affiliate quota',
     stats: {
       rebateRate: 'My Rebate Rate',
@@ -936,6 +950,7 @@ export default {
       title: 'Transfer Rebate Quota',
       description: 'Move available rebate quota into your account balance',
       button: 'Transfer to Balance',
+      shortButton: 'To balance',
       transferring: 'Transferring...',
       empty: 'No available rebate quota',
       success: '{amount} has been transferred to your balance'
@@ -946,16 +961,16 @@ export default {
       columns: {
         email: 'Email',
         username: 'Username',
-        rebate: 'Rebate',
+        rebate: 'Total Rebate',
         joinedAt: 'Joined At'
       }
     },
     tips: {
       title: 'How It Works',
       line1: 'Share your affiliate code or invite link with new users.',
-      line2: 'When invitees recharge, you receive {rate} of the recharge as rebate quota.',
-      line3: 'Transfer rebate quota to balance at any time.',
-      line4: 'Newly earned rebates may have a waiting period before they can be transferred.'
+      line2: 'Earn a {rate} rebate when friends make an eligible recharge.',
+      line3: 'Transfer available rebates to your account balance.',
+      line4: 'Frozen rebates can be transferred after release.'
     }
   },
 

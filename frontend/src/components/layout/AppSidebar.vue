@@ -6,7 +6,6 @@ import { useMenuLabels } from '@/composables/useMenuLabels'
 import { applyMenuLabels, resolveMenuLabel } from '@/config/menuPages'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { useMediaQuery } from '@vueuse/core'
 import { LayoutSider } from 'ant-design-vue/es/layout'
 import AntButton from 'ant-design-vue/es/button'
 import AntDrawer from 'ant-design-vue/es/drawer'
@@ -84,6 +83,7 @@ import { useSidebarNotices } from '@/composables/useSidebarNotices'
 import SidebarBadge from './SidebarBadge.vue'
 import { buildSidebarGroups, FIXED_USER_MENU, isFixedUserMenuPath, legacyUserMenuGroups, userMenuDefaults, userMenuGroupLabelKey } from './userSidebarGroups'
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
+import { sanitizeUrl } from '@/utils/url'
 import { prefetchRoutePaths, cancelMenuPrefetch } from '@/composables/useRoutePrefetch'
 import type { NavigationBadge } from '@/api/navigation'
 
@@ -125,6 +125,7 @@ function filterAvailableNavItems(items: NavItem[], simpleMode: boolean): NavItem
   return out
 }
 
+const props = defineProps<{ desktop: boolean; mobileNavId: string }>()
 const emit = defineEmits<{ groupChange: [label: string] }>()
 
 const { t } = useI18n()
@@ -150,7 +151,7 @@ function navigationLabel(item: Pick<NavItem, 'path' | 'label'>, badge = notices.
   return badge.count > 0 || badge.dot ? `${item.label}，${badge.label}` : item.label
 }
 
-const desktop = useMediaQuery('(min-width: 1024px)')
+const desktop = computed(() => props.desktop)
 const sidebarCollapsed = computed(() => desktop.value && appStore.sidebarCollapsed)
 const mobileOpen = computed(() => !desktop.value && appStore.mobileOpen)
 const isAdmin = computed(() => authStore.isAdmin)
@@ -171,7 +172,7 @@ const sidebarProps = computed(() => desktop.value ? {
 } : {
   open: mobileOpen.value,
   placement: 'left',
-  width: 'min(280px, calc(100vw - 32px))',
+  width: 'min(320px, calc(100vw - 24px))',
   closable: false,
   forceRender: true,
   bodyStyle: { padding: 0 },
@@ -179,6 +180,7 @@ const sidebarProps = computed(() => desktop.value ? {
 })
 
 const siteName = computed(() => appStore.siteName || DEFAULT_SITE_NAME)
+const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 
 const MCPIcon = {
   render: () => h(Icon, { name: 'mcp' }),
@@ -671,18 +673,24 @@ onBeforeUnmount(() => {
 <template>
   <component :is="sidebarContainer" v-bind="sidebarProps" @close="closeMobile">
     <div
+      :id="!desktop ? mobileNavId : undefined"
       class="ikun-sidebar"
       :role="!desktop ? 'dialog' : undefined"
-      :aria-modal="!desktop ? 'true' : undefined"
-      :aria-label="!desktop ? t('common.toggleMenu') : undefined"
+      :aria-modal="mobileOpen ? 'true' : undefined"
+      :aria-label="!desktop ? t('nav.navigationMenu') : undefined"
+      :inert="!desktop && !mobileOpen"
     >
       <div v-if="!desktop" class="ikun-drawer-heading">
-        <strong>{{ siteName }}</strong>
+        <span class="ikun-drawer-brand">
+          <img :src="siteLogo || '/logo.svg'" alt="" />
+          <strong>{{ siteName }}</strong>
+        </span>
         <AntButton type="text" class="ikun-sidebar-close" :aria-label="t('common.close')" @click="closeMobile">
-          <template #icon><Icon name="x" size="md" /></template>
+          <template #icon><Icon name="x" size="md" aria-hidden="true" /></template>
         </AntButton>
       </div>
       <div ref="sidebarNavRef" class="sidebar-nav ikun-sidebar-nav">
+        <slot v-if="!desktop" name="mobile-utilities" />
         <nav v-for="menu in menus" :key="menu.key" class="ikun-sidebar-section" :aria-label="menu.label">
           <div v-if="menu.key === 'personal' && isAdmin && !sidebarCollapsed" class="ikun-sidebar-section-label">
             {{ menu.label }}

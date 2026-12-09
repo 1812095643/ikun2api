@@ -6,6 +6,7 @@ export interface UserTourStep extends DriveStep {
   action?: 'click' | 'group'
   keyForm?: boolean
   announcement?: boolean
+  mobileMenu?: boolean
   section?: string
 }
 
@@ -49,10 +50,12 @@ const navSelector = (path: string) => `[data-tour-path="${path.replace(/["\\]/g,
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
 
 export function getUserSteps(t: (key: string) => string, siteName = DEFAULT_SITE_NAME): UserTourStep[] {
+  const mobile = !!document.querySelector('.ikun-mobile-menu-trigger')
+  const accountMenu = mobile ? '左上角导航菜单中的「我的账户」' : '头像菜单'
   const steps: UserTourStep[] = [{
     popover: {
       title: `开始使用 ${escapeHtml(siteName.trim() || DEFAULT_SITE_NAME)}`,
-      description: '接下来会带您进入实际页面，重点练习创建密钥和选择分组，再了解充值、用量与其他功能。请点击高亮入口继续，可随时关闭并从头像菜单重新开始。',
+      description: `接下来会带您进入实际页面，重点练习创建密钥和选择分组，再了解充值、用量与其他功能。请点击高亮入口继续，可随时关闭并从${accountMenu}重新开始。`,
       nextBtnText: '开始操作',
     },
   }]
@@ -104,18 +107,18 @@ export function getUserSteps(t: (key: string) => string, siteName = DEFAULT_SITE
   }
 
   if (document.querySelector('[data-tour="header-announcements"]')) steps.push(
-    { element: '[data-tour="header-announcements"]', action: 'click', announcement: true,
-      popover: { title: '打开公告', description: '请点击顶部栏高亮的「公告」，打开消息列表。', side: 'bottom', showButtons: ['previous', 'close'] } },
-    { element: '[data-tour="announcements-panel"]', announcement: true,
-      popover: { title: '阅读通知和历史公告', description: '点击公告查看详情，打开后会标记已读。顶部「公告」旁的数字表示未读数量；这里只介绍查看方法，不会代您标记全部已读。', side: 'bottom' } },
+    { element: '[data-tour="header-announcements"]', action: 'click', announcement: true, mobileMenu: true,
+      popover: { title: '打开公告', description: '请点击高亮的「公告」，打开消息列表。', side: 'bottom', showButtons: ['previous', 'close'] } },
+    { element: '[data-tour="announcements-panel"]', announcement: true, mobileMenu: true,
+      popover: { title: '阅读通知和历史公告', description: '点击公告查看详情，打开后会标记已读。「公告」旁的数字表示未读数量。', side: 'bottom' } },
   )
   const extras = [
     { selector: '[data-tour="sidebar-image-studio"]', title: '打开生图工作室', description: '点击这里会在新标签页打开独立生图工作室。按工作室页面选择模型、填写提示词并查看作品；提交生成任务前请核对费用。' },
-    { selector: '[data-tour="header-user-menu"]', title: '从头像菜单管理个人资料', description: '点击右上角头像，再选择「个人资料」，即可维护账号信息和安全设置。也可以在同一菜单中重新查看新手引导。' },
+    { selector: '[data-tour="header-user-menu"]', mobileMenu: true, title: '管理个人资料', description: `打开${accountMenu}后选择「个人资料」，即可维护账号信息和安全设置。也可以在同一菜单中重新查看新手引导。` },
     { selector: '[data-tour="sidebar-tutorial"]', title: '需要详细步骤时查看教程', description: '侧栏底部的「新手教程」会在新标签页打开完整文档，包含网站使用、购买兑换、客户端导入和团队空间等操作说明。' },
   ]
   for (const extra of extras) {
-    if (document.querySelector(extra.selector)) steps.push({ element: extra.selector, popover: { title: extra.title, description: extra.description, side: 'bottom' } })
+    if (document.querySelector(extra.selector)) steps.push({ element: extra.selector, mobileMenu: extra.mobileMenu, popover: { title: extra.title, description: extra.description, side: 'bottom' } })
   }
   steps.push({ popover: { title: '可以开始使用了', description: '使用顺序是：确认模型与分组 → 准备余额或订阅 → 创建密钥 → 按教程接入客户端。调用后到用量查看记录，有问题在同一工单继续沟通。', nextBtnText: t('onboarding.finishTour') } })
   return steps

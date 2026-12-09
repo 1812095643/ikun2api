@@ -248,6 +248,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyModelPlazaRequireAuth,
 		SettingKeyPluginManagementEnabled,
 		SettingKeyAffiliateEnabled,
+		SettingKeyAffiliatePromoTemplate,
 		SettingKeyRiskControlEnabled,
 		SettingKeyAllowUserViewErrorRequests,
 		SettingKeyUsageOutputRateMode,
@@ -386,7 +387,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		ModelPlazaRequireAuth:   settings[SettingKeyModelPlazaRequireAuth] == "true",
 		PluginManagementEnabled: settings[SettingKeyPluginManagementEnabled] == "true",
 
-		AffiliateEnabled: settings[SettingKeyAffiliateEnabled] == "true",
+		AffiliateEnabled:       settings[SettingKeyAffiliateEnabled] == "true",
+		AffiliatePromoTemplate: settings[SettingKeyAffiliatePromoTemplate],
 
 		RiskControlEnabled: settings[SettingKeyRiskControlEnabled] == "true",
 
@@ -670,6 +672,7 @@ type PublicSettingsInjectionPayload struct {
 	ModelPlazaRequireAuth         bool   `json:"model_plaza_require_auth"`
 	PluginManagementEnabled       bool   `json:"plugin_management_enabled"`
 	AffiliateEnabled              bool   `json:"affiliate_enabled"`
+	AffiliatePromoTemplate        string `json:"affiliate_promo_template"`
 	RiskControlEnabled            bool   `json:"risk_control_enabled"`
 	AllowUserViewErrorRequests    bool   `json:"allow_user_view_error_requests"`
 	UsageOutputRateMode           string `json:"usage_output_rate_mode"`
@@ -760,6 +763,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ModelPlazaRequireAuth:                settings.ModelPlazaRequireAuth,
 		PluginManagementEnabled:              settings.PluginManagementEnabled,
 		AffiliateEnabled:                     settings.AffiliateEnabled,
+		AffiliatePromoTemplate:               settings.AffiliatePromoTemplate,
 		RiskControlEnabled:                   settings.RiskControlEnabled,
 		AllowUserViewErrorRequests:           settings.AllowUserViewErrorRequests,
 		UsageOutputRateMode:                  settings.UsageOutputRateMode,

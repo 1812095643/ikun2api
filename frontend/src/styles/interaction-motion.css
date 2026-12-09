@@ -18,14 +18,14 @@
   }
 }
 
-:is(.ikun-topbar, .ikun-sidebar, .ikun-nav-flyout, .dash-page, .ikun-billing-page, .ikun-billing-history, .ikun-news-page, .ikun-ticket-page)
+:is(.ikun-topbar, .ikun-sidebar, .ikun-nav-flyout, .dash-page, .ikun-billing-page, .ikun-billing-history, .ikun-news-page, .ikun-ticket-page, .affiliate-page, .lottery-console, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal)
   :is(button, .ikun-sidebar-pinned-link, .ant-menu-item, .ant-menu-submenu-title) {
   transition: scale var(--ikun-spring-motion), color var(--ikun-color-duration),
     background-color var(--ikun-color-duration), border-color var(--ikun-color-duration),
     box-shadow var(--ikun-color-duration);
 }
 
-:is(.ikun-topbar, .ikun-sidebar, .ikun-nav-flyout, .dash-page, .ikun-billing-page, .ikun-billing-history, .ikun-news-page, .ikun-ticket-page)
+:is(.ikun-topbar, .ikun-sidebar, .ikun-nav-flyout, .dash-page, .ikun-billing-page, .ikun-billing-history, .ikun-news-page, .ikun-ticket-page, .affiliate-page, .lottery-console, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal)
   :is(button, .ikun-sidebar-pinned-link, .ant-menu-item, .ant-menu-submenu-title):not(:disabled, [aria-disabled="true"], .ant-btn-loading):active {
   scale: var(--ikun-press-scale);
   transition-duration: var(--ikun-press-duration), var(--ikun-color-duration),
