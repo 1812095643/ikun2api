@@ -188,11 +188,9 @@ const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
 const flagPayment = makeSidebarFlag(FeatureFlags.payment)
 const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
 const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)
-const flagBillingPortal = () => flagPayment() || flagSubscription()
-
 // 购买入口文案随站点计费模式切换：仅充值 → 「充值」，仅订阅 → 「订阅」，否则「充值/订阅」。
 const purchaseNavLabel = computed(() => {
-  if (!flagPayment()) return t('nav.mySubscriptions')
+  if (!flagPayment()) return t(flagSubscription() ? 'nav.mySubscriptions' : 'payment.tabRedeem')
   switch (resolveSiteBillingMode(appStore.cachedPublicSettings)) {
     case 'recharge_only':
       return t('nav.recharge')
@@ -217,7 +215,6 @@ const selfTourTargets: Record<string, string> = {
   [imageStudioUrl]: 'sidebar-image-studio',
   [FIXED_USER_MENU.modelSquare]: 'sidebar-model-square',
   '/purchase': 'sidebar-purchase',
-  '/redeem': 'sidebar-redeem',
   '/keys': 'sidebar-my-keys',
   '/usage': 'sidebar-usage',
   '/tickets': 'sidebar-tickets',
@@ -242,9 +239,8 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/lottery', label: '幸运抽奖', icon: GiftOutlined },
     { path: '/available-channels', label: t('nav.availableChannels'), icon: ApiOutlined, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
     { path: '/monitor', label: t('nav.channelStatus'), icon: LineChartOutlined, featureFlag: flagChannelMonitor },
-    { path: '/purchase', label: purchaseNavLabel.value, icon: WalletOutlined, hideInSimpleMode: true, featureFlag: flagBillingPortal },
+    { path: '/purchase', label: purchaseNavLabel.value, icon: WalletOutlined, hideInSimpleMode: true },
     { path: '/orders', label: t('nav.billingManagement'), icon: OrderedListOutlined, hideInSimpleMode: true },
-    { path: '/redeem', label: t('nav.redeem'), icon: BarcodeOutlined, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: ShareAltOutlined, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
     ...customMenuItemsForUser.value.map((item): NavItem => ({

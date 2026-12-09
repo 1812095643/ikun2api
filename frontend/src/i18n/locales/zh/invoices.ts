@@ -4,11 +4,16 @@ export default {
   "allSources": "全部来源",
   "sourceFilter": "订单来源",
   "orderIdentity": "来源与编号",
+  "amountOrChange": "金额／变动",
   "sources": {
     "online": "在线充值",
     "redeem": "兑换码充值",
     "subscription": "购买订阅",
     "manual": "手动充值",
+    "subscription_redeem": "兑换订阅",
+    "balance_gift": "赠送余额",
+    "balance_deduction": "余额扣减",
+    "on_account": "记账入账",
     "invoice_fee": "发票税费"
   },
   "shortAvailable": "可开 {amount}",

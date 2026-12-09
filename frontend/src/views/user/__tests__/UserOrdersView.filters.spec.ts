@@ -82,4 +82,26 @@ describe('账单筛选与合并开票', () => {
       { id: 3, source: 'redeem' },
     ])
   })
+
+  it('赠送、扣减和订阅兑换与同编号订单共存，流水不提供开票选项', async () => {
+    api.billingOrders.mockResolvedValue({
+      items: [
+        orders[0],
+        { ...base, id: 3, source: 'balance_gift', currency: 'USD', amount: '0.1', description: '每日签到' },
+        { ...base, id: 4, source: 'balance_deduction', currency: 'USD', amount: '-1.5' },
+        { ...base, id: 5, source: 'subscription_redeem', currency: '', amount: '0', subscription_days: 7, description: '体验订阅' },
+      ],
+      total: 4,
+      invoice_enabled: true,
+    })
+    const wrapper = await openOrders()
+    const rows = wrapper.findAll('.billing-order-row')
+    expect(rows.map(row => row.get('.billing-order-amount').text())).toMatchObject([
+      expect.stringContaining('300.00'), '+$0.10', '−$1.50', '7 天',
+    ])
+    expect(rows[1].text()).toContain('R-3')
+    expect(rows[1].text()).toContain('每日签到')
+    expect(rows[3].text()).toContain('体验订阅')
+    expect(wrapper.findAll('.billing-order-check input')).toHaveLength(1)
+  })
 })

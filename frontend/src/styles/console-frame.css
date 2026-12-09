@@ -48,7 +48,7 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout) {
 }
 
 .ikun-console {
-  --ikun-sider-expanded-width: 208px;
+  --ikun-sider-expanded-width: 211px;
   --ikun-sider-collapsed-width: 64px;
   --ikun-space-x: clamp(24px, 3.125vw, 40px);
   --ikun-space-y: 16px;

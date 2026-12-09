@@ -283,7 +283,7 @@ export default {
       },
       redeem: {
         title: 'Redeem a code',
-        description: '<p>Open <b>Redeem</b>, paste the complete code, and confirm.</p><p>After redemption, check the credited balance or subscription and your redemption history.</p>'
+        description: '<p>In <b>Recharge / Subscribe</b>, open <b>Redeem a code</b>, paste the complete code, and confirm.</p><p>View the transaction in <b>Billing</b>.</p>'
       },
       keyManage: {
         title: 'Create and use an API key',
@@ -413,6 +413,7 @@ export default {
     noActiveSubscription: 'No active subscription',
     tabTopUp: 'Top Up',
     tabSubscribe: 'Buy a subscription',
+    tabRedeem: 'Redeem a code',
     noPlans: 'No subscription plans available',
     notAvailable: 'No top-up methods are currently available',
     checkoutUnavailable: 'Could not load payment settings. Refresh the page to try again.',

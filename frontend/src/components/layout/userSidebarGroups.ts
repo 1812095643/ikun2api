@@ -21,13 +21,13 @@ export const defaultUserMenuGroups: readonly DefaultUserMenuGroup[] = [
   { id: 'workspace', items: ['/keys', '/usage', '/teams', '/settings/mcp'] },
   { id: 'tools', labelKey: 'onlineTools', items: ['/image-studio', '/batch-image', '/news'] },
   { id: 'status', items: ['/available-channels', '/monitor', '/pool', '/reset-monitor'] },
-  { id: 'account', labelKey: 'accountServices', items: ['/purchase', '/orders', '/redeem', '/tickets', '/affiliate', '/lottery'] },
+  { id: 'account', labelKey: 'accountServices', items: ['/purchase', '/orders', '/tickets', '/affiliate', '/lottery'] },
 ]
 
 export const legacyUserMenuGroups: readonly DefaultUserMenuGroup[] = [
   { id: 'workspace', items: ['/dashboard', '/keys', '/usage', '/teams', '/pool'] },
   { id: 'tools', items: ['/model-square', '/image-studio', '/batch-image', '/available-channels', '/monitor', '/reset-monitor', '/settings/mcp'] },
-  { id: 'billing', items: ['/purchase', '/orders', '/redeem', '/affiliate'] },
+  { id: 'billing', items: ['/purchase', '/orders', '/affiliate'] },
   { id: 'account', items: ['/tickets', '/news', '/lottery'] },
 ]
 

@@ -101,7 +101,9 @@ export const invoiceStatuses: InvoiceStatus[] = [
   'awaiting_delivery', 'delivery_failed', 'completed', 'rejected',
 ]
 
-export const billingSources = ['online', 'redeem', 'subscription', 'manual', 'invoice_fee'] as const
+export const billingSources = [
+  'online', 'redeem', 'subscription', 'manual', 'subscription_redeem', 'balance_gift', 'balance_deduction', 'on_account', 'invoice_fee',
+] as const
 export type BillingSource = (typeof billingSources)[number]
 
 export interface BillingOrder {
@@ -119,6 +121,8 @@ export interface BillingOrder {
   bonus_amount?: string
   available?: string
   invoice_id?: number
+  description?: string
+  subscription_days?: number
   created_at: string
 }
 

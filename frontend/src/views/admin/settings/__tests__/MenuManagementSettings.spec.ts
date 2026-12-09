@@ -70,7 +70,7 @@ describe('menu management', () => {
     expect(menuPaths('workspace')).toEqual(['/keys', '/usage', '/teams', '/settings/mcp'])
     expect(menuPaths('tools')).toEqual(['/image-studio', '/batch-image', '/news'])
     expect(menuPaths('status')).toEqual(['/available-channels', '/monitor', '/pool', '/reset-monitor'])
-    expect(menuPaths('account')).toEqual(['/purchase', '/orders', '/redeem', '/tickets', '/affiliate', '/lottery'])
+    expect(menuPaths('account')).toEqual(['/purchase', '/orders', '/tickets', '/affiliate', '/lottery'])
     wrapper.unmount()
   })
 

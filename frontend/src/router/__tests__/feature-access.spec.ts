@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RouteRecordRaw } from 'vue-router'
-import { MY_SUBSCRIPTIONS_TAB, mySubscriptionsLocation } from '@/utils/siteBillingMode'
+import { MY_SUBSCRIPTIONS_TAB, REDEEM_CODE_TAB, mySubscriptionsLocation, redeemCodeLocation } from '@/utils/siteBillingMode'
 import { PURCHASE_ROUTE_NAME } from '@/router/title'
 
 type NavigationGuard = (
@@ -233,6 +233,23 @@ describe('merged subscription access', () => {
 
   it('redirects old subscription bookmarks to the combined page', () => {
     expect(routerHarness.routes.find(route => route.path === '/subscriptions')).toMatchObject({ redirect: mySubscriptionsLocation })
+  })
+
+  it('旧兑换页跳到充值页签，关闭支付和订阅时仍可访问', async () => {
+    expect(routerHarness.routes.find(route => route.path === '/redeem')).toMatchObject({ redirect: redeemCodeLocation })
+    appStore.cachedPublicSettings = { payment_enabled: false, subscription_enabled: false }
+    const { navigation, next } = runGuard({ requiresPayment: true }, '/purchase', { tab: REDEEM_CODE_TAB }, PURCHASE_ROUTE_NAME)
+    await navigation
+    expect(next).toHaveBeenCalledOnce()
+    expect(next).toHaveBeenCalledWith()
+  })
+
+  it('简易模式下不能直接打开兑换页签', async () => {
+    authStore.isSimpleMode = true
+    appStore.cachedPublicSettings = { payment_enabled: true }
+    const { navigation, next } = runGuard({ requiresPayment: true }, '/purchase', { tab: REDEEM_CODE_TAB }, PURCHASE_ROUTE_NAME)
+    await navigation
+    expect(next).toHaveBeenCalledWith('/dashboard')
   })
 
   it('does not open subscription details in simple mode', async () => {

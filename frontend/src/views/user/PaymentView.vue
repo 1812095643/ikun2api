@@ -5,6 +5,7 @@
         <AntSegmented class="ikun-page-switcher" :value="activeTab" :options="tabs" :aria-label="t('nav.buySubscription')" @change="selectBillingTab" />
       </div>
       <MySubscriptionsPanel v-if="showingMySubscriptions" />
+      <RedeemCodePanel v-else-if="showingRedeem" />
       <div v-else-if="loading" class="billing-loading" role="status" :aria-label="t('common.loading')">
         <AntSpin />
       </div>
@@ -30,7 +31,7 @@
         </template>
         <!-- Tab content (select phase) -->
         <template v-else>
-          <!-- Neither top-up nor subscriptions available (balance recharge disabled via API while subscriptions are off) -->
+          <!-- 发票税费独立结算。 -->
           <section v-if="invoiceId" class="billing-surface space-y-5 p-5">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -293,7 +294,7 @@ import { usePaymentStore } from '@/stores/payment'
 import { useSubscriptionStore } from '@/stores/subscriptions'
 import { useAppStore } from '@/stores'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
-import { MY_SUBSCRIPTIONS_TAB } from '@/utils/siteBillingMode'
+import { MY_SUBSCRIPTIONS_TAB, REDEEM_CODE_TAB } from '@/utils/siteBillingMode'
 import { paymentAPI } from '@/api/payment'
 import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 import { isMobileDevice } from '@/utils/device'
@@ -318,6 +319,7 @@ import {
 } from '@/components/payment/paymentFlow'
 import { platformBadgeClass, platformTextClass, platformLabel } from '@/utils/platformColors'
 import MySubscriptionsPanel from '@/components/payment/MySubscriptionsPanel.vue'
+import RedeemCodePanel from '@/components/payment/RedeemCodePanel.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import { resolvePaymentFeeRate } from '@/utils/paymentFees'
@@ -549,7 +551,7 @@ const subscriptionFeatureEnabled = computed(() => resolveFeatureFlag(appStore.ca
 const subscriptionEnabled = computed(() => paymentEnabled.value && subscriptionFeatureEnabled.value && !checkout.value.subscription_purchase_disabled)
 const canViewSubscriptions = computed(() => subscriptionFeatureEnabled.value && !authStore.isSimpleMode)
 
-type BillingTab = 'recharge' | 'subscription' | typeof MY_SUBSCRIPTIONS_TAB
+type BillingTab = 'recharge' | 'subscription' | typeof MY_SUBSCRIPTIONS_TAB | typeof REDEEM_CODE_TAB
 const tabs = computed(() => {
   const result: { value: BillingTab; label: string }[] = []
   const balanceDisabled = loading.value || checkoutFailed.value
@@ -558,16 +560,22 @@ const tabs = computed(() => {
   if (paymentEnabled.value && !balanceDisabled) result.push({ value: 'recharge', label: t('payment.tabTopUp') })
   if (subscriptionEnabled.value) result.push({ value: 'subscription', label: t('payment.tabSubscribe') })
   if (canViewSubscriptions.value) result.push({ value: MY_SUBSCRIPTIONS_TAB, label: t('userSubscriptions.title') })
+  if (!authStore.isSimpleMode) result.push({ value: REDEEM_CODE_TAB, label: t('payment.tabRedeem') })
   return result
 })
 const activeTab = computed(() => {
   const requested = tabs.value.find(tab => tab.value === route.query.tab)
   return requested?.value ?? tabs.value[0]?.value
 })
-const showingMySubscriptions = computed(() => activeTab.value === MY_SUBSCRIPTIONS_TAB &&
+const canShowAccountTab = computed(() =>
   !invoiceId.value && !hasWechatResumeQuery(route.query) && !route.query.resume_token)
-const showBillingSwitcher = computed(() => (!loading.value || showingMySubscriptions.value) && !invoiceId.value &&
-  tabs.value.length > 1 && (showingMySubscriptions.value || (paymentPhase.value === 'select' && !selectedPlan.value)))
+const showingMySubscriptions = computed(() => activeTab.value === MY_SUBSCRIPTIONS_TAB && canShowAccountTab.value)
+const showingRedeem = computed(() => activeTab.value === REDEEM_CODE_TAB && canShowAccountTab.value &&
+  (route.query.tab === REDEEM_CODE_TAB || (!loading.value && paymentPhase.value === 'select')))
+const showingAccountTab = computed(() => showingMySubscriptions.value || showingRedeem.value)
+const showBillingSwitcher = computed(() => (!loading.value || showingAccountTab.value) && canShowAccountTab.value &&
+  (tabs.value.length > 1 || showingRedeem.value) &&
+  (showingAccountTab.value || (paymentPhase.value === 'select' && !selectedPlan.value)))
 
 function selectBillingTab(value: string | number) {
   if (value === activeTab.value || !tabs.value.some(tab => tab.value === value)) return
@@ -1251,7 +1259,7 @@ onMounted(async () => {
     }
     await resumeWechatPaymentFromQuery()
   } catch (err: unknown) {
-    if (!showingMySubscriptions.value) {
+    if (!showingAccountTab.value) {
       appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
     }
     checkoutFailed.value = true

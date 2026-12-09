@@ -13,7 +13,7 @@ import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { PURCHASE_ROUTE_NAME, resolveRouteDocumentTitle } from './title'
-import { MY_SUBSCRIPTIONS_TAB, mySubscriptionsLocation } from '@/utils/siteBillingMode'
+import { MY_SUBSCRIPTIONS_TAB, REDEEM_CODE_TAB, mySubscriptionsLocation, redeemCodeLocation } from '@/utils/siteBillingMode'
 import { invoiceID } from '@/types/invoices'
 import { workspaceRoutes } from './workspace'
 
@@ -270,14 +270,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/redeem',
     name: 'Redeem',
-    component: () => import('@/views/user/RedeemView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'Redeem Code',
-      titleKey: 'redeem.title',
-      descriptionKey: 'redeem.description'
-    }
+    redirect: redeemCodeLocation,
   },
   {
     path: '/affiliate',
@@ -1005,17 +998,17 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   const purchasePage = to.name === PURCHASE_ROUTE_NAME
-  const canViewSubscriptions = !authStore.isSimpleMode && appStore.cachedPublicSettings?.subscription_enabled !== false
   const subscriptionDetails = purchasePage && to.query?.tab === MY_SUBSCRIPTIONS_TAB
-  // 关闭在线支付时，合并页仍可查询已领取的订阅。发票支付和支付回跳保持原有约束。
-  const subscriptionPortal = purchasePage && canViewSubscriptions && !to.query?.invoice_id &&
+  const redeemTab = purchasePage && to.query?.tab === REDEEM_CODE_TAB
+  // 账户页签独立于在线支付开关。发票支付和支付回跳继续受支付开关约束。
+  const accountPortal = purchasePage && !authStore.isSimpleMode && !to.query?.invoice_id &&
     !to.query?.wechat_resume && !to.query?.wechat_resume_token && !to.query?.resume_token && !to.query?.openid
 
   // Only an explicit value from successfully loaded settings can disable a route.
   // A transient settings failure is unknown state, not a confirmed feature toggle.
   if (
     to.meta.requiresPayment &&
-    !subscriptionPortal &&
+    !accountPortal &&
     appStore.publicSettingsLoaded &&
     appStore.cachedPublicSettings?.payment_enabled === false
   ) {
@@ -1034,8 +1027,8 @@ router.beforeEach(async (to, _from, next) => {
 
   // 合并页的订阅详情沿用原页面的开关和简易模式限制。
   if (
-    subscriptionDetails &&
-    (authStore.isSimpleMode || (appStore.publicSettingsLoaded && appStore.cachedPublicSettings?.subscription_enabled === false))
+    ((subscriptionDetails || redeemTab) && authStore.isSimpleMode) ||
+    (subscriptionDetails && appStore.publicSettingsLoaded && appStore.cachedPublicSettings?.subscription_enabled === false)
   ) {
     next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
     return
@@ -1045,8 +1038,7 @@ router.beforeEach(async (to, _from, next) => {
   if (authStore.isSimpleMode) {
     const restrictedPaths = [
       '/admin/subscriptions',
-      '/admin/redeem',
-      '/redeem'
+      '/admin/redeem'
     ]
 
     if (restrictedPaths.some((path) => to.path.startsWith(path))) {

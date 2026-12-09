@@ -966,7 +966,18 @@ export default {
   // Redeem
   redeem: {
     title: '兑换码',
-    description: '输入兑换码以充值余额或增加并发数',
+    description: '输入兑换码以充值余额或领取订阅',
+    receivingAccount: '到账账户',
+    steps: {
+      title: '兑换流程',
+      prepareTitle: '粘贴完整兑换码',
+      prepareDescription: '保留原始大小写，不要附带订单说明或其他文字。',
+      submitTitle: '提交并等待结果',
+      submitDescription: '确认到账账户后，点击一次“兑换”并等待页面显示结果。',
+      checkTitle: '确认到账记录',
+      checkDescription: '兑换成功后，核对余额或订阅。',
+      billingLink: '查看账单流水',
+    },
     currentBalance: '当前余额',
     concurrency: '并发数',
     requests: '请求',

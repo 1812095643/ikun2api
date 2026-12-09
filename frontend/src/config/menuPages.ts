@@ -18,7 +18,7 @@ export const menuPageGroups = [
     ['/tickets', '我的工单', 'My tickets'], ['/lottery', '幸运抽奖', 'Lottery'],
     ['/available-channels', '可用渠道', 'Available channels'], ['/monitor', '渠道状态', 'Channel status'],
     ['/purchase', '充值与订阅', 'Recharge & subscriptions'],
-    ['/orders', '账单管理', 'Billing'], ['/redeem', '兑换', 'Redeem'],
+    ['/orders', '账单管理', 'Billing'],
     ['/affiliate', '邀请好友', 'Referrals'],
     ['/settings/mcp', 'MCP 连接', 'MCP connection'],
   ]) },

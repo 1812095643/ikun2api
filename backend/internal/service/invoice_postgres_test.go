@@ -459,8 +459,16 @@ VALUES($1,$2,$3::numeric,$4::text,CASE WHEN $4='used' THEN $5::bigint END,CASE W
 	addCredit(user.ID, online.RechargeCode, "balance", "redeem", "180", false)
 	redeem := addCredit(user.ID, redeemCode(), "balance", "redeem", "142.259", true)
 	manual := addCredit(user.ID, redeemCode(), "admin_balance", "manual", "123.75", false)
-	addCredit(user.ID, redeemCode(), "admin_balance", "gift", "700", false)
-	addCredit(user.ID, redeemCode(), "admin_balance", "on_account", "700", false)
+	gift := addCredit(user.ID, redeemCode(), "admin_balance", "gift", "700", false)
+	onAccount := addCredit(user.ID, redeemCode(), "admin_balance", "on_account", "700", false)
+	deduction := addCredit(user.ID, redeemCode(), "admin_balance", "manual", "-12.5", false)
+	subRedeem := addCredit(user.ID, redeemCode(), "subscription", "legacy", "30", false)
+	_, err = db.ExecContext(ctx, "UPDATE redeem_codes SET subscription_snapshot=$2::jsonb, validity_days=30 WHERE id=$1",
+		subRedeem, `{"name":"本地订阅"}`)
+	require.NoError(t, err)
+	addCredit(user.ID, redeemCode(), "concurrency", "legacy", "3", false)
+	addCredit(user.ID, redeemCode(), "admin_concurrency", "legacy", "4", false)
+	addCredit(user.ID, redeemCode(), "admin_rpm", "legacy", "60", false)
 	foreign := addCredit(other.ID, redeemCode(), "balance", "redeem", "700", false)
 
 	s := &InvoiceService{db: db, settings: NewSettingService(newMockSettingRepo(), nil)}
@@ -469,12 +477,35 @@ VALUES($1,$2,$3::numeric,$4::text,CASE WHEN $4='used' THEN $5::bigint END,CASE W
 	require.NoError(t, s.SaveTemplate(ctx, template))
 	orders, err := s.BillingOrders(ctx, user.ID, BillingOrderQuery{Page: 1, PageSize: 20})
 	require.NoError(t, err)
-	require.Equal(t, 5, orders.Total)
+	require.Equal(t, 9, orders.Total)
 	available := map[int64]string{}
+	activity := map[int64]BillingOrder{}
 	for _, order := range orders.Items {
-		available[order.fundingID()] = order.Available
+		if order.fundingID == 0 {
+			activity[order.ID] = order
+			require.Empty(t, order.Available)
+			require.Empty(t, order.AmountCNY)
+			require.Nil(t, order.InvoiceID)
+		} else {
+			available[order.fundingID] = order.Available
+		}
 	}
 	require.Equal(t, map[int64]string{online.ID: "1285.71", subscription.ID: "1214.28", rmb.ID: "600.00", -redeem: "1016.13", -manual: "883.92"}, available)
+	require.Len(t, activity, 4)
+	require.Equal(t, BillingSourceBalanceGift, activity[gift].Source)
+	require.Equal(t, BillingSourceOnAccount, activity[onAccount].Source)
+	require.Equal(t, BillingSourceBalanceDebit, activity[deduction].Source)
+	require.Equal(t, "-12.5", activity[deduction].Amount)
+	require.Equal(t, BillingSourceSubscriptionRedeem, activity[subRedeem].Source)
+	require.Equal(t, "本地订阅", activity[subRedeem].Description)
+	require.NotNil(t, activity[subRedeem].SubscriptionDays)
+	require.EqualValues(t, 30, *activity[subRedeem].SubscriptionDays)
+	credits, err := s.BillingOrders(ctx, user.ID, BillingOrderQuery{
+		Source: BillingSourceBalanceGift, Search: fmt.Sprintf("R-%d", gift), Page: 1, PageSize: 1,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, credits.Total)
+	require.Equal(t, gift, credits.Items[0].ID)
 	filtered, err := s.BillingOrders(ctx, user.ID, BillingOrderQuery{Search: fmt.Sprintf("R-%d", redeem), Source: BillingSourceRedeem, Page: 1, PageSize: 1})
 	require.NoError(t, err)
 	require.Equal(t, 1, filtered.Total)

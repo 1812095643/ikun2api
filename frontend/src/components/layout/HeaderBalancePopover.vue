@@ -11,7 +11,7 @@ import { useBalanceActivity } from '@/composables/useBalanceActivity'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { getCurrentSubscriptionCredit } from '@/utils/subscriptionQuota'
-import { mySubscriptionsLocation } from '@/utils/siteBillingMode'
+import { mySubscriptionsLocation, redeemCodeLocation } from '@/utils/siteBillingMode'
 import type { User } from '@/types'
 import { onLayoutPageChange } from './layoutShell'
 
@@ -44,13 +44,14 @@ const shortcuts = computed(() => {
   const settings = appStore.cachedPublicSettings
   const paymentEnabled = resolveFeatureFlag(settings, FeatureFlags.payment)
   const rechargeEnabled = settings?.payment_balance_disabled !== true
-  const links = []
-  if (paymentEnabled && rechargeEnabled) {
-    links.push({ to: '/purchase', label: 'nav.recharge', icon: CreditCardOutlined })
-  }
-  links.push({ to: '/redeem', label: 'redeem.title', icon: BarcodeOutlined })
-  links.push({ to: '/orders', label: 'nav.billingManagement', icon: OrderedListOutlined })
-  return links.filter((link) => menuVisible(link.to))
+  const links = [
+    ...(paymentEnabled && rechargeEnabled
+      ? [{ to: { path: '/purchase', query: { tab: 'recharge' } }, label: 'nav.recharge', icon: CreditCardOutlined }]
+      : []),
+    { to: redeemCodeLocation, label: 'redeem.title', icon: BarcodeOutlined },
+    { to: { path: '/orders' }, label: 'nav.billingManagement', icon: OrderedListOutlined },
+  ]
+  return links.filter((link) => menuVisible(link.to.path))
 })
 
 onLayoutPageChange(() => {
@@ -128,8 +129,8 @@ function closeOnEscape(event: KeyboardEvent) {
           </div>
           <div v-if="shortcuts.length" class="ikun-balance-shortcuts">
             <RouterLink
-              v-for="link in shortcuts" :key="link.to" :to="link.to"
-              class="ikun-balance-link" :class="{ 'ikun-balance-link--purchase': link.to === '/purchase' }"
+              v-for="link in shortcuts" :key="link.label" :to="link.to"
+              class="ikun-balance-link" :class="{ 'ikun-balance-link--purchase': link.label === 'nav.recharge' }"
               @click="open = false"
             >
               <component :is="link.icon" aria-hidden="true" />

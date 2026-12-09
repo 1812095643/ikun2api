@@ -54,6 +54,7 @@ export function resolveRouteMetaKeys(
 ): RouteMetaKeys {
   if (route.name === PURCHASE_ROUTE_NAME) {
     if (options.paymentEnabled === false) {
+      if (options.billingMode === 'recharge_only') return { titleKey: 'payment.tabRedeem', descriptionKey: 'redeem.description' }
       return { titleKey: 'userSubscriptions.title', descriptionKey: 'userSubscriptions.description' }
     }
     if (options.billingMode === 'recharge_only') {

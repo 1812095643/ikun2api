@@ -8,12 +8,13 @@ import AmountInput from '@/components/payment/AmountInput.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import MySubscriptionsPanel from '@/components/payment/MySubscriptionsPanel.vue'
+import RedeemCodePanel from '@/components/payment/RedeemCodePanel.vue'
 import AntSegmented from 'ant-design-vue/es/segmented'
 import AntEmpty from 'ant-design-vue/es/empty'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 import type { CheckoutInfoResponse, MethodLimit, SubscriptionPlan } from '@/types/payment'
-import { MY_SUBSCRIPTIONS_TAB } from '@/utils/siteBillingMode'
+import { MY_SUBSCRIPTIONS_TAB, REDEEM_CODE_TAB } from '@/utils/siteBillingMode'
 
 const initialRoute = vi.hoisted(() => ({
   path: '/purchase',
@@ -875,36 +876,36 @@ describe('PaymentView subscription feature flag', () => {
   it('keeps the top-up / subscribe switcher when subscription_enabled is absent (opt-out default)', async () => {
     const wrapper = await mountSubscriptionPlanList(2)
 
-    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabSubscribe', 'userSubscriptions.title'])
+    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabSubscribe', 'userSubscriptions.title', 'payment.tabRedeem'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(2)
   })
 
   it('下游限制购买订阅时仍可查询已有订阅', async () => {
     const wrapper = await mountSubscriptionConfirm({ checkout: { subscription_purchase_disabled: true } })
-    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'userSubscriptions.title'])
+    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'userSubscriptions.title', 'payment.tabRedeem'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
     expect(wrapper.text()).toContain('payment.rechargeAccount')
     expect(createOrder).not.toHaveBeenCalled()
   })
 
-  it('drops the subscribe tab, hides the switcher and ignores ?tab=subscription when subscriptions are disabled', async () => {
+  it('关闭订阅时保留充值和兑换码页签', async () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     const wrapper = await mountSubscriptionPlanList(2)
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabRedeem'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
     expect(wrapper.text()).toContain('payment.rechargeAccount')
   })
 
-  it('shows an unavailable notice instead of a doomed top-up form when balance recharge is disabled too', async () => {
+  it('在线充值和订阅均关闭时默认展示兑换码', async () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     const wrapper = await mountSubscriptionConfirm({ checkout: { balance_disabled: true } })
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(tabLabels(wrapper)).toEqual(['payment.tabRedeem'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
     expect(wrapper.text()).not.toContain('payment.confirmSubscription')
     expect(wrapper.text()).not.toContain('payment.rechargeAccount')
-    expect(wrapper.getComponent(AntEmpty).props('description')).toBe('payment.billingUnavailable')
+    expect(wrapper.findComponent(RedeemCodePanel).exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -915,7 +916,7 @@ describe('PaymentView subscription feature flag', () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     await flushPromises()
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabRedeem'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
     expect(wrapper.text()).toContain('payment.rechargeAccount')
     wrapper.unmount()
@@ -924,7 +925,7 @@ describe('PaymentView subscription feature flag', () => {
   it('enters the subscribe tab when a subscription-only site turns subscriptions back on', async () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     const wrapper = await mountSubscriptionConfirm({ checkout: { balance_disabled: true } })
-    expect(wrapper.getComponent(AntEmpty).props('description')).toBe('payment.billingUnavailable')
+    expect(wrapper.findComponent(RedeemCodePanel).exists()).toBe(true)
 
     appStoreState.setPublicSettings({ subscription_enabled: true })
     await flushPromises()
@@ -956,7 +957,19 @@ describe('PaymentView subscription feature flag', () => {
     const wrapper = await mountSubscriptionPlanList(2)
     expect(wrapper.findComponent(MySubscriptionsPanel).exists()).toBe(true)
     expect(getCheckoutInfo).not.toHaveBeenCalled()
-    expect(wrapper.findComponent(AntSegmented).exists()).toBe(false)
+    expect(tabLabels(wrapper)).toEqual(['userSubscriptions.title', 'payment.tabRedeem'])
+    wrapper.unmount()
+  })
+
+  it('同一页面通过钱包链接打开兑换码页签，关闭在线支付也可兑换', async () => {
+    appStoreState.setPublicSettings({ payment_enabled: false, subscription_enabled: false })
+    const wrapper = await mountSubscriptionPlanList(2)
+    routeState.query = { tab: REDEEM_CODE_TAB }
+    await flushPromises()
+    expect(wrapper.getComponent(AntSegmented).props('value')).toBe(REDEEM_CODE_TAB)
+    expect(wrapper.findComponent(RedeemCodePanel).exists()).toBe(true)
+    expect(getCheckoutInfo).not.toHaveBeenCalled()
+    expect(createOrder).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

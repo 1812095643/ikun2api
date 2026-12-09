@@ -6,12 +6,17 @@ export function isRechargeLedgerSource(source: BillingSource) {
   return source === 'redeem' || source === 'manual'
 }
 
+export function isBillingActivitySource(source: BillingSource) {
+  return isRechargeLedgerSource(source) || source === 'subscription_redeem' ||
+    source === 'balance_gift' || source === 'balance_deduction' || source === 'on_account'
+}
+
 export function fundingKey(item: Pick<InvoiceFundingSelection, 'source' | 'id'>) {
-  return (isRechargeLedgerSource(item.source) ? 'recharge:' : 'order:') + item.id
+  return (isBillingActivitySource(item.source) ? 'recharge:' : 'order:') + item.id
 }
 
 export function fundingNumber(item: Pick<InvoiceFundingSelection, 'source' | 'id'>) {
-  return (isRechargeLedgerSource(item.source) ? 'R-' : '#') + item.id
+  return (isBillingActivitySource(item.source) ? 'R-' : '#') + item.id
 }
 
 export function invoiceSourceNumbers(invoice: Pick<InvoiceRequest, 'source_order_ids' | 'source_order_id' | 'source_redeem_ids'>) {

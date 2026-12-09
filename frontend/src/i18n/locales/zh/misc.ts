@@ -302,7 +302,7 @@ export default {
       },
       redeem: {
         title: '使用兑换码',
-        description: '<p>已有兑换码时，进入<b>兑换</b>页面，粘贴完整兑换码并确认。</p><p>兑换成功后可查看到账余额或订阅，以及自己的兑换记录。</p>'
+        description: '<p>已有兑换码时，在<b>充值/订阅</b>切换到<b>兑换码充值</b>，粘贴完整兑换码并确认。</p><p>到账记录在<b>账单管理</b>查看。</p>'
       },
       keyManage: {
         title: '创建并使用 API Key',
@@ -432,6 +432,7 @@ export default {
     noActiveSubscription: '暂无有效订阅',
     tabTopUp: '充值',
     tabSubscribe: '购买订阅',
+    tabRedeem: '兑换码充值',
     noPlans: '暂无可用订阅套餐',
     notAvailable: '暂无可用的充值方式',
     checkoutUnavailable: '暂时无法读取支付配置。请刷新页面重试。',

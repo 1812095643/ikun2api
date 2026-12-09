@@ -2,7 +2,9 @@ import type { PublicSettings } from '@/types'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 
 export const MY_SUBSCRIPTIONS_TAB = 'my-subscriptions'
+export const REDEEM_CODE_TAB = 'redeem'
 export const mySubscriptionsLocation = { path: '/purchase', query: { tab: MY_SUBSCRIPTIONS_TAB } } as const
+export const redeemCodeLocation = { path: '/purchase', query: { tab: REDEEM_CODE_TAB } } as const
 
 /**
  * 站点计费模式（后台「站点类型」单选），由两个后端开关派生：

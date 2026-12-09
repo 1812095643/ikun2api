@@ -4,11 +4,16 @@ export default {
   "allSources": "All sources",
   "sourceFilter": "Order source",
   "orderIdentity": "Source and reference",
+  "amountOrChange": "Amount / change",
   "sources": {
     "online": "Online top-up",
     "redeem": "Code top-up",
     "subscription": "Subscription purchase",
     "manual": "Manual top-up",
+    "subscription_redeem": "Subscription redemption",
+    "balance_gift": "Bonus credit",
+    "balance_deduction": "Balance deduction",
+    "on_account": "On-account credit",
     "invoice_fee": "Invoice fee"
   },
   "shortAvailable": "Eligible: {amount}",

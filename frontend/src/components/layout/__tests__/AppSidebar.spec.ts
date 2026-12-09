@@ -40,10 +40,11 @@ describe('AppSidebar scroll position persistence', () => {
 })
 
 describe('AppSidebar subscription feature flag', () => {
-  it('keeps one billing entry when either purchases or subscription details are enabled', () => {
+  it('关闭在线支付和订阅时仍保留兑换码充值入口', () => {
     expect(componentSource).toContain('const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)')
-    expect(componentSource).toContain('const flagBillingPortal = () => flagPayment() || flagSubscription()')
-    expect(componentSource).toMatch(/path: '\/purchase'[^\n]*featureFlag: flagBillingPortal/)
+    expect(componentSource).toMatch(/path: '\/purchase'[^\n]*hideInSimpleMode: true/)
+    expect(componentSource).not.toMatch(/path: '\/purchase'[^\n]*featureFlag:/)
+    expect(componentSource).not.toMatch(/path: '\/redeem'/)
     expect(componentSource).not.toMatch(/path: '\/subscriptions'/)
   })
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CreditCardOutlined, GiftOutlined, CalendarOutlined, WalletOutlined, FileTextOutlined } from '@ant-design/icons-vue'
+import { BarcodeOutlined, CalendarOutlined, CreditCardOutlined, FileTextOutlined, GiftOutlined, MinusCircleOutlined, WalletOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
 import AntCheckbox from 'ant-design-vue/es/checkbox'
 import AntTag from 'ant-design-vue/es/tag'
@@ -9,7 +9,7 @@ import type { BillingOrder, BillingSource, InvoicePolicy } from '@/types/invoice
 import { INVOICE_CURRENCY } from '@/types/invoices'
 import { formatPaymentAmount } from '@/components/payment/currency'
 import { businessMoney } from '@/utils/business'
-import { compareInvoiceAmounts, fundingKey, fundingNumber, isRechargeLedgerSource } from './invoiceFunding'
+import { compareInvoiceAmounts, fundingKey, fundingNumber, isBillingActivitySource, isRechargeLedgerSource } from './invoiceFunding'
 
 const props = defineProps<{
   orders: readonly BillingOrder[]
@@ -28,7 +28,15 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 const headingId = useId()
 const icons: Record<BillingSource, typeof CreditCardOutlined> = {
-  online: CreditCardOutlined, redeem: GiftOutlined, subscription: CalendarOutlined, manual: WalletOutlined, invoice_fee: FileTextOutlined,
+  online: CreditCardOutlined,
+  redeem: BarcodeOutlined,
+  subscription: CalendarOutlined,
+  manual: WalletOutlined,
+  invoice_fee: FileTextOutlined,
+  subscription_redeem: CalendarOutlined,
+  balance_gift: GiftOutlined,
+  balance_deduction: MinusCircleOutlined,
+  on_account: WalletOutlined,
 }
 const statusColors: Partial<Record<BillingOrder['status'], string>> = {
   COMPLETED: 'success', PAID: 'processing', RECHARGING: 'processing',
@@ -42,7 +50,7 @@ function canSelect(order: BillingOrder) {
 }
 
 function canRefund(order: BillingOrder) {
-  return !isRechargeLedgerSource(order.source) && order.source !== 'invoice_fee' && order.status === 'COMPLETED' &&
+  return !isBillingActivitySource(order.source) && order.source !== 'invoice_fee' && order.status === 'COMPLETED' &&
     !!order.provider_instance_id && props.refundProviders.has(order.provider_instance_id)
 }
 
@@ -56,8 +64,20 @@ function money(value: string | undefined, currency: string) {
 }
 
 function showsCreditedAmount(order: BillingOrder) {
-  if (isRechargeLedgerSource(order.source)) return true
+  if (isRechargeLedgerSource(order.source)) return !!order.amount_cny
   return order.source === 'online' && ['COMPLETED', 'PARTIALLY_REFUNDED'].includes(order.status)
+}
+
+function displayAmount(order: BillingOrder) {
+  if (order.source === 'subscription_redeem') {
+    return order.subscription_days != null ? t('redeem.subscriptionDays', { days: order.subscription_days }) : '—'
+  }
+  if (isBillingActivitySource(order.source) && !order.amount_cny) {
+    const amount = Number(order.amount)
+    const sign = amount > 0 ? '+' : amount < 0 ? '−' : ''
+    return sign + businessMoney(Math.abs(amount))
+  }
+  return money(order.amount_cny ?? order.pay_amount ?? order.amount, order.amount_cny ? INVOICE_CURRENCY : order.currency)
 }
 </script>
 
@@ -66,7 +86,7 @@ function showsCreditedAmount(order: BillingOrder) {
     <div class="billing-list-labels" :class="{ 'has-checks': invoicesEnabled }">
       <h2 :id="headingId">{{ t('invoices.orderIdentity') }}</h2>
       <span>{{ t('payment.orders.status') }}</span>
-      <span>{{ t('payment.orders.amount') }}</span>
+      <span>{{ t('invoices.amountOrChange') }}</span>
       <span>{{ t('common.actions') }}</span>
     </div>
     <ul class="billing-order-items">
@@ -83,7 +103,9 @@ function showsCreditedAmount(order: BillingOrder) {
             <strong>{{ t('invoices.sources.' + order.source) }}</strong>
             <div class="billing-order-meta">
               <span :title="order.out_trade_no || undefined">{{ fundingNumber(order) }}</span>
-              <span v-if="order.out_trade_no" class="billing-order-number" :title="order.out_trade_no">{{ order.out_trade_no }}</span>
+              <span v-if="order.out_trade_no || order.description" class="billing-order-number" :title="order.out_trade_no || order.description">
+                {{ order.out_trade_no || order.description }}
+              </span>
               <time :datetime="order.created_at">{{ dateFormatter.format(new Date(order.created_at)) }}</time>
               <span v-if="order.payment_type">{{ t('payment.methods.' + order.payment_type, order.payment_type) }}</span>
             </div>
@@ -93,7 +115,7 @@ function showsCreditedAmount(order: BillingOrder) {
           <AntTag :color="statusColors[order.status]">{{ t('payment.status.' + order.status.toLowerCase(), order.status) }}</AntTag>
         </div>
         <div class="billing-order-amount">
-          <strong>{{ money(order.amount_cny ?? order.pay_amount ?? order.amount, order.amount_cny ? INVOICE_CURRENCY : order.currency) }}</strong>
+          <strong>{{ displayAmount(order) }}</strong>
           <span v-if="order.available">{{ t('invoices.shortAvailable', { amount: money(order.available, INVOICE_CURRENCY) }) }}</span>
           <span v-if="showsCreditedAmount(order)">
             {{ t('payment.orders.creditedAmount') }} {{ businessMoney(order.amount) }}

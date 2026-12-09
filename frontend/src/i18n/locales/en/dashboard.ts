@@ -962,7 +962,18 @@ export default {
   // Redeem
   redeem: {
     title: 'Redeem Code',
-    description: 'Enter your redeem code to add balance or increase concurrency',
+    description: 'Enter a code to add balance or redeem a subscription',
+    receivingAccount: 'Receiving account',
+    steps: {
+      title: 'How redemption works',
+      prepareTitle: 'Paste the complete code',
+      prepareDescription: 'Keep the original letter case and remove order notes or other text.',
+      submitTitle: 'Submit and wait',
+      submitDescription: 'Confirm the receiving account, select Redeem once, and wait for the result.',
+      checkTitle: 'Check your account',
+      checkDescription: 'Once redeemed, check your balance or subscription.',
+      billingLink: 'View billing activity',
+    },
     currentBalance: 'Current Balance',
     concurrency: 'Concurrency',
     requests: 'requests',
