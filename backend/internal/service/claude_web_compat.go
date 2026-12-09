@@ -46,6 +46,22 @@ func (s *GatewayService) compatMessagesBody(raw []byte, protocol string) ([]byte
 	if err != nil {
 		return nil, mapping, err
 	}
+	var effort string
+	if request.Reasoning != nil {
+		effort = request.Reasoning.Effort
+	}
+	if protocol == "responses" {
+		if turnEffort := latestResponsesInputEffort(raw); turnEffort != "" {
+			effort = turnEffort
+		}
+	}
+	if effort != "" {
+		// 通用转换可能将 xhigh 合并到 max，Web 出站时必须区分两个档位。
+		if converted.OutputConfig == nil {
+			converted.OutputConfig = &apicompat.AnthropicOutputConfig{}
+		}
+		converted.OutputConfig.Effort = effort
+	}
 	// 两个兼容入口先统一成 Responses 格式，只将客户端声明的输出契约带入本轮。
 	if request.Text != nil && len(request.Text.Format) > 0 {
 		var format struct {
@@ -148,7 +164,8 @@ func (s *GatewayService) forwardClaudeWebCompatible(ctx context.Context, c *gin.
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		result, err := s.settingService.claudeWeb.forward(ctx, inner, account, messages)
+		turnEffortOverride := protocol == "responses" && latestResponsesInputEffort(raw) != ""
+		result, err := s.settingService.claudeWeb.forward(ctx, inner, account, messages, turnEffortOverride)
 		var switchAccount *claudeWebAccountSwitch
 		if errors.As(err, &switchAccount) {
 			sink.WriteHeader(http.StatusServiceUnavailable)
@@ -211,5 +228,8 @@ func copyClaudeWebOps(target, source *gin.Context) {
 		if value, exists := source.Get(key); exists {
 			target.Set(key, value)
 		}
+	}
+	if HasOpsClientBusinessLimited(source) {
+		MarkOpsClientBusinessLimited(target, OpsClientBusinessLimitedReason(source))
 	}
 }

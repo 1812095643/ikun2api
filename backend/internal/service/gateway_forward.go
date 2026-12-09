@@ -164,7 +164,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		if s.settingService == nil || s.settingService.claudeWeb == nil {
 			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, ErrClaudeWebDisabled)
 		}
-		return s.settingService.claudeWeb.forward(ctx, c, account, parsed)
+		return s.settingService.claudeWeb.forward(ctx, c, account, parsed, false)
 	}
 	// 在账号身份重写前提取客户端会话，仅用于本地鉴权后的遥测关联。
 	telemetryClientSession := ""

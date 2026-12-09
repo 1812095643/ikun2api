@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/tidwall/gjson"
 )
 
 type Message struct {
@@ -29,7 +30,11 @@ type outputFormat struct {
 type MessagesRequest struct {
 	OutputConfig struct {
 		Format *outputFormat `json:"format"`
+		Effort string        `json:"effort"`
 	} `json:"output_config"`
+	Thinking struct {
+		Type string `json:"type"`
+	} `json:"thinking"`
 	OutputFormat *outputFormat     `json:"output_format"`
 	Model        string            `json:"model"`
 	Messages     []json.RawMessage `json:"messages"`
@@ -51,6 +56,7 @@ type PreparedMessages struct {
 	History             []json.RawMessage
 	Messages            []Message
 	System              string
+	TurnEffort          string
 	Schemas             map[string]*localSchema
 	HasPendingToolCalls bool
 	receipts            map[receiptPosition]string
@@ -157,6 +163,9 @@ func PrepareMessages(raw []byte) (*PreparedMessages, error) {
 		p.History = append(p.History, canonical)
 		if m.Role == "system" {
 			// Claude Code 会在轮次中追加系统指令，保留原位置，不挪到会话开头。
+			if effort := strings.TrimSpace(gjson.GetBytes(rawMessage, "output_config.effort").Str); effort != "" {
+				p.TurnEffort = effort
+			}
 			text, err := textContent(m.Content)
 			if err != nil {
 				return nil, err

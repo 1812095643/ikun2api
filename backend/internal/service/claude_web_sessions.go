@@ -77,6 +77,7 @@ type claudeWebTurn struct {
 	PromptHash         string
 	RequestID          string
 	Usage              ClaudeUsage
+	ReasoningEffort    *string
 	Expires            time.Time
 	Hash               string
 	Logical            string
@@ -505,9 +506,14 @@ func scanClaudeWebTurn(row interface{ Scan(...any) error }) (*claudeWebTurn, err
 	if err != nil {
 		return nil, err
 	}
-	if err = json.Unmarshal(usage, &turn.Usage); err != nil {
+	var savedUsage struct {
+		ClaudeUsage
+		ReasoningEffort *string `json:"reasoning_effort"`
+	}
+	if err = json.Unmarshal(usage, &savedUsage); err != nil {
 		return nil, err
 	}
+	turn.Usage, turn.ReasoningEffort = savedUsage.ClaudeUsage, savedUsage.ReasoningEffort
 	return turn, nil
 }
 
@@ -721,6 +727,9 @@ func (s *ClaudeWebService) saveTurn(ctx context.Context, b *claudeWebBinding, t 
 	usageRaw, _ := json.Marshal(t.Usage)
 	_ = json.Unmarshal(usageRaw, &usageMap)
 	usageMap["metering_source"] = "kiro_weighted_v1_estimated"
+	if t.ReasoningEffort != nil {
+		usageMap["reasoning_effort"] = *t.ReasoningEffort
+	}
 	usage, _ := json.Marshal(usageMap)
 	result, err := s.db.ExecContext(ctx, `UPDATE claude_web_turns SET state='completed',assistant_uuid=$1,response_cipher=$2,
        history_hash=$3,usage=$4::jsonb,detached=$6,compact_summary_hash=$7,error_message='',updated_at=NOW() WHERE id=$5 AND (state IN ('sent','unknown','prepared') OR (state='invalid_output' AND error_message=$8 AND response_cipher=''))`,
@@ -750,7 +759,7 @@ func (s *ClaudeWebService) pruneResponses(ctx context.Context) {
 	_, _ = s.db.ExecContext(ctx, `UPDATE claude_web_turns SET response_cipher='' WHERE expires_at<NOW() AND response_cipher<>''`)
 }
 
-func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account *Account, parsed *ParsedRequest) (result *ForwardResult, retErr error) {
+func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account *Account, parsed *ParsedRequest, turnEffortOverride bool) (result *ForwardResult, retErr error) {
 	ctx, diagnostic := s.startDiagnostic(ctx, account, "messages")
 	defer func() { diagnostic.finish(ctx, c, account, retErr) }()
 	if diagnostic != nil {
@@ -859,6 +868,21 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusServiceUnavailable), err)
 	}
 	account = latest
+	effort, thinkingMode, err := resolveClaudeWebThinking(ctx, account, parsed, prepared, turnEffortOverride)
+	if err != nil {
+		if IsReasoningEffortPolicyDenied(err) {
+			MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalPolicyDenied)
+		}
+		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadRequest), err)
+	}
+	requestedEffort := RequestedReasoningEffortFromContext(ctx)
+	if prepared.TurnEffort != "" {
+		requestedEffort = optionalTrimmedStringPtr(normalizeReasoningEffortMappingSource(prepared.TurnEffort))
+	}
+	effectiveEffort := optionalTrimmedStringPtr(effort)
+	if effort == "" && thinkingMode == "off" {
+		effectiveEffort = optionalTrimmedStringPtr("none")
+	}
 	if b.ID != "" && !b.ReplaceAccount && (b.AccountID != account.ID || b.Org != account.GetCredential("org_uuid")) {
 		return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("原账号或组织已变化，请在原会话核对"))
 	}
@@ -868,7 +892,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusConflict), err)
 		}
 		if replay != nil {
-			return s.deliverSavedTurn(c, account, parsed, prepared, replay, start)
+			return s.deliverSavedTurn(c, account, parsed, prepared, replay, requestedEffort, start)
 		}
 		if b.Superseded {
 			return nil, claudeWebResponseError(c, http.StatusConflict, errClaudeWebCompactionSuperseded)
@@ -973,6 +997,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		return nil, claudeWebResponseError(c, http.StatusBadRequest, err)
 	}
 	prompt.Context = ctx
+	prompt.Effort, prompt.ThinkingMode = effort, thinkingMode
 	prompt.IdleTimeout = &s.streamIdleTimeout
 	prompt.OnAccepted = parsed.OnUpstreamAccepted
 	var attachments []map[string]any
@@ -991,7 +1016,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusServiceUnavailable), err)
 	}
 	if turn.Cipher != "" && turn.Expires.After(time.Now()) {
-		return s.deliverSavedTurn(c, account, parsed, prepared, turn, start)
+		return s.deliverSavedTurn(c, account, parsed, prepared, turn, requestedEffort, start)
 	}
 	if turn.State == "completed" || turn.State == "delivered" {
 		return nil, claudeWebResponseError(c, http.StatusConflict, errClaudeWebReplayExpired)
@@ -1197,7 +1222,9 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			// 长历史的附件提示原本完全相同，同一根节点下断流核对时必须区分不同轮次。
 			prompt.Text += "\nTranscript reference: " + s.hash([]byte(turn.ID))[:24]
 		}
-		result, err := s.db.ExecContext(ctx, "UPDATE claude_web_turns SET state='sent',prompt_hash=$2,updated_at=NOW() WHERE id=$1 AND state='prepared'", turn.ID, s.hash([]byte(prompt.Text)))
+		// 和生成状态一起保存实际档位，断流核对或重放时不采用后来修改的默认值。
+		result, err := s.db.ExecContext(ctx, `UPDATE claude_web_turns SET state='sent',prompt_hash=$2,
+			usage=usage||jsonb_build_object('reasoning_effort',$3::text),updated_at=NOW() WHERE id=$1 AND state='prepared'`, turn.ID, s.hash([]byte(prompt.Text)), effectiveEffort)
 		if err != nil {
 			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, err)
 		}
@@ -1205,6 +1232,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		if changed != 1 {
 			return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("本轮已由另一个请求处理"))
 		}
+		turn.ReasoningEffort = effectiveEffort
 		if b.RebuildHistory {
 			slog.InfoContext(ctx, "已用客户端历史恢复会话", "account_id", account.ID, "turn_id", turn.ID)
 		}
@@ -1337,6 +1365,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			return nil, claudeWebResponseError(c, http.StatusBadGateway, errClaudeWebTurnNotVisible)
 		}
 		turn.Assistant, turn.StopReason = client.LastCompletion.AssistantUUID, client.LastCompletion.StopReason
+		turn.ReasoningEffort = effectiveEffort
 		output.WriteString(filtered("", true))
 	}
 	if turn.StopReason == "refusal" {
@@ -1449,7 +1478,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		}
 	}
 	if err = deliverClaudeWeb(c, prepared.Request.Stream, response, stream); err != nil {
-		return &ForwardResult{RequestID: turn.RequestID, Usage: turn.Usage, Model: parsed.Model, UpstreamModel: account.GetMappedModel(parsed.Model), Stream: prepared.Request.Stream, Duration: time.Since(start), ClientDisconnect: true}, err
+		return &ForwardResult{RequestID: turn.RequestID, Usage: turn.Usage, Model: parsed.Model, UpstreamModel: account.GetMappedModel(parsed.Model), Stream: prepared.Request.Stream, Duration: time.Since(start), ReasoningEffort: turn.ReasoningEffort, RequestedReasoningEffort: requestedEffort, ClientDisconnect: true}, err
 	}
 	_, err = s.db.ExecContext(checkpointCtx, "UPDATE claude_web_turns SET state='delivered',updated_at=NOW() WHERE id=$1 AND state='completed'", turn.ID)
 	if err != nil {
@@ -1462,10 +1491,10 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		value := int(record.FirstTokenMs)
 		first = &value
 	}
-	return &ForwardResult{RequestID: turn.RequestID, Usage: turn.Usage, Model: parsed.Model, UpstreamModel: account.GetMappedModel(parsed.Model), Stream: prepared.Request.Stream, Duration: time.Since(start), FirstTokenMs: first}, nil
+	return &ForwardResult{RequestID: turn.RequestID, Usage: turn.Usage, Model: parsed.Model, UpstreamModel: account.GetMappedModel(parsed.Model), Stream: prepared.Request.Stream, Duration: time.Since(start), ReasoningEffort: turn.ReasoningEffort, RequestedReasoningEffort: requestedEffort, FirstTokenMs: first}, nil
 }
 
-func (s *ClaudeWebService) deliverSavedTurn(c *gin.Context, account *Account, parsed *ParsedRequest, prepared *claudeweb.PreparedMessages, turn *claudeWebTurn, start time.Time) (*ForwardResult, error) {
+func (s *ClaudeWebService) deliverSavedTurn(c *gin.Context, account *Account, parsed *ParsedRequest, prepared *claudeweb.PreparedMessages, turn *claudeWebTurn, requestedEffort *string, start time.Time) (*ForwardResult, error) {
 	raw, err := s.encryptor.Decrypt(turn.Cipher)
 	if err != nil {
 		return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("本轮保存的响应无法读取"))
@@ -1489,7 +1518,7 @@ func (s *ClaudeWebService) deliverSavedTurn(c *gin.Context, account *Account, pa
 	if replay != nil {
 		first = replay.firstTokenSince(start)
 	}
-	return &ForwardResult{RequestID: turn.RequestID, Usage: turn.Usage, Model: parsed.Model, UpstreamModel: account.GetMappedModel(parsed.Model), Stream: prepared.Request.Stream, Duration: time.Since(start), FirstTokenMs: first}, nil
+	return &ForwardResult{RequestID: turn.RequestID, Usage: turn.Usage, Model: parsed.Model, UpstreamModel: account.GetMappedModel(parsed.Model), Stream: prepared.Request.Stream, Duration: time.Since(start), ReasoningEffort: turn.ReasoningEffort, RequestedReasoningEffort: requestedEffort, FirstTokenMs: first}, nil
 }
 
 func claudeWebResponseError(c *gin.Context, status int, err error) error {

@@ -334,6 +334,7 @@ type webProtocolUpstream struct {
 	treeReads                    int
 	warmupStatus                 func() int
 	streamBody                   func(string, string) io.ReadCloser
+	completionInput              func(map[string]any)
 	conversations                map[string]*claudeweb.WebConversation
 }
 
@@ -391,6 +392,9 @@ func (u *webProtocolUpstream) Do(req *http.Request, proxy string, id int64, conc
 		require.NotContains(u.t, request, "thinking")
 		require.NotContains(u.t, request, "max_tokens")
 		require.Equal(u.t, "claude-opus-5-5", request["model"])
+		if u.completionInput != nil {
+			u.completionInput(request)
+		}
 		id := strings.Split(req.URL.Path, "/")[5]
 		humanID, assistantID := uuid.NewString(), uuid.NewString()
 		u.t.Logf("completion %d", u.completionCalls)

@@ -357,6 +357,13 @@ func (claudeAI *ClaudeAI) SendMessage(email, convID, model string, prompt Prompt
 		"rendering_mode":      "messages",
 		"timezone":            "America/Los_Angeles",
 	}
+	// 网页生成接口逐轮读取 effort，不能把 Messages 的 output_config 整段转发。
+	if prompt.Effort != "" {
+		body["effort"] = prompt.Effort
+	}
+	if prompt.ThinkingMode != "" {
+		body["thinking_mode"] = prompt.ThinkingMode
+	}
 	// Claude.ai 网页端 completion 接口不接受 max_tokens 字段，
 	// 即使 API 兼容层收到该参数也不能转发，否则上游会返回
 	// "max_tokens: Extra inputs are not permitted"。

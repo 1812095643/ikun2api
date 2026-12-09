@@ -110,6 +110,8 @@ type Prompt struct {
 	SimulatePromptCache bool
 	ForceInline         bool
 	MaxTokens           int
+	Effort              string
+	ThinkingMode        string
 	Temperature         *float64
 	TopP                *float64
 	Stop                []string

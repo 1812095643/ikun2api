@@ -189,6 +189,9 @@ func claudeWebRetryAfter(err error, now time.Time) int {
 }
 
 func claudeWebErrorStatus(err error, fallback int) int {
+	if IsReasoningEffortPolicyDenied(err) {
+		return http.StatusForbidden
+	}
 	var failover *claudeWebAccountSwitch
 	if errors.As(err, &failover) {
 		return failover.signal.StatusCode
@@ -245,6 +248,9 @@ func claudeWebClientMessage(status int, err error) string {
 		return "The supplied history could not be verified. Resend the original messages in this conversation."
 	}
 	var parameter *claudeweb.RequestError
+	if IsReasoningEffortPolicyDenied(err) {
+		return err.Error()
+	}
 	if errors.As(err, &parameter) {
 		return parameter.Error()
 	}
