@@ -413,13 +413,20 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
-				if c.Writer.Size() != writerSizeBeforeForward {
+				webHeartbeatOnly := failoverErr.Reason == service.ClaudeWebAccountFailoverReason &&
+					failoverErr.SafeToFailoverAfterWrite && gatewayStreamHasOnlyHeartbeats(c)
+				if c.Writer.Size() != writerSizeBeforeForward && !webHeartbeatOnly {
 					h.handleCCFailoverExhausted(c, failoverErr, true)
 					return
 				}
+				streamStarted = streamStarted || webHeartbeatOnly
 				action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 				switch action {
 				case FailoverContinue:
+					if failoverErr.Reason == service.ClaudeWebAccountFailoverReason {
+						h.gatewayService.ReleaseAccountSession(context.WithoutCancel(c.Request.Context()), account, selectionSessionHash)
+						c.Request = c.Request.WithContext(service.WithClaudeWebAccountSwitch(c.Request.Context(), err))
+					}
 					continue
 				case FailoverExhausted:
 					h.handleCCFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
@@ -469,6 +476,10 @@ func (h *GatewayHandler) chatCompletionsErrorResponse(c *gin.Context, status int
 
 // handleCCFailoverExhausted writes a failover-exhausted error in CC format.
 func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
+	if lastErr != nil && lastErr.Reason == service.ClaudeWebAccountFailoverReason {
+		h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "server_error", "No available accounts. Please retry later.", streamStarted)
+		return
+	}
 	if streamStarted {
 		return
 	}

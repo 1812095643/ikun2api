@@ -138,15 +138,23 @@ func (s *ClaudeWebService) resolveCompactTarget(ctx context.Context, b *claudeWe
 	return b.Rotate || b.Superseded, nil
 }
 
-// 调用前已取得原客户端会话锁；旧绑定退休、新绑定及其固定网页 UUID 必须一起提交。
-// 保留的助手回执只按原会话范围核对，不从旧网页读取内容，也不保存摘要正文。
-func (s *ClaudeWebService) reserveCompactedChat(ctx context.Context, b *claudeWebBinding, p *claudeweb.PreparedMessages, model string) error {
+// 持有会话锁时原子地退休旧聊天并登记新的上游 UUID，适用于压缩续聊和换号。
+func (s *ClaudeWebService) reserveWebReplacementChat(ctx context.Context, b *claudeWebBinding, p *claudeweb.PreparedMessages, model string, account *Account) error {
 	ids, err := claudeWebRebuildReferences(p)
 	if err != nil {
 		return err
 	}
 	if ids == nil {
 		ids = []string{}
+	}
+	if b.ReplaceAccount {
+		if err := s.checkWebReplacement(ctx, b, p); err != nil {
+			return err
+		}
+	}
+	org := account.GetCredential("org_uuid")
+	if org == "" {
+		return errClaudeWebAccountUnavailable
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -162,7 +170,8 @@ func (s *ClaudeWebService) reserveCompactedChat(ctx context.Context, b *claudeWe
 	if !known {
 		return errClaudeWebHistoryConflict
 	}
-	r, err := tx.ExecContext(ctx, `UPDATE claude_web_conversations SET compact_retired=TRUE,closed_at=NOW() WHERE id=$1 AND scope_hash=$2 AND client_hash=$3 AND account_id=$4 AND org_uuid=$5 AND web_uuid=$6 AND closed_at IS NULL AND NOT compact_retired`, b.ID, b.Scope, b.Client, b.AccountID, b.Org, b.WebID)
+	r, err := tx.ExecContext(ctx, `UPDATE claude_web_conversations SET compact_retired=TRUE,closed_at=NOW(),account_replaced=$7
+        WHERE id=$1 AND scope_hash=$2 AND client_hash=$3 AND account_id=$4 AND org_uuid=$5 AND web_uuid=$6 AND closed_at IS NULL AND NOT compact_retired`, b.ID, b.Scope, b.Client, b.AccountID, b.Org, b.WebID, b.ReplaceAccount)
 	if err != nil {
 		return err
 	}
@@ -175,7 +184,7 @@ func (s *ClaudeWebService) reserveCompactedChat(ctx context.Context, b *claudeWe
 	}
 	id, webID := uuid.NewString(), uuid.NewString()
 	_, err = tx.ExecContext(ctx, `INSERT INTO claude_web_conversations(id,scope_hash,client_hash,config_hash,account_id,org_uuid,web_uuid,model,compact_seed_hash,compact_carry_ids)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, id, b.Scope, b.Client, b.Config, b.AccountID, b.Org, webID, model, b.SummaryHash, pq.Array(ids))
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, id, b.Scope, b.Client, b.Config, account.ID, org, webID, model, b.SummaryHash, pq.Array(ids))
 	if err != nil {
 		return err
 	}
@@ -183,8 +192,9 @@ func (s *ClaudeWebService) reserveCompactedChat(ctx context.Context, b *claudeWe
 		return err
 	}
 	b.ID, b.WebID, b.SeedHash, b.CarryIDs = id, webID, b.SummaryHash, ids
+	b.AccountID, b.Org = account.ID, org
 	b.Parent, b.Matched, b.ParentConfig, b.LegacyConfig = claudeWebRootParent, 0, "", ""
-	b.Rotate, b.RebuildHistory = false, false
+	b.ReplaceAccount, b.Rotate, b.RebuildHistory = false, false, false
 	return nil
 }
 
@@ -194,7 +204,7 @@ func (s *ClaudeWebService) retiredWebReplay(ctx context.Context, b *claudeWebBin
 		return nil, nil
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT t.id::text FROM claude_web_conversations c JOIN claude_web_turns t ON t.conversation_id=c.id
-        WHERE c.scope_hash=$1 AND c.client_hash=$2 AND c.account_id=$3 AND c.org_uuid=$4 AND c.compact_retired
+        WHERE c.scope_hash=$1 AND c.client_hash=$2 AND c.account_id=$3 AND c.org_uuid=$4 AND c.compact_retired AND NOT c.account_replaced
         AND (t.request_hash=$5 OR t.delivery_aliases ? $5 OR t.logical_hash=$6)
         AND NOT EXISTS(SELECT 1 FROM claude_web_turns active WHERE active.conversation_id=$7 AND (active.request_hash=$5 OR active.delivery_aliases ? $5 OR active.logical_hash=$6)) LIMIT 2`, b.Scope, b.Client, b.AccountID, b.Org, b.Identity.Delivery, b.Identity.Logical, b.ID)
 	if err != nil {

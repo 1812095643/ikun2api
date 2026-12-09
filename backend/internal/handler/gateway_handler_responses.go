@@ -395,14 +395,21 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
-				// Can't failover if streaming content already sent
-				if c.Writer.Size() != writerSizeBeforeForward {
+				webHeartbeatOnly := failoverErr.Reason == service.ClaudeWebAccountFailoverReason &&
+					failoverErr.SafeToFailoverAfterWrite && gatewayStreamHasOnlyHeartbeats(c)
+				if c.Writer.Size() != writerSizeBeforeForward && !webHeartbeatOnly {
 					h.handleResponsesFailoverExhausted(c, failoverErr, true)
 					return
 				}
+				streamStarted = streamStarted || webHeartbeatOnly
 				action := fs.HandleFailoverError(requestCtx, h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 				switch action {
 				case FailoverContinue:
+					if failoverErr.Reason == service.ClaudeWebAccountFailoverReason {
+						h.gatewayService.ReleaseAccountSession(context.WithoutCancel(requestCtx), account, sessionHash)
+						requestCtx = service.WithClaudeWebAccountSwitch(requestCtx, err)
+						c.Request = c.Request.WithContext(service.WithClaudeWebAccountSwitch(c.Request.Context(), err))
+					}
 					continue
 				case FailoverExhausted:
 					h.handleResponsesFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
@@ -462,7 +469,9 @@ func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastEr
 		statusCode = lastErr.StatusCode
 	}
 	status, code, message := statusCode, "server_error", "All available accounts exhausted"
-	if lastErr != nil && lastErr.IsCredentialFailure() {
+	if lastErr != nil && lastErr.Reason == service.ClaudeWebAccountFailoverReason {
+		status, message = http.StatusServiceUnavailable, "No available accounts. Please retry later."
+	} else if lastErr != nil && lastErr.IsCredentialFailure() {
 		status, message = credentialFailoverClientResponse(lastErr)
 	} else if lastErr != nil && lastErr.IsOpenAICapacityShed() && strings.TrimSpace(lastErr.ClientMessage) != "" {
 		status = lastErr.ClientStatusCode

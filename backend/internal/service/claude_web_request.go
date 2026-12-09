@@ -111,8 +111,19 @@ func (turn *claudeWebTurn) canRetryEmptyOutput(now time.Time) bool {
 	return turn.State == "invalid_output" && turn.Error == claudeweb.ErrEmptyOutput.Error() && !turn.EmptyRetryUsed && turn.Cipher == "" && turn.Assistant != "" && turn.Expires.After(now)
 }
 
+func (turn *claudeWebTurn) canReplaceRejectedOutput() bool {
+	return turn.State == "invalid_output" && turn.Cipher == "" && turn.Assistant != "" && turn.RecoveryHash != "" &&
+		strings.HasPrefix(turn.Error, claudeweb.ToolArgumentsSchemaMismatch)
+}
+
 func (turn *claudeWebTurn) canReparseToolOutput(now time.Time) bool {
 	return turn.State == "invalid_output" && turn.Error == claudeweb.ErrIncompleteToolOutput.Error() && turn.Cipher == "" && turn.Assistant != "" && turn.Expires.After(now)
+}
+
+func (turn *claudeWebTurn) canRecheckToolSchema(now time.Time) bool {
+	return turn.State == "invalid_output" && strings.HasPrefix(turn.Error, claudeweb.ToolArgumentsSchemaMismatch) &&
+		turn.RecoveryParent == "" && turn.RecoveryHash == "" && !turn.EmptyRetryUsed &&
+		turn.Cipher == "" && turn.Assistant != "" && turn.Expires.After(now)
 }
 
 func claudeWebTerminalError(turn *claudeWebTurn) error {
@@ -178,6 +189,10 @@ func claudeWebRetryAfter(err error, now time.Time) int {
 }
 
 func claudeWebErrorStatus(err error, fallback int) int {
+	var failover *claudeWebAccountSwitch
+	if errors.As(err, &failover) {
+		return failover.signal.StatusCode
+	}
 	var cooldown *claudeWebCooldown
 	if errors.As(err, &cooldown) {
 		return http.StatusTooManyRequests

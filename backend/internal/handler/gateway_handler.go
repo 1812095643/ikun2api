@@ -1131,17 +1131,23 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 				var failoverErr *service.UpstreamFailoverError
 				if errors.As(err, &failoverErr) {
-					// 流式内容已写入客户端，无法撤销，禁止 failover 以防止流拼接腐化
-					if c.Writer.Size() != writerSizeBeforeForward {
+					// 只有心跳可跨账号复用；已经写出的轮次 ID 和正文必须留在原流。
+					webHeartbeatOnly := failoverErr.Reason == service.ClaudeWebAccountFailoverReason &&
+						failoverErr.SafeToFailoverAfterWrite && gatewayStreamHasOnlyHeartbeats(c)
+					if c.Writer.Size() != writerSizeBeforeForward && !webHeartbeatOnly {
 						h.handleFailoverExhausted(c, failoverErr, account.Platform, true)
 						return
 					}
+					streamStarted = streamStarted || webHeartbeatOnly
 					action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 					switch action {
 					case FailoverContinue:
-						// 本次尝试已确定性失败，立即释放该账号的会话注册
+						// 本次尝试已结束，释放该账号的会话注册，下一次调度按原有规则重新登记。
 						h.gatewayService.ReleaseAccountSession(context.WithoutCancel(c.Request.Context()), account, sessionKey)
 						delete(sessionSlotAccounts, account.ID)
+						if failoverErr.Reason == service.ClaudeWebAccountFailoverReason {
+							c.Request = c.Request.WithContext(service.WithClaudeWebAccountSwitch(c.Request.Context(), err))
+						}
 						continue
 					case FailoverExhausted:
 						h.handleFailoverExhausted(c, fs.LastFailoverErr, account.Platform, streamStarted)
@@ -2122,6 +2128,10 @@ func (h *GatewayHandler) handleConcurrencyError(c *gin.Context, err error, slotT
 
 func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, platform string, streamStarted bool) {
 	statusCode := failoverErr.StatusCode
+	if failoverErr.Reason == service.ClaudeWebAccountFailoverReason {
+		h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available accounts. Please retry later.", streamStarted)
+		return
+	}
 	responseBody := failoverErr.ResponseBody
 	if service.IsOpenAISilentRefusalErrorBody(responseBody) {
 		service.SetOpsUpstreamError(c, statusCode, service.OpenAISilentRefusalClientMessage(), "")

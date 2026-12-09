@@ -446,11 +446,13 @@ type ToolSchemaError struct {
 	Schema map[string]any
 }
 
+const ToolArgumentsSchemaMismatch = "网页工具参数不符合本轮声明："
+
 func (e *ToolSchemaError) Error() string {
 	if e.Schema == nil {
 		return "网页返回了本轮未声明的工具：" + e.Name
 	}
-	return "网页工具参数不符合本轮声明：" + e.Name
+	return ToolArgumentsSchemaMismatch + e.Name
 }
 
 // 两种回复格式必须经过同一个选择器；强制调用工具时也不能提前把最终正文刷给客户端。
@@ -649,6 +651,7 @@ func (p *PreparedMessages) RecoveryInstruction(validation error, receipts int) s
 	if errors.As(validation, &invalid) {
 		if invalid.Schema != nil {
 			instruction += fmt.Sprintf("\n工具 %q 的参数须符合此 JSON Schema：%s", invalid.Name, mustJSON(invalid.Schema))
+			instruction += "\nCorrect the argument structure to match the schema. Preserve the intended values and do not invent tool results."
 		} else {
 			names := make([]string, 0, len(p.Request.Tools))
 			for _, tool := range p.Request.Tools {

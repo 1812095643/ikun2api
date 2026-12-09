@@ -247,6 +247,11 @@ func (c *ClaudeAI) DeleteConversation(id string) error {
 
 // GetConversation 读取原 chat 的完整消息树；只对明确 404/410 判定丢失，其他故障保留原绑定。
 func (claudeAI *ClaudeAI) GetConversation(convID string) (*WebConversation, error) {
+	return claudeAI.GetConversationContext(claudeAI.requestContext, convID)
+}
+
+// GetConversationContext 在调用方限定的时限内只读核对会话。
+func (claudeAI *ClaudeAI) GetConversationContext(ctx context.Context, convID string) (*WebConversation, error) {
 	if _, err := uuid.Parse(convID); err != nil {
 		return nil, fmt.Errorf("网页会话 UUID 格式需要检查: %w", err)
 	}
@@ -258,7 +263,7 @@ func (claudeAI *ClaudeAI) GetConversation(convID string) (*WebConversation, erro
 	req.Header.Del("content-type")
 	req.Header.Set("accept", "application/json")
 	req.Header.Set("referer", claudeAIBaseURL+"/chat/"+convID)
-	resp, err := claudeAI.do(req)
+	resp, err := claudeAI.do(req.WithContext(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("原网页会话核对暂未完成: %w", err)
 	}
@@ -669,7 +674,7 @@ func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *Comple
 		return &TransportError{Err: err}
 	}
 	if !completed {
-		return errors.New("网页响应在完成标记前中断，请重试此轮")
+		return &TransportError{Err: io.ErrUnexpectedEOF}
 	}
 	if stopReason == "refusal" {
 		return &UpstreamRefusalError{}

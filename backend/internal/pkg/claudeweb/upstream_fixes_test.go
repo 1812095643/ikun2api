@@ -132,6 +132,55 @@ func TestWebCorrectionPersistsParentAndIncludesFullSchema(t *testing.T) {
 	}
 }
 
+func TestWebUpdatePlanArgumentsAreCorrectedFromDeclaredSchema(t *testing.T) {
+	p, err := PrepareMessages([]byte(`{"model":"claude-opus-5-5","max_tokens":100,"tools":[{"name":"mcp__ccd_turn__update_plan","input_schema":{"type":"object","properties":{"scope":{"type":"string"},"items":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["pending","in_progress","completed"]}},"required":["content","status"],"additionalProperties":false}}},"required":["scope","items"],"additionalProperties":false}}],"messages":[{"role":"user","content":"Update the task plan."}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, checkpoints := 0, 0
+	client := NewClient(context.Background(), "fixture-session", "fixture-org", func(req *http.Request) (*http.Response, error) {
+		calls++
+		var body map[string]any
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		text := `<tool_calls>[{"name":"mcp__ccd_turn__update_plan","arguments":{"scope":"first_task","items":["str"]}}]</tool_calls>`
+		if calls == 2 {
+			prompt, _ := body["prompt"].(string)
+			if checkpoints != 1 || body["parent_message_uuid"] != "assistant-1" ||
+				!strings.Contains(prompt, `"content"`) || !strings.Contains(prompt, `"status"`) || !strings.Contains(prompt, `"additionalProperties":false`) {
+				t.Fatal("纠正请求未携带原父节点或当前工具完整 Schema")
+			}
+			text = `<tool_calls>[{"name":"mcp__ccd_turn__update_plan","arguments":{"scope":"first_task","items":[{"content":"Implement the fix","status":"in_progress"}]}}]</tool_calls>`
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(webFixSSE(text, fmt.Sprintf("assistant-%d", calls), "human", "end_turn")))}, nil
+	})
+	prompt, _ := p.Prompt(p.History)
+	var validation error
+	prompt.OutputValid = func(text string) bool {
+		validation = p.ValidateOutput(text)
+		return validation == nil
+	}
+	prompt.RecoveryInstruction = func() string { return p.RecoveryInstruction(validation, 0) }
+	prompt.BeforeRecovery = func(parent, text string) error {
+		checkpoints++
+		if parent != "assistant-1" || text == "" {
+			t.Fatal("工具参数纠正没有持久化原助手父节点")
+		}
+		return nil
+	}
+	var output strings.Builder
+	prompt.ResetOutput = output.Reset
+	_, _, err = client.SendMessage("", "conversation", "claude-opus-5-5", prompt, nil, nil, func(text string) { output.WriteString(text) })
+	if err != nil || calls != 2 {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+	blocks, _, err := p.DecodeOutput(output.String())
+	if err != nil || len(blocks) != 1 || blocks[0]["type"] != "tool_use" {
+		t.Fatalf("update_plan 参数纠正后仍不符合声明：%v %v", blocks, err)
+	}
+}
+
 func TestWebRefusalAndParameterErrorsDoNotCorrect(t *testing.T) {
 	for _, parameter := range []bool{false, true} {
 		calls := 0

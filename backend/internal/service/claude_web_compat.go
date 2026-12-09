@@ -79,7 +79,7 @@ func (s *GatewayService) PrepareClaudeWebCompatibleSession(ctx context.Context, 
 	if s.settingService == nil || s.settingService.claudeWeb == nil {
 		return ctx, nil
 	}
-	// 和原生 Messages 共用可信范围及持久绑定；账号被移出分组后也不能把旧会话切到别的账号。
+	// 和原生 Messages 共用可信范围、持久绑定及原分组内的换号恢复。
 	body, _, err := s.compatMessagesBody(parsed.Body.Bytes(), protocol)
 	if err != nil {
 		return ctx, &claudeweb.RequestError{Message: "Unable to convert request. Please check the request parameters.", Cause: err}
@@ -149,6 +149,10 @@ func (s *GatewayService) forwardClaudeWebCompatible(ctx context.Context, c *gin.
 	done := make(chan outcome, 1)
 	go func() {
 		result, err := s.settingService.claudeWeb.forward(ctx, inner, account, messages)
+		var switchAccount *claudeWebAccountSwitch
+		if errors.As(err, &switchAccount) {
+			sink.WriteHeader(http.StatusServiceUnavailable)
+		}
 		sink.WriteHeaderNow()
 		_ = writer.Close()
 		done <- outcome{result, err}
@@ -164,6 +168,10 @@ func (s *GatewayService) forwardClaudeWebCompatible(ctx context.Context, c *gin.
 		_, _ = io.Copy(io.Discard, io.LimitReader(reader, 1<<20))
 		completed := <-done
 		copyClaudeWebOps(c, inner)
+		var switchAccount *claudeWebAccountSwitch
+		if errors.As(completed.err, &switchAccount) {
+			return nil, completed.err
+		}
 		status := response.StatusCode
 		message := claudeWebClientMessage(status, completed.err)
 		if protocol == "responses" {

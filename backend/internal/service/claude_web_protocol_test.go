@@ -92,6 +92,61 @@ func TestClaudeWebErrorsFollowSharedAccountPolicy(t *testing.T) {
 	}
 }
 
+func TestClaudeWebRetriesSameAccountOnceBeforeSwitching(t *testing.T) {
+	const model = "claude-opus-5-5"
+	group := int64(17)
+	account := &Account{
+		ID: 5, Platform: PlatformAnthropic, Type: AccountTypeWeb, Status: StatusActive, Schedulable: true,
+		GroupIDs:    []int64{group},
+		Credentials: map[string]any{"session_key": "sealed-session", "org_uuid": "fixture-org"},
+		Extra:       map[string]any{ClaudeWebModelsExtraKey: []claudeweb.AccountModel{{ID: model}}},
+	}
+	web := &ClaudeWebService{
+		accounts: &webTestAccounts{current: account},
+		settings: &SettingService{settingRepo: &webTestSettings{enabled: true}},
+	}
+	parsed := &ParsedRequest{GroupID: &group, Model: model}
+	upstreamError := func() error {
+		return &claudeweb.CompletionError{StatusCode: http.StatusServiceUnavailable, UpstreamStage: "completion", Err: errors.New("fixture 503")}
+	}
+	shouldRetry := func(err error) bool { return claudeWebRejectedBeforeGeneration(err) }
+
+	for _, test := range []struct {
+		name       string
+		secondOkay bool
+	}{
+		{name: "原账号第二次成功", secondOkay: true},
+		{name: "原账号第二次仍失败后交给调度切号"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			attempts := 0
+			usedRetry := false
+			run := func() error {
+				attempts++
+				if attempts == 1 || !test.secondOkay {
+					return upstreamError()
+				}
+				return nil
+			}
+			err := web.retryWebAccountOperation(context.Background(), account, parsed, &usedRetry, run, shouldRetry)
+			require.Equal(t, 2, attempts)
+			require.True(t, usedRetry)
+			if test.secondOkay {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			switchSignal := newClaudeWebAccountSwitch(claudeWebBinding{AccountID: account.ID}, http.StatusServiceUnavailable, err)
+			require.Equal(t, ClaudeWebAccountFailoverReason, switchSignal.signal.Reason)
+			require.False(t, switchSignal.signal.RetryableOnSameAccount, "服务层已经重试过，handler 应开始切号")
+		})
+	}
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusBadGateway, 529} {
+		require.True(t, claudeWebRejectedBeforeGeneration(&claudeweb.CompletionError{StatusCode: status, UpstreamStage: "completion"}), status)
+	}
+	require.False(t, claudeWebRejectedBeforeGeneration(&claudeweb.CompletionError{StatusCode: http.StatusBadRequest, UpstreamStage: "completion"}))
+}
+
 func TestClaudeWebPublicErrorsUseEnglishWithoutChannelDetails(t *testing.T) {
 	for _, status := range []int{400, 401, 403, 404, 409, 413, 429, 500, 502, 503, 504, 529} {
 		for _, streaming := range []bool{false, true} {
@@ -404,7 +459,7 @@ func newClaudeWebProtocolFixture(t *testing.T) (*sql.DB, *GatewayService, *Accou
 	CREATE TABLE scheduler_outbox(id bigserial,event_type text,account_id bigint);
 	INSERT INTO accounts(id,platform,type) VALUES(1,'anthropic','web')`)
 	require.NoError(t, err)
-	for _, path := range []string{"285_anthropic_web.sql", "286_anthropic_web_turn_fixes.sql", "287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql", "290_anthropic_web_compaction.sql", "291_claude_web_turn_context.sql", "295_claude_web_empty_retry.sql", "300_claude_web_idle_sessions.sql", "301_claude_web_compact_chat.sql"} {
+	for _, path := range []string{"285_anthropic_web.sql", "286_anthropic_web_turn_fixes.sql", "287_anthropic_web_turn_state_width.sql", "288_anthropic_web_session_admin.sql", "290_anthropic_web_compaction.sql", "291_claude_web_turn_context.sql", "295_claude_web_empty_retry.sql", "300_claude_web_idle_sessions.sql", "301_claude_web_compact_chat.sql", "302_claude_web_account_failover.sql"} {
 		migration, err := migrations.FS.ReadFile(path)
 		require.NoError(t, err)
 		_, err = db.Exec(string(migration))
@@ -811,7 +866,7 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 		require.Equal(t, []int{1, 1, 1, 6}, []int{local, remote, accounts, turns})
 	})
 	t.Run("客户端在上游预热结束前收到首包并能识别预热失败", func(t *testing.T) {
-		for _, status := range []int{http.StatusOK, http.StatusBadGateway} {
+		for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
 			t.Run(http.StatusText(status), func(t *testing.T) {
 				allowWarmup := make(chan struct{})
 				upstream.warmupStatus = func() int {
@@ -855,10 +910,7 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 				reader := bufio.NewReader(resp.Body)
 				event, err := reader.ReadString('\n')
 				require.NoError(t, err)
-				require.Equal(t, "event: message_start\n", event)
-				data, err := reader.ReadString('\n')
-				require.NoError(t, err)
-				require.Contains(t, data, `"type":"message_start"`)
+				require.Equal(t, ": ping\n", event)
 				blank, err := reader.ReadString('\n')
 				require.NoError(t, err)
 				require.Equal(t, "\n", blank)
@@ -867,16 +919,17 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 				close(allowWarmup)
 				rest, err := io.ReadAll(reader)
 				require.NoError(t, err)
-				require.NotContains(t, string(rest), "event: message_start")
 				res := <-result
 				if status == http.StatusOK {
 					require.NotNil(t, res)
 					require.NotNil(t, res.FirstTokenMs)
 					require.GreaterOrEqual(t, res.Duration.Milliseconds()-int64(*res.FirstTokenMs), int64(75))
 					require.Contains(t, string(rest), "OK confirmed")
+					require.Equal(t, 1, strings.Count(string(rest), "event: message_start\n"))
 					require.Contains(t, string(rest), "event: message_stop")
 					t.Logf("回环客户端首包 %v，网关记录 %dms，整轮 %v", first.Round(time.Millisecond), *res.FirstTokenMs, res.Duration.Round(time.Millisecond))
 				} else {
+					require.NotContains(t, string(rest), "event: message_start")
 					require.Contains(t, string(rest), "event: error")
 					require.NotContains(t, string(rest), "event: message_stop")
 				}
@@ -968,6 +1021,11 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 		}
 		before := upstream.completionCalls
 		upstream.streamBody = func(a, h string) io.ReadCloser {
+			for _, chat := range upstream.conversations {
+				if n := len(chat.Messages); n > 0 && chat.Messages[n-1].UUID == a {
+					chat.Messages[n-1].StopReason = ""
+				}
+			}
 			return io.NopCloser(io.MultiReader(strings.NewReader(fmt.Sprintf("data: {\"type\":\"message_start\",\"message\":{\"uuid\":%q,\"parent_uuid\":%q}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"OK\"}}\n\n", a, h)), diagnosticFailedReader{}))
 		}
 		defer func() { upstream.streamBody = nil }()
@@ -976,6 +1034,10 @@ func TestClaudeWebProtocolForwardPostgresReplayAndCache(t *testing.T) {
 		require.Contains(t, w.Body.String(), "event: error")
 		require.NotContains(t, w.Body.String(), "event: message_stop")
 		upstream.streamBody = nil
+		var interruptedChat string
+		require.NoError(t, db.QueryRow(`SELECT c.web_uuid::text FROM claude_web_conversations c JOIN claude_web_turns t ON t.conversation_id=c.id WHERE t.state='unknown'`).Scan(&interruptedChat))
+		chat := upstream.conversations[interruptedChat]
+		chat.Messages[len(chat.Messages)-1].StopReason = "end_turn"
 		// 客户端重试时调整输出上限，原生成仍未确认；只能读取原轮次。
 		limit = 96
 		original, w, err := send()

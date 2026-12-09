@@ -280,7 +280,7 @@ func (s *FailoverState) HandleSelectionExhausted(ctx context.Context) FailoverAc
 		return FailoverCanceled
 	}
 
-	if s.LastFailoverErr != nil &&
+	if s.LastFailoverErr != nil && s.LastFailoverErr.Reason != service.ClaudeWebAccountFailoverReason &&
 		s.LastFailoverErr.StatusCode == http.StatusServiceUnavailable &&
 		s.SwitchCount <= s.MaxSwitches {
 
@@ -321,6 +321,9 @@ func (s *FailoverState) HandleSelectionExhausted(ctx context.Context) FailoverAc
 // needForceCacheBilling 判断 failover 时是否需要强制缓存计费。
 // 粘性会话实际切换账号、或上游明确标记时，将 input_tokens 转为 cache_read 计费。
 func needForceCacheBilling(hasBoundSession bool, failoverErr *service.UpstreamFailoverError, sameAccountRetry bool) bool {
+	if failoverErr != nil && failoverErr.Reason == service.ClaudeWebAccountFailoverReason {
+		return false
+	}
 	return (hasBoundSession && !sameAccountRetry) || (failoverErr != nil && failoverErr.ForceCacheBilling)
 }
 

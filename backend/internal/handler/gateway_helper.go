@@ -20,8 +20,6 @@ import (
 	"go.uber.org/zap"
 )
 
-const gatewayStreamHeartbeatBytesKey = "gateway_stream_heartbeat_bytes"
-
 // gatewaySlotWaitKey 累计本请求等待用户/账号并发槽位的总时长（写入用量记录）。
 const gatewaySlotWaitKey = "gateway_slot_wait_duration"
 
@@ -62,24 +60,11 @@ func gatewayWaitDuration(c *gin.Context) time.Duration {
 }
 
 func recordGatewayStreamHeartbeat(c *gin.Context, written int) {
-	if c == nil || written <= 0 {
-		return
-	}
-	total, _ := c.Get(gatewayStreamHeartbeatBytesKey)
-	bytes, _ := total.(int)
-	c.Set(gatewayStreamHeartbeatBytesKey, bytes+written)
+	service.RecordGatewayStreamHeartbeat(c, written)
 }
 
 func gatewayStreamHasOnlyHeartbeats(c *gin.Context) bool {
-	if c == nil || c.Writer == nil {
-		return false
-	}
-	value, ok := c.Get(gatewayStreamHeartbeatBytesKey)
-	if !ok {
-		return false
-	}
-	heartbeatBytes, _ := value.(int)
-	return heartbeatBytes > 0 && c.Writer.Size() == heartbeatBytes
+	return service.GatewayStreamHasOnlyHeartbeats(c)
 }
 
 // claudeCodeValidator is a singleton validator for Claude Code client detection

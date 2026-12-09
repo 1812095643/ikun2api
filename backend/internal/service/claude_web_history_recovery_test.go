@@ -277,6 +277,7 @@ func TestClaudeWebAutomaticHistoryRecoveryPostgres(t *testing.T) {
 		history := []map[string]any{user(long + " edited"), assistant("previous visible answer"), user("continue")}
 		before := upstream.completionCalls
 		upstream.streamBody = func(a, h string) io.ReadCloser {
+			chat.Messages[len(chat.Messages)-1].StopReason = ""
 			return io.NopCloser(io.MultiReader(strings.NewReader(fmt.Sprintf("data: {\"type\":\"message_start\",\"message\":{\"uuid\":%q,\"parent_uuid\":%q}}\n\n", a, h)), diagnosticFailedReader{}))
 		}
 		defer func() { upstream.streamBody = nil }()
@@ -288,6 +289,7 @@ func TestClaudeWebAutomaticHistoryRecoveryPostgres(t *testing.T) {
 		upstream.streamBody = nil
 		otherBranch := []map[string]any{user("unrelated edit"), assistant("old content"), user("try again")}
 		oldReply := chat.Messages[3]
+		oldReply.StopReason = "end_turn"
 		chat.Messages = chat.Messages[:3]
 		_, msg, err := send(session, otherBranch, false)
 		require.ErrorIs(t, err, errClaudeWebTurnNotVisible)

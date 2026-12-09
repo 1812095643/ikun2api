@@ -154,7 +154,10 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		c.JSON(http.StatusForbidden, gin.H{"type": "error", "error": gin.H{"type": "permission_error", "message": "该账号的模型白名单不允许此模型"}})
 		return nil, fmt.Errorf("account model allowlist rejected request")
 	}
-	if bound := claudeWebBoundAccount(ctx); bound > 0 && (account == nil || account.ID != bound) {
+	if !claudeWebAccountMatchesBinding(ctx, account) {
+		if b, _ := ctx.Value(claudeWebBindingKey{}).(*claudeWebBinding); b != nil && b.ReplaceAccount {
+			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, errClaudeWebAccountUnavailable)
+		}
 		return nil, claudeWebResponseError(c, http.StatusConflict, errors.New("这个 Web 会话需要由原账号继续"))
 	}
 	if account.IsClaudeWeb() {

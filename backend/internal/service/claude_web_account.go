@@ -292,21 +292,24 @@ func (s *ClaudeWebService) validateEnable(ctx context.Context, account *Account)
 
 // 队列可能持有旧快照，转发前读最新白名单与账号级、模型级停调。
 func (s *ClaudeWebService) eligibleGenerationAccount(ctx context.Context, accountID int64, groupID *int64, model string) (*Account, error) {
-	current, err := s.accounts.GetByID(ctx, accountID)
-	if err != nil {
-		return nil, err
-	}
 	if !s.settings.IsClaudeWebEnabled(ctx) {
 		return nil, ErrClaudeWebDisabled
 	}
+	current, err := s.accounts.GetByID(ctx, accountID)
+	if errors.Is(err, ErrAccountNotFound) || (err == nil && current == nil) {
+		return nil, errClaudeWebAccountUnavailable
+	}
+	if err != nil {
+		return nil, err
+	}
 	if !current.IsClaudeWeb() || !current.IsActive() || !current.Schedulable {
-		return nil, &claudeWebTurnError{status: http.StatusServiceUnavailable, message: "Web 原账号当前不可调度"}
+		return nil, errClaudeWebAccountUnavailable
 	}
 	if groupID != nil && !slices.Contains(current.GroupIDs, *groupID) {
-		return nil, &claudeWebTurnError{status: http.StatusForbidden, message: "Web 原账号已不属于当前分组"}
+		return nil, errClaudeWebAccountOutsideGroup
 	}
 	if !current.claudeWebSupportsModel(model) {
-		return nil, &claudeWebTurnError{status: http.StatusForbidden, message: "Web 账号当前不支持此模型"}
+		return nil, errClaudeWebAccountModelUnavailable
 	}
 	if !current.IsSchedulable() {
 		// 只有额度窗口是唯一停调原因时才报限流；手动停用、代理隔离等不能当作到时可重试。
@@ -317,7 +320,7 @@ func (s *ClaudeWebService) eligibleGenerationAccount(ctx context.Context, accoun
 				return nil, &claudeWebCooldown{until: *current.RateLimitResetAt}
 			}
 		}
-		return nil, &claudeWebTurnError{status: http.StatusServiceUnavailable, message: "Web 原账号当前不可调度"}
+		return nil, errClaudeWebAccountUnavailable
 	}
 	if wait := current.GetModelRateLimitRemainingTimeWithContext(ctx, model); wait > 0 {
 		return nil, &claudeWebCooldown{until: time.Now().Add(wait)}
