@@ -24,6 +24,7 @@ const rootLabel = computed(() => t(isAdminPage.value ? 'admin.dashboard.title' :
 // 充值和订阅共用路由，标题随站点计费模式切换。
 const routeMetaKeys = computed(() => resolveRouteMetaKeys(route, {
   billingMode: resolveSiteBillingMode(appStore.cachedPublicSettings),
+  paymentEnabled: appStore.cachedPublicSettings?.payment_enabled,
 }))
 
 const { menuLabel } = useMenuLabels()

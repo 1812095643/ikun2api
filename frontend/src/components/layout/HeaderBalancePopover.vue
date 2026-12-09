@@ -3,7 +3,7 @@ import { computed, shallowRef, useId } from 'vue'
 import { useNow } from '@vueuse/core'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { BarcodeOutlined, CalendarOutlined, CreditCardOutlined, HistoryOutlined, OrderedListOutlined, RightOutlined, WalletOutlined } from '@ant-design/icons-vue'
+import { BarcodeOutlined, CreditCardOutlined, OrderedListOutlined, RightOutlined, WalletOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
 import AntDropdown from 'ant-design-vue/es/dropdown'
 import { useAppStore, useAuthStore, useSubscriptionStore } from '@/stores'
@@ -11,6 +11,7 @@ import { useBalanceActivity } from '@/composables/useBalanceActivity'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { getCurrentSubscriptionCredit } from '@/utils/subscriptionQuota'
+import { mySubscriptionsLocation } from '@/utils/siteBillingMode'
 import type { User } from '@/types'
 import { onLayoutPageChange } from './layoutShell'
 
@@ -29,12 +30,13 @@ const frozen = computed(() => Number(props.user.frozen_balance ?? 0))
 const total = computed(() => available.value + frozen.value)
 const subscriptionEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 const now = useNow({ interval: 30_000 })
-const subscriptionCredit = computed(() => subscriptionEnabled.value && subscriptionStore.hasActiveSubscriptions
+const hasSubscriptions = computed(() => subscriptionEnabled.value && subscriptionStore.hasActiveSubscriptions)
+const subscriptionCredit = computed(() => hasSubscriptions.value
   ? getCurrentSubscriptionCredit(subscriptionStore.activeSubscriptions, props.user.id, now.value)
   : null)
 const availableQuota = computed(() => available.value + (subscriptionCredit.value?.remaining ?? 0))
 const canUseShortcuts = computed(() => !authStore.isSimpleMode && (!appStore.backendModeEnabled || authStore.isAdmin))
-const canViewSubscriptions = computed(() => canUseShortcuts.value && menuVisible('/subscriptions'))
+const canViewSubscriptions = computed(() => canUseShortcuts.value && menuVisible(mySubscriptionsLocation.path))
 
 const shortcuts = computed(() => {
   if (!canUseShortcuts.value) return []
@@ -43,19 +45,19 @@ const shortcuts = computed(() => {
   const paymentEnabled = resolveFeatureFlag(settings, FeatureFlags.payment)
   const rechargeEnabled = settings?.payment_balance_disabled !== true
   const links = []
-  if (paymentEnabled && (rechargeEnabled || subscriptionEnabled.value)) {
-    const label = rechargeEnabled
-      ? (subscriptionEnabled.value ? 'nav.buySubscription' : 'nav.recharge')
-      : 'nav.subscribe'
-    links.push({ to: '/purchase', label, icon: rechargeEnabled ? CreditCardOutlined : CalendarOutlined })
+  if (paymentEnabled && rechargeEnabled) {
+    links.push({ to: '/purchase', label: 'nav.recharge', icon: CreditCardOutlined })
   }
   links.push({ to: '/redeem', label: 'redeem.title', icon: BarcodeOutlined })
-  if (paymentEnabled) links.push({ to: '/orders', label: 'nav.myOrders', icon: OrderedListOutlined })
-  links.push({ to: '/usage', label: 'nav.usage', icon: HistoryOutlined })
+  links.push({ to: '/orders', label: 'nav.billingManagement', icon: OrderedListOutlined })
   return links.filter((link) => menuVisible(link.to))
 })
 
-onLayoutPageChange(() => { open.value = false })
+onLayoutPageChange(() => {
+  open.value = false
+  // 订阅入口合并后，切页时仍按缓存规则刷新额度。
+  if (subscriptionEnabled.value) void subscriptionStore.fetchActiveSubscriptions().catch(() => {})
+})
 
 function formatMoney(value: number) {
   return Number.isFinite(value) ? '$' + value.toFixed(2) : '$0.00'
@@ -90,7 +92,6 @@ function closeOnEscape(event: KeyboardEvent) {
         :aria-expanded="open" :aria-controls="open ? panelId : undefined"
       >
         <template #icon><WalletOutlined aria-hidden="true" /></template>
-        <span class="ikun-balance-caption">{{ t('common.availableQuota') }}</span>
         <span class="ikun-balance-amount">{{ formatMoney(availableQuota) }}</span>
       </AntButton>
       <template #overlay>
@@ -113,14 +114,14 @@ function closeOnEscape(event: KeyboardEvent) {
               <dd>{{ formatMoney(total) }}</dd>
             </div>
           </dl>
-          <div v-if="subscriptionCredit" class="ikun-balance-subscription">
+          <div v-if="subscriptionCredit || (hasSubscriptions && canViewSubscriptions)" class="ikun-balance-subscription">
             <div class="ikun-balance-subscription-heading">
-              <span>{{ t('subscriptionProgress.remainingCredit') }}</span>
-              <RouterLink v-if="canViewSubscriptions" to="/subscriptions" class="ikun-balance-subscription-link" @click="open = false">
+              <span v-if="subscriptionCredit">{{ t('subscriptionProgress.remainingCredit') }}</span>
+              <RouterLink v-if="canViewSubscriptions" :to="mySubscriptionsLocation" class="ikun-balance-subscription-link" @click="open = false">
                 {{ t('nav.mySubscriptions') }} <RightOutlined aria-hidden="true" />
               </RouterLink>
             </div>
-            <dl class="ikun-balance-subscription-row">
+            <dl v-if="subscriptionCredit" class="ikun-balance-subscription-row">
               <dt>{{ subscriptionCredit.name || t('subscriptionProgress.title') }}</dt>
               <dd>{{ formatMoney(subscriptionCredit.remaining) }}</dd>
             </dl>
@@ -146,8 +147,6 @@ function closeOnEscape(event: KeyboardEvent) {
   position: relative;
   flex: none;
 }
-
-.ikun-balance-caption { font-size: 13px; font-weight: 400; }
 
 .ikun-balance-panel {
   inline-size: min(316px, calc(100vw - 24px));
@@ -221,7 +220,8 @@ function closeOnEscape(event: KeyboardEvent) {
 
 .ikun-balance-shortcuts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
   margin-block-start: 14px;
 }
@@ -247,10 +247,6 @@ function closeOnEscape(event: KeyboardEvent) {
 .ikun-balance-link--purchase:hover { border-color: var(--ikun-balance-border); background: var(--ikun-balance-bg); color: var(--ikun-balance-text); }
 :is(.ikun-balance-link, .ikun-balance-subscription-link):focus-visible { outline: 2px solid var(--ikun-accent); outline-offset: 1px; }
 .ikun-balance-link:active { scale: var(--ikun-press-scale); transition-duration: var(--ikun-press-duration); }
-
-@media (max-width: 1023px) {
-  .ikun-balance-caption { display: none; }
-}
 
 @media (max-width: 479px) {
   .ikun-topbar .ikun-topbar-balance { gap: 4px; padding-inline: 5px; }

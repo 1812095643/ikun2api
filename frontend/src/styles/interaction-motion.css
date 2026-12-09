@@ -18,14 +18,14 @@
   }
 }
 
-:is(.ikun-topbar, .ikun-sidebar, .ikun-nav-flyout, .dash-page)
+:is(.ikun-topbar, .ikun-sidebar, .ikun-nav-flyout, .dash-page, .ikun-billing-page, .ikun-billing-history, .ikun-news-page, .ikun-ticket-page)
   :is(button, .ikun-sidebar-pinned-link, .ant-menu-item, .ant-menu-submenu-title) {
   transition: scale var(--ikun-spring-motion), color var(--ikun-color-duration),
     background-color var(--ikun-color-duration), border-color var(--ikun-color-duration),
     box-shadow var(--ikun-color-duration);
 }
 
-:is(.ikun-topbar, .ikun-sidebar, .ikun-nav-flyout, .dash-page)
+:is(.ikun-topbar, .ikun-sidebar, .ikun-nav-flyout, .dash-page, .ikun-billing-page, .ikun-billing-history, .ikun-news-page, .ikun-ticket-page)
   :is(button, .ikun-sidebar-pinned-link, .ant-menu-item, .ant-menu-submenu-title):not(:disabled, [aria-disabled="true"], .ant-btn-loading):active {
   scale: var(--ikun-press-scale);
   transition-duration: var(--ikun-press-duration), var(--ikun-color-duration),
@@ -36,6 +36,11 @@
 .ikun-navigation-menu .ant-motion-collapse {
   transition: height var(--ikun-spring-motion), opacity var(--ikun-color-duration) ease-out !important;
 }
+
+.ikun-console .ikun-page-switcher.ant-segmented { padding: 3px; border: 1px solid var(--ikun-line); background: var(--ikun-nav-hover); }
+.ikun-console .ikun-page-switcher :is(.ant-segmented-item-selected, .ant-segmented-thumb) { background: var(--ikun-panel); color: var(--ikun-accent); }
+.ikun-console .ikun-page-switcher .ant-segmented-item-label { min-height: 30px; line-height: 30px; }
+.ikun-console .ikun-page-switcher .ant-segmented-thumb { transition: transform var(--ikun-spring-motion), width var(--ikun-spring-motion); }
 
 @media (prefers-reduced-motion: reduce) {
   :root {

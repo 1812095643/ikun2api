@@ -47,12 +47,16 @@
   box-shadow: none;
 }
 
-.table-scroll-container :deep(.table-wrapper) {
+.table-scroll-container :deep(.table-wrapper:not(.ikun-data-table)) {
   @apply flex-1 overflow-x-auto overflow-y-auto;
+}
+
+.table-scroll-container :deep(.ant-table-content),
+.table-scroll-container :deep(.table-wrapper:not(.ikun-data-table)) {
   scrollbar-gutter: stable;
 }
 
-.table-scroll-container :deep(table) {
+.table-scroll-container :deep(.table-wrapper:not(.ikun-data-table) table) {
   min-width: max-content;
   width: 100%;
 }

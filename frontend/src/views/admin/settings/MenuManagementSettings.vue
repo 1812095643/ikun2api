@@ -7,7 +7,7 @@ import CustomMenuSettings from './CustomMenuSettings.vue'
 import MenuTreeEditDialog, { type MenuTreeEdit } from './MenuTreeEditDialog.vue'
 import { isMenuVisible, menuPageGroups, type MenuVisibility, type MenuLabels } from '@/config/menuPages'
 import { nativeMenuIDs } from '@/router/workspace'
-import { defaultUserMenuGroups, resolveUserMenuLayout, type UserMenuGroup } from '@/components/layout/userSidebarGroups'
+import { FIXED_USER_MENU, isFixedUserMenuPath, resolveUserMenuLayout, userMenuDefaults, userMenuGroupLabelKey, type UserMenuGroup } from '@/components/layout/userSidebarGroups'
 import type { CustomMenuItem } from '@/types'
 
 const props = defineProps<{
@@ -29,7 +29,9 @@ const search = shallowRef('')
 const closed = shallowRef<ReadonlySet<string>>(new Set())
 const editing = shallowRef<MenuTreeEdit>()
 const chinese = computed(() => locale.value.startsWith('zh'))
-const defaults = new Set(defaultUserMenuGroups.map(group => group.id))
+const fixedGroupId = 'section:user-fixed'
+const menuDefaults = computed(() => userMenuDefaults(props.userLayout))
+const defaults = computed(() => new Set(menuDefaults.value.map(group => group.id)))
 const text = (key: string) => t('admin.settings.menuTree.' + key)
 const userPages = computed(() => [
   ...menuPageGroups.find(group => group.id === 'user')!.pages,
@@ -38,10 +40,17 @@ const userPages = computed(() => [
     .map(item => ({ path: '/custom/' + item.id, zh: item.label, en: item.label })),
 ])
 const pages = computed(() => new Map([...menuPageGroups.flatMap(group => group.pages), ...userPages.value].map(page => [page.path, page])))
-const layout = computed(() => resolveUserMenuLayout(userPages.value.map(page => page.path), props.userLayout))
+const layout = computed(() => resolveUserMenuLayout(
+  userPages.value.map(page => page.path).filter(path => !isFixedUserMenuPath(path)),
+  props.userLayout,
+  menuDefaults.value,
+))
 const options = computed(() => layout.value.map(group => ({ id: group.id, label: title(group), count: group.items.length })))
 const tree = computed(() => tab.value === 'user'
-  ? layout.value.map(group => ({ id: group.id, label: title(group), items: group.items }))
+  ? [
+      { id: fixedGroupId, label: text('fixedEntries'), items: Object.values(FIXED_USER_MENU) },
+      ...layout.value.map(group => ({ id: group.id, label: title(group), items: group.items })),
+    ]
   : menuPageGroups.filter(group => group.id !== 'user').map(group => ({
     id: 'section-' + group.id,
     label: chinese.value ? group.zh : group.en,
@@ -58,7 +67,8 @@ const rows = computed(() => tree.value.flatMap(group => {
 const allClosed = computed(() => rows.value.length > 0 && rows.value.every(group => closed.value.has(group.id)))
 
 function title(group: UserMenuGroup) {
-  return group.label || (defaults.has(group.id) ? t('nav.userGroups.' + group.id) : group.id)
+  const key = userMenuGroupLabelKey(group.id, menuDefaults.value)
+  return group.label || (key ? t(key) : group.id)
 }
 function fallback(path: string) {
   const page = pages.value.get(path)
@@ -83,11 +93,11 @@ function toggleAll() {
 function editGroup(id: string) {
   const position = layout.value.findIndex(group => group.id === id)
   const group = layout.value[position]
-  if (group) editing.value = { kind: 'group', id, label: group.label, fallback: title({ ...group, label: '' }), position: position + 1, requireLabel: !defaults.has(id) }
+  if (group) editing.value = { kind: 'group', id, label: group.label, fallback: title({ ...group, label: '' }), position: position + 1, requireLabel: !defaults.value.has(id) }
 }
 function editItem(path: string, parent: string) {
-  const order = tab.value === 'user' ? layout.value.find(group => group.id === parent)?.items.indexOf(path) : undefined
-  editing.value = { kind: 'item', id: path, label: props.labels?.[path], fallback: fallback(path), parent, position: order == null ? undefined : order + 1 }
+  const order = tab.value === 'user' ? layout.value.find(group => group.id === parent)?.items.indexOf(path) ?? -1 : -1
+  editing.value = { kind: 'item', id: path, label: props.labels?.[path], fallback: fallback(path), parent, position: order >= 0 ? order + 1 : undefined }
 }
 function save(value: { label: string; parent: string; position: number }) {
   const edit = editing.value
@@ -100,7 +110,7 @@ function save(value: { label: string; parent: string; position: number }) {
   } else if (edit.kind === 'group') {
     const index = next.findIndex(group => group.id === edit.id)
     if (index < 0 || !Number.isInteger(value.position)) return
-    if (!value.label && !defaults.has(edit.id)) return
+    if (!value.label && !defaults.value.has(edit.id)) return
     const [group] = next.splice(index, 1)
     group.label = value.label
     next.splice(Math.max(0, value.position - 1), 0, group)
@@ -126,7 +136,7 @@ function save(value: { label: string; parent: string; position: number }) {
 }
 function removeGroup(id: string) {
   const target = layout.value.find(group => group.id === id)
-  if (!target || target.items.length || defaults.has(id)) return
+  if (!target || target.items.length || defaults.value.has(id)) return
   emit('update:userLayout', layout.value.filter(group => group.id !== id))
 }
 </script>
@@ -173,9 +183,9 @@ function removeGroup(id: string) {
                   {{ group.label }}
                 </button>
               </th>
-              <td class="text-center text-xs tabular-nums text-gray-500 dark:text-dark-400">{{ tab === 'user' ? layout.findIndex(item => item.id === group.id) + 1 : '—' }}</td>
+              <td class="text-center text-xs tabular-nums text-gray-500 dark:text-dark-400">{{ tab === 'user' && group.id !== fixedGroupId ? layout.findIndex(item => item.id === group.id) + 1 : '—' }}</td>
               <td></td>
-              <td v-if="tab === 'user'" class="whitespace-nowrap px-4 text-right sm:px-5">
+              <td v-if="tab === 'user' && group.id !== fixedGroupId" class="whitespace-nowrap px-4 text-right sm:px-5">
                 <button type="button" class="btn btn-ghost btn-sm text-primary-600 dark:text-primary-300" :aria-label="t('admin.settings.menuTree.editNamed', { name: group.label })" @click="editGroup(group.id)">{{ t('common.edit') }}</button>
                 <button v-if="!defaults.has(group.id) && !layout.find(item => item.id === group.id)?.items.length" type="button"
                   class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" @click="removeGroup(group.id)">{{ t('common.delete') }}</button>
@@ -190,7 +200,7 @@ function removeGroup(id: string) {
                     <code class="break-all text-[11px] text-gray-500 dark:text-dark-400">{{ path }}</code>
                   </div>
                 </th>
-                <td class="text-center text-xs tabular-nums text-gray-500 dark:text-dark-400">{{ (tree.find(item => item.id === group.id)?.items.indexOf(path) ?? 0) + 1 }}</td>
+                <td class="text-center text-xs tabular-nums text-gray-500 dark:text-dark-400">{{ group.id === fixedGroupId ? '—' : (tree.find(item => item.id === group.id)?.items.indexOf(path) ?? 0) + 1 }}</td>
                 <td class="px-3 text-center">
                   <Toggle :model-value="isMenuVisible(path, visibility)" :aria-label="name(path) + ' · ' + t('admin.settings.menus.visible')"
                     @update:model-value="emit('update:visibility', { ...visibility, [path]: $event })" />

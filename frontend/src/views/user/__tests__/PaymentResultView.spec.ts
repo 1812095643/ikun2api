@@ -133,13 +133,13 @@ describe('PaymentResultView', () => {
     const global = { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } }
     const payment = mount(PaymentResultView, { global })
     await flushPromises()
-    expect(payment.get('a').attributes('data-to')).toContain('"source_order":"42"')
+    expect(JSON.parse(payment.get('a').attributes('data-to'))).toEqual({ path: '/orders', query: { source_order: '42' } })
     payment.unmount()
 
     resolveOrderPublicByResumeToken.mockResolvedValue({ data: { ...orderFactory('COMPLETED'), order_type: 'invoice_fee' } })
     const fee = mount(PaymentResultView, { global })
     await flushPromises()
-    expect(fee.get('a').attributes('data-to')).toContain('"fee_order":"42"')
+    expect(JSON.parse(fee.get('a').attributes('data-to'))).toEqual({ path: '/orders', query: { tab: 'invoices', fee_order: '42' } })
     expect(fee.text()).toContain('invoices.issueHint')
     expect(fee.text()).not.toContain('invoices.apply')
     fee.unmount()

@@ -12,7 +12,9 @@ import { useNavigationLoadingState } from '@/composables/useNavigationLoading'
 import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
-import { resolveRouteDocumentTitle } from './title'
+import { PURCHASE_ROUTE_NAME, resolveRouteDocumentTitle } from './title'
+import { MY_SUBSCRIPTIONS_TAB, mySubscriptionsLocation } from '@/utils/siteBillingMode'
+import { invoiceID } from '@/types/invoices'
 import { workspaceRoutes } from './workspace'
 
 /**
@@ -339,20 +341,14 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/subscriptions',
     name: 'Subscriptions',
-    component: () => import('@/views/user/SubscriptionsView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'My Subscriptions',
-      titleKey: 'userSubscriptions.title',
-      descriptionKey: 'userSubscriptions.description',
-      requiresSubscription: true
-    }
+    redirect: mySubscriptionsLocation,
   },
   {
     path: '/purchase',
-    name: 'PurchaseSubscription',
+    name: PURCHASE_ROUTE_NAME,
     component: () => import('@/views/user/PaymentView.vue'),
+    // 普通页签复用当前表单，进入或离开发票支付时各自恢复对应的订单状态。
+    props: route => ({ key: invoiceID(route.query.invoice_id) || PURCHASE_ROUTE_NAME }),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -369,16 +365,22 @@ const routes: RouteRecordRaw[] = [
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
-      title: 'My Orders',
-      titleKey: 'nav.myOrders',
-      requiresPayment: true
+      title: 'Billing',
+      titleKey: 'nav.billingManagement'
     }
   },
   {
     path: '/invoices',
     name: 'Invoices',
-    component: () => import('@/views/user/InvoicesView.vue'),
-    meta: { requiresAuth: true, title: 'My invoices', titleKey: 'invoices.title' }
+    redirect: to => ({
+      path: '/orders',
+      query: {
+        ...to.query,
+        tab: to.query.merge === '1' || to.query.source_order ? undefined : 'invoices',
+        merge: undefined,
+      },
+      hash: to.hash,
+    })
   },
   {
     path: '/payment/qrcode',
@@ -994,7 +996,7 @@ router.beforeEach(async (to, _from, next) => {
   // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
   // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
-  if ((to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription) && !appStore.publicSettingsLoaded) {
+  if ((to.meta.requiresPayment || to.meta.requiresRiskControl) && !appStore.publicSettingsLoaded) {
     try {
       await appStore.fetchPublicSettings()
     } catch (error) {
@@ -1002,10 +1004,18 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
+  const purchasePage = to.name === PURCHASE_ROUTE_NAME
+  const canViewSubscriptions = !authStore.isSimpleMode && appStore.cachedPublicSettings?.subscription_enabled !== false
+  const subscriptionDetails = purchasePage && to.query?.tab === MY_SUBSCRIPTIONS_TAB
+  // 关闭在线支付时，合并页仍可查询已领取的订阅。发票支付和支付回跳保持原有约束。
+  const subscriptionPortal = purchasePage && canViewSubscriptions && !to.query?.invoice_id &&
+    !to.query?.wechat_resume && !to.query?.wechat_resume_token && !to.query?.resume_token && !to.query?.openid
+
   // Only an explicit value from successfully loaded settings can disable a route.
   // A transient settings failure is unknown state, not a confirmed feature toggle.
   if (
     to.meta.requiresPayment &&
+    !subscriptionPortal &&
     appStore.publicSettingsLoaded &&
     appStore.cachedPublicSettings?.payment_enabled === false
   ) {
@@ -1022,11 +1032,10 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
-  // 订阅功能是 opt-out 开关：只有显式 false 才拦截「我的订阅」页直达。
+  // 合并页的订阅详情沿用原页面的开关和简易模式限制。
   if (
-    to.meta.requiresSubscription &&
-    appStore.publicSettingsLoaded &&
-    appStore.cachedPublicSettings?.subscription_enabled === false
+    subscriptionDetails &&
+    (authStore.isSimpleMode || (appStore.publicSettingsLoaded && appStore.cachedPublicSettings?.subscription_enabled === false))
   ) {
     next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
     return
@@ -1037,7 +1046,6 @@ router.beforeEach(async (to, _from, next) => {
     const restrictedPaths = [
       '/admin/subscriptions',
       '/admin/redeem',
-      '/subscriptions',
       '/redeem'
     ]
 

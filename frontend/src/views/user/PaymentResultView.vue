@@ -93,9 +93,9 @@
         <p v-if="isSuccess && isInvoicePayment" class="text-center text-sm text-gray-600 dark:text-gray-300">{{ t('invoices.issueHint') }}</p>
         <div class="flex flex-wrap gap-3">
           <router-link v-if="isSuccess && canApplyInvoice" class="btn btn-secondary flex-1 whitespace-nowrap"
-            :to="{ path: '/invoices', query: { source_order: String(verifiedOrderId) } }">{{ t('invoices.apply') }}</router-link>
+            :to="{ path: '/orders', query: { source_order: String(verifiedOrderId) } }">{{ t('invoices.apply') }}</router-link>
           <router-link v-if="isInvoicePayment && verifiedOrderId" class="btn btn-primary flex-1 whitespace-nowrap"
-            :to="{ path: '/invoices', query: { fee_order: String(verifiedOrderId) } }">{{ t('invoices.backToInvoice') }}</router-link>
+            :to="{ path: '/orders', query: { tab: 'invoices', fee_order: String(verifiedOrderId) } }">{{ t('invoices.backToInvoice') }}</router-link>
           <button v-if="!isInvoicePayment" class="btn btn-secondary flex-1" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
           <button :class="isInvoicePayment ? 'btn btn-secondary flex-1' : 'btn btn-primary flex-1'" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
         </div>

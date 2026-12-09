@@ -47,6 +47,7 @@ export default {
       other: "Site and admin",
       custom: "Custom pages",
       resetLayout: "Reset layout",
+      fixedEntries: "Fixed entries",
       newGroup: "New directory",
       group: "Edit directory",
       item: "Edit menu item",
@@ -110,8 +111,8 @@ export default {
           },
           hints: {
             rechargeAndSubscription: 'Users can both top up their balance and buy subscription plans.',
-            rechargeOnly: 'Hides "My Subscriptions", the purchase-page subscription tab, the header subscription badge and the usage billing-type filter; direct visits to "My Subscriptions" return to the dashboard. The admin sidebar also hides the "Subscription Management" entry (the page stays reachable by URL). Existing subscription billing and redeem-code subscriptions are unaffected.',
-            subscriptionOnly: 'The purchase page only offers subscription plans and the sidebar entry reads "Subscription"; balance top-up orders are rejected. Redeem codes, affiliate payouts and other balance credits are unaffected.',
+            rechargeOnly: 'Shows the top-up page and the available wallet balance. Hides subscription tabs and the usage billing-type filter. Admins can still open subscription management by URL.',
+            subscriptionOnly: 'Users can buy plans and check their quota from the Subscription sidebar entry. Redeem codes and affiliate payouts can still credit their balance.',
           },
         },
         modelPlaza: {

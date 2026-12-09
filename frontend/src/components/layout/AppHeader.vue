@@ -19,12 +19,10 @@ import AntMenu, { MenuDivider, MenuItem, MenuItemGroup } from 'ant-design-vue/es
 import HeaderBalancePopover from './HeaderBalancePopover.vue'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
-import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import SupportContactsDialog from '@/components/common/SupportContactsDialog.vue'
 import { onLayoutPageChange } from '@/components/layout/layoutShell'
 import Icon from '@/components/icons/Icon.vue'
-import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { sanitizeUrl } from '@/utils/url'
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
 
@@ -81,9 +79,6 @@ const displayName = computed(() => {
   if (!user.value) return ''
   return user.value.username || user.value.email?.split('@')[0] || ''
 })
-
-// 订阅功能关闭时不挂载顶栏订阅徽章（组件 onMounted 会拉取订阅接口）。
-const subscriptionFeatureEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.subscription))
 
 function toggleMobileSidebar() {
   appStore.toggleMobileSidebar()
@@ -146,7 +141,6 @@ async function handleAccountAction({ key }: { key: string | number }) {
             <template #icon><Icon :name="dark ? 'sun' : 'moon'" size="sm" aria-hidden="true" /></template>
             <span class="ikun-theme-label">{{ themeAction }}</span>
           </AntButton>
-          <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" class="ikun-subscription-control" />
         </div>
         <div v-if="user" class="ikun-topbar-account">
           <HeaderBalancePopover :user="user" />

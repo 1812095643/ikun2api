@@ -1,81 +1,49 @@
 <template>
-  <div class="space-y-4">
-    <!-- Quick Amount Buttons -->
-    <div>
-      <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+  <div class="billing-amount-input">
+    <div v-if="quickAmounts.length" role="group" :aria-label="t('payment.quickAmounts')">
+      <p class="billing-input-label">
         {{ t('payment.quickAmounts') }}
-      </label>
-      <div class="grid grid-cols-3 gap-x-4 gap-y-4 pt-2">
-        <button
-          v-for="amt in filteredAmounts"
-          :key="amt"
-          type="button"
-          :class="[
-            'relative rounded-lg border-2 px-3 py-3 text-center font-medium transition-colors',
-            modelValue === amt
-              ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/40 dark:text-primary-300'
-              : quoteFor(amt).percent > 0
-                ? 'border-red-200 bg-white text-gray-700 hover:border-red-300 dark:border-red-500/40 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-red-400/60'
-                : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
-          ]"
-          :data-testid="`quick-amount-${amt}`"
-          @click="selectAmount(amt)"
+      </p>
+      <div class="billing-amount-options" :class="{ 'has-promotions': quickAmounts.some(option => option.badge) }">
+        <AntButton
+          v-for="option in quickAmounts"
+          :key="option.amount"
+          class="billing-amount-option"
+          :class="{ 'is-selected': modelValue === option.amount, 'has-promotion': option.badge }"
+          :aria-pressed="modelValue === option.amount"
+          :data-testid="`quick-amount-${option.amount}`"
+          @click="selectAmount(option.amount)"
         >
-          <!-- 促销价签（单行）：仅命中档位的金额显示；红底白字、内圈点线、右侧圆孔、整体旋转 -->
+          <span class="billing-amount-value">{{ option.amount }}</span>
+          <span v-if="option.badge" class="billing-amount-bonus" data-testid="quick-amount-bonus-badge">{{ option.badge }}</span>
           <span
-            v-if="quoteFor(amt).percent > 0"
-            class="pointer-events-none absolute -right-2 -top-3 z-10 rotate-12"
-            data-testid="quick-amount-bonus-badge"
-          >
-            <span
-              class="relative flex items-center gap-1 whitespace-nowrap rounded bg-red-600 py-0.5 pl-1.5 pr-1 text-[11px] font-extrabold leading-tight tracking-tight text-white shadow-md ring-2 ring-white before:pointer-events-none before:absolute before:inset-[2px] before:rounded-sm before:border before:border-dotted before:border-white/70 dark:bg-red-500 dark:ring-dark-800"
-            >
-              <span>{{ badgeText(amt) }}</span>
-              <span class="h-1 w-1 shrink-0 rounded-full bg-white"></span>
-            </span>
-          </span>
-          <span class="block">{{ amt }}</span>
-          <!-- 配置了优惠阶梯时，所有按钮都显示第二行，保持高度一致：赠金显示到账 USD，折扣显示折后实付 -->
-          <span
-            v-if="showSecondLine"
-            :class="[
-              'mt-0.5 block text-[11px] font-normal leading-tight',
-              quoteFor(amt).percent > 0 ? 'text-red-600 dark:text-red-300' : 'text-gray-400 dark:text-gray-500',
-            ]"
+            v-if="option.hint"
+            class="billing-amount-hint"
             data-testid="quick-amount-credited"
-          >{{ secondLine(amt) }}</span>
-        </button>
+          >{{ option.hint }}</span>
+        </AntButton>
       </div>
     </div>
 
-    <!-- Custom Amount Input -->
     <div>
-      <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+      <label :for="inputId" class="billing-input-label">
         {{ t('payment.customAmount') }}
       </label>
-      <div class="relative">
-        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500">
-          $
-        </span>
-        <input
-          type="text"
-          inputmode="decimal"
-          :value="customText"
-          :placeholder="placeholderText"
-          class="input w-full py-3 pl-8 pr-4"
-          @input="handleInput"
-        />
-      </div>
+      <AntInput :id="inputId" size="large" inputmode="decimal" :value="customText" :placeholder="placeholderText" @input="handleInput">
+        <template #prefix>{{ currencySymbol(currency || 'USD') }}</template>
+      </AntInput>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
 import type { RechargeBonusTier } from '@/types/payment'
 import { formatRechargeBonusNumber, quoteRechargeBonus, type RechargeBonusMode } from '@/utils/rechargeBonus'
-import { formatPaymentAmount } from './currency'
+import { currencySymbol, formatPaymentAmount } from './currency'
 
 const props = withDefaults(defineProps<{
   amounts?: number[]
@@ -91,7 +59,7 @@ const props = withDefaults(defineProps<{
   /** 支付币种（折扣模式第二行实付金额的币种与精度） */
   currency?: string
 }>(), {
-  amounts: () => [10, 20, 50, 100, 200, 500, 1000, 2000, 5000],
+  amounts: () => [10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000],
   min: 0,
   max: 0,
   bonusTiers: () => [],
@@ -105,15 +73,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const inputId = useId()
 
 const customText = ref('')
-
-// 0 = no limit
-const filteredAmounts = computed(() =>
-  props.amounts.filter((a) => (props.min <= 0 || a >= props.min) && (props.max <= 0 || a <= props.max))
-)
-
-const showSecondLine = computed(() => props.bonusTiers.length > 0)
 
 function currencyDigits(): number {
   if (!props.currency) return 2
@@ -124,27 +86,26 @@ function currencyDigits(): number {
   }
 }
 
-function quoteFor(amt: number) {
-  return quoteRechargeBonus(props.bonusTiers, amt, {
+const quickAmounts = computed(() => {
+  const options = {
     multiplier: props.multiplier,
     mode: props.bonusMode,
     currencyDigits: currencyDigits(),
-  })
-}
-
-// 价签文案：赠金「+20%」，折扣「20% OFF」
-function badgeText(amt: number): string {
-  const percent = formatRechargeBonusNumber(quoteFor(amt).percent)
-  return props.bonusMode === 'discount' ? `${percent}% OFF` : `+${percent}%`
-}
-
-function secondLine(amt: number): string {
-  const quote = quoteFor(amt)
-  if (props.bonusMode === 'discount') {
-    return t('payment.rechargeBonus.payShort', { amount: formatPaymentAmount(quote.payBase, props.currency) })
   }
-  return t('payment.rechargeBonus.creditedShort', { amount: '$' + quote.credited.toFixed(2) })
-}
+  return props.amounts
+    .filter(amount => (props.min <= 0 || amount >= props.min) && (props.max <= 0 || amount <= props.max))
+    .map(amount => {
+      if (!props.bonusTiers.length) return { amount, badge: '', hint: '' }
+      const quote = quoteRechargeBonus(props.bonusTiers, amount, options)
+      const percent = formatRechargeBonusNumber(quote.percent)
+      const discount = props.bonusMode === 'discount'
+      const badge = quote.percent > 0 ? (discount ? `${percent}% OFF` : `+${percent}%`) : ''
+      const hint = discount
+        ? t('payment.rechargeBonus.payShort', { amount: formatPaymentAmount(quote.payBase, props.currency) })
+        : t('payment.rechargeBonus.creditedShort', { amount: '$' + quote.credited.toFixed(2) })
+      return { amount, badge, hint }
+    })
+})
 
 const placeholderText = computed(() => {
   if (props.min > 0 && props.max > 0) return `${props.min} - ${props.max}`
@@ -161,6 +122,8 @@ function selectAmount(amt: number) {
 }
 
 function handleInput(e: Event) {
+  // Ant Input 会转发原生 input 和 change，金额只在输入时更新。
+  if (e.type !== 'input') return
   const input = e.target as HTMLInputElement
   const val = input.value
   if (!AMOUNT_PATTERN.test(val)) {
@@ -186,3 +149,56 @@ watch(() => props.modelValue, (v) => {
   }
 }, { immediate: true })
 </script>
+
+<style scoped>
+.billing-amount-input { display: grid; gap: 18px; }
+.billing-input-label { display: block; margin: 0 0 8px; font-size: 13px; }
+.billing-amount-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.billing-amount-options.has-promotions { row-gap: 14px; padding-block-start: 5px; }
+.billing-amount-option.ant-btn { position: relative; display: grid; place-content: center; gap: 3px; min-width: 0; height: auto; min-height: 56px; padding: 9px 6px; line-height: 1.3; white-space: normal; }
+.billing-amount-option.ant-btn.is-selected { border-color: var(--ikun-accent); color: var(--ikun-accent); background: color-mix(in srgb, var(--ikun-accent) 7%, var(--ikun-panel)); }
+.billing-amount-option.has-promotion {
+  --promotion-accent: #bf202d;
+  --promotion-border: #e38a90;
+  --promotion-ticket: #d62b36;
+  border-color: var(--promotion-border);
+}
+:global(.dark .billing-amount-option.has-promotion) {
+  --promotion-accent: #ffb6bb;
+  --promotion-border: #a44b52;
+  --promotion-ticket: #d83944;
+}
+.billing-amount-option.ant-btn.has-promotion:is(:hover, .is-selected) {
+  border-color: var(--promotion-accent);
+  color: var(--ikun-text);
+  background: color-mix(in srgb, var(--promotion-ticket) 8%, var(--ikun-panel));
+}
+.billing-amount-option.ant-btn.has-promotion.is-selected {
+  box-shadow: inset 0 0 0 1px var(--promotion-accent);
+}
+.billing-amount-value { font-weight: 500; font-variant-numeric: tabular-nums; }
+.billing-amount-option.ant-btn > .billing-amount-bonus {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: -8px;
+  inset-inline-end: 1px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--promotion-ticket);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  rotate: 10deg;
+}
+.billing-amount-bonus::before { position: absolute; inset: 2px; border: 1px dotted rgb(255 255 255 / 75%); border-radius: 2px; content: ''; }
+.billing-amount-bonus::after { width: 3px; height: 3px; flex: none; border-radius: 50%; background: currentColor; content: ''; }
+.billing-amount-hint { color: var(--ikun-muted); font-size: 11px; }
+.has-promotion .billing-amount-hint { color: var(--promotion-accent); }
+</style>

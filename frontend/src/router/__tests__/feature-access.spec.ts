@@ -1,4 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RouteRecordRaw } from 'vue-router'
+import { MY_SUBSCRIPTIONS_TAB, mySubscriptionsLocation } from '@/utils/siteBillingMode'
+import { PURCHASE_ROUTE_NAME } from '@/router/title'
 
 type NavigationGuard = (
   to: Record<string, any>,
@@ -8,6 +11,7 @@ type NavigationGuard = (
 
 const routerHarness = vi.hoisted(() => ({
   guard: null as NavigationGuard | null,
+  routes: [] as RouteRecordRaw[],
 }))
 
 const authStore = vi.hoisted(() => ({
@@ -33,9 +37,10 @@ const appStore = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   createWebHistory: vi.fn(() => ({})),
-  createRouter: vi.fn(() => ({
+  createRouter: vi.fn((options: { routes: RouteRecordRaw[] }) => ({
     beforeEach: vi.fn((guard: NavigationGuard) => {
       routerHarness.guard = guard
+      routerHarness.routes = options.routes
     }),
     afterEach: vi.fn(),
     onError: vi.fn(),
@@ -86,7 +91,7 @@ function createDeferred<T>() {
   return { promise, resolve }
 }
 
-function runGuard(meta: Record<string, unknown>, path: string) {
+function runGuard(meta: Record<string, unknown>, path: string, query: Record<string, string> = {}, name = 'FeatureRoute') {
   if (!routerHarness.guard) {
     throw new Error('router guard was not registered')
   }
@@ -96,7 +101,8 @@ function runGuard(meta: Record<string, unknown>, path: string) {
     {
       path,
       fullPath: path,
-      name: 'FeatureRoute',
+      name,
+      query,
       params: {},
       meta: { requiresAuth: true, ...meta },
     },
@@ -160,7 +166,6 @@ describe('feature route guard', () => {
   it.each([
     ['payment', { requiresPayment: true }, '/purchase'],
     ['risk control', { requiresRiskControl: true }, '/admin/risk-control'],
-    ['subscription', { requiresSubscription: true }, '/subscriptions'],
   ])('does not treat a failed %s settings load as explicitly disabled', async (_name, meta, path) => {
     authStore.isAdmin = meta.requiresRiskControl === true
     appStore.fetchPublicSettings.mockResolvedValue(null)
@@ -181,7 +186,6 @@ describe('feature route guard', () => {
       { risk_control_enabled: false },
       '/admin/settings',
     ],
-    ['subscription', { requiresSubscription: true }, { subscription_enabled: false }, '/dashboard'],
   ])('redirects when loaded settings explicitly disable %s', async (_name, meta, settings, target) => {
     authStore.isAdmin = meta.requiresRiskControl === true
     appStore.cachedPublicSettings = settings
@@ -196,7 +200,7 @@ describe('feature route guard', () => {
   })
 })
 
-describe('subscription route guard (opt-out flag)', () => {
+describe('merged subscription access', () => {
   beforeEach(() => {
     authStore.isAdmin = false
     authStore.isSimpleMode = false
@@ -205,12 +209,12 @@ describe('subscription route guard (opt-out flag)', () => {
   })
 
   it.each([
-    ['missing key', {}],
-    ['explicit true', { subscription_enabled: true }],
-  ])('lets /subscriptions through when the flag is %s', async (_name, settings) => {
+    ['missing key', { payment_enabled: false }],
+    ['explicit true', { payment_enabled: false, subscription_enabled: true }],
+  ])('allows subscription details with payment disabled and subscription flag %s', async (_name, settings) => {
     appStore.cachedPublicSettings = settings
 
-    const { navigation, next } = runGuard({ requiresSubscription: true }, '/subscriptions')
+    const { navigation, next } = runGuard({ requiresPayment: true }, '/purchase', { tab: MY_SUBSCRIPTIONS_TAB }, PURCHASE_ROUTE_NAME)
     await navigation
 
     expect(next).toHaveBeenCalledOnce()
@@ -221,9 +225,41 @@ describe('subscription route guard (opt-out flag)', () => {
     authStore.isAdmin = true
     appStore.cachedPublicSettings = { subscription_enabled: false }
 
-    const { navigation, next } = runGuard({ requiresSubscription: true }, '/subscriptions')
+    const { navigation, next } = runGuard({ requiresPayment: true }, '/purchase', { tab: MY_SUBSCRIPTIONS_TAB }, PURCHASE_ROUTE_NAME)
     await navigation
 
     expect(next).toHaveBeenCalledWith('/admin/dashboard')
+  })
+
+  it('redirects old subscription bookmarks to the combined page', () => {
+    expect(routerHarness.routes.find(route => route.path === '/subscriptions')).toMatchObject({ redirect: mySubscriptionsLocation })
+  })
+
+  it('does not open subscription details in simple mode', async () => {
+    authStore.isSimpleMode = true
+    appStore.cachedPublicSettings = { payment_enabled: true, subscription_enabled: true }
+    const { navigation, next } = runGuard({ requiresPayment: true }, '/purchase', { tab: MY_SUBSCRIPTIONS_TAB }, PURCHASE_ROUTE_NAME)
+    await navigation
+    expect(next).toHaveBeenCalledWith('/dashboard')
+  })
+
+  it('keeps invoice payment behind the payment flag', async () => {
+    appStore.cachedPublicSettings = { payment_enabled: false, subscription_enabled: true }
+    const { navigation, next } = runGuard({ requiresPayment: true }, '/purchase', { invoice_id: '18' }, PURCHASE_ROUTE_NAME)
+    await navigation
+    expect(next).toHaveBeenCalledWith('/dashboard')
+  })
+
+  it('关闭在线支付时仍可查看账单，并保留旧发票详情链接', async () => {
+    appStore.cachedPublicSettings = { payment_enabled: false }
+    const orders = routerHarness.routes.find(route => route.path === '/orders')
+    const legacy = routerHarness.routes.find(route => route.path === '/invoices')
+    expect(typeof legacy?.redirect).toBe('function')
+    if (typeof legacy?.redirect !== 'function') throw new Error('缺少旧发票入口')
+    expect(legacy.redirect({ query: { request: '42' }, hash: '' } as Parameters<typeof legacy.redirect>[0]))
+      .toMatchObject({ path: '/orders', query: { request: '42', tab: 'invoices' } })
+    const { navigation, next } = runGuard(orders?.meta ?? {}, '/orders', { tab: 'invoices' }, String(orders?.name))
+    await navigation
+    expect(next).toHaveBeenCalledWith()
   })
 })

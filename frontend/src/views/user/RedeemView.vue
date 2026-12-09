@@ -1,389 +1,30 @@
-<template>
-  <AppLayout>
-    <div class="mx-auto max-w-2xl space-y-6">
-      <!-- Current Balance Card -->
-      <div class="card overflow-hidden">
-        <div class="bg-gradient-to-br from-primary-500 to-primary-600 px-6 py-8 text-center">
-          <div
-            class="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-white/20 backdrop-blur-sm"
-          >
-            <Icon name="creditCard" size="xl" class="text-white" />
-          </div>
-          <p class="text-sm font-medium text-primary-100">{{ t('redeem.currentBalance') }}</p>
-          <p class="mt-2 text-4xl font-bold text-white">
-            ${{ user?.balance?.toFixed(2) || '0.00' }}
-          </p>
-          <p class="mt-2 text-sm text-primary-100">
-            {{ t('redeem.concurrency') }}: {{ user?.concurrency || 0 }} {{ t('redeem.requests') }}
-          </p>
-        </div>
-      </div>
-
-      <!-- Redeem Form -->
-      <div class="card">
-        <div class="p-6">
-          <form @submit.prevent="handleRedeem" class="space-y-5">
-            <div>
-              <label for="code" class="input-label">
-                {{ t('redeem.redeemCodeLabel') }}
-              </label>
-              <div class="relative mt-1">
-                <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
-                  <Icon name="gift" size="md" class="text-gray-400 dark:text-dark-500" />
-                </div>
-                <input
-                  id="code"
-                  v-model="redeemCode"
-                  type="text"
-                  required
-                  :placeholder="t('redeem.redeemCodePlaceholder')"
-                  :disabled="submitting"
-                  class="input py-3 pl-12 text-lg"
-                />
-              </div>
-              <p class="input-hint">
-                {{ t('redeem.redeemCodeHint') }}
-              </p>
-            </div>
-
-            <button
-              type="submit"
-              :disabled="!redeemCode || submitting"
-              class="btn btn-primary w-full py-3"
-            >
-              <svg
-                v-if="submitting"
-                class="-ml-1 mr-2 h-5 w-5 animate-spin"
-                fill="none"
-                viewBox="0 0 24 24"
-              >
-                <circle
-                  class="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  stroke-width="4"
-                ></circle>
-                <path
-                  class="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                ></path>
-              </svg>
-              <Icon v-else name="checkCircle" size="md" class="mr-2" />
-              {{ submitting ? t('redeem.redeeming') : t('redeem.redeemButton') }}
-            </button>
-          </form>
-        </div>
-      </div>
-
-      <!-- Success Message -->
-      <transition name="fade">
-        <div
-          v-if="redeemResult"
-          class="card border-emerald-200 bg-emerald-50 dark:border-emerald-800/50 dark:bg-emerald-900/20"
-        >
-          <div class="p-6">
-            <div class="flex items-start gap-4">
-              <div
-                class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/30"
-              >
-                <Icon name="checkCircle" size="md" class="text-emerald-600 dark:text-emerald-400" />
-              </div>
-              <div class="flex-1">
-                <h3 class="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
-                  {{ t('redeem.redeemSuccess') }}
-                </h3>
-                <div class="mt-2 text-sm text-emerald-700 dark:text-emerald-400">
-                  <p>{{ redeemResult.message }}</p>
-                  <div class="mt-3 space-y-1">
-                    <p v-if="redeemResult.type === 'balance'" class="font-medium">
-                      {{ t('redeem.added') }}: ${{ redeemResult.value.toFixed(2) }}
-                    </p>
-                    <p v-else-if="redeemResult.type === 'concurrency'" class="font-medium">
-                      {{ t('redeem.added') }}: {{ redeemResult.value }}
-                      {{ t('redeem.concurrentRequests') }}
-                    </p>
-                    <p v-else-if="redeemResult.type === 'subscription'" class="font-medium">
-                      {{ t('redeem.subscriptionAssigned') }}<span v-if="redeemResult.subscription_name">：{{ redeemResult.subscription_name }} · ${{ redeemResult.value.toFixed(2) }}</span>
-                      <span v-if="redeemResult.group_name"> - {{ redeemResult.group_name }}</span>
-                      <span v-if="redeemResult.validity_days">
-                        ({{
-                          t('redeem.subscriptionDays', { days: redeemResult.validity_days })
-                        }})</span
-                      >
-                    </p>
-                    <p v-if="redeemResult.subscription_name" class="text-xs leading-5">已开通通用订阅，已有套餐时自动排到下一期。请到「我的订阅」查看时间，并将 API Key 计费来源设置为通用订阅。</p>
-                    <p v-if="redeemResult.new_balance !== undefined">
-                      {{ t('redeem.newBalance') }}:
-                      <span class="font-semibold">${{ redeemResult.new_balance.toFixed(2) }}</span>
-                    </p>
-                    <p v-if="redeemResult.new_concurrency !== undefined">
-                      {{ t('redeem.newConcurrency') }}:
-                      <span class="font-semibold"
-                        >{{ redeemResult.new_concurrency }} {{ t('redeem.requests') }}</span
-                      >
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </transition>
-
-      <!-- Error Message -->
-      <transition name="fade">
-        <div
-          v-if="errorMessage"
-          class="card border-red-200 bg-red-50 dark:border-red-800/50 dark:bg-red-900/20"
-        >
-          <div class="p-6">
-            <div class="flex items-start gap-4">
-              <div
-                class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-red-100 dark:bg-red-900/30"
-              >
-                <Icon
-                  name="exclamationCircle"
-                  size="md"
-                  class="text-red-600 dark:text-red-400"
-                />
-              </div>
-              <div class="flex-1">
-                <h3 class="text-sm font-semibold text-red-800 dark:text-red-300">
-                  {{ t('redeem.redeemFailed') }}
-                </h3>
-                <p class="mt-2 text-sm text-red-700 dark:text-red-400">
-                  {{ errorMessage }}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </transition>
-
-      <!-- Information Card -->
-      <div
-        class="card border-primary-200 bg-primary-50 dark:border-primary-800/50 dark:bg-primary-900/20"
-      >
-        <div class="p-6">
-          <div class="flex items-start gap-4">
-            <div
-              class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary-100 dark:bg-primary-900/30"
-            >
-              <Icon name="infoCircle" size="md" class="text-primary-600 dark:text-primary-400" />
-            </div>
-            <div class="flex-1">
-              <h3 class="text-sm font-semibold text-primary-800 dark:text-primary-300">
-                {{ t('redeem.aboutCodes') }}
-              </h3>
-              <ul
-                class="mt-2 list-inside list-disc space-y-1 text-sm text-primary-700 dark:text-primary-400"
-              >
-                <li>{{ t('redeem.codeRule1') }}</li>
-                <li>{{ t('redeem.codeRule2') }}</li>
-                <li>
-                  {{ t('redeem.codeRule3') }}
-                  <span
-                    v-if="contactInfo"
-                    class="ml-1.5 inline-flex items-center rounded-md bg-primary-200/50 px-2 py-0.5 text-xs font-medium text-primary-800 dark:bg-primary-800/40 dark:text-primary-200"
-                  >
-                    {{ contactInfo }}
-                  </span>
-                </li>
-                <li>{{ t('redeem.codeRule4') }}</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Recent Activity -->
-      <div class="card">
-        <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-          <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-            {{ t('redeem.recentActivity') }}
-          </h2>
-        </div>
-        <div class="p-6">
-          <!-- Loading State -->
-          <div v-if="loadingHistory" class="flex items-center justify-center py-8">
-            <svg class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-          </div>
-
-          <!-- History List -->
-          <div v-else-if="history.length > 0" class="space-y-3">
-            <div
-              v-for="item in history"
-              :key="item.id"
-              class="flex items-center justify-between rounded-xl bg-gray-50 p-4 dark:bg-dark-800"
-            >
-              <div class="flex items-center gap-4">
-                <div
-                  :class="[
-                    'flex h-10 w-10 items-center justify-center rounded-xl',
-                    isBalanceType(item.type)
-                      ? item.value >= 0
-                        ? 'bg-emerald-100 dark:bg-emerald-900/30'
-                        : 'bg-red-100 dark:bg-red-900/30'
-                      : isSubscriptionType(item.type)
-                        ? 'bg-purple-100 dark:bg-purple-900/30'
-                        : item.value >= 0
-                          ? 'bg-blue-100 dark:bg-blue-900/30'
-                          : 'bg-orange-100 dark:bg-orange-900/30'
-                  ]"
-                >
-                  <!-- 余额类型图标 -->
-                  <Icon
-                    v-if="isBalanceType(item.type)"
-                    name="dollar"
-                    size="md"
-                    :class="
-                      item.value >= 0
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-red-600 dark:text-red-400'
-                    "
-                  />
-                  <!-- 订阅类型图标 -->
-                  <Icon
-                    v-else-if="isSubscriptionType(item.type)"
-                    name="badge"
-                    size="md"
-                    class="text-purple-600 dark:text-purple-400"
-                  />
-                  <!-- 并发类型图标 -->
-                  <Icon
-                    v-else
-                    name="bolt"
-                    size="md"
-                    :class="
-                      item.value >= 0
-                        ? 'text-blue-600 dark:text-blue-400'
-                        : 'text-orange-600 dark:text-orange-400'
-                    "
-                  />
-                </div>
-                <div>
-                  <p class="text-sm font-medium text-gray-900 dark:text-white">
-                    {{ getHistoryItemTitle(item) }}
-                  </p>
-                  <p class="text-xs text-gray-500 dark:text-dark-400">
-                    {{ formatDateTime(item.used_at) }}
-                  </p>
-                </div>
-              </div>
-              <div class="text-right">
-                <p
-                  :class="[
-                    'text-sm font-semibold',
-                    isBalanceType(item.type)
-                      ? item.value >= 0
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-red-600 dark:text-red-400'
-                      : isSubscriptionType(item.type)
-                        ? 'text-purple-600 dark:text-purple-400'
-                        : item.value >= 0
-                          ? 'text-blue-600 dark:text-blue-400'
-                          : 'text-orange-600 dark:text-orange-400'
-                  ]"
-                >
-                  {{ formatHistoryValue(item) }}
-                </p>
-                <p
-                  v-if="!isAdminAdjustment(item.type)"
-                  class="font-mono text-xs text-gray-400 dark:text-dark-500"
-                >
-                  {{ item.code.slice(0, 8) }}...
-                </p>
-                <p v-else class="text-xs text-gray-400 dark:text-dark-500">
-                  {{ t('redeem.adminAdjustment') }}
-                </p>
-                <!-- Display notes for admin adjustments -->
-                <p
-                  v-if="item.notes"
-                  class="mt-1 text-xs text-gray-500 dark:text-dark-400 italic max-w-[200px] truncate"
-                  :title="item.notes"
-                >
-                  {{ item.notes }}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Empty State -->
-          <div v-else class="empty-state py-8">
-            <div
-              class="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gray-100 dark:bg-dark-800"
-            >
-              <Icon name="clock" size="xl" class="text-gray-400 dark:text-dark-500" />
-            </div>
-            <p class="text-sm text-gray-500 dark:text-dark-400">
-              {{ t('redeem.historyWillAppear') }}
-            </p>
-          </div>
-          <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
-            <span>{{ t('common.total') }}: {{ historyTotal }} {{ t('pagination.results') }}</span>
-            <label>
-              {{ t('pagination.perPage') }}
-              <select
-                v-model="historyPageSize"
-                class="input w-20"
-                :disabled="loadingHistory || submitting"
-                @change="fetchHistory(1)"
-              >
-                <option v-for="size in [20, 50, 100]" :key="size" :value="size">{{ size }}</option>
-              </select>
-            </label>
-            <button
-              class="btn btn-secondary"
-              :disabled="loadingHistory || submitting || historyPage <= 1"
-              @click="fetchHistory(historyPage - 1)"
-            >{{ t('pagination.previous') }}</button>
-            <button
-              class="btn btn-secondary"
-              :disabled="loadingHistory || submitting || historyPage * historyPageSize >= historyTotal"
-              @click="fetchHistory(historyPage + 1)"
-            >{{ t('pagination.next') }}</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </AppLayout>
-</template>
-
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { computed, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAuthStore } from '@/stores/auth'
-import { useAppStore } from '@/stores/app'
-import { useSubscriptionStore } from '@/stores/subscriptions'
-import { redeemAPI, authAPI, type RedeemHistoryItem } from '@/api'
+import { GiftOutlined, ReloadOutlined, WalletOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntInput from 'ant-design-vue/es/input'
+import AntPagination from 'ant-design-vue/es/pagination'
+import AntSpin from 'ant-design-vue/es/spin'
+import DataTable from '@/components/common/DataTable.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import Icon from '@/components/icons/Icon.vue'
-import { formatDateTime } from '@/utils/format'
+import { redeemAPI, type RedeemHistoryItem } from '@/api'
+import type { Column } from '@/components/common/types'
+import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import { useSubscriptionStore } from '@/stores/subscriptions'
+import { extractApiErrorMessage } from '@/utils/apiError'
+import { formatCurrency, formatDateTime } from '@/utils/format'
+import '@/styles/billing-page.css'
 
 const { t } = useI18n()
 const authStore = useAuthStore()
 const appStore = useAppStore()
 const subscriptionStore = useSubscriptionStore()
-
+const codeInputId = useId()
 const user = computed(() => authStore.user)
-
 const redeemCode = ref('')
 const submitting = ref(false)
 const redeemResult = ref<{
@@ -397,8 +38,6 @@ const redeemResult = ref<{
   validity_days?: number
 } | null>(null)
 const errorMessage = ref('')
-
-// History data
 const history = ref<RedeemHistoryItem[]>([])
 const loadingHistory = ref(false)
 const historyPage = ref(1)
@@ -406,54 +45,50 @@ const historyPageSize = ref(20)
 const historyTotal = ref(0)
 let historyRequest = 0
 let loadedHistoryPageSize = 20
-const contactInfo = ref('')
 
-// Helper functions for history display
-const isBalanceType = (type: string) => {
+const columns = computed<Column[]>(() => [
+  { key: 'change', label: t('redeem.recentActivity') },
+  { key: 'used_at', label: t('redeem.date'), width: 190 },
+  { key: 'value', label: t('redeem.change'), width: 190, align: 'right' },
+])
+
+function isBalanceType(type: string) {
   return type === 'balance' || type === 'admin_balance'
 }
 
-const isSubscriptionType = (type: string) => {
+function isSubscriptionType(type: string) {
   return type === 'subscription'
 }
 
-const isAdminAdjustment = (type: string) => {
+function isAdminAdjustment(type: string) {
   return type === 'admin_balance' || type === 'admin_concurrency'
 }
 
-const getHistoryItemTitle = (item: RedeemHistoryItem) => {
-  if (item.type === 'balance') {
-    return t('redeem.balanceAddedRedeem')
-  } else if (item.type === 'admin_balance') {
-    return item.value >= 0 ? t('redeem.balanceAddedAdmin') : t('redeem.balanceDeductedAdmin')
-  } else if (item.type === 'concurrency') {
-    return t('redeem.concurrencyAddedRedeem')
-  } else if (item.type === 'admin_concurrency') {
-    return item.value >= 0 ? t('redeem.concurrencyAddedAdmin') : t('redeem.concurrencyReducedAdmin')
-  } else if (item.type === 'subscription') {
-    return t('redeem.subscriptionAssigned')
-  }
+function getHistoryItemTitle(item: RedeemHistoryItem) {
+  if (item.type === 'balance') return t('redeem.balanceAddedRedeem')
+  if (item.type === 'admin_balance') return item.value >= 0 ? t('redeem.balanceAddedAdmin') : t('redeem.balanceDeductedAdmin')
+  if (item.type === 'concurrency') return t('redeem.concurrencyAddedRedeem')
+  if (item.type === 'admin_concurrency') return item.value >= 0 ? t('redeem.concurrencyAddedAdmin') : t('redeem.concurrencyReducedAdmin')
+  if (isSubscriptionType(item.type)) return t('redeem.subscriptionAssigned')
   return t('common.unknown')
 }
 
-const formatHistoryValue = (item: RedeemHistoryItem) => {
+function formatHistoryValue(item: RedeemHistoryItem) {
   if (isBalanceType(item.type)) {
     const sign = item.value >= 0 ? '+' : ''
-    return `${sign}$${item.value.toFixed(2)}`
-  } else if (isSubscriptionType(item.type)) {
-    // 订阅类型显示有效天数和分组名称
+    return `${sign}${formatCurrency(item.value, 'USD')}`
+  }
+  if (isSubscriptionType(item.type)) {
     const days = item.validity_days || Math.round(item.value)
     const groupName = item.subscription_name || item.group?.name || ''
-    return groupName ? `${days}${t('redeem.days')} - ${groupName}` : `${days}${t('redeem.days')}`
-  } else {
-    const sign = item.value >= 0 ? '+' : ''
-    return `${sign}${item.value} ${t('redeem.requests')}`
+    return groupName ? `${days}${t('redeem.days')} · ${groupName}` : `${days}${t('redeem.days')}`
   }
+  const sign = item.value >= 0 ? '+' : ''
+  return `${sign}${item.value} ${t('redeem.requests')}`
 }
 
-const fetchHistory = async (page = 1) => {
+async function fetchHistory(page = 1, pageSize = historyPageSize.value) {
   const request = ++historyRequest
-  const pageSize = historyPageSize.value
   loadingHistory.value = true
   try {
     const result = await redeemAPI.getHistory(page, pageSize)
@@ -467,28 +102,24 @@ const fetchHistory = async (page = 1) => {
     if (request !== historyRequest) return
     historyPageSize.value = loadedHistoryPageSize
     appStore.showError(t('redeem.historyLoadFailed'))
-    console.error('Failed to fetch history:', error)
+    console.error('Failed to fetch redemption history:', error)
   } finally {
     if (request === historyRequest) loadingHistory.value = false
   }
 }
 
-const handleRedeem = async () => {
-  if (!redeemCode.value.trim()) {
-    appStore.showError(t('redeem.pleaseEnterCode'))
-    return
-  }
+async function handleRedeem() {
+  const code = redeemCode.value.trim()
+  if (!code || submitting.value) return
 
   submitting.value = true
   errorMessage.value = ''
   redeemResult.value = null
-
   try {
-    const result = await redeemAPI.redeem(redeemCode.value.trim())
-
+    const result = await redeemAPI.redeem(code)
     redeemResult.value = result
+    redeemCode.value = ''
 
-    // Refresh user data to get updated balance/concurrency
     try {
       await authStore.refreshUser()
     } catch (error) {
@@ -496,53 +127,169 @@ const handleRedeem = async () => {
       appStore.showWarning(t('redeem.userRefreshFailed'))
     }
 
-    // If subscription type, immediately refresh subscription status
     if (result.type === 'subscription') {
       try {
-        await subscriptionStore.fetchActiveSubscriptions(true) // force refresh
+        await subscriptionStore.fetchActiveSubscriptions(true)
       } catch (error) {
         console.error('Failed to refresh subscriptions after redeem:', error)
         appStore.showWarning(t('redeem.subscriptionRefreshFailed'))
       }
     }
 
-    // Clear the input
-    redeemCode.value = ''
-
-    // Refresh history
-    await fetchHistory()
-
-    // Show success toast
+    await fetchHistory(1)
     appStore.showSuccess(t('redeem.codeRedeemSuccess'))
-  } catch (error: any) {
-    errorMessage.value = error.response?.data?.detail || t('redeem.failedToRedeem')
-
-    appStore.showError(t('redeem.redeemFailed'))
+  } catch (error) {
+    errorMessage.value = extractApiErrorMessage(error, t('redeem.failedToRedeem'))
   } finally {
     submitting.value = false
   }
 }
 
-onMounted(async () => {
-  fetchHistory()
-  try {
-    const settings = await authAPI.getPublicSettings()
-    contactInfo.value = settings.contact_info || ''
-  } catch (error) {
-    console.error('Failed to load contact info:', error)
-  }
-})
+onMounted(() => void fetchHistory())
 </script>
 
-<style scoped>
-.fade-enter-active,
-.fade-leave-active {
-  transition: all 0.3s ease;
-}
+<template>
+  <AppLayout>
+    <div class="ikun-billing-page">
+      <div class="ikun-redeem-grid">
+        <section class="billing-surface ikun-redeem-form" :aria-label="t('redeem.title')">
+          <div class="ikun-redeem-account">
+            <span class="ikun-redeem-account-icon"><WalletOutlined aria-hidden="true" /></span>
+            <div class="ikun-redeem-account-balance">
+              <span>{{ t('redeem.currentBalance') }}</span>
+              <strong>{{ formatCurrency(user?.balance ?? 0, 'USD') }}</strong>
+            </div>
+            <div class="ikun-redeem-concurrency">
+              <span>{{ t('redeem.concurrency') }}</span>
+              <strong>{{ user?.concurrency ?? 0 }}</strong>
+            </div>
+          </div>
 
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
+          <form class="ikun-redeem-code-form" @submit.prevent="handleRedeem">
+            <label :for="codeInputId">{{ t('redeem.redeemCodeLabel') }}</label>
+            <div class="ikun-redeem-input-row">
+              <AntInput :id="codeInputId" v-model:value="redeemCode" autocomplete="off"
+                :placeholder="t('redeem.redeemCodePlaceholder')" :disabled="submitting">
+                <template #prefix><GiftOutlined aria-hidden="true" /></template>
+              </AntInput>
+              <AntButton type="primary" html-type="submit" :disabled="!redeemCode.trim()"
+                :loading="submitting">
+                {{ submitting ? t('redeem.redeeming') : t('redeem.redeemButton') }}
+              </AntButton>
+            </div>
+            <span class="ikun-redeem-hint">{{ t('redeem.redeemCodeHint') }}</span>
+          </form>
+
+          <AntAlert v-if="errorMessage" type="error" show-icon :message="errorMessage" />
+          <AntAlert v-if="redeemResult" type="success" show-icon>
+            <template #message>{{ t('redeem.redeemSuccess') }}</template>
+            <template #description>
+              <div class="ikun-redeem-result">
+                <span>{{ redeemResult.message }}</span>
+                <strong v-if="redeemResult.type === 'balance'">{{ t('redeem.added') }} {{ formatCurrency(redeemResult.value, 'USD') }}</strong>
+                <strong v-else-if="redeemResult.type === 'concurrency'">{{ t('redeem.added') }} {{ redeemResult.value }} {{ t('redeem.concurrentRequests') }}</strong>
+                <strong v-else-if="redeemResult.type === 'subscription'">
+                  {{ t('redeem.subscriptionAssigned') }}<span v-if="redeemResult.subscription_name"> · {{ redeemResult.subscription_name }}</span>
+                  <span v-if="redeemResult.validity_days"> · {{ t('redeem.subscriptionDays', { days: redeemResult.validity_days }) }}</span>
+                </strong>
+                <span v-if="redeemResult.new_balance !== undefined">{{ t('redeem.newBalance') }} {{ formatCurrency(redeemResult.new_balance, 'USD') }}</span>
+                <span v-if="redeemResult.new_concurrency !== undefined">{{ t('redeem.newConcurrency') }} {{ redeemResult.new_concurrency }} {{ t('redeem.requests') }}</span>
+                <span v-if="redeemResult.subscription_name">{{ t('redeem.subscriptionRedeemHint') }}</span>
+              </div>
+            </template>
+          </AntAlert>
+        </section>
+
+        <section class="billing-surface ikun-redeem-history" :aria-label="t('redeem.recentActivity')">
+          <header class="ikun-redeem-history-heading">
+            <h2>{{ t('redeem.recentActivity') }}</h2>
+            <div class="ikun-redeem-history-actions">
+              <span>{{ historyTotal }} {{ t('pagination.results') }}</span>
+              <AntButton :aria-label="t('common.refresh')" :loading="loadingHistory" @click="fetchHistory(historyPage)">
+                <template #icon><ReloadOutlined /></template>
+              </AntButton>
+            </div>
+          </header>
+          <AntSpin :spinning="loadingHistory">
+            <DataTable class="ikun-redeem-table" :columns="columns" :data="history" row-key="id" fluid
+              :sticky-first-column="false" :sticky-actions-column="false" :virtualize-threshold="100">
+              <template #cell-change="{ row }">
+                <div class="ikun-redeem-history-title">
+                  <strong>{{ getHistoryItemTitle(row) }}</strong>
+                  <span v-if="!isAdminAdjustment(row.type)" class="ikun-redeem-code">{{ row.code.slice(0, 8) }}…</span>
+                  <span v-if="row.notes" class="ikun-redeem-note" :title="row.notes">{{ row.notes }}</span>
+                </div>
+              </template>
+              <template #cell-used_at="{ row }">{{ formatDateTime(row.used_at || row.created_at) }}</template>
+              <template #cell-value="{ row }">
+                <strong class="ikun-redeem-value" :class="{ 'is-negative': row.value < 0, 'is-subscription': isSubscriptionType(row.type) }">
+                  {{ formatHistoryValue(row) }}
+                </strong>
+              </template>
+              <template #mobile-row="{ row }">
+                <div class="ikun-redeem-mobile-row">
+                  <div class="ikun-redeem-history-title">
+                    <strong>{{ getHistoryItemTitle(row) }}</strong>
+                    <span v-if="row.notes" class="ikun-redeem-note" :title="row.notes">{{ row.notes }}</span>
+                    <span v-else-if="!isAdminAdjustment(row.type)" class="ikun-redeem-code">{{ row.code.slice(0, 8) }}…</span>
+                  </div>
+                  <strong class="ikun-redeem-value" :class="{ 'is-negative': row.value < 0, 'is-subscription': isSubscriptionType(row.type) }">{{ formatHistoryValue(row) }}</strong>
+                  <time :datetime="row.used_at || row.created_at">{{ formatDateTime(row.used_at || row.created_at) }}</time>
+                </div>
+              </template>
+              <template #empty><AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('redeem.historyWillAppear')" /></template>
+            </DataTable>
+          </AntSpin>
+          <footer v-if="historyTotal > 20" class="ikun-redeem-pagination">
+            <AntPagination :current="historyPage" :page-size="historyPageSize" :total="historyTotal"
+              :show-size-changer="true" :page-size-options="['20', '50', '100']" size="small"
+              :show-total="total => `${t('common.total')}: ${total}`" @change="fetchHistory" />
+          </footer>
+        </section>
+      </div>
+    </div>
+  </AppLayout>
+</template>
+
+<style scoped>
+.ikun-redeem-grid { display: grid; min-width: 0; grid-template-columns: minmax(265px, .72fr) minmax(0, 1.6fr); align-items: start; gap: 14px; }
+.ikun-redeem-form { display: grid; min-width: 0; gap: 18px; padding: clamp(14px, 2vw, 20px); }
+.ikun-redeem-account { display: flex; min-width: 0; align-items: center; gap: 12px; padding-block-end: 14px; border-block-end: 1px solid var(--ikun-line); }
+.ikun-redeem-account-icon { display: grid; flex: none; width: 38px; height: 38px; place-items: center; border-radius: 8px; background: var(--ikun-balance-bg); color: var(--ikun-balance-text); font-size: 17px; }
+.ikun-redeem-account-balance, .ikun-redeem-concurrency { display: grid; min-width: 0; gap: 3px; }
+.ikun-redeem-account-balance { flex: 1; }
+.ikun-redeem-account-balance span, .ikun-redeem-concurrency span { color: var(--ikun-muted); font-size: 12px; }
+.ikun-redeem-account-balance strong { color: var(--ikun-balance-text); font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ikun-redeem-concurrency { padding-inline-start: 14px; border-inline-start: 1px solid var(--ikun-line); text-align: end; }
+.ikun-redeem-concurrency strong { font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ikun-redeem-code-form { display: grid; gap: 8px; }
+.ikun-redeem-code-form > label { font-size: 13px; font-weight: 500; }
+.ikun-redeem-input-row { display: flex; min-width: 0; gap: 8px; }
+.ikun-redeem-input-row :deep(.ant-input-affix-wrapper) { min-width: 0; flex: 1; }
+.ikun-redeem-input-row :deep(.ant-input-prefix) { margin-inline-end: 8px; color: var(--ikun-muted); }
+.ikun-redeem-input-row :deep(.ant-btn) { flex: none; min-width: 82px; }
+.ikun-redeem-hint { color: var(--ikun-muted); font-size: 11px; }
+.ikun-redeem-result { display: grid; gap: 4px; }
+.ikun-redeem-history { min-width: 0; overflow: hidden; }
+.ikun-redeem-history-heading { display: flex; min-height: 56px; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 14px; border-block-end: 1px solid var(--ikun-line); }
+.ikun-redeem-history-heading h2 { margin: 0; font-size: 14px; font-weight: 500; }
+.ikun-redeem-history-actions { display: flex; align-items: center; gap: 10px; color: var(--ikun-muted); font-size: 12px; }
+.ikun-redeem-table { min-width: 0; }
+.ikun-redeem-history-title { display: grid; min-width: 0; gap: 2px; }
+.ikun-redeem-history-title strong { font-weight: 500; }
+.ikun-redeem-code, .ikun-redeem-note { overflow: hidden; color: var(--ikun-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.ikun-redeem-value { color: var(--ikun-balance-text); font-variant-numeric: tabular-nums; font-weight: 500; overflow-wrap: anywhere; }
+.ikun-redeem-value.is-negative { color: #cf1322; }
+:global(.dark .ikun-redeem-value.is-negative) { color: #ff7875; }
+.ikun-redeem-value.is-subscription { color: var(--ikun-accent); }
+.ikun-redeem-pagination { display: flex; justify-content: flex-end; padding: 10px 14px; border-block-start: 1px solid var(--ikun-line); }
+.ikun-redeem-pagination :deep(.ant-pagination) { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.ikun-redeem-mobile-row { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); align-items: center; gap: 8px 12px; }
+.ikun-redeem-mobile-row time { grid-column: 1 / -1; color: var(--ikun-muted); font-size: 11px; }
+@media (max-width: 920px) { .ikun-redeem-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) {
+  .ikun-redeem-input-row { align-items: stretch; flex-direction: column; }
+  .ikun-redeem-input-row :deep(.ant-btn) { width: 100%; }
+  .ikun-redeem-pagination { justify-content: center; padding-inline: 8px; }
 }
 </style>

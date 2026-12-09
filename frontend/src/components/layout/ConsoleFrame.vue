@@ -3,10 +3,13 @@ import { computed, shallowRef } from 'vue'
 import { useMutationObserver } from '@vueuse/core'
 import AntConfigProvider from 'ant-design-vue/es/config-provider'
 import antTheme from 'ant-design-vue/es/theme'
+import antZh from 'ant-design-vue/es/locale/zh_CN'
+import antEn from 'ant-design-vue/es/locale/en_US'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
 import ConsolePageHeading from './ConsolePageHeading.vue'
 import '@/styles/console-frame.css'
+import { useI18n } from 'vue-i18n'
 
 defineOptions({ inheritAttrs: false })
 
@@ -14,6 +17,7 @@ const props = withDefaults(defineProps<{ active?: boolean; standalone?: boolean 
   active: true,
   standalone: false,
 })
+const { locale } = useI18n()
 
 const navGroup = shallowRef('')
 const root = document.documentElement
@@ -45,7 +49,7 @@ function toggleTheme() {
 
 <template>
   <div v-bind="$attrs" :class="active ? 'ikun-console' : 'contents'">
-    <AntConfigProvider :theme="theme">
+    <AntConfigProvider :theme="theme" :locale="locale.startsWith('zh') ? antZh : antEn" :auto-insert-space-in-button="false">
       <AppHeader v-if="active" :dark="dark" @toggle-theme="toggleTheme">
         <template #breadcrumb><ConsolePageHeading :group="navGroup" /></template>
       </AppHeader>

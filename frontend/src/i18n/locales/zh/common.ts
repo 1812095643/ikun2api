@@ -247,7 +247,11 @@ export default {
     },
   },
   nav: {
-    userGroups: { workspace: '工作台', tools: 'AI 工具', billing: '计费与额度', account: '服务与账户', reorder: '调整顺序', done: '完成', collapseAll: '全部折叠', expandAll: '全部展开', moveUp: '上移{group}', moveDown: '下移{group}' },
+    userGroups: {
+      workspace: '工作台', onlineTools: '在线AI工具', status: '状态监控', accountServices: '账户服务',
+      tools: 'AI 工具', billing: '计费与额度', account: '服务与账户',
+      reorder: '调整顺序', done: '完成', collapseAll: '全部折叠', expandAll: '全部展开', moveUp: '上移{group}', moveDown: '下移{group}',
+    },
     adminGroups: {
       gatewayResources: '账号与分组',
       customerService: '用户与下游',
@@ -294,6 +298,7 @@ export default {
     subscribe: '订阅',
     docs: '文档',
     myOrders: '我的订单',
+    billingManagement: '账单管理',
     orderManagement: '订单管理',
     paymentDashboard: '支付概览',
     paymentConfig: '支付配置',

@@ -35,3 +35,23 @@ describe('工单滚动位置', () => {
     wrapper.unmount()
   })
 })
+
+describe('工单身份布局', () => {
+  it('将编号和标题合并，并只把当前登录人发出的消息靠右显示', () => {
+    const messages = [
+      message,
+      { ...message, id: 2, author_role: 'admin', author_id: 7, author_name: '管理员 A' },
+      { ...message, id: 3, author_role: 'admin', author_id: 2, author_name: '管理员 B' },
+    ]
+    const wrapper = mount(TicketConversation, {
+      props: { ticket: { ...ticket, messages }, admin: true, busy: false, viewerId: 2, submit: vi.fn() },
+      global: { stubs: { TicketComposer: true, TicketAttachment: true } },
+    })
+
+    expect(wrapper.get('.ikun-ticket-conversation-heading h2').text()).toBe('#1 工单测试')
+    expect(wrapper.findAll('.ikun-ticket-message.is-own')).toHaveLength(1)
+    expect(wrapper.findAll('.ikun-ticket-message').map(row => row.classes().includes('is-own')))
+      .toEqual([false, false, true])
+    wrapper.unmount()
+  })
+})

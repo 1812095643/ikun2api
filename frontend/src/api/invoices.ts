@@ -1,11 +1,14 @@
 import { apiClient } from './client'
 import type { BasePaginationResponse } from '@/types'
-import type { InvoiceApplication, InvoiceApproval, InvoiceRequest, InvoiceSavedHeader, InvoiceTemplate, InvoicePolicy, InvoiceOrderOption, InvoiceStats } from '@/types/invoices'
+import type { BillingOrdersPage, BillingSource, InvoiceApplication, InvoiceApproval, InvoiceRequest, InvoiceSavedHeader, InvoiceTemplate, InvoicePolicy, InvoiceOrderOption, InvoiceStats } from '@/types/invoices'
 
 const userRequests = '/invoices/requests'
 const adminRequests = '/admin/invoices/requests'
 
 export const invoicesAPI = {
+  async billingOrders(params: { page: number; page_size: number; source?: BillingSource; status?: string; search?: string }, signal?: AbortSignal) {
+    return (await apiClient.get<BillingOrdersPage>('/invoices/billing-orders', { params, signal })).data
+  },
   async list(admin: boolean, params: {page?: number; page_size?: number; status?: string; order_id?: number; fee_order?: number; search?: string; from?: string; to?: string}) {
     return (await apiClient.get<BasePaginationResponse<InvoiceRequest>>(admin ? adminRequests : userRequests, { params })).data
   },

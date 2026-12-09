@@ -6,6 +6,7 @@ import type {
   WechatJSAPIPayload,
   WechatOAuthInfo,
 } from '@/types/payment'
+import { normalizePaymentCurrency } from './currency'
 
 export const PAYMENT_RECOVERY_STORAGE_KEY = 'payment.recovery.current'
 
@@ -119,6 +120,14 @@ export function getVisibleMethods(methods: Record<string, MethodLimit>): Record<
   })
 
   return visible
+}
+
+export function invoicePaymentMethodAvailable(method: MethodLimit, amount: number, currency: string): boolean {
+  return Number.isFinite(amount) && amount > 0 &&
+    normalizePaymentCurrency(method.currency) === currency && method.available !== false &&
+    (!(method.single_min > 0) || amount >= method.single_min) &&
+    (!(method.single_max > 0) || amount <= method.single_max) &&
+    (!(method.daily_limit > 0 && Number.isFinite(method.daily_remaining)) || amount <= method.daily_remaining)
 }
 
 export function buildCreateOrderPayload(input: BuildCreateOrderPayloadInput): CreateOrderRequest {

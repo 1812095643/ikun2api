@@ -46,6 +46,12 @@ func (f InvoiceListFilter) apply(clauses *[]string, args *[]any) error {
 			v := bind(id)
 			parts = append(parts, "id="+v, "user_id="+v, "source_order_id="+v, "EXISTS(SELECT 1 FROM invoice_order_allocations a WHERE a.invoice_id=invoice_requests.id AND a.order_id="+v+")")
 		}
+		if value, ok := strings.CutPrefix(strings.ToUpper(term), "R-"); ok {
+			if id, err := strconv.ParseInt(value, 10, 64); err == nil && id > 0 {
+				key := bind(-id)
+				parts = append(parts, "EXISTS(SELECT 1 FROM invoice_order_allocations a WHERE a.invoice_id=invoice_requests.id AND a.funding_id="+key+")")
+			}
+		}
 		add("(" + strings.Join(parts, " OR ") + ")")
 	}
 	var from time.Time

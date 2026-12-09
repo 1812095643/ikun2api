@@ -58,12 +58,13 @@ type InvoiceSavedHeader struct {
 }
 
 type InvoiceApplication struct {
-	HeaderID int64         `json:"header_id"`
-	Header   InvoiceHeader `json:"header"`
-	OrderID  int64         `json:"order_id"`
-	OrderIDs []int64       `json:"order_ids"`
-	Amount   string        `json:"amount"`
-	Currency string        `json:"currency"`
+	HeaderID  int64         `json:"header_id"`
+	Header    InvoiceHeader `json:"header"`
+	OrderID   int64         `json:"order_id"`
+	OrderIDs  []int64       `json:"order_ids"`
+	RedeemIDs []int64       `json:"redeem_ids"`
+	Amount    string        `json:"amount"`
+	Currency  string        `json:"currency"`
 }
 
 type InvoicePolicy struct {
@@ -113,6 +114,7 @@ type InvoiceRequest struct {
 	ID                  int64             `json:"id"`
 	UserID              int64             `json:"user_id"`
 	SourceOrderIDs      []int64           `json:"source_order_ids,omitempty"`
+	SourceRedeemIDs     []int64           `json:"source_redeem_ids,omitempty"`
 	Applicant           *InvoiceApplicant `json:"applicant,omitempty"`
 	SourceOrderID       *int64            `json:"source_order_id"`
 	RequestedAmount     string            `json:"requested_amount"`
@@ -215,7 +217,10 @@ func invoiceRow(ctx context.Context, db *dbent.Client, query string, args []any,
 }
 
 const invoiceColumns = `id,user_id,source_order_id,requested_minor,currency,header,status,preview,version,confirmed_at,fee_cents,
-platform_pays,payment_order_id,invoice_number,attachment_expires_at,sent_at,resend_requested_at,resent_at,mail_error IS NOT NULL,created_at,updated_at,ARRAY(SELECT a.order_id FROM invoice_order_allocations a WHERE a.invoice_id=invoice_requests.id ORDER BY a.order_id),COALESCE((SELECT trim_scale(p.debit_usd)::text FROM invoice_balance_payments p WHERE p.invoice_id=invoice_requests.id), '')`
+platform_pays,payment_order_id,invoice_number,attachment_expires_at,sent_at,resend_requested_at,resent_at,mail_error IS NOT NULL,created_at,updated_at,
+ARRAY(SELECT a.order_id FROM invoice_order_allocations a WHERE a.invoice_id=invoice_requests.id AND a.order_id IS NOT NULL ORDER BY a.order_id),
+ARRAY(SELECT a.redeem_id FROM invoice_order_allocations a WHERE a.invoice_id=invoice_requests.id AND a.redeem_id IS NOT NULL ORDER BY a.redeem_id),
+COALESCE((SELECT trim_scale(p.debit_usd)::text FROM invoice_balance_payments p WHERE p.invoice_id=invoice_requests.id), '')`
 
 func invoiceScan(rows interface{ Scan(...any) error }) (*InvoiceRequest, error) {
 	req := &InvoiceRequest{FeeCurrency: InvoiceFeeCurrency}
@@ -224,7 +229,7 @@ func invoiceScan(rows interface{ Scan(...any) error }) (*InvoiceRequest, error) 
 	if err := rows.Scan(&req.ID, &req.UserID, &req.SourceOrderID, &requested, &req.Currency, &header,
 		&req.Status, &preview, &req.Version, &req.ConfirmedAt, &fee, &req.PlatformPays, &req.PaymentOrderID,
 		&req.Number, &req.AttachmentExpiresAt, &req.SentAt, &req.ResendRequestedAt, &req.ResentAt, &req.MailFailed,
-		&req.CreatedAt, &req.UpdatedAt, pq.Array(&req.SourceOrderIDs), &req.BalancePaidUSD, &applicant); err != nil {
+		&req.CreatedAt, &req.UpdatedAt, pq.Array(&req.SourceOrderIDs), pq.Array(&req.SourceRedeemIDs), &req.BalancePaidUSD, &applicant); err != nil {
 		return nil, err
 	}
 	if len(applicant) > 0 {

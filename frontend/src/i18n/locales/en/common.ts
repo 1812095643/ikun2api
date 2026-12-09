@@ -247,7 +247,11 @@ export default {
     },
   },
   nav: {
-    userGroups: { workspace: 'Workspace', tools: 'AI tools', billing: 'Billing & quota', account: 'Services & account', reorder: 'Reorder', done: 'Done', collapseAll: 'Collapse all', expandAll: 'Expand all', moveUp: 'Move {group} up', moveDown: 'Move {group} down' },
+    userGroups: {
+      workspace: 'Workspace', onlineTools: 'Online AI tools', status: 'Status monitoring', accountServices: 'Account services',
+      tools: 'AI tools', billing: 'Billing & quota', account: 'Services & account',
+      reorder: 'Reorder', done: 'Done', collapseAll: 'Collapse all', expandAll: 'Expand all', moveUp: 'Move {group} up', moveDown: 'Move {group} down',
+    },
     adminGroups: {
       gatewayResources: 'Accounts & Groups',
       customerService: 'Users & Resellers',
@@ -294,6 +298,7 @@ export default {
     subscribe: 'Subscription',
     docs: 'Docs',
     myOrders: 'My Orders',
+    billingManagement: 'Billing',
     orderManagement: 'Orders',
     paymentDashboard: 'Payment Dashboard',
     paymentConfig: 'Payment Config',

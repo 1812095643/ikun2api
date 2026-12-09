@@ -338,6 +338,18 @@ func (h *InvoiceHandler) EligibleOrders(c *gin.Context) {
 	v, err := h.service.EligibleOrders(c.Request.Context(), user, c.Query("currency"), before, only)
 	invoiceReply(c, v, err)
 }
+
+func (h *InvoiceHandler) BillingOrders(c *gin.Context) {
+	user, ok := requireInvoiceUser(c)
+	if !ok {
+		return
+	}
+	page, pageSize := response.ParsePagination(c)
+	result, err := h.service.BillingOrders(c.Request.Context(), user, service.BillingOrderQuery{
+		Source: c.Query("source"), Status: c.Query("status"), Search: c.Query("search"), Page: page, PageSize: pageSize,
+	})
+	invoiceReply(c, result, err)
+}
 func (h *InvoiceHandler) Stats(c *gin.Context) {
 	v, err := h.service.Stats(c.Request.Context())
 	invoiceReply(c, v, err)

@@ -163,7 +163,7 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout) {
 .ikun-topbar-actions { flex: none; gap: 4px; margin-inline-start: auto; }
 .ikun-masthead-tools, .ikun-topbar-account { gap: 4px; }
 
-.ikun-topbar :is(.ikun-topbar-control, [data-tour="header-announcements"], :where(.ikun-language-control, .ikun-subscription-control) > button) {
+.ikun-topbar :is(.ikun-topbar-control, [data-tour="header-announcements"], :where(.ikun-language-control) > button) {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -182,13 +182,13 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout) {
   line-height: 1;
   white-space: nowrap;
 }
-.ikun-topbar :is(.ikun-topbar-control, [data-tour="header-announcements"], :where(.ikun-language-control, .ikun-subscription-control) > button):hover {
+.ikun-topbar :is(.ikun-topbar-control, [data-tour="header-announcements"], :where(.ikun-language-control) > button):hover {
   color: var(--ikun-text);
   background: var(--ikun-nav-hover);
   border-color: transparent;
   box-shadow: none;
 }
-.ikun-topbar :is(.ikun-topbar-control, [data-tour="header-announcements"], :where(.ikun-language-control, .ikun-subscription-control) > button) :is(.anticon, svg):not(.ikun-topbar-user-chevron, .ikun-topbar-user-chevron svg) {
+.ikun-topbar :is(.ikun-topbar-control, [data-tour="header-announcements"], :where(.ikun-language-control) > button) :is(.anticon, svg):not(.ikun-topbar-user-chevron, .ikun-topbar-user-chevron svg) {
   display: block;
   flex: none;
   width: var(--ikun-nav-icon-size);
@@ -224,10 +224,6 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout) {
   background: var(--ikun-balance-bg);
   color: var(--ikun-balance-text);
 }
-.ikun-topbar .ikun-subscription-control > button { background: transparent; }
-.ikun-topbar .ikun-subscription-control > button:hover { background: var(--ikun-nav-hover); }
-.ikun-topbar .ikun-subscription-control > button > div > span { font-size: inherit; }
-
 .ikun-topbar .ikun-topbar-avatar {
   flex: none;
   background: #e6f4ff;
@@ -389,6 +385,7 @@ html.dark .ikun-topbar .ikun-topbar-avatar { background: #193c60; color: #bae0ff
   overflow: hidden;
 }
 .ikun-navigation-menu.ant-menu-inline-collapsed > .ant-menu-submenu > .ant-menu-submenu-title > .ikun-nav-caret { display: none; }
+.ikun-sidebar-pinned.is-rail .ikun-sidebar-pinned-link.ikun-nav-has-notice::before,
 .ikun-navigation-menu.ant-menu-inline-collapsed > .ant-menu-item.ikun-nav-has-notice::before,
 .ikun-navigation-menu.ant-menu-inline-collapsed > .ant-menu-submenu.ikun-nav-has-notice > .ant-menu-submenu-title::before {
   position: absolute;
@@ -470,7 +467,7 @@ html.dark .ikun-topbar .ikun-topbar-avatar { background: #193c60; color: #bae0ff
   .ikun-masthead-logo { gap: 6px; font-size: 14px; }
   .ikun-masthead-logo img { width: 26px; height: 26px; }
   .ikun-topbar :is(.ikun-topbar-user-name, .ikun-topbar-user-chevron) { display: none; }
-  .ikun-topbar :is(.ikun-theme-label, .ikun-subscription-control) { display: none; }
+  .ikun-topbar .ikun-theme-label { display: none; }
 }
 
 @media (max-width: 600px) {

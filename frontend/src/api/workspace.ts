@@ -221,6 +221,15 @@ export function workspaceError(error: unknown): string {
     return error.message
   return '暂时无法完成，请稍后重试。'
 }
+
+export function ticketError(error: unknown, fallback: string): string {
+  const response = error as { status?: number; response?: { status?: number } } | undefined
+  const status = response?.status ?? response?.response?.status
+  if (status === 0 || (status != null && status >= 500)) return fallback
+  if (!error || typeof error !== 'object' || !('message' in error) || typeof error.message !== 'string') return fallback
+  const message = error.message.trim()
+  return !message || /^Request failed with status code \d+$/i.test(message) ? fallback : message
+}
 export function formatTime(value?: string | number | null): string {
   if (!value) return '暂无记录'
   const date = new Date(value)

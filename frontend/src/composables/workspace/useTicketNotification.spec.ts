@@ -6,8 +6,10 @@ import { useTicketNotification } from './useTicketNotification'
 const api = vi.hoisted(() => ({ list: vi.fn(), getById: vi.fn(), notify: vi.fn() }))
 const auth = reactive({ isAdmin: true, user: { id: 1 } })
 vi.mock('@/api/admin', () => ({ adminAPI: { users: api } }))
-vi.mock('@/api/workspace', () => ({ ticketAPI: () => api, workspaceError: (error: Error) => error.message }))
+vi.mock('@/api/workspace', () => ({ ticketAPI: () => api, ticketError: (error: Error) => error.message }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+const showError = vi.hoisted(() => vi.fn())
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError }) }))
 const user = { id: 8, email: 'owner@example.test', username: 'owner', status: 'active' }
 
 beforeEach(() => {
@@ -48,6 +50,7 @@ describe('管理员定向工单通知', () => {
     state.subject.value = '接口地址'
     api.notify.mockRejectedValueOnce(new Error('timeout'))
     expect(await state.submit({ content: '第一次内容', images: [] })).toBeNull()
+    expect(showError).toHaveBeenCalledWith(expect.stringContaining('暂未确认发送结果'))
     expect(state.uncertain.value).toBe(true)
     state.select(null)
     expect(state.recipient.value?.id).toBe(8)

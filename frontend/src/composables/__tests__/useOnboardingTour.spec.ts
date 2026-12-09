@@ -261,7 +261,7 @@ describe('可操作的用户新手引导', () => {
   })
 
   it('用户标准页面均有进入和内容步骤，条件关闭的功能不会出现', async () => {
-    const paths = ['/dashboard', '/model-square', '/purchase', '/redeem', '/keys', '/usage', '/teams', '/available-channels', '/monitor', '/subscriptions', '/orders', '/affiliate', '/lottery', '/tickets', '/news', '/reset-monitor', '/batch-image']
+    const paths = ['/dashboard', '/model-square', '/purchase', '/redeem', '/keys', '/usage', '/teams', '/available-channels', '/monitor', '/orders', '/affiliate', '/lottery', '/tickets', '/news', '/reset-monitor', '/batch-image']
     await mountTour('admin', 1, paths)
     const steps = getUserSteps(key => key)
     for (const path of paths) {

@@ -178,6 +178,89 @@ func TestInvoicePostgresWorkflow(t *testing.T) {
 	require.Nil(t, covered.PaymentOrderID)
 }
 
+func TestInvoiceBalancePaymentPostgres(t *testing.T) {
+	dsn := os.Getenv("INVOICE_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated migrated PostgreSQL")
+	}
+	driver, err := entsql.Open(dialect.Postgres, dsn)
+	require.NoError(t, err)
+	driver.DB().SetMaxOpenConns(1)
+	db := dbent.NewClient(dbent.Driver(driver))
+	t.Cleanup(func() { _ = db.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	user, err := db.User.Create().SetEmail(uuid.NewString() + "@example.test").SetPasswordHash("invoice-test").SetBalance(7.5).Save(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), "DELETE FROM invoice_requests WHERE user_id=$1", user.ID)
+		_, _ = db.ExecContext(context.Background(), "DELETE FROM payment_orders WHERE user_id=$1", user.ID)
+		_ = db.User.DeleteOneID(user.ID).Exec(context.Background())
+	})
+	order := invoiceTestOrder(t, db, user, 1000, "CNY")
+	settings := newMockSettingRepo()
+	invoices := &InvoiceService{db: db, settings: NewSettingService(settings, nil)}
+	require.NoError(t, invoices.SaveTemplate(ctx, InvoiceTemplate{
+		Enabled:    true,
+		SellerName: "本地财务",
+		ItemName:   "技术服务",
+		Policy:     &InvoicePolicy{Minimum: "500", DailyLimit: 2, BalancePayEnabled: true, BalanceCNYPerUSD: "7.2"},
+	}))
+	// 余额支付会在交易中锁定数据库配置。临时表隔离测试汇率，不改预览站配置。
+	stored, err := settings.GetValue(ctx, settingInvoiceTemplate)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `CREATE TEMPORARY TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES($1,$2)`, settingInvoiceTemplate, stored)
+	require.NoError(t, err)
+	header := InvoiceHeader{Kind: "personal", Name: "余额支付验收", Email: user.Email}
+	invoice, err := invoices.Create(ctx, user.ID, InvoiceApplication{
+		OrderIDs: []int64{order.ID}, Header: header, Amount: "500.00", Currency: "CNY",
+	})
+	require.NoError(t, err)
+	approval := InvoiceApproval{
+		Fee:     "5.00",
+		Preview: InvoicePreview{Header: header, SellerName: "本地财务", ItemName: "技术服务", InvoiceType: "电子发票", Tax: "0.00"},
+	}
+	invoice, err = invoices.Review(ctx, user.ID, invoice.ID, approval)
+	require.NoError(t, err)
+	require.False(t, invoice.PlatformPays)
+	invoice, err = invoices.Confirm(ctx, user.ID, invoice.ID, invoice.Version)
+	require.NoError(t, err)
+	require.Equal(t, invoicePayment, invoice.Status)
+	require.NotEmpty(t, invoice.BalancePaymentUSD)
+	require.Nil(t, invoice.PaymentOrderID)
+
+	input := InvoiceBalancePaymentInput{
+		Version: invoice.Version,
+		USD:     invoice.BalancePaymentUSD,
+	}
+	_, err = invoices.PayBalance(ctx, user.ID, invoice.ID, InvoiceBalancePaymentInput{Version: input.Version, USD: "0.01"})
+	require.Equal(t, "INVOICE_BALANCE_QUOTE_CHANGED", infraerrors.Reason(err))
+
+	require.NoError(t, db.User.UpdateOneID(user.ID).SetBalance(0.5).SetFrozenBalance(7).Exec(ctx))
+	_, err = invoices.PayBalance(ctx, user.ID, invoice.ID, input)
+	require.Equal(t, "INVOICE_BALANCE_INSUFFICIENT", infraerrors.Reason(err))
+	require.NoError(t, db.User.UpdateOneID(user.ID).SetBalance(user.Balance).SetFrozenBalance(0).Exec(ctx))
+
+	paid, err := invoices.PayBalance(ctx, user.ID, invoice.ID, input)
+	require.NoError(t, err)
+	require.Equal(t, invoiceIssue, paid.Status)
+	require.Equal(t, invoice.BalancePaymentUSD, paid.BalancePaidUSD)
+	require.Nil(t, paid.PaymentOrderID)
+
+	actual, err := db.User.Get(ctx, user.ID)
+	require.NoError(t, err)
+	require.InDelta(t, user.Balance-0.69444445, actual.Balance, 0.00000001)
+	duplicate, err := invoices.PayBalance(ctx, user.ID, invoice.ID, input)
+	require.NoError(t, err)
+	require.Equal(t, invoiceIssue, duplicate.Status)
+	actual, err = db.User.Get(ctx, user.ID)
+	require.NoError(t, err)
+	require.InDelta(t, user.Balance-0.69444445, actual.Balance, 0.00000001)
+}
+
 func invoiceTestOrder(t *testing.T, db *dbent.Client, u *dbent.User, amount float64, currency string) *dbent.PaymentOrder {
 	t.Helper()
 	o, err := db.PaymentOrder.Create().SetUserID(u.ID).SetUserEmail(u.Email).SetUserName(u.Username).SetAmount(amount).SetPayAmount(amount).SetRechargeCode(uuid.NewString()).SetPaymentType("alipay").SetPaymentTradeNo(uuid.NewString()).SetExpiresAt(time.Now().Add(time.Hour)).SetClientIP("127.0.0.1").SetSrcHost("localhost").SetStatus(OrderStatusCompleted).SetProviderSnapshot(map[string]any{"currency": currency}).Save(context.Background())
@@ -213,11 +296,11 @@ func TestInvoiceOrderAllocationPostgres(t *testing.T) {
 	tpl := InvoiceTemplate{Enabled: true, SellerName: "财务", ItemName: "服务"}
 	require.NoError(t, s.SaveTemplate(ctx, tpl))
 	h := InvoiceHeader{Kind: "personal", Name: "合并验收", Email: u.Email}
-	input := InvoiceApplication{Header: h, Currency: "CNY", Amount: "500.00", OrderIDs: []int64{a.ID, b.ID}}
+	input := InvoiceApplication{Header: h, Currency: "CNY", Amount: "500.00", OrderIDs: []int64{a.ID, usd.ID}}
 	for _, tc := range []struct {
 		ids            []int64
 		amount, reason string
-	}{{[]int64{a.ID, b.ID}, "499.99", "INVOICE_MINIMUM"}, {[]int64{a.ID, b.ID}, "620.01", "INVOICE_AMOUNT_EXCEEDED"}, {[]int64{a.ID, usd.ID}, "500", "INVOICE_ORDER_UNAVAILABLE"}, {[]int64{foreign.ID}, "500", "INVOICE_ORDER_UNAVAILABLE"}, {[]int64{a.ID, a.ID}, "500", "INVOICE_ORDER"}} {
+	}{{[]int64{a.ID, usd.ID}, "499.99", "INVOICE_MINIMUM"}, {[]int64{a.ID, usd.ID}, "1120.01", "INVOICE_AMOUNT_EXCEEDED"}, {[]int64{foreign.ID}, "500", "INVOICE_ORDER_UNAVAILABLE"}, {[]int64{a.ID, a.ID}, "500", "INVOICE_ORDER"}} {
 		bad := input
 		bad.OrderIDs = tc.ids
 		bad.Amount = tc.amount
@@ -250,7 +333,7 @@ func TestInvoiceOrderAllocationPostgres(t *testing.T) {
 	}
 	require.Equal(t, 1, denied)
 	require.NotNil(t, inv)
-	require.ElementsMatch(t, []int64{a.ID, b.ID}, inv.SourceOrderIDs)
+	require.ElementsMatch(t, []int64{a.ID, usd.ID}, inv.SourceOrderIDs)
 	require.Nil(t, inv.Applicant)
 	adm, err := s.Get(ctx, 0, inv.ID)
 	require.NoError(t, err)
@@ -258,19 +341,23 @@ func TestInvoiceOrderAllocationPostgres(t *testing.T) {
 	require.Equal(t, u.Notes, adm.Applicant.Notes)
 	require.Equal(t, 123.45, adm.Applicant.TotalRecharged)
 	require.Equal(t, map[string]string{"CNY": "620.00", "USD": "800.00"}, adm.Applicant.PaidRecharges)
-	for _, term := range []string{u.Email, u.Username, h.Name, "#" + fmt.Sprint(b.ID)} {
+	for _, term := range []string{u.Email, u.Username, h.Name, "#" + fmt.Sprint(usd.ID)} {
 		rows, _, err := s.List(ctx, 0, "", 0, 0, 0, 20, InvoiceListFilter{Search: term})
 		require.NoError(t, err)
 		require.Contains(t, invoiceRequestIDs(rows), inv.ID)
 	}
 	page, err := s.EligibleOrders(ctx, u.ID, "CNY", 0, 0)
 	require.NoError(t, err)
-	require.Len(t, page.Orders, 1)
-	require.Equal(t, "120.00", page.Orders[0].Available)
+	pageAvailable := map[int64]string{}
+	for _, order := range page.Orders {
+		pageAvailable[order.ID] = order.Available
+	}
+	require.Equal(t, "300.00", pageAvailable[b.ID])
+	require.Equal(t, "620.00", pageAvailable[usd.ID])
 	pay := &PaymentService{entClient: db}
-	_, err = pay.changeRefundWithInvoiceCheck(ctx, b, 121, func(*dbent.Client) (int, error) { return 1, nil })
+	_, err = pay.changeRefundWithInvoiceCheck(ctx, usd, 621, func(*dbent.Client) (int, error) { return 1, nil })
 	require.Equal(t, "INVOICE_REFUND_RESERVED", infraerrors.Reason(err))
-	_, err = pay.changeRefundWithInvoiceCheck(ctx, b, 120, func(*dbent.Client) (int, error) { return 1, nil })
+	_, err = pay.changeRefundWithInvoiceCheck(ctx, usd, 620, func(*dbent.Client) (int, error) { return 1, nil })
 	require.NoError(t, err)
 	require.ErrorIs(t, s.RemoveRejected(ctx, other.ID, inv.ID, 0), errInvoiceChanged)
 	_, err = s.Reject(ctx, other.ID, inv.ID, 0, "资料待更正")
@@ -286,7 +373,13 @@ func TestInvoiceOrderAllocationPostgres(t *testing.T) {
 	start = make(chan struct{})
 	results := make(chan error, 2)
 	for range 2 {
-		go func() { <-start; _, e := s.Create(ctx, u.ID, input); results <- e }()
+		go func() {
+			<-start
+			limited := input
+			limited.OrderIDs = []int64{a.ID, b.ID}
+			_, e := s.Create(ctx, u.ID, limited)
+			results <- e
+		}()
 	}
 	close(start)
 	success := 0
@@ -312,6 +405,125 @@ func TestInvoiceOrderAllocationPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, initial.IssuedAmounts["CNY"], after.IssuedAmounts["CNY"])
 }
+func TestInvoiceBillingOrdersPostgres(t *testing.T) {
+	dsn := os.Getenv("INVOICE_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated migrated PostgreSQL")
+	}
+	driver, err := entsql.Open(dialect.Postgres, dsn)
+	require.NoError(t, err)
+	db := dbent.NewClient(dbent.Driver(driver))
+	t.Cleanup(func() { _ = db.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	addUser := func() *dbent.User {
+		user, err := db.User.Create().SetEmail(uuid.NewString() + "@example.test").SetPasswordHash("invoice-test").Save(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			cleanup := context.Background()
+			_, _ = db.ExecContext(cleanup, "DELETE FROM invoice_requests WHERE user_id=$1", user.ID)
+			_, _ = db.ExecContext(cleanup, "DELETE FROM invoice_recharge_credits WHERE user_id=$1", user.ID)
+			_, _ = db.ExecContext(cleanup, "DELETE FROM redeem_codes WHERE used_by=$1", user.ID)
+			_, _ = db.ExecContext(cleanup, "DELETE FROM payment_orders WHERE user_id=$1", user.ID)
+			_ = db.User.DeleteOneID(user.ID).Exec(cleanup)
+		})
+		return user
+	}
+	user, other := addUser(), addUser()
+	redeemCode := func() string {
+		code, err := GenerateRedeemCode()
+		require.NoError(t, err)
+		return code
+	}
+	online := invoiceTestOrder(t, db, user, 180, "USD")
+	online, err = db.PaymentOrder.UpdateOneID(online.ID).SetRechargeCode(redeemCode()).Save(ctx)
+	require.NoError(t, err)
+	subscription := invoiceTestOrder(t, db, user, 170, "USD")
+	require.NoError(t, db.PaymentOrder.UpdateOneID(subscription.ID).SetOrderType(payment.OrderTypeSubscription).Exec(ctx))
+	rmb := invoiceTestOrder(t, db, user, 600, "CNY")
+	addCredit := func(owner int64, code, kind, source, amount string, delayed bool) int64 {
+		var id int64
+		status := "used"
+		if delayed {
+			status = "unused"
+		}
+		require.NoError(t, invoiceRow(ctx, db, `INSERT INTO redeem_codes(code,type,value,status,used_by,used_at,credit_source)
+VALUES($1,$2,$3::numeric,$4::text,CASE WHEN $4='used' THEN $5::bigint END,CASE WHEN $4='used' THEN NOW() END,$6) RETURNING id`,
+			[]any{code, kind, amount, status, owner, source}, &id))
+		if delayed {
+			_, err := db.ExecContext(ctx, "UPDATE redeem_codes SET status='used', used_at=NOW(), used_by=$1 WHERE id=$2", owner, id)
+			require.NoError(t, err)
+		}
+		return id
+	}
+	addCredit(user.ID, online.RechargeCode, "balance", "redeem", "180", false)
+	redeem := addCredit(user.ID, redeemCode(), "balance", "redeem", "142.259", true)
+	manual := addCredit(user.ID, redeemCode(), "admin_balance", "manual", "123.75", false)
+	addCredit(user.ID, redeemCode(), "admin_balance", "gift", "700", false)
+	addCredit(user.ID, redeemCode(), "admin_balance", "on_account", "700", false)
+	foreign := addCredit(other.ID, redeemCode(), "balance", "redeem", "700", false)
+
+	s := &InvoiceService{db: db, settings: NewSettingService(newMockSettingRepo(), nil)}
+	require.NoError(t, s.settings.settingRepo.Set(ctx, SettingBalanceRechargeMult, "0.14"))
+	template := InvoiceTemplate{Enabled: true, SellerName: "本地财务", ItemName: "服务", Policy: &InvoicePolicy{Minimum: "500", DailyLimit: 8}}
+	require.NoError(t, s.SaveTemplate(ctx, template))
+	orders, err := s.BillingOrders(ctx, user.ID, BillingOrderQuery{Page: 1, PageSize: 20})
+	require.NoError(t, err)
+	require.Equal(t, 5, orders.Total)
+	available := map[int64]string{}
+	for _, order := range orders.Items {
+		available[order.fundingID()] = order.Available
+	}
+	require.Equal(t, map[int64]string{online.ID: "1285.71", subscription.ID: "1214.28", rmb.ID: "600.00", -redeem: "1016.13", -manual: "883.92"}, available)
+	filtered, err := s.BillingOrders(ctx, user.ID, BillingOrderQuery{Search: fmt.Sprintf("R-%d", redeem), Source: BillingSourceRedeem, Page: 1, PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, 1, filtered.Total)
+	require.Equal(t, BillingSourceRedeem, filtered.Items[0].Source)
+	require.Equal(t, "USD", filtered.Items[0].Currency)
+	require.Equal(t, "142.259", filtered.Items[0].Amount)
+	require.Equal(t, "1016.13", filtered.Items[0].AmountCNY)
+
+	input := InvoiceApplication{
+		OrderIDs: []int64{online.ID, subscription.ID, rmb.ID}, RedeemIDs: []int64{redeem, manual}, Amount: "5000.04", Currency: "CNY",
+		Header: InvoiceHeader{Kind: "personal", Name: "合并开票验收", Email: user.Email},
+	}
+	for _, failed := range []struct {
+		redeemIDs      []int64
+		amount, reason string
+	}{
+		{[]int64{redeem, manual}, "5000.05", "INVOICE_AMOUNT_EXCEEDED"},
+		{[]int64{redeem, foreign}, "600", "INVOICE_ORDER_UNAVAILABLE"},
+		{[]int64{redeem, redeem}, "500", "INVOICE_ORDER"},
+	} {
+		bad := input
+		bad.RedeemIDs, bad.Amount = failed.redeemIDs, failed.amount
+		_, err := s.Create(ctx, user.ID, bad)
+		require.Equal(t, failed.reason, infraerrors.Reason(err))
+	}
+	inv, err := s.Create(ctx, user.ID, input)
+	require.NoError(t, err)
+	require.Equal(t, "CNY", inv.Currency)
+	require.Equal(t, "5000.04", inv.RequestedAmount)
+	require.ElementsMatch(t, []int64{online.ID, subscription.ID, rmb.ID}, inv.SourceOrderIDs)
+	require.ElementsMatch(t, []int64{redeem, manual}, inv.SourceRedeemIDs)
+	_, err = db.ExecContext(ctx, "DELETE FROM redeem_codes WHERE id=$1", redeem)
+	require.NoError(t, err)
+	locked, err := s.BillingOrders(ctx, user.ID, BillingOrderQuery{Source: BillingSourceRedeem, Page: 1, PageSize: 20})
+	require.NoError(t, err)
+	require.Equal(t, 1, locked.Total)
+	require.Empty(t, locked.Items[0].Available)
+	require.NotNil(t, locked.Items[0].InvoiceID)
+	require.Equal(t, inv.ID, *locked.Items[0].InvoiceID)
+	require.NoError(t, s.settings.settingRepo.Set(ctx, SettingBalanceRechargeMult, "0.2"))
+	_, err = s.Create(ctx, user.ID, input)
+	require.Equal(t, "INVOICE_ORDER_UNAVAILABLE", infraerrors.Reason(err))
+	_, err = s.Reject(ctx, other.ID, inv.ID, inv.Version, "请更新抬头")
+	require.NoError(t, err)
+	released, err := s.BillingOrders(ctx, user.ID, BillingOrderQuery{Source: BillingSourceRedeem, Page: 1, PageSize: 20})
+	require.NoError(t, err)
+	require.Equal(t, "711.29", released.Items[0].Available)
+}
+
 func invoiceRequestIDs(items []*InvoiceRequest) []int64 {
 	ids := make([]int64, len(items))
 	for i, r := range items {

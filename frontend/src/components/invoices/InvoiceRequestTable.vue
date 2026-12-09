@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import DataTable from '@/components/common/DataTable.vue'
 import { invoiceAmount } from '@/types/invoices'
 import type { InvoiceRequest } from '@/types/invoices'
+import { invoiceSourceNumbers } from './invoiceFunding'
 
 const props = defineProps<{ requests: InvoiceRequest[]; admin: boolean; loading: boolean }>()
 const emit = defineEmits<{ detail: [id: number]; quick: [kind: 'reject'|'delete', row: InvoiceRequest] }>()
@@ -30,7 +31,7 @@ const colors: Partial<Record<InvoiceRequest['status'], string>> = {
   <DataTable class="md:card" :columns="columns" :data="requests" row-key="id" :loading="loading" :expandable-actions="false">
     <template #cell-id="{ row }">
       <button type="button" class="font-mono text-sm font-medium text-primary-700 hover:underline dark:text-primary-300" @click="emit('detail', row.id)">#{{ row.id }}</button>
-      <p v-if="row.source_order_id || row.source_order_ids?.length" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.sourceOrder') }} {{ (row.source_order_ids?.length ? row.source_order_ids : [row.source_order_id]).map((id: number) => '#' + id).join(', ') }}</p>
+      <p v-if="invoiceSourceNumbers(row).length" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.sourceOrder') }} {{ invoiceSourceNumbers(row).join(', ') }}</p>
     </template>
     <template #cell-user_id="{ row }"><span class="block font-medium">{{ row.applicant?.username || row.applicant?.email || '#' + row.user_id }}</span><span class="text-xs text-gray-500">#{{ row.user_id }} · {{ row.applicant?.email }}</span></template>
     <template #cell-header="{ row }"><span class="block max-w-64 break-words font-medium">{{ row.preview?.header.name ?? row.header.name }}</span></template>

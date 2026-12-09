@@ -1,13 +1,24 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { DeleteOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntImage from 'ant-design-vue/es/image'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntTooltip from 'ant-design-vue/es/tooltip'
 import { ticketAPI, type TicketImage } from '@/api/workspace'
-import WorkspaceDialog from '../WorkspaceDialog.vue'
+
 const props = defineProps<{ ticketId: number; image: TicketImage; admin: boolean }>()
 const emit = defineEmits<{ remove: [image: TicketImage] }>()
-const url = ref(''),
-  failed = ref(false),
-  preview = ref(false)
+const url = ref('')
+const failed = ref(false)
+const preview = ref(false)
 let request: AbortController | null = null
+const previewOptions = computed(() => ({
+  visible: preview.value,
+  focusTriggerAfterClose: true,
+  onVisibleChange: (visible: boolean) => { preview.value = visible },
+}))
+
 async function loadImage() {
   request?.abort()
   failed.value = false
@@ -21,6 +32,14 @@ async function loadImage() {
     if (!current.signal.aborted) failed.value = true
   }
 }
+
+function onImageError() {
+  preview.value = false
+  if (url.value) URL.revokeObjectURL(url.value)
+  url.value = ''
+  failed.value = true
+}
+
 watch(
   [() => props.image.id, () => props.image.deleted, () => props.ticketId, () => props.admin],
   () => {
@@ -32,6 +51,7 @@ watch(
   },
   { immediate: true }
 )
+
 onBeforeUnmount(() => {
   request?.abort()
   if (url.value) URL.revokeObjectURL(url.value)
@@ -39,78 +59,39 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ticket-attachment">
-    <span
-      v-if="image.deleted"
-      class="ws-muted"
-      >图片已由管理员删除</span
-    >
-    <button v-else-if="failed" type="button" class="attachment-preview ws-muted" @click="loadImage">读取失败 · 重试</button>
-    <template v-else
-      ><button
-        type="button"
-        class="attachment-preview"
-        :aria-label="`查看图片：${image.name}`"
-        :disabled="!url"
-        @click="preview = true"
-      >
-        <img
-          v-if="url"
-          :src="url"
-          :alt="image.name"
-          loading="lazy"
-        /><span
-          v-else
-          class="ws-muted"
-          >读取图片…</span
-        ></button
-      ><button
-        v-if="admin"
-        class="attachment-delete"
-        type="button"
-        @click="emit('remove', image)"
-      >
-        删除已阅图片
-      </button></template
-    >
-    <WorkspaceDialog
-      v-model:open="preview"
-      :title="image.name"
-      wide
-      ><img
-        :src="url"
-        :alt="image.name"
-        class="max-h-[70vh] w-full object-contain"
-    /></WorkspaceDialog>
+  <div class="ikun-ticket-attachment">
+    <span v-if="image.deleted" class="ikun-ticket-attachment-removed">图片已由管理员删除</span>
+    <AntButton v-else-if="failed" size="small" @click="loadImage">
+      <template #icon><ReloadOutlined /></template>重新读取图片
+    </AntButton>
+    <template v-else>
+      <figure v-if="url" class="ikun-ticket-attachment-preview">
+        <AntImage :src="url" :alt="image.name" :preview="previewOptions" @error="onImageError" />
+        <button class="ikun-ticket-attachment-open" type="button" :aria-label="'查看图片：' + image.name"
+          aria-haspopup="dialog" @click="preview = true">
+          <EyeOutlined aria-hidden="true" />
+        </button>
+        <AntTooltip v-if="admin" title="删除已阅图片">
+          <AntButton class="ikun-ticket-attachment-delete" size="small" type="text" aria-label="删除已阅图片"
+            @click="emit('remove', image)">
+            <template #icon><DeleteOutlined aria-hidden="true" /></template>
+          </AntButton>
+        </AntTooltip>
+      </figure>
+      <div v-else class="ikun-ticket-attachment-loading" role="status" aria-label="正在读取图片"><AntSpin size="small" /></div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.ticket-attachment {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-.attachment-preview {
-  display: grid;
-  place-items: center;
-  width: 144px;
-  height: 96px;
-  flex: none;
-  overflow: hidden;
-  border-radius: 8px;
-  background: var(--ws-soft);
-  border: 1px solid var(--ws-line);
-}
-.attachment-preview img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.attachment-delete {
-  color: var(--ws-muted);
-  font-size: 11px;
-  text-decoration: underline;
-}
+.ikun-ticket-attachment { min-width: 0; }
+.ikun-ticket-attachment-preview, .ikun-ticket-attachment-loading { position: relative; display: grid; width: 146px; max-width: 100%; aspect-ratio: 3 / 2; margin: 0; overflow: hidden; place-items: center; border: 1px solid var(--ikun-line); border-radius: 7px; background: var(--ikun-canvas); }
+.ikun-ticket-attachment-preview :deep(.ant-image) { position: absolute; inset: 0; }
+.ikun-ticket-attachment-preview :deep(.ant-image-img) { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ikun-ticket-attachment-open { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; color: #fff; font-size: 19px; opacity: 0; }
+.ikun-ticket-attachment-open:is(:hover, :focus-visible) { background: rgb(0 0 0 / 28%); opacity: 1; }
+.ikun-ticket-attachment-open:focus-visible { outline: 2px solid var(--ikun-accent); outline-offset: -2px; }
+.ikun-ticket-attachment-delete.ant-btn { position: absolute; inset-block-start: 5px; inset-inline-end: 5px; width: 28px; height: 28px; border-radius: 6px; background: rgb(17 24 39 / 76%); color: #fff; }
+.ikun-ticket-attachment-delete.ant-btn:is(:hover, :focus-visible) { background: #b4232a; color: #fff; }
+.ikun-ticket-attachment-removed { color: var(--ikun-muted); font-size: 12px; }
 </style>

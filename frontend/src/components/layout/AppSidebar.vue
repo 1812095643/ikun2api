@@ -82,7 +82,7 @@ import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { useSidebarNotices } from '@/composables/useSidebarNotices'
 import SidebarBadge from './SidebarBadge.vue'
-import { buildSidebarGroups } from './userSidebarGroups'
+import { buildSidebarGroups, FIXED_USER_MENU, isFixedUserMenuPath, legacyUserMenuGroups, userMenuDefaults, userMenuGroupLabelKey } from './userSidebarGroups'
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
 import { prefetchRoutePaths, cancelMenuPrefetch } from '@/composables/useRoutePrefetch'
 import type { NavigationBadge } from '@/api/navigation'
@@ -188,9 +188,11 @@ const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
 const flagPayment = makeSidebarFlag(FeatureFlags.payment)
 const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
 const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)
+const flagBillingPortal = () => flagPayment() || flagSubscription()
 
 // 购买入口文案随站点计费模式切换：仅充值 → 「充值」，仅订阅 → 「订阅」，否则「充值/订阅」。
 const purchaseNavLabel = computed(() => {
+  if (!flagPayment()) return t('nav.mySubscriptions')
   switch (resolveSiteBillingMode(appStore.cachedPublicSettings)) {
     case 'recharge_only':
       return t('nav.recharge')
@@ -211,11 +213,9 @@ const flagBatchImageAccess = () => canUseBatchImage.value
 // buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
 // withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
 //
-// 条目顺序：密钥 → 用量 → 可用渠道 → 渠道状态 → 订阅/支付 → 兑换/资料。
-// 可用渠道紧挨渠道状态之上，让用户"先看自己能用什么、再看对应状态"。
 const selfTourTargets: Record<string, string> = {
   [imageStudioUrl]: 'sidebar-image-studio',
-  '/model-square': 'sidebar-model-square',
+  [FIXED_USER_MENU.modelSquare]: 'sidebar-model-square',
   '/purchase': 'sidebar-purchase',
   '/redeem': 'sidebar-redeem',
   '/keys': 'sidebar-my-keys',
@@ -226,7 +226,7 @@ const selfTourTargets: Record<string, string> = {
 function buildSelfNavItems(withDashboard: boolean): NavItem[] {
   const items: NavItem[] = []
   if (withDashboard) {
-    items.push({ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardOutlined })
+    items.push({ path: FIXED_USER_MENU.dashboard, label: t('nav.dashboard'), icon: DashboardOutlined })
   }
   items.push(
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyOutlined },
@@ -234,7 +234,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/usage', label: t('nav.usage'), icon: HistoryOutlined, hideInSimpleMode: true },
     { path: '/teams', label: t('teams.title'), icon: TeamOutlined, hideInSimpleMode: true },
     { path: '/pool', label: t('admin.pool.title'), icon: DatabaseOutlined, hideInSimpleMode: true },
-    { path: '/model-square', label: '模型广场', icon: AppstoreOutlined },
+    { path: FIXED_USER_MENU.modelSquare, label: '模型广场', icon: AppstoreOutlined },
     { path: imageStudioUrl, label: resolveMenuLabel('/image-studio', '生图工作室', menuLabels.value), icon: PictureOutlined, external: true },
     { path: '/news', label: '时事新闻', icon: ReadOutlined },
     { path: '/reset-monitor', label: 'FUCK TIBO', icon: ClockCircleOutlined },
@@ -242,10 +242,8 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/lottery', label: '幸运抽奖', icon: GiftOutlined },
     { path: '/available-channels', label: t('nav.availableChannels'), icon: ApiOutlined, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
     { path: '/monitor', label: t('nav.channelStatus'), icon: LineChartOutlined, featureFlag: flagChannelMonitor },
-    { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CalendarOutlined, hideInSimpleMode: true, featureFlag: flagSubscription },
-    { path: '/purchase', label: purchaseNavLabel.value, icon: WalletOutlined, hideInSimpleMode: true, featureFlag: flagPayment },
-    { path: '/orders', label: t('nav.myOrders'), icon: OrderedListOutlined, hideInSimpleMode: true, featureFlag: flagPayment },
-    { path: '/invoices', label: t('invoices.title'), icon: FileTextOutlined, hideInSimpleMode: true },
+    { path: '/purchase', label: purchaseNavLabel.value, icon: WalletOutlined, hideInSimpleMode: true, featureFlag: flagBillingPortal },
+    { path: '/orders', label: t('nav.billingManagement'), icon: OrderedListOutlined, hideInSimpleMode: true },
     { path: '/redeem', label: t('nav.redeem'), icon: BarcodeOutlined, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: ShareAltOutlined, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
@@ -266,6 +264,11 @@ function finalizeNav(items: NavItem[]): NavItem[] {
 
 // User navigation items (for regular users)
 const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(true)))
+const pinnedModelSquare = computed(() => {
+  if (isAdmin.value || !authStore.isAuthenticated || appStore.backendModeEnabled) return undefined
+  return userNavItems.value.find(item => item.path === FIXED_USER_MENU.modelSquare)
+})
+const modelSquareBadge = computed(() => notices.badge(FIXED_USER_MENU.modelSquare))
 
 // Personal navigation items (for admin's "My Account" section, without Dashboard).
 // Admins access 可用渠道 from this section just like regular users — there is no
@@ -446,22 +449,30 @@ const hasPersonalNavigation = computed(() => isAdmin.value && !authStore.isSimpl
 const userGroupIcons: Record<string, Component> = {
   workspace: DesktopOutlined,
   tools: ToolOutlined,
+  status: LineChartOutlined,
   billing: CreditCardOutlined,
   account: ContactsOutlined,
 }
 
 const accountNav = computed<NavItem[]>(() => {
   if (!isAdmin.value && appStore.backendModeEnabled) return []
-  return buildSidebarGroups(
-    isAdmin.value ? personalNavItems.value : userNavItems.value,
-    appStore.cachedPublicSettings?.user_menu_layout,
-  ).map(group => ({
-    path: 'user-nav-' + group.id,
-    label: group.label || t('nav.userGroups.' + group.id),
-    icon: userGroupIcons[group.id] || FolderOpenOutlined,
-    children: group.items,
-    expandOnly: true,
-  }))
+  const layout = appStore.cachedPublicSettings?.user_menu_layout
+  const defaults = isAdmin.value ? legacyUserMenuGroups : userMenuDefaults(layout)
+  const items = isAdmin.value
+    ? personalNavItems.value
+    : userNavItems.value.filter(item => !isFixedUserMenuPath(item.path))
+  const groups = buildSidebarGroups(items, layout, defaults).map<NavItem>(group => {
+    const labelKey = userMenuGroupLabelKey(group.id, defaults)
+    return {
+      path: 'user-nav-' + group.id,
+      label: group.label || (labelKey ? t(labelKey) : group.id),
+      icon: userGroupIcons[group.id] || FolderOpenOutlined,
+      children: group.items,
+      expandOnly: true,
+    }
+  })
+  const dashboard = isAdmin.value ? undefined : userNavItems.value.find(item => item.path === FIXED_USER_MENU.dashboard)
+  return dashboard ? [dashboard, ...groups] : groups
 })
 
 function locatePage(items: readonly NavItem[]) {
@@ -689,7 +700,7 @@ onBeforeUnmount(() => {
         </nav>
       </div>
       <footer
-        v-if="isAdmin || showPinnedTutorial"
+        v-if="isAdmin || pinnedModelSquare || showPinnedTutorial"
         class="ikun-sidebar-pinned" :class="{ 'is-rail': sidebarCollapsed }"
       >
         <VersionBadge v-if="isAdmin" :collapsed="sidebarCollapsed" />
@@ -701,8 +712,19 @@ onBeforeUnmount(() => {
           <SettingOutlined class="ikun-nav-icon" aria-hidden="true" />
           <span v-if="!sidebarCollapsed" class="ikun-nav-label">{{ settingsLabel }}</span>
         </RouterLink>
+        <RouterLink
+          v-if="pinnedModelSquare" :to="pinnedModelSquare.path" class="ikun-sidebar-pinned-link"
+          :class="{ 'ikun-nav-has-notice': modelSquareBadge.count > 0 || modelSquareBadge.dot }"
+          :title="pinnedModelSquare.label" :aria-label="navigationLabel(pinnedModelSquare, modelSquareBadge)"
+          :data-tour="selfTourTargets[pinnedModelSquare.path]" :data-tour-path="pinnedModelSquare.path"
+          @click="handleMenuItemClick(pinnedModelSquare.path)"
+        >
+          <component :is="pinnedModelSquare.icon" class="ikun-nav-icon" aria-hidden="true" />
+          <span v-if="!sidebarCollapsed" class="ikun-nav-label">{{ pinnedModelSquare.label }}</span>
+          <SidebarBadge v-if="!sidebarCollapsed" :badge="modelSquareBadge" />
+        </RouterLink>
         <TutorialLink
-          v-else-if="showPinnedTutorial" class="ikun-sidebar-pinned-link" data-tour="sidebar-tutorial"
+          v-if="showPinnedTutorial" class="ikun-sidebar-pinned-link" data-tour="sidebar-tutorial"
           :collapsed="sidebarCollapsed" :badge="notices.badge('/tutorial')"
           @click="handleMenuItemClick('/tutorial', true)"
         >

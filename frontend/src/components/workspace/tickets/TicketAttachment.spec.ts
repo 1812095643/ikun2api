@@ -32,7 +32,7 @@ describe('工单图片读取', () => {
     await flushPromises()
     await wrapper.setProps({ image: { ...image } })
     expect(imageRequest).toHaveBeenCalledTimes(1)
-    await wrapper.get('button.attachment-preview').trigger('click')
+    await wrapper.get('.ikun-ticket-attachment > button').trigger('click')
     await flushPromises()
     expect(imageRequest).toHaveBeenCalledTimes(2)
     expect(wrapper.find('img').exists()).toBe(true)

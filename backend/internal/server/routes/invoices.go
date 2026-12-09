@@ -15,6 +15,7 @@ func RegisterInvoiceRoutes(v1 *gin.RouterGroup, h *handler.InvoiceHandler, jwtAu
 	}
 	user := v1.Group("/invoices", gin.HandlerFunc(jwtAuth), middleware.BackendModeUserGuard(settings), limit.Global(), gin.HandlerFunc(auditLog))
 	user.Use(func(c *gin.Context) { c.Header("Cache-Control", "private, no-store"); c.Next() })
+	user.GET("/billing-orders", h.BillingOrders)
 	user.GET("/eligible-orders", h.EligibleOrders)
 	user.GET("/headers", h.Headers)
 	user.POST("/headers", h.SaveHeader)

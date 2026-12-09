@@ -40,9 +40,11 @@ describe('AppSidebar scroll position persistence', () => {
 })
 
 describe('AppSidebar subscription feature flag', () => {
-  it('gates the My Subscriptions entry behind the subscription public-settings flag', () => {
+  it('keeps one billing entry when either purchases or subscription details are enabled', () => {
     expect(componentSource).toContain('const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)')
-    expect(componentSource).toMatch(/path: '\/subscriptions'[^\n]*featureFlag: flagSubscription/)
+    expect(componentSource).toContain('const flagBillingPortal = () => flagPayment() || flagSubscription()')
+    expect(componentSource).toMatch(/path: '\/purchase'[^\n]*featureFlag: flagBillingPortal/)
+    expect(componentSource).not.toMatch(/path: '\/subscriptions'/)
   })
 
   it('also hides the admin Subscription Management entry on recharge-only sites', () => {
