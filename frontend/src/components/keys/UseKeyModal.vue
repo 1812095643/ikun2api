@@ -1,11 +1,12 @@
 <template>
-  <BaseDialog
+  <KeySetupFrame
     :show="show"
+    :embedded="embedded"
     :title="t('keys.useKeyModal.title')"
     width="wide"
     @close="emit('close')"
   >
-    <div class="space-y-4">
+    <div class="space-y-4 keys-manual-pane">
       <!-- No Group Assigned Warning -->
       <div v-if="!platform" class="flex items-start gap-3 p-4 rounded-lg bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800">
         <svg class="w-5 h-5 text-yellow-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
@@ -22,14 +23,14 @@
       </div>
 
       <!-- Platform-specific content -->
-      <template v-else>
+      <template v-else-if="!client || clientTabs.some(tab => tab.id === client)">
         <!-- Description -->
         <p class="text-sm text-gray-600 dark:text-gray-400">
           {{ platformDescription }}
         </p>
 
         <!-- Client Tabs -->
-        <div v-if="clientTabs.length" class="overflow-x-auto border-b border-gray-200 dark:border-dark-700">
+        <div v-if="clientTabs.length && !client" class="overflow-x-auto border-b border-gray-200 dark:border-dark-700">
           <nav class="-mb-px flex min-w-max gap-4 sm:gap-6" aria-label="Client">
             <button
               v-for="tab in clientTabs"
@@ -50,6 +51,8 @@
             </button>
           </nav>
         </div>
+
+        <KeyManualGuide v-if="embedded" :client="activeClientTab" :request="platform === 'typesafe'" />
 
         <!-- Codex Authentication Mode -->
         <div
@@ -251,9 +254,10 @@
           </p>
         </div>
       </template>
+      <p v-else class="keys-form-hint" role="status">{{ t('keys.access.guide.unavailable') }}</p>
     </div>
 
-    <template #footer>
+    <template v-if="!embedded" #footer>
       <div class="flex justify-end">
         <button
           @click="emit('close')"
@@ -263,17 +267,18 @@
         </button>
       </div>
     </template>
-  </BaseDialog>
+  </KeySetupFrame>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, h, watch, type Component } from 'vue'
+import { ref, computed, h, watch, onBeforeUnmount, type Component } from 'vue'
 import { useAppStore } from '@/stores/app'
 import { resolveSiteName } from '@/utils/branding'
 import { CLAUDE_PRIVACY_ENV, claudePrivacyShellSettings } from '@/utils/claudeClientPrivacy'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import KeySetupFrame from './KeySetupFrame.vue'
+import KeyManualGuide from './KeyManualGuide.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex'
@@ -287,6 +292,8 @@ import {
 } from '@/utils/codexCatalogConfig'
 
 interface Props {
+  embedded?: boolean
+  client?: string
   show: boolean
   apiKey: string
   baseUrl: string
@@ -548,6 +555,10 @@ const showCodexAuthMode = computed(() =>
   props.platform === 'openai' &&
   (activeClientTab.value === 'codex' || activeClientTab.value === 'codex-ws')
 )
+
+watch([() => props.client, () => props.platform, () => props.show], ([client]) => {
+  if (client) activeClientTab.value = client
+}, { immediate: true })
 
 const currentTabs = computed(() => {
   if (!showShellTabs.value) return []
@@ -2115,4 +2126,5 @@ const copyContent = async (content: string, index: number) => {
     }, 2000)
   }
 }
+onBeforeUnmount(resetCodexModelManifest)
 </script>

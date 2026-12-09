@@ -21,8 +21,14 @@
 
 /* 分组下拉框通过 Teleport 挂载，仍需允许真实选择与键盘操作。 */
 .driver-active .select-dropdown-portal,
-.driver-active .select-dropdown-portal * {
+.driver-active .select-dropdown-portal *,
+.driver-active .keys-group-select-popup,
+.driver-active .keys-group-select-popup * {
   pointer-events: auto;
+}
+
+.driver-active .keys-group-select-popup {
+  z-index: 99999999 !important;
 }
 
 .driver-active-element {

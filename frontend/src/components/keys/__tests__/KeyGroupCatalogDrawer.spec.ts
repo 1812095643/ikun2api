@@ -13,7 +13,7 @@ function render(groups: Group[], userRates: Record<number, number> = {}) {
   const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: { ...dashboard, common: { refresh: '刷新' } } } })
   return mount(KeyGroupCatalogDrawer, {
     props: { groups, userRates, loading: false, failed: false, ratesFailed: false },
-    global: { plugins: [i18n], stubs: { WorkspaceDialog: { template: '<div><slot /></div>' } } },
+    global: { plugins: [i18n], stubs: { ADrawer: { template: '<div><slot /></div>' } } },
   })
 }
 
@@ -25,14 +25,14 @@ describe('KeyGroupCatalogDrawer', () => {
       group(3, '其他标准线路', 'openai', 1),
       group(4, 'Gemini 线路', 'gemini', 0.3, { description: '低延迟' }),
     ], { 2: 0 })
-    const [openai, gemini] = wrapper.findAll('section')
+    const [openai, gemini] = wrapper.findAll('.ant-collapse-item')
     expect(openai.get('h3').text()).toContain('OpenAI')
     expect(openai.findAll('li').map((row) => row.get('p').text())).toEqual(['专享线路', '标准线路', '其他标准线路'])
     expect(openai.get('li').text()).toContain('0×')
     expect(gemini.get('h3').text()).toContain('Gemini')
 
     await wrapper.get('input').setValue('openai')
-    expect(wrapper.findAll('section')).toHaveLength(1)
+    expect(wrapper.findAll('.ant-collapse-item')).toHaveLength(1)
     expect(wrapper.findAll('li')).toHaveLength(3)
     await wrapper.get('input').setValue('低延迟')
     expect(wrapper.findAll('li')).toHaveLength(1)
@@ -40,7 +40,19 @@ describe('KeyGroupCatalogDrawer', () => {
 
     await wrapper.get('input').setValue('')
     await wrapper.setProps({ ratesFailed: true })
-    expect(wrapper.findAll('section')[0].findAll('li').map((row) => row.get('p').text())).toEqual(['标准线路', '其他标准线路', '专享线路'])
+    expect(wrapper.findAll('.ant-collapse-item')[0].findAll('li').map((row) => row.get('p').text())).toEqual(['标准线路', '其他标准线路', '专享线路'])
+    wrapper.unmount()
+  })
+
+  it('点击厂商整组折叠，搜索时展开匹配的分组', async () => {
+    const wrapper = render([group(1, '低倍率', 'deepseek', 0.25), group(2, '标准', 'deepseek', 1)])
+    const header = wrapper.get('.ant-collapse-header')
+    expect(header.attributes('aria-expanded')).toBe('true')
+    await header.trigger('click')
+    expect(header.attributes('aria-expanded')).toBe('false')
+    await wrapper.get('input').setValue('低倍率')
+    expect(wrapper.get('.ant-collapse-header').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findAll('li')).toHaveLength(1)
     wrapper.unmount()
   })
 

@@ -7,7 +7,10 @@
 .ikun-checkin-drawer,
 .lottery-user-drawer,
 .lottery-share-modal,
-.lottery-blindbox-modal {
+.lottery-blindbox-modal,
+.keys-drawer,
+.keys-overlay,
+.keys-group-select-popup {
   --ikun-canvas: #f5f5f5;
   --ikun-panel: #fff;
   --ikun-line: #e8e8e8;
@@ -36,7 +39,7 @@
   --ikun-nav-font-size: 14px;
 }
 
-html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal) {
+html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .keys-overlay, .keys-group-select-popup) {
   --ikun-canvas: #141414;
   --ikun-panel: #1f1f1f;
   --ikun-line: #303030;

@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { computed, shallowRef, useId } from 'vue'
+import { computed, shallowRef, watch, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Group, GroupPlatform } from '@/types'
 import { listPlatformIds } from '@/constants/platformCatalog'
 import GroupPriceChangeBadge from '@/components/common/GroupPriceChangeBadge.vue'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
-import Icon from '@/components/icons/Icon.vue'
-import WorkspaceDialog from '@/components/workspace/WorkspaceDialog.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntCollapse, { CollapsePanel as AntCollapsePanel } from 'ant-design-vue/es/collapse'
+import AntDrawer from 'ant-design-vue/es/drawer'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntInput from 'ant-design-vue/es/input'
+import AntSkeleton from 'ant-design-vue/es/skeleton'
+import { SearchOutlined } from '@ant-design/icons-vue'
 import { formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
-import { platformIconClass, platformLabel } from '@/utils/platformColors'
-import '@/styles/workspace.css'
+import { platformLabel } from '@/utils/platformColors'
 
 const props = defineProps<{
   groups: Group[]
@@ -106,191 +111,141 @@ const catalog = computed(() => {
       rank(a.vendor) - rank(b.vendor) || a.name.localeCompare(b.name, locale.value)),
   }
 })
+const collapsedVendors = shallowRef(new Set<string>())
+watch(query, value => {
+  if (value.trim()) collapsedVendors.value = new Set()
+})
+const activeVendors = computed<string[]>({
+  get: () => catalog.value.sections.filter(section => !collapsedVendors.value.has(section.vendor)).map(section => section.vendor),
+  set: values => {
+    const next = new Set(collapsedVendors.value)
+    for (const section of catalog.value.sections) {
+      if (values.includes(section.vendor)) next.delete(section.vendor)
+      else next.add(section.vendor)
+    }
+    collapsedVendors.value = next
+  },
+})
 </script>
 
+
 <template>
-  <WorkspaceDialog open drawer class="key-group-drawer" :title="t('keys.groupCatalog.title')" @update:open="emit('close')">
+  <AntDrawer open root-class-name="keys-drawer keys-catalog-drawer" :title="t('keys.groupCatalog.title')"
+    width="min(100%, 720px)" :body-style="{ padding: '0 20px 20px' }" @close="emit('close')">
     <div class="group-catalog">
-      <div class="group-catalog-search">
-        <div class="relative min-w-0 flex-1">
-          <Icon name="search" size="md" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input v-model="query" type="search" class="input !pl-9"
-            :placeholder="t('keys.groupCatalog.search')" :aria-label="t('keys.groupCatalog.search')" />
-        </div>
-        <span v-if="!loading && !failed" class="group-catalog-muted shrink-0 text-xs tabular-nums" role="status">
+      <div class="group-catalog-toolbar">
+        <AntInput v-model:value="query" :placeholder="t('keys.groupCatalog.search')"
+          :aria-label="t('keys.groupCatalog.search')" allow-clear>
+          <template #prefix><SearchOutlined aria-hidden="true" /></template>
+        </AntInput>
+        <span v-if="!loading && !failed" class="group-catalog-muted group-catalog-count" role="status">
           {{ t('keys.groupCatalog.count', { count: catalog.count }) }}
         </span>
       </div>
-
-      <p v-if="loading" class="group-catalog-muted py-10 text-center text-sm" role="status">{{ t('common.loading') }}</p>
-      <div v-else-if="failed" class="flex flex-wrap items-center justify-between gap-2" role="alert">
-        <span class="group-catalog-muted text-sm">{{ t('keys.groupCatalog.loadFailed') }}</span>
-        <button type="button" class="btn btn-secondary btn-sm" @click="emit('retry')">{{ t('common.refresh') }}</button>
-      </div>
+      <AntSkeleton v-if="loading" active :paragraph="{ rows: 6 }" class="group-catalog-skeleton" />
+      <AntEmpty v-else-if="failed" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('keys.groupCatalog.loadFailed')">
+        <AntButton @click="emit('retry')">{{ t('common.refresh') }}</AntButton>
+      </AntEmpty>
       <template v-else>
-        <p v-if="ratesFailed" class="group-catalog-muted px-1 text-xs" role="status">
-          {{ t('keys.groupCatalog.ratesUnavailable') }}
-          <button type="button" class="ms-2 underline underline-offset-2" @click="emit('retry')">{{ t('common.refresh') }}</button>
-        </p>
-        <p v-if="!catalog.count" class="group-catalog-muted py-10 text-center text-sm">
-          {{ t(query.trim() ? 'keys.groupCatalog.noResults' : 'keys.groupCatalog.none') }}
-        </p>
-
-        <div v-else class="group-catalog-list">
-          <div class="group-catalog-grid group-catalog-head group-catalog-muted" aria-hidden="true">
-            <span>{{ t('keys.group') }}</span>
-            <span>{{ t('keys.groupCatalog.baseRate') }}</span>
-            <span>{{ t('keys.groupCatalog.externalAccess') }}</span>
-            <span>{{ t('keys.groupCatalog.limits') }}</span>
-          </div>
-          <section v-for="section in catalog.sections" :key="section.vendor"
-            :aria-labelledby="headingId + '-' + section.vendor">
-            <h3 :id="headingId + '-' + section.vendor" class="group-catalog-vendor">
-              <PlatformIcon :platform="section.vendor" :class="platformIconClass(section.vendor)" size="md" aria-hidden="true" />
-              <span>{{ section.name }}</span>
-              <small class="group-catalog-muted font-normal tabular-nums">{{ section.entries.length }}</small>
-            </h3>
-            <ul class="divide-y divide-gray-100 dark:divide-dark-700">
-              <li v-for="entry in section.entries" :key="entry.group.id" class="group-catalog-grid group-catalog-row">
-                <div class="group-catalog-identity min-w-0">
-                  <p class="text-sm font-semibold [overflow-wrap:anywhere]">{{ entry.group.name }}</p>
-                  <p v-if="entry.group.description" class="group-catalog-muted mt-1 whitespace-pre-line text-xs leading-relaxed [overflow-wrap:anywhere]">
-                    {{ entry.group.description }}
-                  </p>
-                  <p v-if="entry.group.is_exclusive || entry.group.subscription_type === 'subscription'"
-                    class="group-catalog-muted mt-1.5 flex flex-wrap gap-x-3 text-xs">
-                    <span v-if="entry.group.is_exclusive">{{ t('keys.groupCatalog.exclusive') }}</span>
-                    <span v-if="entry.group.subscription_type === 'subscription'">{{ t('groups.subscription') }}</span>
-                  </p>
-                </div>
-
-                <dl class="group-catalog-metrics">
-                  <div class="group-catalog-rate min-w-0">
-                    <dt class="sr-only">{{ t('keys.groupCatalog.baseRate') }}</dt>
-                    <dd class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
-                      <span class="font-semibold text-gray-900 dark:text-dark-50">{{ number.format(entry.rate) }}×</span>
-                      <del v-if="entry.personalRate != null && entry.personalRate !== entry.group.rate_multiplier"
-                        class="group-catalog-muted text-xs" :title="t('keys.groupCatalog.standardRate')">
-                        {{ number.format(entry.group.rate_multiplier) }}×
-                      </del>
-                      <GroupPriceChangeBadge class="group-catalog-price-change"
-                        :rate-multiplier="entry.group.rate_multiplier" :user-rate-multiplier="entry.personalRate"
-                        :previous-rate-multiplier="entry.group.previous_rate_multiplier"
-                        :rate-multiplier-changed-at="entry.group.rate_multiplier_changed_at" :created-at="entry.group.created_at" />
-                    </dd>
-                    <dd v-if="entry.peak" class="group-catalog-muted mt-1 text-xs [overflow-wrap:anywhere]"
-                      :title="t('common.peakRateTooltip', { window: entry.peak })">{{ entry.peak }}</dd>
+        <AntAlert v-if="ratesFailed" type="warning" show-icon :message="t('keys.groupCatalog.ratesUnavailable')">
+          <template #action><AntButton type="link" size="small" @click="emit('retry')">{{ t('common.refresh') }}</AntButton></template>
+        </AntAlert>
+        <AntEmpty v-if="!catalog.count" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE"
+          :description="t(query.trim() ? 'keys.groupCatalog.noResults' : 'keys.groupCatalog.none')" />
+        <AntCollapse v-else v-model:active-key="activeVendors" class="group-catalog-sections" expand-icon-position="end">
+          <AntCollapsePanel v-for="section in catalog.sections" :key="section.vendor">
+            <template #header>
+              <div class="group-catalog-vendor">
+                <PlatformBrandIcon :platform="section.vendor" aria-hidden="true" />
+                <h3 :id="headingId + '-' + section.vendor">{{ section.name }}</h3>
+                <span class="group-catalog-muted">{{ section.entries.length }}</span>
+              </div>
+            </template>
+            <ul class="group-catalog-entries" :aria-labelledby="headingId + '-' + section.vendor">
+              <li v-for="entry in section.entries" :key="entry.group.id" class="group-catalog-entry">
+                <div class="group-catalog-entry-head">
+                  <div class="group-catalog-identity">
+                    <p class="group-catalog-name">{{ entry.group.name }}</p>
+                    <span v-if="entry.group.is_exclusive || entry.group.subscription_type === 'subscription'" class="group-catalog-extra">
+                      <span v-if="entry.group.is_exclusive">{{ t('keys.groupCatalog.exclusive') }}</span>
+                      <span v-if="entry.group.subscription_type === 'subscription'">{{ t('groups.subscription') }}</span>
+                    </span>
                   </div>
-                  <div class="group-catalog-access">
-                    <dt class="group-catalog-field-label">{{ t('keys.groupCatalog.externalAccess') }}</dt>
-                    <dd class="font-medium" :class="entry.access.restricted ? 'text-amber-700 dark:text-amber-300' : 'text-gray-700 dark:text-dark-100'">
-                      {{ entry.access.label }}
-                    </dd>
-                    <dd v-if="entry.access.additional" class="group-catalog-muted">{{ entry.access.additional }}</dd>
+                  <div class="group-catalog-rate">
+                    <span class="group-catalog-muted group-catalog-rate-label">{{ t('keys.groupCatalog.baseRate') }}</span>
+                    <span class="group-catalog-rate-number">{{ number.format(entry.rate) }}<small>×</small></span>
+                    <del v-if="entry.personalRate != null && entry.personalRate !== entry.group.rate_multiplier"
+                      class="group-catalog-muted" :title="t('keys.groupCatalog.standardRate')">{{ number.format(entry.group.rate_multiplier) }}×</del>
+                    <GroupPriceChangeBadge :rate-multiplier="entry.group.rate_multiplier" :user-rate-multiplier="entry.personalRate"
+                      :previous-rate-multiplier="entry.group.previous_rate_multiplier" :rate-multiplier-changed-at="entry.group.rate_multiplier_changed_at"
+                      :created-at="entry.group.created_at" />
+                  </div>
+                </div>
+                <p v-if="entry.group.description" class="group-catalog-description">{{ entry.group.description }}</p>
+                <dl class="group-catalog-details">
+                  <div>
+                    <dt>{{ t('keys.groupCatalog.externalAccess') }}</dt>
+                    <dd :class="{ 'group-catalog-restricted': entry.access.restricted }">{{ entry.access.label }}</dd>
+                    <dd v-if="entry.access.additional">{{ entry.access.additional }}</dd>
                     <dd v-if="entry.access.fallback" class="group-catalog-muted">{{ t('keys.groupCatalog.clientFallback') }}</dd>
                   </div>
-                  <div class="group-catalog-limits tabular-nums">
-                    <dt class="group-catalog-field-label">{{ t('keys.groupCatalog.limits') }}</dt>
+                  <div>
+                    <dt>{{ t('keys.groupCatalog.limits') }}</dt>
                     <dd v-for="limit in entry.limits" :key="limit">{{ limit }}</dd>
                     <dd v-if="!entry.limits.length" class="group-catalog-muted">{{ t('keys.groupCatalog.noGroupLimits') }}</dd>
+                    <dd v-if="entry.peak" class="group-catalog-muted" :title="t('common.peakRateTooltip', { window: entry.peak })">{{ entry.peak }}</dd>
                   </div>
                 </dl>
               </li>
             </ul>
-          </section>
-        </div>
+          </AntCollapsePanel>
+        </AntCollapse>
       </template>
     </div>
-  </WorkspaceDialog>
+  </AntDrawer>
 </template>
 
 <style scoped>
-.key-group-drawer.workspace-dialog.workspace-dialog-drawer {
-  width: min(51rem, 100%);
-}
-
-.group-catalog {
-  @apply space-y-3 text-gray-900 dark:text-dark-100;
-  container: group-catalog / inline-size;
-}
-
-.group-catalog-search {
-  @apply flex items-center gap-3;
-}
-
-.group-catalog-muted {
-  @apply text-gray-500 dark:text-dark-200;
-}
-
-.group-catalog-list {
-  @apply overflow-hidden rounded-xl border border-gray-200 dark:border-dark-600;
-}
-
-.group-catalog-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.9fr) minmax(6rem, 0.8fr) minmax(7rem, 1fr) minmax(7.25rem, 0.95fr);
-  gap: 0.875rem;
-  padding-inline: 0.875rem;
-}
-
-.group-catalog-head {
-  @apply py-2.5 text-xs font-medium;
-}
-
-.group-catalog-vendor {
-  @apply flex items-center gap-2 border-y border-gray-200 bg-gray-50 px-3.5 py-2 text-sm font-semibold dark:border-dark-700 dark:bg-dark-800;
-}
-
-.group-catalog-row {
-  @apply py-3 text-xs leading-relaxed;
-}
-
-.group-catalog-metrics {
-  display: contents;
-}
-
-.group-catalog-rate {
-  @apply text-sm leading-snug;
-}
-
-.group-catalog-access,
-.group-catalog-limits {
-  @apply min-w-0 space-y-0.5 [overflow-wrap:anywhere];
-}
-
-.group-catalog-field-label {
-  @apply sr-only;
-}
-
-@container group-catalog (max-width: 34rem) {
-  .group-catalog-head {
-    display: none;
-  }
-
-  .group-catalog-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.625rem;
-  }
-
-  .group-catalog-identity {
-    grid-column: span 3;
-  }
-
-  .group-catalog-access,
-  .group-catalog-limits {
-    grid-column: span 2;
-  }
-
-  .group-catalog-rate {
-    text-align: end;
-  }
-
-  .group-catalog-rate dd {
-    justify-content: flex-end;
-  }
-
-  .group-catalog-field-label {
-    @apply not-sr-only mb-0.5 text-gray-500 dark:text-dark-200;
-  }
+.group-catalog { min-width: 0; font-family: var(--ikun-font-ui); }
+.group-catalog-toolbar { position: sticky; inset-block-start: 0; z-index: 4; display: flex; align-items: center; gap: 12px; padding-block: 16px; background: var(--ikun-panel); }
+.group-catalog-toolbar > :first-child { flex: 1; min-width: 0; }
+.group-catalog-toolbar :deep(.ant-input-prefix) { margin-inline-end: 7px; color: var(--ikun-muted); }
+.group-catalog-count { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.group-catalog-muted { color: var(--ikun-muted); }
+.group-catalog-sections { display: grid; gap: 12px; margin-block-start: 4px; border: 0; border-radius: 0; background: transparent; }
+.group-catalog-sections :deep(.ant-collapse-item) { min-width: 0; overflow: hidden; border: 1px solid var(--ikun-line); border-radius: 8px !important; }
+.group-catalog-sections :deep(.ant-collapse-header) { align-items: center; padding: 12px 16px !important; background: var(--ikun-nav-hover); }
+.group-catalog-sections :deep(.ant-collapse-content) { border-color: var(--ikun-line); }
+.group-catalog-sections :deep(.ant-collapse-content-box) { padding: 0 !important; }
+.group-catalog-sections :deep(.ant-collapse-expand-icon) { align-self: center; color: var(--ikun-muted); }
+.group-catalog-vendor { display: flex; align-items: center; gap: 8px; }
+.group-catalog-vendor h3 { margin: 0; color: var(--ikun-text); font-size: 14px; font-weight: 500; }
+.group-catalog-vendor > span { margin-inline-start: auto; padding-inline: 7px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.group-catalog-entries { padding: 0; margin: 0; list-style: none; }
+.group-catalog-entry { padding: 15px 16px; }
+.group-catalog-entry + .group-catalog-entry { border-block-start: 1px solid var(--ikun-line); }
+.group-catalog-entry-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.group-catalog-identity { min-width: 0; }
+.group-catalog-name { margin: 0; color: var(--ikun-text); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.group-catalog-extra { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 4px; color: var(--ikun-muted); font-size: 11px; }
+.group-catalog-rate { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 3px 6px; max-width: 45%; font-variant-numeric: tabular-nums; }
+.group-catalog-rate-label { font-size: 11px; }
+.group-catalog-rate-number { color: var(--ikun-accent); font-size: 20px; line-height: 1.2; font-weight: 500; white-space: nowrap; }
+.group-catalog-rate-number small { margin-inline-start: 2px; font-size: 12px; font-weight: 400; }
+.group-catalog-rate del { font-size: 11px; }
+.group-catalog-description { margin: 6px 0 12px; color: var(--ikun-muted); font-size: 12px; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere; }
+.group-catalog-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 20px; margin: 12px 0 0; font-size: 12px; }
+.group-catalog-details > div { min-width: 0; overflow-wrap: anywhere; }
+.group-catalog-details dt { margin-block-end: 4px; color: var(--ikun-muted); font-size: 11px; }
+.group-catalog-details dd { margin: 0; line-height: 1.8; font-variant-numeric: tabular-nums; }
+.group-catalog-restricted { color: #ad6800; }
+:global(html.dark .group-catalog-restricted) { color: #ffc069; }
+.group-catalog-skeleton { padding-block: 16px; }
+@media (max-width: 480px) {
+  .group-catalog-count { font-size: 11px; }
+  .group-catalog-sections :deep(.ant-collapse-header) { padding: 12px !important; }
+  .group-catalog-entry { padding: 12px; }
+  .group-catalog-rate-label { display: none; }
+  .group-catalog-details { gap: 10px 12px; }
 }
 </style>

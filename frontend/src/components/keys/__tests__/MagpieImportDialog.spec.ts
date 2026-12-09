@@ -13,7 +13,8 @@ const render = (apiKey = makeKey()) => mount(MagpieImportDialog, {
   props: { apiKey, baseUrl: 'https://example.com', siteName: '测试站' },
   global: { stubs: {
     BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }, Icon: true,
-    Select: { props: ['id', 'modelValue', 'options'], emits: ['update:modelValue'], template: `<select :id="id" :value="modelValue" @change="$emit('update:modelValue', $event.target.value)"><option v-for="o in options" :key="o.value" :value="o.value">{{o.label}}</option></select>` }
+    ASelect: { props: ['id', 'value', 'options'], emits: ['update:value'], template: `<select :id="id" :value="value" @change="$emit('update:value', $event.target.value)"><option v-for="o in options" :key="o.value" :value="o.value">{{o.label}}</option></select>` },
+    AAutoComplete: { props: ['id', 'value', 'options'], emits: ['update:value'], template: `<select :id="id" :value="value" @change="$emit('update:value', $event.target.value)"><option v-for="o in options" :key="o.value" :value="o.value">{{o.label}}</option></select>` }
   } }
 })
 beforeEach(() => { vi.clearAllMocks(); fetchModels.mockResolvedValue(['model-new', 'model-other']); vi.spyOn(window, 'open').mockReturnValue(null) })

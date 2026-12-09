@@ -1,48 +1,84 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ArrowUpOutlined, ArrowDownOutlined, CloseOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
 import type { Group } from '@/types'
-import Select from '@/components/common/Select.vue'
-import GroupBadge from '@/components/common/GroupBadge.vue'
+import KeyGroupSelect from './KeyGroupSelect.vue'
 
-const props = defineProps<{ modelValue: number[]; groups: Group[]; userRates: Record<number, number> }>()
+const props = defineProps<{
+  modelValue: number[]
+  groups: Group[]
+  userRates: Record<number, number>
+  disabled?: boolean
+  loading?: boolean
+}>()
 const emit = defineEmits<{ 'update:modelValue': [ids: number[]] }>()
 const { t } = useI18n()
-const selected = shallowRef<number | null>(null)
-const rows = computed(() => props.modelValue.map(id => ({ id, group: props.groups.find(group => group.id === id) })))
-const options = computed(() => props.groups.filter(group => !props.modelValue.includes(group.id)).map(group => ({ value: group.id, label: group.name })))
-function add(value: string | number | boolean | null) {
-  const id = Number(value)
-  if (props.groups.some(group => group.id === id) && !props.modelValue.includes(id)) emit('update:modelValue', [...props.modelValue, id])
-  selected.value = null
+const availableGroups = computed(() => props.groups.filter(group => !props.modelValue.includes(group.id)))
+const rows = computed(() => props.modelValue.map(id => ({
+  id,
+  groups: props.groups.filter(group => group.id === id || !props.modelValue.includes(group.id)),
+})))
+
+function add(id: number) {
+  if (props.disabled || !availableGroups.value.some(group => group.id === id)) return
+  emit('update:modelValue', [...props.modelValue, id])
+}
+function replace(index: number, id: number) {
+  if (props.disabled || !availableGroups.value.some(group => group.id === id)) return
+  emit('update:modelValue', props.modelValue.map((groupId, rowIndex) => rowIndex === index ? id : groupId))
 }
 function move(index: number, delta: number) {
   const ids = [...props.modelValue]
   const target = index + delta
-  if (target < 0 || target >= ids.length) return
-  ;[ids[index], ids[target]] = [ids[target], ids[index]]
+  if (props.disabled || target < 0 || target >= ids.length) return
+  const current = ids[index]
+  ids[index] = ids[target]
+  ids[target] = current
   emit('update:modelValue', ids)
 }
-function remove(index: number) { emit('update:modelValue', props.modelValue.filter((_, i) => i !== index)) }
+function remove(index: number) {
+  if (props.disabled) return
+  emit('update:modelValue', props.modelValue.filter((_, rowIndex) => rowIndex !== index))
+}
 </script>
 
 <template>
-  <div class="space-y-2" data-testid="smart-routing-editor">
-    <ol v-if="rows.length" class="max-h-72 space-y-2 overflow-y-auto" :aria-label="t('keys.smartRouting')">
-      <li v-for="(row, index) in rows" :key="row.id" class="flex min-w-0 items-center gap-2 rounded-xl border border-gray-200 px-3 py-2.5 dark:border-dark-600" data-testid="smart-route-row">
-        <span class="w-5 shrink-0 text-center text-xs font-medium tabular-nums text-gray-400">{{ index + 1 }}</span>
-        <div class="min-w-0 flex-1">
-          <GroupBadge v-if="row.group" :name="row.group.name" :platform="row.group.platform" :subscription-type="row.group.subscription_type" :rate-multiplier="row.group.rate_multiplier" :user-rate-multiplier="userRates[row.id]" />
-          <span v-else class="text-sm text-gray-500">{{ t('keys.smartRoutingUnavailable', { id: row.id }) }}</span>
-        </div>
-        <div class="flex shrink-0 items-center gap-0.5">
-          <button type="button" class="btn btn-ghost btn-sm !px-2 disabled:opacity-30" :disabled="index === 0" :aria-label="t('keys.smartRoutingMoveUp')" @click="move(index, -1)">↑</button>
-          <button type="button" class="btn btn-ghost btn-sm !px-2 disabled:opacity-30" :disabled="index === rows.length - 1" :aria-label="t('keys.smartRoutingMoveDown')" @click="move(index, 1)">↓</button>
-          <button type="button" class="btn btn-ghost btn-sm !px-2 text-gray-400 hover:text-red-500" :aria-label="t('keys.smartRoutingRemove')" @click="remove(index)">×</button>
+  <div class="keys-routing-editor" data-testid="smart-routing-editor">
+    <ol v-if="rows.length" class="keys-route-list" :aria-label="t('keys.smartRouting')">
+      <li v-for="(row, index) in rows" :key="row.id" class="keys-route-row" data-testid="smart-route-row">
+        <span class="keys-route-order">{{ index + 1 }}</span>
+        <KeyGroupSelect :value="row.id" :groups="row.groups" :user-rates="userRates"
+          :disabled="disabled" :loading="loading" @change="replace(index, $event)" />
+        <div class="keys-route-actions">
+          <AntButton type="text" size="small" :disabled="disabled || index === 0"
+            :aria-label="t('keys.smartRoutingMoveUp')" :title="t('keys.smartRoutingMoveUp')" @click="move(index, -1)">
+            <template #icon><ArrowUpOutlined aria-hidden="true" /></template>
+          </AntButton>
+          <AntButton type="text" size="small" :disabled="disabled || index === rows.length - 1"
+            :aria-label="t('keys.smartRoutingMoveDown')" :title="t('keys.smartRoutingMoveDown')" @click="move(index, 1)">
+            <template #icon><ArrowDownOutlined aria-hidden="true" /></template>
+          </AntButton>
+          <AntButton type="text" size="small" danger :disabled="disabled"
+            :aria-label="t('keys.smartRoutingRemove')" :title="t('keys.smartRoutingRemove')" @click="remove(index)">
+            <template #icon><CloseOutlined aria-hidden="true" /></template>
+          </AntButton>
         </div>
       </li>
     </ol>
-    <Select :model-value="selected" :options="options" :placeholder="t('keys.smartRoutingAdd')" :searchable="true" :search-placeholder="t('keys.searchGroup')" :empty-text="t('common.noGroupsAvailable')" data-testid="smart-route-add" @update:model-value="add" />
-    <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('keys.smartRoutingHint') }}</p>
+    <KeyGroupSelect :value="null" :groups="availableGroups" :user-rates="userRates"
+      :placeholder="t('keys.smartRoutingAdd')" :disabled="disabled" :loading="loading"
+      data-testid="smart-route-add" @change="add" />
+    <p class="keys-form-hint">{{ t('keys.smartRoutingHint') }}</p>
   </div>
 </template>
+
+<style scoped>
+.keys-routing-editor { margin-block-end: 18px; }
+.keys-route-list { display: grid; gap: 8px; max-height: 288px; margin: 0 0 8px; padding: 0; overflow-y: auto; list-style: none; }
+.keys-route-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--ikun-line); border-radius: 6px; }
+.keys-route-order { color: var(--ikun-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; }
+.keys-route-actions { display: flex; align-items: center; gap: 2px; }
+.keys-route-actions .ant-btn { width: 26px; min-width: 26px; padding-inline: 0; }
+</style>

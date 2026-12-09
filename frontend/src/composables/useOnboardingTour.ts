@@ -188,7 +188,7 @@ export function useOnboardingTour(options: OnboardingOptions = {}) {
       return
     }
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('input, textarea, select, [contenteditable="true"], .select-dropdown-portal, .select-trigger')) return
+    if (target?.closest('input, textarea, select, [contenteditable="true"], .select-dropdown-portal, .select-trigger, .ant-select, .ant-select-dropdown')) return
     if (event.key === 'ArrowLeft') {
       event.preventDefault()
       void moveTo((instance.getActiveIndex() ?? 0) - 1)
