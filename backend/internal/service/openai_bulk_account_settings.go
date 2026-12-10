@@ -10,6 +10,7 @@ import (
 
 type bulkOpenAISettings struct {
 	longContextBilling      bool
+	requestCompression      bool
 	endpointCapabilities    bool
 	responsesMode           bool
 	capabilitiesIncludeChat bool
@@ -17,7 +18,7 @@ type bulkOpenAISettings struct {
 }
 
 func (s bulkOpenAISettings) any() bool {
-	return s.longContextBilling || s.endpointCapabilities || s.responsesMode
+	return s.longContextBilling || s.requestCompression || s.endpointCapabilities || s.responsesMode
 }
 
 func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISettings, error) {
@@ -25,6 +26,7 @@ func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISett
 	if input == nil {
 		return settings, nil
 	}
+	_, settings.requestCompression = input.Extra[OpenAIAPIKeyRequestCompressionExtraKey]
 
 	if _, exists := input.Extra[openAILongContextBillingEnabledKey]; exists {
 		settings.longContextBilling = true
@@ -175,6 +177,15 @@ func validateBulkOpenAISettingsTargets(
 		if settings.endpointCapabilities || settings.responsesMode {
 			if account.Platform != PlatformOpenAI || account.Type != AccountTypeAPIKey {
 				return 0, invalidBulkOpenAITarget(accountID, "endpoint capabilities and Responses routing require an OpenAI API-key account")
+			}
+		}
+		if settings.requestCompression {
+			baseURL := account.GetCredential("base_url")
+			if raw, exists := input.Credentials["base_url"]; exists {
+				baseURL, _ = raw.(string)
+			}
+			if err := validateOpenAIAPIKeyCompression(account.Platform, account.Type, baseURL, input.Extra); err != nil {
+				return 0, err
 			}
 		}
 

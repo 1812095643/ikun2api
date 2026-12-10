@@ -463,6 +463,23 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
+  it('编辑时回显已选压缩，换回默认上游后清除设置', async () => {
+    const account = buildAccount()
+    account.credentials.base_url = 'https://relay.example/v1'
+    account.extra = { openai_apikey_request_compression: 'gzip' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    const field = '[data-testid="openai-request-compression"]'
+    expect(wrapper.get<HTMLSelectElement>(field).element.value).toBe('gzip')
+    await wrapper.get('[data-testid="edit-account-base-url"]').setValue('https://api.openai.com/v1')
+    expect(wrapper.find(field).exists()).toBe(false)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0][1].extra).not.toHaveProperty('openai_apikey_request_compression')
+    wrapper.unmount()
+  })
+
   it('honors a saved whitelist without a passthrough filter flag', async () => {
     const account = buildAccount()
     account.extra = { openai_passthrough: true }

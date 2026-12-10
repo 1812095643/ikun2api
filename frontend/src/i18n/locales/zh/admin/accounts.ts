@@ -979,6 +979,9 @@ export default {
       },
       // OpenAI specific hints
       openai: {
+        requestCompression: '上游请求压缩',
+        requestCompressionOff: '关闭',
+        requestCompressionHint: '请按上游支持的格式选择。',
         baseUrlHint: '留空使用官方 OpenAI API',
         apiKeyHint: '您的 OpenAI API Key',
         requestTimezone: '请求时区',

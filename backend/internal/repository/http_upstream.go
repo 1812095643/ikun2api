@@ -323,12 +323,30 @@ func doUpstreamRequest(client *http.Client, req *http.Request, drainTimeouts ...
 func doUpstreamRequestWithHeaderTimeout(client *http.Client, req *http.Request, drainTimeout, headerTimeout time.Duration) (*http.Response, error) {
 	ctx, cancel := pkghttputil.NewUpstreamAttemptContext(req.Context(), drainTimeout)
 	wireRequest := req.WithContext(ctx)
-	if err := compressCodexResponsesRequest(wireRequest); err != nil {
+	if err := compressOpenAIRequest(wireRequest); err != nil {
 		cancel()
 		if wireRequest.Body != nil {
 			_ = wireRequest.Body.Close()
 		}
 		return nil, err
+	}
+	if mode, apiKey := service.OpenAIAPIKeyRequestCompression(ctx); apiKey && mode != "" && wireRequest.Header.Get("Content-Encoding") == mode {
+		// 自定义上游只声明了自身的压缩能力，不向重定向到的其他站点重发请求体。
+		scoped := *client
+		priorCheck := scoped.CheckRedirect
+		scoped.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			if !strings.EqualFold(next.URL.Host, wireRequest.URL.Host) || next.URL.Scheme != wireRequest.URL.Scheme {
+				return http.ErrUseLastResponse
+			}
+			if priorCheck != nil {
+				return priorCheck(next, via)
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+		client = &scoped
 	}
 	webCompletion := isClaudeWebCompletionRequest(req)
 	if webCompletion {
@@ -365,15 +383,17 @@ var codexResponsesZstdEncoder = sync.OnceValues(func() (*zstd.Encoder, error) {
 	return zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1), zstd.WithEncoderLevel(zstd.SpeedDefault))
 })
 
-// Codex compresses regular ChatGPT Responses requests, not the public API,
-// legacy compact endpoint, or WS frames. Keep the semantic request and its
-// GetBody replay unchanged; only the per-attempt wire request is encoded.
-func compressCodexResponsesRequest(req *http.Request) error {
-	if req == nil || req.URL == nil || req.Method != http.MethodPost ||
-		!strings.EqualFold(req.URL.Scheme, "https") ||
-		!strings.EqualFold(req.URL.Hostname(), "chatgpt.com") ||
-		req.URL.Path != "/backend-api/codex/responses" ||
-		req.Body == nil || req.GetBody == nil {
+// 只编码本次实际发出的副本，业务请求的 GetBody 始终能取回原文。
+func compressOpenAIRequest(req *http.Request) error {
+	if req == nil || req.URL == nil || req.Method != http.MethodPost || req.Body == nil || req.GetBody == nil {
+		return nil
+	}
+	encoding, apiKey := service.OpenAIAPIKeyRequestCompression(req.Context())
+	if !apiKey && strings.EqualFold(req.URL.Scheme, "https") &&
+		strings.EqualFold(req.URL.Hostname(), "chatgpt.com") && req.URL.Path == "/backend-api/codex/responses" {
+		encoding = "zstd"
+	}
+	if encoding == "" {
 		return nil
 	}
 	mediaType, _, _ := strings.Cut(req.Header.Get("Content-Type"), ";")
@@ -383,20 +403,35 @@ func compressCodexResponsesRequest(req *http.Request) error {
 	if encoding := strings.TrimSpace(req.Header.Get("Content-Encoding")); encoding != "" && !strings.EqualFold(encoding, "identity") {
 		return nil
 	}
-	encoder, err := codexResponsesZstdEncoder()
-	if err != nil {
-		return fmt.Errorf("initialize Codex request compression: %w", err)
-	}
 	replay, err := req.GetBody()
 	if err != nil {
-		return fmt.Errorf("read Codex request for compression: %w", err)
+		return fmt.Errorf("read upstream request for compression: %w", err)
 	}
-	payload, err := io.ReadAll(replay)
-	_ = replay.Close()
-	if err != nil {
-		return fmt.Errorf("read Codex request for compression: %w", err)
+	defer replay.Close()
+	var encoded []byte
+	switch encoding {
+	case "gzip":
+		var compressed bytes.Buffer
+		writer := gzip.NewWriter(&compressed)
+		_, copyErr := io.Copy(writer, replay)
+		closeErr := writer.Close()
+		if err := errors.Join(copyErr, closeErr); err != nil {
+			return fmt.Errorf("gzip upstream request: %w", err)
+		}
+		encoded = compressed.Bytes()
+	case "zstd":
+		encoder, err := codexResponsesZstdEncoder()
+		if err != nil {
+			return fmt.Errorf("initialize upstream request compression: %w", err)
+		}
+		payload, err := io.ReadAll(replay)
+		if err != nil {
+			return fmt.Errorf("read upstream request for compression: %w", err)
+		}
+		encoded = encoder.EncodeAll(payload, nil)
+	default:
+		return nil
 	}
-	encoded := encoder.EncodeAll(payload, nil)
 	_ = req.Body.Close()
 	req.Body = io.NopCloser(bytes.NewReader(encoded))
 	req.GetBody = func() (io.ReadCloser, error) {
@@ -406,7 +441,7 @@ func compressCodexResponsesRequest(req *http.Request) error {
 	req.TransferEncoding = nil
 	req.Header = req.Header.Clone()
 	req.Header.Del("Content-Length")
-	req.Header.Set("Content-Encoding", "zstd")
+	req.Header.Set("Content-Encoding", encoding)
 	return nil
 }
 

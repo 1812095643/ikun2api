@@ -523,6 +523,10 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if err := ValidateOpenAIRequestTimezoneExtra(input.Platform, accountExtra); err != nil {
 		return nil, err
 	}
+	baseURL, _ := input.Credentials["base_url"].(string)
+	if err := validateOpenAIAPIKeyCompression(input.Platform, input.Type, baseURL, accountExtra); err != nil {
+		return nil, err
+	}
 	accountExtra, err = normalizeGrokMediaEligibilityExtra(input.Platform, accountExtra)
 	if err != nil {
 		return nil, err
@@ -863,6 +867,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if input.Extra == nil {
 		account.Extra = prepareCodexFingerprintExtraForUpdate(account, account.Extra)
 	}
+	if err := validateOpenAIAPIKeyCompression(account.Platform, account.Type, account.GetCredential("base_url"), account.Extra); err != nil {
+		return nil, err
+	}
 	if groupSyncUpdate != nil && *groupSyncUpdate {
 		if requestedProbeEnabledUpdate != nil && !*requestedProbeEnabledUpdate {
 			return nil, ErrUpstreamBillingGroupSyncRequiresProbe
@@ -1107,12 +1114,17 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 	delete(updates, OllamaCloudUsageSnapshotExtraKey)
 	delete(updates, OpenCodeGoUsageAutoRefreshExtraKey)
 	delete(updates, OpenCodeGoUsageSnapshotExtraKey)
-	if _, exists := updates[openAILongContextBillingEnabledKey]; exists {
+	_, setsBilling := updates[openAILongContextBillingEnabledKey]
+	_, setsCompression := updates[OpenAIAPIKeyRequestCompressionExtraKey]
+	if setsBilling || setsCompression {
 		account, err := s.accountRepo.GetByID(ctx, id)
 		if err != nil {
 			return err
 		}
 		if err := ValidateOpenAILongContextBillingExtra(account.Platform, updates); err != nil {
+			return err
+		}
+		if err := validateOpenAIAPIKeyCompression(account.Platform, account.Type, account.GetCredential("base_url"), updates); err != nil {
 			return err
 		}
 	}

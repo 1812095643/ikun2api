@@ -458,7 +458,7 @@ func (s *OpenAIGatewayService) buildInputTokensUpstreamRequest(
 	if err != nil {
 		return nil, err
 	}
-	req = req.WithContext(WithHTTPUpstreamProfile(req.Context(), HTTPUpstreamProfileOpenAI))
+	req = WithOpenAIAccountHTTPTransport(req, account)
 	authHeaders, err := s.buildOpenAIAuthenticationHeaders(ctx, account, token)
 	if err != nil {
 		return nil, err

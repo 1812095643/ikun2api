@@ -849,6 +849,9 @@ export default {
       },
       // OpenAI specific hints
       openai: {
+        requestCompression: 'Upstream request compression',
+        requestCompressionOff: 'Off',
+        requestCompressionHint: 'Choose a format supported by this upstream.',
         baseUrlHint: 'Leave default for official OpenAI API',
         apiKeyHint: 'Your OpenAI API Key',
         requestTimezone: 'Request timezone',
