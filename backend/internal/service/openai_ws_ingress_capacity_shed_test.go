@@ -31,6 +31,48 @@ func (r *openAIWSIngressCapacityShedRepo) UpdateExtra(context.Context, int64, ma
 	return nil
 }
 
+func TestOpenAIWSFirstFailureWithExecutionEvidenceIsNotReplayed(t *testing.T) {
+	for _, frame := range []string{
+		`{"type":"error","error":{"code":"rate_limit_exceeded","type":"rate_limit_error","message":"capacity"},"response":{"usage":{"input_tokens":7}}}`,
+		`{"type":"error","error":{"code":"content_policy_violation","type":"rate_limit_error","message":"content rejected"}}`,
+		`{"type":"response.failed","response":{"id":"resp_work","error":{"code":"websocket_connection_limit_reached","message":"WebSocket connection exceeded its maximum duration"},"output":[{"type":"web_search_call","id":"ws_used","status":"completed"}]}}`,
+	} {
+		t.Run(gjson.Get(frame, "type").Str, func(t *testing.T) {
+			cfg := newWSFailLoudTestConfig()
+			upstream := &openAIWSCaptureConn{events: [][]byte{[]byte(frame)}}
+			dialer := &openAIWSCaptureDialer{conn: upstream}
+			pool := newOpenAIWSConnPool(cfg)
+			defer pool.Close()
+			pool.setClientDialerForTest(dialer)
+			account := &Account{ID: 219, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+				Concurrency: 1, Credentials: map[string]any{"api_key": "sk-test"}, Extra: map[string]any{"responses_websockets_v2_enabled": true}}
+			svc := &OpenAIGatewayService{cfg: cfg, openaiWSPool: pool, cache: &stubGatewayCache{}, toolCorrector: NewCodexToolCorrector()}
+			server, finished := startWSIngressTestServer(t, svc, account)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+			require.NoError(t, err)
+			defer client.CloseNow()
+			require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1","input":"first"}`)))
+			_, got, err := client.Read(ctx)
+			require.NoError(t, err)
+			require.JSONEq(t, frame, string(got))
+			select {
+			case err = <-finished:
+				var closeErr *OpenAIWSClientCloseError
+				require.ErrorAs(t, err, &closeErr)
+				require.Equal(t, coderws.StatusNormalClosure, closeErr.StatusCode())
+			case <-ctx.Done():
+				t.Fatal("gateway did not settle the turn")
+			}
+			require.Equal(t, 1, dialer.DialCount())
+			upstream.mu.Lock()
+			defer upstream.mu.Unlock()
+			require.Len(t, upstream.writes, 1)
+		})
+	}
+}
+
 // ctx_pool 的 ingress 直写路径把 error / response.failed 交给 WS 客户端前，必须和
 // HTTP/SSE（openai_gateway_response_handling.go）与 http_bridge
 // （openai_ws_http_bridge.go）两条路径一样，把容量降载码改写为可重试的
@@ -191,22 +233,26 @@ func TestProxyResponsesWebSocketFromClient_MarksCyberPolicyBeforeEarlyReturn(t *
 	tests := []struct {
 		name          string
 		upstreamEvent []byte
-		wantFailover  bool
-		wantClientMsg bool
+		wantEvent     string
 		wantInput     int
 		wantOutput    int
 	}{
 		{
-			name:          "error_before_rate_limit_failover",
+			name:          "policy_rejection_with_usage_is_final",
 			upstreamEvent: []byte(`{"type":"error","error":{"type":"rate_limit_error","code":"cyber_policy","message":"rate limit exceeded by cyber policy"},"usage":{"input_tokens":5,"output_tokens":1}}`),
-			wantFailover:  true,
+			wantEvent:     "error",
 			wantInput:     5,
 			wantOutput:    1,
 		},
 		{
+			name:          "policy_rejection_without_usage_is_final",
+			upstreamEvent: []byte(`{"type":"error","error":{"type":"rate_limit_error","code":"cyber_policy","message":"request blocked by policy"}}`),
+			wantEvent:     "error",
+		},
+		{
 			name:          "response_failed_terminal",
 			upstreamEvent: []byte(`{"type":"response.failed","response":{"id":"resp_cyber","status":"failed","error":{"code":"cyber_policy","message":"blocked by cyber policy"},"usage":{"input_tokens":9,"output_tokens":2}}}`),
-			wantClientMsg: true,
+			wantEvent:     "response.failed",
 			wantInput:     9,
 			wantOutput:    2,
 		},
@@ -280,13 +326,11 @@ func TestProxyResponsesWebSocketFromClient_MarksCyberPolicyBeforeEarlyReturn(t *
 			cancelWrite()
 			require.NoError(t, err)
 
-			if tt.wantClientMsg {
-				readCtx, cancelRead := context.WithTimeout(context.Background(), 3*time.Second)
-				_, message, readErr := clientConn.Read(readCtx)
-				cancelRead()
-				require.NoError(t, readErr)
-				require.Equal(t, "response.failed", gjson.GetBytes(message, "type").String())
-			}
+			readCtx, cancelRead := context.WithTimeout(context.Background(), 3*time.Second)
+			_, message, readErr := clientConn.Read(readCtx)
+			cancelRead()
+			require.NoError(t, readErr)
+			require.Equal(t, tt.wantEvent, gjson.GetBytes(message, "type").String())
 
 			select {
 			case mark := <-markCh:
@@ -302,7 +346,7 @@ func TestProxyResponsesWebSocketFromClient_MarksCyberPolicyBeforeEarlyReturn(t *
 			select {
 			case serverErr := <-serverErrCh:
 				var failoverErr *UpstreamFailoverError
-				require.Equal(t, tt.wantFailover, errors.As(serverErr, &failoverErr))
+				require.False(t, errors.As(serverErr, &failoverErr))
 			case <-time.After(5 * time.Second):
 				t.Fatal("waiting for ingress websocket shutdown timed out")
 			}

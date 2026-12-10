@@ -423,3 +423,62 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_PreflightPingFai
 	require.Empty(t, secondConn.writes)
 	secondConn.mu.Unlock()
 }
+
+func TestOpenAIWSLifetimeContinuationNeedsCompleteHistory(t *testing.T) {
+	const expired = `{"type":"error","error":{"code":"websocket_connection_limit_reached","message":"WebSocket connection exceeded its maximum duration"}}`
+	for _, tc := range []struct {
+		name   string
+		output string
+		resume bool
+	}{
+		{"complete", "[]", true},
+		{"omitted_reply", `[{"type":"message","id":"msg_old","role":"assistant","content":[{"type":"output_text","text":"an earlier answer"}]}]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := newWSFailLoudTestConfig()
+			first := &openAIWSCaptureConn{events: [][]byte{
+				[]byte(`{"type":"response.completed","response":{"id":"resp_old","output":` + tc.output + `}}`), []byte(expired),
+			}}
+			second := &openAIWSCaptureConn{events: [][]byte{[]byte(`{"type":"response.completed","response":{"id":"resp_new","output":[]}}`)}}
+			dialer := &openAIWSQueueDialer{conns: []openAIWSClientConn{first, second}}
+			pool := newOpenAIWSConnPool(cfg)
+			defer pool.Close()
+			pool.setClientDialerForTest(dialer)
+			svc := &OpenAIGatewayService{cfg: cfg, openaiWSPool: pool, cache: &stubGatewayCache{}, toolCorrector: NewCodexToolCorrector()}
+			account := &Account{ID: 215, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 1,
+				Credentials: map[string]any{"api_key": "sk-test"}, Extra: map[string]any{"responses_websockets_v2_enabled": true}}
+			server, finished := startWSIngressTestServer(t, svc, account)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+			require.NoError(t, err)
+			defer client.CloseNow()
+			require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1","store":false,"input":[{"role":"user","content":"first"}]}`)))
+			_, frame, err := client.Read(ctx)
+			require.NoError(t, err)
+			require.Equal(t, "resp_old", gjson.GetBytes(frame, "response.id").Str)
+			require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1","store":false,"previous_response_id":"resp_old","input":[{"role":"user","content":"second"}]}`)))
+			_, frame, err = client.Read(ctx)
+			if tc.resume {
+				require.NoError(t, err)
+				require.Equal(t, "resp_new", gjson.GetBytes(frame, "response.id").Str)
+				require.NoError(t, client.Close(coderws.StatusNormalClosure, "done"))
+				require.Equal(t, 2, dialer.DialCount())
+				second.mu.Lock()
+				defer second.mu.Unlock()
+				require.Len(t, second.writes, 1)
+				require.NotContains(t, second.lastWrite, "previous_response_id")
+				require.Equal(t, []any{map[string]any{"role": "user", "content": "first"}, map[string]any{"role": "user", "content": "second"}}, second.lastWrite["input"])
+			} else {
+				require.Error(t, err)
+				select {
+				case err = <-finished:
+					require.ErrorContains(t, err, "resend the complete conversation")
+				case <-ctx.Done():
+					t.Fatal("gateway did not request a full conversation")
+				}
+				require.Equal(t, 1, dialer.DialCount())
+			}
+		})
+	}
+}

@@ -257,6 +257,17 @@ func normalizeOpenAIWSTerminalEvent(eventType string) string {
 	}
 }
 
+// 某些兼容上游把内容拒绝包装为限流错误，明确的内容策略代码应优先于外层类型。
+func isOpenAIWSContentRejection(frame []byte) bool {
+	for _, field := range gjson.GetManyBytes(frame, "error.code", "response.error.code", "error.type", "response.error.type") {
+		switch strings.ToLower(strings.TrimSpace(field.Str)) {
+		case "content_policy_violation", "policy_violation", "safety_violation", "content_filter", "moderation_blocked":
+			return true
+		}
+	}
+	return false
+}
+
 // markOpenAIWSClientVisibleFailure records only terminal/error protocol events
 // that were delivered to the client. Callers invoke it only after any hidden
 // failover/recovery decision and a successful downstream write.

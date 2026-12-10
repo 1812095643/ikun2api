@@ -53,12 +53,19 @@ func readOpenAIWSClientMessageWithTimeoutStart(
 		controlCtx = context.Background()
 	}
 
+	return waitOpenAIWSClientRead(controlCtx, conn, startOpenAIWSClientRead(conn), timeout, timeoutStatus, timeoutReason, timeoutStart, timeoutActive)
+}
+
+func startOpenAIWSClientRead(conn *coderws.Conn) <-chan openAIWSClientReadResult {
 	readDone := make(chan openAIWSClientReadResult, 1)
 	go func() {
 		messageType, payload, err := conn.Read(context.Background())
 		readDone <- openAIWSClientReadResult{messageType: messageType, payload: payload, err: err}
 	}()
+	return readDone
+}
 
+func waitOpenAIWSClientRead(controlCtx context.Context, conn *coderws.Conn, readDone <-chan openAIWSClientReadResult, timeout time.Duration, timeoutStatus coderws.StatusCode, timeoutReason string, timeoutStart <-chan struct{}, timeoutActive func() bool) (coderws.MessageType, []byte, error) {
 	var timer *time.Timer
 	var timeoutCh <-chan time.Time
 	startTimeout := func() {
