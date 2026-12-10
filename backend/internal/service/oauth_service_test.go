@@ -10,6 +10,7 @@ import (
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/oauth"
 	"github.com/MACOS-DO/sub4api/internal/pkg/pagination"
+	"github.com/stretchr/testify/require"
 )
 
 // --- mock: ClaudeOAuthClient ---
@@ -18,7 +19,7 @@ type mockClaudeOAuthClient struct {
 	getOrgUUIDFunc   func(ctx context.Context, sessionKey, proxyURL string) (string, error)
 	getAuthCodeFunc  func(ctx context.Context, sessionKey, orgUUID, scope, codeChallenge, state, proxyURL string) (string, error)
 	exchangeCodeFunc func(ctx context.Context, code, codeVerifier, state, proxyURL string, isSetupToken bool) (*oauth.TokenResponse, error)
-	refreshTokenFunc func(ctx context.Context, refreshToken, proxyURL string) (*oauth.TokenResponse, error)
+	refreshTokenFunc func(ctx context.Context, refreshToken, proxyURL, scope, clientID string) (*oauth.TokenResponse, error)
 }
 
 func (m *mockClaudeOAuthClient) GetOrganizationUUID(ctx context.Context, sessionKey, proxyURL string) (string, error) {
@@ -42,9 +43,9 @@ func (m *mockClaudeOAuthClient) ExchangeCodeForToken(ctx context.Context, code, 
 	panic("ExchangeCodeForToken not implemented")
 }
 
-func (m *mockClaudeOAuthClient) RefreshToken(ctx context.Context, refreshToken, proxyURL string) (*oauth.TokenResponse, error) {
+func (m *mockClaudeOAuthClient) RefreshToken(ctx context.Context, refreshToken, proxyURL, scope, clientID string) (*oauth.TokenResponse, error) {
 	if m.refreshTokenFunc != nil {
-		return m.refreshTokenFunc(ctx, refreshToken, proxyURL)
+		return m.refreshTokenFunc(ctx, refreshToken, proxyURL, scope, clientID)
 	}
 	panic("RefreshToken not implemented")
 }
@@ -387,7 +388,7 @@ func TestOAuthService_RefreshToken(t *testing.T) {
 	t.Parallel()
 
 	client := &mockClaudeOAuthClient{
-		refreshTokenFunc: func(ctx context.Context, refreshToken, proxyURL string) (*oauth.TokenResponse, error) {
+		refreshTokenFunc: func(ctx context.Context, refreshToken, proxyURL, scope, clientID string) (*oauth.TokenResponse, error) {
 			if refreshToken != "my-refresh-token" {
 				t.Errorf("refreshToken 不匹配: got=%q", refreshToken)
 			}
@@ -407,7 +408,7 @@ func TestOAuthService_RefreshToken(t *testing.T) {
 	svc := NewOAuthService(&mockProxyRepoForOAuth{}, client)
 	defer svc.Stop()
 
-	tokenInfo, err := svc.RefreshToken(context.Background(), "my-refresh-token", "")
+	tokenInfo, err := svc.RefreshToken(context.Background(), "my-refresh-token", "", oauth.ScopeInference, "")
 	if err != nil {
 		t.Fatalf("RefreshToken 返回错误: %v", err)
 	}
@@ -429,7 +430,7 @@ func TestOAuthService_RefreshToken_Error(t *testing.T) {
 	t.Parallel()
 
 	client := &mockClaudeOAuthClient{
-		refreshTokenFunc: func(ctx context.Context, refreshToken, proxyURL string) (*oauth.TokenResponse, error) {
+		refreshTokenFunc: func(ctx context.Context, refreshToken, proxyURL, scope, clientID string) (*oauth.TokenResponse, error) {
 			return nil, fmt.Errorf("invalid_grant: token expired")
 		},
 	}
@@ -437,7 +438,7 @@ func TestOAuthService_RefreshToken_Error(t *testing.T) {
 	svc := NewOAuthService(&mockProxyRepoForOAuth{}, client)
 	defer svc.Stop()
 
-	_, err := svc.RefreshToken(context.Background(), "expired-token", "")
+	_, err := svc.RefreshToken(context.Background(), "expired-token", "", "", "")
 	if err == nil {
 		t.Fatal("RefreshToken 应返回错误")
 	}
@@ -492,7 +493,10 @@ func TestOAuthService_RefreshAccountToken_Success(t *testing.T) {
 	t.Parallel()
 
 	client := &mockClaudeOAuthClient{
-		refreshTokenFunc: func(ctx context.Context, refreshToken, proxyURL string) (*oauth.TokenResponse, error) {
+		refreshTokenFunc: func(ctx context.Context, refreshToken, proxyURL, scope, clientID string) (*oauth.TokenResponse, error) {
+			if scope != "user:profile user:inference" {
+				t.Fatalf("refresh widened or lost granted scopes: %q", scope)
+			}
 			if refreshToken != "account-refresh-token" {
 				t.Errorf("refreshToken 不匹配: got=%q", refreshToken)
 			}
@@ -515,6 +519,7 @@ func TestOAuthService_RefreshAccountToken_Success(t *testing.T) {
 		Credentials: map[string]any{
 			"access_token":  "old-access",
 			"refresh_token": "account-refresh-token",
+			"scope":         "org:create_api_key user:profile user:inference",
 		},
 	}
 
@@ -544,7 +549,7 @@ func TestOAuthService_RefreshAccountToken_WithProxy(t *testing.T) {
 	}
 
 	client := &mockClaudeOAuthClient{
-		refreshTokenFunc: func(ctx context.Context, refreshToken, proxyURL string) (*oauth.TokenResponse, error) {
+		refreshTokenFunc: func(ctx context.Context, refreshToken, proxyURL, scope, clientID string) (*oauth.TokenResponse, error) {
 			if proxyURL != "socks5://user:pass@socks.example.com:1080" {
 				t.Errorf("proxyURL 不匹配: got=%q", proxyURL)
 			}
@@ -619,4 +624,136 @@ func TestOAuthService_Stop_NoPanic(t *testing.T) {
 
 	// 多次调用也不应 panic
 	svc.Stop()
+}
+
+func TestClaudeGrantInitialRefreshExpiry(t *testing.T) {
+	zero, short := int64(0), int64(30)
+	for _, tc := range []struct {
+		name, refresh string
+		expiry        *int64
+		want          *int64
+	}{
+		{"no_refresh_token", "", nil, nil},
+		{"issuer_omits_deadline", "refresh", nil, nil},
+		{"zero", "refresh", &zero, &zero},
+		{"short", "refresh", &short, &short},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := time.Now().Unix()
+			svc := NewOAuthService(nil, &mockClaudeOAuthClient{exchangeCodeFunc: func(context.Context, string, string, string, string, bool) (*oauth.TokenResponse, error) {
+				return &oauth.TokenResponse{AccessToken: "access", ExpiresIn: 3600, RefreshToken: tc.refresh, RefreshTokenExpiresIn: tc.expiry}, nil
+			}})
+			defer svc.Stop()
+			info, err := svc.exchangeCodeForToken(context.Background(), "code", "verifier", "state", "", false)
+			require.NoError(t, err)
+			require.Equal(t, oauth.ClientID, info.ClientID)
+			require.Empty(t, info.TokenType)
+			if tc.want == nil {
+				require.Nil(t, info.RefreshTokenExpiresAt)
+			} else {
+				require.NotNil(t, info.RefreshTokenExpiresAt)
+				require.GreaterOrEqual(t, *info.RefreshTokenExpiresAt, before+*tc.want)
+				require.LessOrEqual(t, *info.RefreshTokenExpiresAt, time.Now().Unix()+*tc.want)
+			}
+		})
+	}
+}
+
+func TestClaudeRefreshExpiryDoesNotExtend(t *testing.T) {
+	now := time.Now().Unix()
+	old, expired, zero, short, long := now+600, now-1, int64(0), int64(20), int64(10000)
+	for _, tc := range []struct {
+		name          string
+		old, relative *int64
+		expectError   bool
+	}{
+		{"unknown_omitted", nil, nil, false},
+		{"first_reported_deadline", nil, &long, false},
+		{"preserve_missing", &old, nil, false},
+		{"no_extension", &old, &long, false},
+		{"shorten", &old, &short, false},
+		{"zero_is_immediate", &old, &zero, false},
+		{"expired_preflight", &expired, nil, true},
+		{"zero_preflight", &zero, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			svc := NewOAuthService(nil, &mockClaudeOAuthClient{refreshTokenFunc: func(context.Context, string, string, string, string) (*oauth.TokenResponse, error) {
+				calls++
+				return &oauth.TokenResponse{AccessToken: "access", ExpiresIn: 3600, RefreshTokenExpiresIn: tc.relative}, nil
+			}})
+			defer svc.Stop()
+			account := &Account{Type: AccountTypeOAuth, Credentials: map[string]any{"refresh_token": "old-refresh"}}
+			if tc.old != nil {
+				account.Credentials["refresh_token_expires_at"] = fmt.Sprint(*tc.old)
+			}
+			before := time.Now().Unix()
+			info, err := svc.RefreshAccountToken(context.Background(), account)
+			if tc.expectError {
+				var tokenErr *oauth.TokenError
+				require.ErrorAs(t, err, &tokenErr)
+				require.Equal(t, "refresh_token_expired", tokenErr.Code)
+				require.Zero(t, calls)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, 1, calls)
+			require.Empty(t, info.RefreshToken)
+			if tc.old == nil && tc.relative == nil {
+				require.Nil(t, info.RefreshTokenExpiresAt)
+			} else if tc.old != nil && (tc.relative == nil || *tc.relative == long) {
+				require.Equal(t, tc.old, info.RefreshTokenExpiresAt)
+			} else {
+				require.GreaterOrEqual(t, *info.RefreshTokenExpiresAt, before+*tc.relative)
+				require.LessOrEqual(t, *info.RefreshTokenExpiresAt, time.Now().Unix()+*tc.relative)
+			}
+		})
+	}
+}
+
+func TestClaudeRefreshScopeReviewedIntersection(t *testing.T) {
+	granted := "user:projects:write org:desktop_config user:inference user:projects:read user:plugins user:privacy_consents:write user:profile user:projects:write user:future"
+	require.Equal(t, "user:profile user:inference user:plugins user:projects:read user:projects:write user:privacy_consents:write", claudeRefreshScope(granted))
+	require.Equal(t, "user:inference", claudeRefreshScope("user:inference"))
+	require.Empty(t, claudeRefreshScope(""))
+	require.Empty(t, claudeRefreshScope("org:create_api_key org:desktop_config"))
+}
+
+func TestClaudeRefreshProxyLookupFailsClosed(t *testing.T) {
+	for _, lookupError := range []error{nil, fmt.Errorf("proxy unavailable")} {
+		repo := &mockProxyRepoForOAuth{getByIDFunc: func(context.Context, int64) (*Proxy, error) { return nil, lookupError }}
+		svc := NewOAuthService(repo, &mockClaudeOAuthClient{})
+		proxyID := int64(1)
+		_, err := svc.RefreshAccountToken(context.Background(), &Account{ProxyID: &proxyID, Credentials: map[string]any{"refresh_token": "refresh"}})
+		svc.Stop()
+		require.Error(t, err)
+	}
+}
+
+func TestClaudeSetupTokenScopeIsNotInvented(t *testing.T) {
+	for _, returnedScope := range []string{"", oauth.ScopeInference} {
+		t.Run("scope="+returnedScope, func(t *testing.T) {
+			response := &oauth.TokenResponse{AccessToken: "access", ExpiresIn: 3600, Scope: returnedScope}
+			client := &mockClaudeOAuthClient{
+				exchangeCodeFunc: func(_ context.Context, _, _, _, _ string, setup bool) (*oauth.TokenResponse, error) {
+					require.True(t, setup)
+					return response, nil
+				},
+				refreshTokenFunc: func(_ context.Context, _, _, scope, _ string) (*oauth.TokenResponse, error) {
+					require.Equal(t, oauth.ScopeInference, scope)
+					return response, nil
+				},
+			}
+			svc := NewOAuthService(nil, client)
+			defer svc.Stop()
+			initial, err := svc.exchangeCodeForToken(context.Background(), "code", "verifier", "state", "", true)
+			require.NoError(t, err)
+			require.Equal(t, returnedScope, initial.Scope)
+			refreshed, err := svc.RefreshAccountToken(context.Background(), &Account{Type: AccountTypeSetupToken, Credentials: map[string]any{
+				"refresh_token": "refresh", "scope": oauth.ScopeInference,
+			}})
+			require.NoError(t, err)
+			require.Equal(t, oauth.ScopeInference, refreshed.Scope)
+		})
+	}
 }

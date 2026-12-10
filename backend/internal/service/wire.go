@@ -150,7 +150,7 @@ func ProvideClaudeTokenProvider(
 	oauthService *OAuthService,
 	refreshAPI *OAuthRefreshAPI,
 ) *ClaudeTokenProvider {
-	p := NewClaudeTokenProvider(accountRepo, tokenCache, oauthService)
+	p := NewClaudeTokenProvider(accountRepo, tokenCache)
 	executor := NewClaudeTokenRefresher(oauthService)
 	p.SetRefreshAPI(refreshAPI, executor)
 	p.SetRefreshPolicy(ClaudeProviderRefreshPolicy())

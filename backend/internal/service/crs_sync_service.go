@@ -23,6 +23,7 @@ type CRSSyncService struct {
 	accountRepo        AccountRepository
 	proxyRepo          ProxyRepository
 	oauthService       *OAuthService
+	oauthRefreshAPI    *OAuthRefreshAPI
 	openaiOAuthService *OpenAIOAuthService
 	geminiOAuthService *GeminiOAuthService
 	cfg                *config.Config
@@ -35,11 +36,13 @@ func NewCRSSyncService(
 	openaiOAuthService *OpenAIOAuthService,
 	geminiOAuthService *GeminiOAuthService,
 	cfg *config.Config,
+	oauthRefreshAPI *OAuthRefreshAPI,
 ) *CRSSyncService {
 	return &CRSSyncService{
 		accountRepo:        accountRepo,
 		proxyRepo:          proxyRepo,
 		oauthService:       oauthService,
+		oauthRefreshAPI:    oauthRefreshAPI,
 		openaiOAuthService: openaiOAuthService,
 		geminiOAuthService: geminiOAuthService,
 		cfg:                cfg,
@@ -399,7 +402,9 @@ func (s *CRSSyncService) SyncFromCRS(ctx context.Context, input SyncFromCRSInput
 			}
 			// 🔄 Refresh OAuth token after creation
 			if targetType == AccountTypeOAuth {
-				if refreshedCreds := s.refreshOAuthToken(ctx, account); refreshedCreds != nil {
+				if refreshedCreds, refreshErr := s.refreshOAuthToken(ctx, account); refreshErr != nil {
+					item.Error = "account imported; token refresh failed: " + refreshErr.Error()
+				} else if refreshedCreds != nil {
 					_ = persistAccountCredentials(ctx, s.accountRepo, account, refreshedCreds)
 				}
 			}
@@ -442,7 +447,9 @@ func (s *CRSSyncService) SyncFromCRS(ctx context.Context, input SyncFromCRSInput
 
 		// 🔄 Refresh OAuth token after update
 		if targetType == AccountTypeOAuth {
-			if refreshedCreds := s.refreshOAuthToken(ctx, existing); refreshedCreds != nil {
+			if refreshedCreds, refreshErr := s.refreshOAuthToken(ctx, existing); refreshErr != nil {
+				item.Error = "account imported; token refresh failed: " + refreshErr.Error()
+			} else if refreshedCreds != nil {
 				_ = persistAccountCredentials(ctx, s.accountRepo, existing, refreshedCreds)
 			}
 		}
@@ -689,7 +696,7 @@ func (s *CRSSyncService) SyncFromCRS(ctx context.Context, input SyncFromCRSInput
 				continue
 			}
 			// 🔄 Refresh OAuth token after creation
-			if refreshedCreds := s.refreshOAuthToken(ctx, account); refreshedCreds != nil {
+			if refreshedCreds, _ := s.refreshOAuthToken(ctx, account); refreshedCreds != nil {
 				_ = persistAccountCredentials(ctx, s.accountRepo, account, refreshedCreds)
 			}
 			item.Action = "created"
@@ -720,7 +727,7 @@ func (s *CRSSyncService) SyncFromCRS(ctx context.Context, input SyncFromCRSInput
 		}
 
 		// 🔄 Refresh OAuth token after update
-		if refreshedCreds := s.refreshOAuthToken(ctx, existing); refreshedCreds != nil {
+		if refreshedCreds, _ := s.refreshOAuthToken(ctx, existing); refreshedCreds != nil {
 			_ = persistAccountCredentials(ctx, s.accountRepo, existing, refreshedCreds)
 		}
 
@@ -969,7 +976,7 @@ func (s *CRSSyncService) SyncFromCRS(ctx context.Context, input SyncFromCRSInput
 				result.Items = append(result.Items, item)
 				continue
 			}
-			if refreshedCreds := s.refreshOAuthToken(ctx, account); refreshedCreds != nil {
+			if refreshedCreds, _ := s.refreshOAuthToken(ctx, account); refreshedCreds != nil {
 				_ = persistAccountCredentials(ctx, s.accountRepo, account, refreshedCreds)
 			}
 			item.Action = "created"
@@ -1008,7 +1015,7 @@ func (s *CRSSyncService) SyncFromCRS(ctx context.Context, input SyncFromCRSInput
 			continue
 		}
 
-		if refreshedCreds := s.refreshOAuthToken(ctx, existing); refreshedCreds != nil {
+		if refreshedCreds, _ := s.refreshOAuthToken(ctx, existing); refreshedCreds != nil {
 			_ = persistAccountCredentials(ctx, s.accountRepo, existing, refreshedCreds)
 		}
 
@@ -1412,10 +1419,10 @@ func crsExportAccounts(ctx context.Context, client *http.Client, baseURL, adminT
 }
 
 // refreshOAuthToken attempts to refresh OAuth token for a synced account
-// Returns updated credentials or nil if refresh failed/not applicable
-func (s *CRSSyncService) refreshOAuthToken(ctx context.Context, account *Account) map[string]any {
+// Claude 续期由协调器直接落库，其他平台由调用方保存返回的凭据。
+func (s *CRSSyncService) refreshOAuthToken(ctx context.Context, account *Account) (map[string]any, error) {
 	if account.Type != AccountTypeOAuth {
-		return nil
+		return nil, nil
 	}
 
 	var newCredentials map[string]any
@@ -1423,33 +1430,21 @@ func (s *CRSSyncService) refreshOAuthToken(ctx context.Context, account *Account
 
 	switch account.Platform {
 	case PlatformAnthropic:
-		if s.oauthService == nil {
-			return nil
+		if s.oauthService == nil || s.oauthRefreshAPI == nil {
+			return nil, fmt.Errorf("Claude OAuth refresh coordinator is not configured")
 		}
-		tokenInfo, refreshErr := s.oauthService.RefreshAccountToken(ctx, account)
+		// 只对已经导入的账号续期。返回空凭据，避免调用方回写旧快照。
+		result, refreshErr := s.oauthRefreshAPI.RefreshNow(ctx, account, NewClaudeTokenRefresher(s.oauthService))
 		if refreshErr != nil {
-			err = refreshErr
-		} else {
-			// Preserve existing credentials
-			newCredentials = make(map[string]any)
-			for k, v := range account.Credentials {
-				newCredentials[k] = v
-			}
-			// Update token fields
-			newCredentials["access_token"] = tokenInfo.AccessToken
-			newCredentials["token_type"] = tokenInfo.TokenType
-			newCredentials["expires_in"] = tokenInfo.ExpiresIn
-			newCredentials["expires_at"] = tokenInfo.ExpiresAt
-			if tokenInfo.RefreshToken != "" {
-				newCredentials["refresh_token"] = tokenInfo.RefreshToken
-			}
-			if tokenInfo.Scope != "" {
-				newCredentials["scope"] = tokenInfo.Scope
-			}
+			return nil, refreshErr
 		}
+		if result == nil || result.LockHeld || result.Account == nil {
+			return nil, fmt.Errorf("Claude OAuth refresh is already in progress")
+		}
+		return nil, nil
 	case PlatformOpenAI:
 		if s.openaiOAuthService == nil {
-			return nil
+			return nil, nil
 		}
 		tokenInfo, refreshErr := s.openaiOAuthService.RefreshAccountToken(ctx, account)
 		if refreshErr != nil {
@@ -1466,7 +1461,7 @@ func (s *CRSSyncService) refreshOAuthToken(ctx context.Context, account *Account
 		}
 	case PlatformGemini:
 		if s.geminiOAuthService == nil {
-			return nil
+			return nil, nil
 		}
 		tokenInfo, refreshErr := s.geminiOAuthService.RefreshAccountToken(ctx, account)
 		if refreshErr != nil {
@@ -1480,15 +1475,15 @@ func (s *CRSSyncService) refreshOAuthToken(ctx context.Context, account *Account
 			}
 		}
 	default:
-		return nil
+		return nil, nil
 	}
 
 	if err != nil {
 		// Log but don't fail the sync - token might still be valid or refreshable later
-		return nil
+		return nil, nil
 	}
 
-	return newCredentials
+	return newCredentials, nil
 }
 
 // buildSelectedSet converts a slice of selected CRS account IDs to a set for O(1) lookup.

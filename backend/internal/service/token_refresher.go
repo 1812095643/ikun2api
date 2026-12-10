@@ -2,8 +2,12 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"strings"
 	"time"
+
+	"github.com/MACOS-DO/sub4api/internal/pkg/oauth"
 )
 
 // TokenRefresher 定义平台特定的token刷新策略接口
@@ -39,22 +43,78 @@ func (r *ClaudeTokenRefresher) CacheKey(account *Account) string {
 
 // CanRefresh 检查是否能处理此账号
 // 处理 anthropic 平台的 oauth 与 setup-token 类型账号。
-// 两者的 access_token 均为短期令牌（expires_in=28800，即 8h），到期都需刷新；
-// setup-token 之前被排除会导致其 access_token 过期后请求 401。
-// 此处与手动刷新入口（account.IsOAuth()）保持一致，实际是否刷新由 NeedsRefresh
-// 基于 expires_at 门控，并在分布式锁保护下执行，不会造成过度刷新。
+// 是否可续期以账号实际保存的刷新凭据和期限为准。
 func (r *ClaudeTokenRefresher) CanRefresh(account *Account) bool {
-	return account.Platform == PlatformAnthropic && account.IsOAuth()
+	return account != nil && account.IsAnthropicOAuthOrSetupToken() && !account.IsCredentialShadow()
 }
 
-// NeedsRefresh 检查token是否需要刷新
-// 基于 expires_at 字段判断是否在刷新窗口内
+// NeedsRefresh 对有刷新凭据的账号检查访问期限及上次请求的 401 标记。
 func (r *ClaudeTokenRefresher) NeedsRefresh(account *Account, refreshWindow time.Duration) bool {
-	expiresAt := account.GetCredentialAsTime("expires_at")
-	if expiresAt == nil {
+	if !r.CanRefresh(account) || !claudeRefreshTokenUsable(account) {
 		return false
 	}
-	return time.Until(*expiresAt) < refreshWindow
+	expiresAt := account.GetCredentialAsTime("expires_at")
+	return strings.TrimSpace(account.GetCredential("access_token")) == "" || accountNeedsClaudeForceTokenRefresh(account) || expiresAt == nil || time.Until(*expiresAt) <= refreshWindow
+}
+
+const claudeForceTokenRefreshKey = "claude_force_token_refresh"
+const claudeUnusableRefreshTokenKey = "claude_unusable_refresh_token"
+
+func claudeCredentialFingerprint(token string) string {
+	if strings.TrimSpace(token) == "" {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(token)))
+}
+
+func claudeRefreshTokenUsable(account *Account) bool {
+	if account == nil || strings.TrimSpace(account.GetCredential("refresh_token")) == "" {
+		return false
+	}
+	if expiry := account.GetCredential("refresh_token_expires_at"); expiry != "" {
+		expiresAt := account.GetCredentialAsTime("refresh_token_expires_at")
+		if expiresAt == nil || !time.Now().Before(*expiresAt) {
+			return false
+		}
+	}
+	if account.IsCredentialShadow() {
+		return false
+	}
+	blocked, _ := account.Extra[claudeUnusableRefreshTokenKey].(string)
+	return blocked == "" || blocked != claudeRefreshCredentialFingerprint(account)
+}
+
+func claudeRefreshCredentialFingerprint(account *Account) string {
+	clientID := oauth.EffectiveClientID(account.GetCredential("client_id"))
+	// 访问令牌到期不代表发生了新授权，不能因此重新尝试已消费的刷新令牌。
+	return claudeCredentialFingerprint(fmt.Sprintf("%s\x00%s\x00%s\x00%d", clientID, account.GetCredential("refresh_token"),
+		account.GetCredential("access_token"), account.GetCredentialAsInt64("_token_version")))
+}
+
+func accountNeedsClaudeForceTokenRefresh(account *Account) bool {
+	if account == nil {
+		return false
+	}
+	marker, _ := account.Extra[claudeForceTokenRefreshKey].(string)
+	return marker != "" && marker == claudeAccessIdentity(account, account.GetCredential("access_token"))
+}
+
+func claudeAccessIdentity(account *Account, token string) string {
+	if account == nil || token == "" {
+		return ""
+	}
+	return claudeCredentialFingerprint(fmt.Sprintf("%d\x00%s\x00%s\x00%s\x00%s\x00%d", account.ID, account.Type,
+		oauth.EffectiveClientID(account.GetCredential("client_id")), token, account.GetCredential("refresh_token"), account.GetCredentialAsInt64("_token_version")))
+}
+
+type claudeSentAccessTokenKey struct{}
+
+// 请求上下文只传授权摘要，不保存令牌原文。
+func withClaudeSentAccessToken(ctx context.Context, account *Account, token string) context.Context {
+	if account == nil || account.Platform != PlatformAnthropic || !account.IsOAuth() {
+		return ctx
+	}
+	return context.WithValue(ctx, claudeSentAccessTokenKey{}, claudeAccessIdentity(account, token))
 }
 
 // Refresh 执行token刷新

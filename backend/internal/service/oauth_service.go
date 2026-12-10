@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/oauth"
@@ -39,7 +42,7 @@ type ClaudeOAuthClient interface {
 	GetOrganizationUUID(ctx context.Context, sessionKey, proxyURL string) (string, error)
 	GetAuthorizationCode(ctx context.Context, sessionKey, orgUUID, scope, codeChallenge, state, proxyURL string) (string, error)
 	ExchangeCodeForToken(ctx context.Context, code, codeVerifier, state, proxyURL string, isSetupToken bool) (*oauth.TokenResponse, error)
-	RefreshToken(ctx context.Context, refreshToken, proxyURL string) (*oauth.TokenResponse, error)
+	RefreshToken(ctx context.Context, refreshToken, proxyURL, scope, clientID string) (*oauth.TokenResponse, error)
 }
 
 // OAuthService handles OAuth authentication flows
@@ -129,15 +132,17 @@ type ExchangeCodeInput struct {
 
 // TokenInfo represents the token information stored in credentials
 type TokenInfo struct {
-	AccessToken  string `json:"access_token"`
-	TokenType    string `json:"token_type"`
-	ExpiresIn    int64  `json:"expires_in"`
-	ExpiresAt    int64  `json:"expires_at"`
-	RefreshToken string `json:"refresh_token,omitempty"`
-	Scope        string `json:"scope,omitempty"`
-	OrgUUID      string `json:"org_uuid,omitempty"`
-	AccountUUID  string `json:"account_uuid,omitempty"`
-	EmailAddress string `json:"email_address,omitempty"`
+	AccessToken           string `json:"access_token"`
+	TokenType             string `json:"token_type"`
+	ExpiresIn             int64  `json:"expires_in"`
+	ExpiresAt             int64  `json:"expires_at"`
+	RefreshToken          string `json:"refresh_token,omitempty"`
+	ClientID              string `json:"client_id,omitempty"`
+	RefreshTokenExpiresAt *int64 `json:"refresh_token_expires_at,omitempty"`
+	Scope                 string `json:"scope,omitempty"`
+	OrgUUID               string `json:"org_uuid,omitempty"`
+	AccountUUID           string `json:"account_uuid,omitempty"`
+	EmailAddress          string `json:"email_address,omitempty"`
 }
 
 // ExchangeCode exchanges authorization code for tokens
@@ -252,13 +257,9 @@ func (s *OAuthService) exchangeCodeForToken(ctx context.Context, code, codeVerif
 		return nil, err
 	}
 
-	tokenInfo := &TokenInfo{
-		AccessToken:  tokenResp.AccessToken,
-		TokenType:    tokenResp.TokenType,
-		ExpiresIn:    tokenResp.ExpiresIn,
-		ExpiresAt:    time.Now().Unix() + tokenResp.ExpiresIn,
-		RefreshToken: tokenResp.RefreshToken,
-		Scope:        tokenResp.Scope,
+	tokenInfo, err := claudeTokenInfo(tokenResp, oauth.ClientID)
+	if err != nil {
+		return nil, err
 	}
 
 	if tokenResp.Organization != nil && tokenResp.Organization.UUID != "" {
@@ -279,48 +280,119 @@ func (s *OAuthService) exchangeCodeForToken(ctx context.Context, code, codeVerif
 	return tokenInfo, nil
 }
 
-// RefreshToken refreshes an OAuth token
-func (s *OAuthService) RefreshToken(ctx context.Context, refreshToken string, proxyURL string) (*TokenInfo, error) {
-	tokenResp, err := s.oauthClient.RefreshToken(ctx, refreshToken, proxyURL)
+func claudeTokenInfo(response *oauth.TokenResponse, clientID string) (*TokenInfo, error) {
+	now := time.Now().Unix()
+	if err := response.Validate(now); err != nil {
+		return nil, err
+	}
+	clientID = oauth.EffectiveClientID(clientID)
+	info := &TokenInfo{
+		AccessToken: response.AccessToken, TokenType: response.TokenType,
+		ExpiresIn: response.ExpiresIn, ExpiresAt: now + response.ExpiresIn,
+		RefreshToken: response.RefreshToken, Scope: response.Scope, ClientID: clientID,
+	}
+	if response.RefreshTokenExpiresIn != nil {
+		expiresAt := now + *response.RefreshTokenExpiresIn
+		info.RefreshTokenExpiresAt = &expiresAt
+	}
+	return info, nil
+}
+
+// RefreshToken 只进行一次交换，被拒绝的范围不自动扩大。
+func (s *OAuthService) RefreshToken(ctx context.Context, refreshToken, proxyURL, scope, clientID string) (*TokenInfo, error) {
+	clientID = oauth.EffectiveClientID(clientID)
+	tokenResp, err := s.oauthClient.RefreshToken(ctx, refreshToken, proxyURL, scope, clientID)
 	if err != nil {
 		return nil, err
 	}
-
-	return &TokenInfo{
-		AccessToken:  tokenResp.AccessToken,
-		TokenType:    tokenResp.TokenType,
-		ExpiresIn:    tokenResp.ExpiresIn,
-		ExpiresAt:    time.Now().Unix() + tokenResp.ExpiresIn,
-		RefreshToken: tokenResp.RefreshToken,
-		Scope:        tokenResp.Scope,
-	}, nil
+	return claudeTokenInfo(tokenResp, clientID)
 }
 
-// RefreshAccountToken refreshes token for an account
+// 只请求账号已经授权、且网关实际使用的权限。
+func claudeRefreshScope(granted string) string {
+	held := strings.Fields(granted)
+	var selected []string
+	for _, candidate := range strings.Fields(oauth.ScopeAPI + " user:plugins user:projects:read user:projects:write user:privacy_consents:write") {
+		if slices.Contains(held, candidate) {
+			selected = append(selected, candidate)
+		}
+	}
+	return strings.Join(selected, " ")
+}
+
+// RefreshAccountToken 沿用账号的客户端与代理，并保留已有授权的截止时间。
 func (s *OAuthService) RefreshAccountToken(ctx context.Context, account *Account) (*TokenInfo, error) {
 	refreshToken := account.GetCredential("refresh_token")
 	if refreshToken == "" {
 		return nil, fmt.Errorf("no refresh token available")
 	}
-
+	oldExpiry := account.GetCredentialAsTime("refresh_token_expires_at")
+	if account.GetCredential("refresh_token_expires_at") != "" && (oldExpiry == nil || !oldExpiry.After(time.Now())) {
+		return nil, &oauth.TokenError{Code: "refresh_token_expired"}
+	}
 	proxyURL, err := resolveClaudeOAuthProxyURL(ctx, s.proxyRepo, account.ProxyID)
 	if err != nil {
 		return nil, err
 	}
-
+	clientID := oauth.EffectiveClientID(account.GetCredential("client_id"))
+	original := account.GetCredential("scope")
+	scope := original
+	if clientID == oauth.ClientID {
+		scope = claudeRefreshScope(original)
+	}
+	if account.Type == AccountTypeSetupToken {
+		// 未保存原始授权范围时省略该字段。
+		scope = ""
+		for _, held := range strings.Fields(original) {
+			if held == oauth.ScopeInference {
+				scope = oauth.ScopeInference
+				break
+			}
+		}
+	}
+	// 省略 scope 表示沿用原权限，已知授权完全不适用时不能静默省略。
+	if strings.TrimSpace(original) != "" && scope == "" {
+		return nil, &oauth.TokenError{Code: "invalid_scope"}
+	}
 	if s.proxyGuard != nil {
 		lease, err := s.proxyGuard.Begin(ctx, account.ID, proxyURL, oauth.TokenURL)
 		if err != nil {
 			return nil, err
 		}
 		defer lease.Close()
-		result, err := s.RefreshToken(lease.Context(), refreshToken, proxyURL)
+		info, err := s.RefreshToken(lease.Context(), refreshToken, proxyURL, scope, clientID)
 		if err != nil {
-			return nil, lease.Failure(err)
+			if proxyErr := lease.Failure(err); errors.Is(proxyErr, ErrProxyQuarantined) {
+				return nil, errors.Join(proxyErr, err)
+			}
+			return nil, err
 		}
-		return result, nil
+		return finishClaudeRefresh(info, oldExpiry, scope)
 	}
-	return s.RefreshToken(ctx, refreshToken, proxyURL)
+	info, err := s.RefreshToken(ctx, refreshToken, proxyURL, scope, clientID)
+	if err != nil {
+		return nil, err
+	}
+	return finishClaudeRefresh(info, oldExpiry, scope)
+}
+
+// 服务端省略 scope 时沿用本次请求范围。已知的刷新截止时间只能缩短。
+func finishClaudeRefresh(info *TokenInfo, oldExpiry *time.Time, scope string) (*TokenInfo, error) {
+	if info.Scope == "" {
+		info.Scope = scope
+	} else if scope != "" {
+		held := strings.Fields(scope)
+		for _, returned := range strings.Fields(info.Scope) {
+			if !slices.Contains(held, returned) {
+				return nil, &oauth.TokenError{Code: "invalid_token_response"}
+			}
+		}
+	}
+	if oldExpiry != nil && (info.RefreshTokenExpiresAt == nil || *info.RefreshTokenExpiresAt > oldExpiry.Unix()) {
+		expiresAt := oldExpiry.Unix()
+		info.RefreshTokenExpiresAt = &expiresAt
+	}
+	return info, nil
 }
 
 // Stop stops the session store cleanup goroutine

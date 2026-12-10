@@ -28,6 +28,7 @@ type refreshAPIAccountRepo struct {
 	getByIDErrAfterCall     int
 	getByIDErrAfterCallErr  error
 	updateErr               error
+	markerErr               error
 	updateCalls             int
 	updateCredentialsCalls  int
 	successCASCalls         int
@@ -52,6 +53,23 @@ func (r *refreshAPIAccountRepo) GetByID(ctx context.Context, _ int64) (*Account,
 		return nil, r.getByIDErr
 	}
 	return activeRefreshAPITestAccount(r.account), nil
+}
+
+func (r *refreshAPIAccountRepo) MarkClaudeOAuthRefreshTokenUnusableIfUnchanged(ctx context.Context, expected *Account, fingerprint string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if r.markerErr != nil {
+		return false, r.markerErr
+	}
+	if r.account == nil || r.account.ID != expected.ID || r.account.Platform != expected.Platform || r.account.Type != expected.Type || !reflect.DeepEqual(r.account.ProxyID, expected.ProxyID) || !reflect.DeepEqual(r.account.Credentials, expected.Credentials) {
+		return false, nil
+	}
+	if r.account.Extra == nil {
+		r.account.Extra = make(map[string]any)
+	}
+	r.account.Extra[claudeUnusableRefreshTokenKey] = fingerprint
+	return true, nil
 }
 
 func activeRefreshAPITestAccount(account *Account) *Account {
@@ -147,6 +165,30 @@ func (r *refreshAPIAccountRepo) UpdateOpenAIOAuthCredentialsIfUnchanged(
 	return true, nil
 }
 
+func (r *refreshAPIAccountRepo) UpdateClaudeOAuthCredentialsIfUnchanged(_ context.Context, expected *Account, credentials map[string]any, recoverAuth bool) (bool, error) {
+	r.successCASCalls++
+	if r.beforeSuccessCAS != nil {
+		r.beforeSuccessCAS(r)
+	}
+	if r.updateErr != nil {
+		return false, r.updateErr
+	}
+	current := activeRefreshAPITestAccount(r.account)
+	if current == nil || current.ID != expected.ID || current.Platform != expected.Platform || current.Type != expected.Type || current.Schedulable != expected.Schedulable || current.Status != expected.Status || current.ErrorMessage != expected.ErrorMessage || !reflect.DeepEqual(current.ProxyID, expected.ProxyID) || !reflect.DeepEqual(current.Credentials, expected.Credentials) {
+		return false, nil
+	}
+	r.updateCalls++
+	r.updateCredentialsCalls++
+	r.account.Credentials = shallowCopyMap(credentials)
+	delete(r.account.Extra, claudeForceTokenRefreshKey)
+	delete(r.account.Extra, claudeUnusableRefreshTokenKey)
+	if recoverAuth {
+		r.account.Status = StatusActive
+		r.account.ErrorMessage = ""
+	}
+	return true, nil
+}
+
 // refreshAPIExecutorStub implements OAuthRefreshExecutor for tests.
 type refreshAPIExecutorStub struct {
 	needsRefresh     bool
@@ -234,7 +276,7 @@ func (c *refreshAPICacheStub) ReleaseRefreshLock(ctx context.Context, _ string) 
 // ========== RefreshIfNeeded tests ==========
 
 func TestRefreshIfNeeded_Success(t *testing.T) {
-	account := &Account{ID: 1, Platform: PlatformAnthropic, Type: AccountTypeOAuth, Status: StatusActive}
+	account := &Account{ID: 1, Platform: PlatformAnthropic, Type: AccountTypeOAuth, Status: StatusActive, Credentials: map[string]any{"access_token": "old-token", "refresh_token": "refresh-token"}}
 	repo := &refreshAPIAccountRepo{account: account}
 	cache := &refreshAPICacheStub{lockResult: true}
 	executor := &refreshAPIExecutorStub{
@@ -1371,4 +1413,9 @@ func TestAntigravityProviderRefreshPolicy(t *testing.T) {
 	require.Equal(t, ProviderRefreshErrorReturn, p.OnRefreshError)
 	require.Equal(t, ProviderLockHeldUseExistingToken, p.OnLockHeld)
 	require.Equal(t, time.Duration(0), p.FailureTTL)
+}
+
+func (c *refreshAPICacheStub) AcquireClaudeRefreshLease(ctx context.Context, key string, ttl time.Duration) (func(context.Context) error, bool, error) {
+	ok, err := c.AcquireRefreshLock(ctx, key, ttl)
+	return func(releaseCtx context.Context) error { return c.ReleaseRefreshLock(releaseCtx, key) }, ok, err
 }

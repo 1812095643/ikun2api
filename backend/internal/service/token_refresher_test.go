@@ -64,21 +64,21 @@ func TestClaudeTokenRefresher_NeedsRefresh(t *testing.T) {
 		{
 			name:        "expires_at missing",
 			credentials: map[string]any{},
-			wantRefresh: false,
+			wantRefresh: true,
 		},
 		{
 			name: "expires_at is nil",
 			credentials: map[string]any{
 				"expires_at": nil,
 			},
-			wantRefresh: false,
+			wantRefresh: true,
 		},
 		{
 			name: "expires_at is invalid string",
 			credentials: map[string]any{
 				"expires_at": "invalid",
 			},
-			wantRefresh: false,
+			wantRefresh: true,
 		},
 		{
 			name:        "credentials is nil",
@@ -89,6 +89,10 @@ func TestClaudeTokenRefresher_NeedsRefresh(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.credentials != nil {
+				tt.credentials["refresh_token"] = "existing-refresh"
+				tt.credentials["access_token"] = "existing-access"
+			}
 			account := &Account{
 				Platform:    PlatformAnthropic,
 				Type:        AccountTypeOAuth,
@@ -128,6 +132,8 @@ func TestClaudeTokenRefresher_NeedsRefresh_WithinWindow(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.credentials["refresh_token"] = "existing-refresh"
+			tt.credentials["access_token"] = "existing-access"
 			account := &Account{
 				Platform:    PlatformAnthropic,
 				Type:        AccountTypeOAuth,
@@ -167,6 +173,8 @@ func TestClaudeTokenRefresher_NeedsRefresh_OutsideWindow(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.credentials["refresh_token"] = "existing-refresh"
+			tt.credentials["access_token"] = "existing-access"
 			account := &Account{
 				Platform:    PlatformAnthropic,
 				Type:        AccountTypeOAuth,
@@ -231,6 +239,20 @@ func TestClaudeTokenRefresher_CanRefresh(t *testing.T) {
 			require.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestClaudeTokenRefresher_RefreshCredentialBinding(t *testing.T) {
+	account := claudeLifecycleAccount(-time.Hour)
+	account.Extra = map[string]any{claudeUnusableRefreshTokenKey: claudeRefreshCredentialFingerprint(account)}
+	refresher := &ClaudeTokenRefresher{}
+	require.False(t, refresher.NeedsRefresh(account, time.Minute))
+	account.Credentials["client_id"] = "repaired-imported-client"
+	require.True(t, refresher.NeedsRefresh(account, time.Minute), "client repair invalidates old failure marker")
+	account.Extra[claudeUnusableRefreshTokenKey] = claudeRefreshCredentialFingerprint(account)
+	account.Credentials["refresh_token"] = "new-login-refresh"
+	require.True(t, refresher.NeedsRefresh(account, time.Minute), "new login invalidates old failure marker")
+	account.Credentials["refresh_token_expires_at"] = time.Now().Add(-time.Second).Format(time.RFC3339)
+	require.False(t, refresher.NeedsRefresh(account, time.Minute))
 }
 
 func TestOpenAITokenRefresher_CanRefresh(t *testing.T) {

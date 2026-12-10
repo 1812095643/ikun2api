@@ -194,7 +194,7 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 	}
 
 	// 获取凭证
-	token, tokenType, err := s.GetAccessToken(ctx, account)
+	ctx, token, tokenType, err := s.accessForUpstream(ctx, account)
 	if err != nil {
 		s.countTokensError(c, http.StatusBadGateway, "upstream_error", "Failed to get access token")
 		return err

@@ -63,11 +63,11 @@ func TestLocalClaudeOAuthUsesSameDefaultProxy(t *testing.T) {
 		},
 		exchangeCodeFunc: func(_ context.Context, _, _, _, proxyURL string, _ bool) (*oauth.TokenResponse, error) {
 			assertProxy(proxyURL)
-			return &oauth.TokenResponse{AccessToken: "local-only"}, nil
+			return &oauth.TokenResponse{AccessToken: "local-only", ExpiresIn: 3600}, nil
 		},
-		refreshTokenFunc: func(_ context.Context, _, proxyURL string) (*oauth.TokenResponse, error) {
+		refreshTokenFunc: func(_ context.Context, _, proxyURL, scope, clientID string) (*oauth.TokenResponse, error) {
 			assertProxy(proxyURL)
-			return &oauth.TokenResponse{AccessToken: "local-only"}, nil
+			return &oauth.TokenResponse{AccessToken: "local-only", ExpiresIn: 3600}, nil
 		},
 	}
 	svc := NewOAuthService(repo, client)

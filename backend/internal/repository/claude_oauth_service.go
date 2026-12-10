@@ -3,7 +3,9 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -171,12 +173,24 @@ func (s *claudeOAuthService) GetAuthorizationCode(ctx context.Context, sessionKe
 	return fullCode, nil
 }
 
-func (s *claudeOAuthService) ExchangeCodeForToken(ctx context.Context, code, codeVerifier, state, proxyURL string, isSetupToken bool) (*oauth.TokenResponse, error) {
+// 授权码和刷新令牌都可能只能消费一次，只允许请求原端点一次。
+func (s *claudeOAuthService) grantRequest(ctx context.Context, proxyURL string) (*req.Request, error) {
 	client, err := s.clientFactory(proxyURL)
 	if err != nil {
-		return nil, fmt.Errorf("create HTTP client: %w", err)
+		return nil, &oauth.TokenError{Code: "request_failed", Cause: err}
 	}
+	client.GetClient().CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client.R().SetContext(ctx).SetRetryCount(0).
+		SetHeader("Accept", "application/json, text/plain, */*").
+		SetHeader("Content-Type", "application/json").
+		SetHeader("User-Agent", "axios/1.13.6"), nil
+}
 
+func (s *claudeOAuthService) ExchangeCodeForToken(ctx context.Context, code, codeVerifier, state, proxyURL string, isSetupToken bool) (*oauth.TokenResponse, error) {
+	request, err := s.grantRequest(ctx, proxyURL)
+	if err != nil {
+		return nil, err
+	}
 	// Parse code which may contain state in format "authCode#state"
 	authCode := code
 	codeState := ""
@@ -198,66 +212,69 @@ func (s *claudeOAuthService) ExchangeCodeForToken(ctx context.Context, code, cod
 	}
 
 	logger.LegacyPrintf("repository.claude_oauth", "[OAuth] Step 3: Exchanging code for token at %s", s.tokenURL)
-	reqBodyJSON, _ := json.Marshal(logredact.RedactMap(reqBody))
-	logger.LegacyPrintf("repository.claude_oauth", "[OAuth] Step 3 Request Body: %s", string(reqBodyJSON))
 
-	var tokenResp oauth.TokenResponse
-
-	resp, err := client.R().
-		SetContext(ctx).
-		SetHeader("Accept", "application/json, text/plain, */*").
-		SetHeader("Content-Type", "application/json").
-		SetHeader("User-Agent", "axios/1.13.6").
-		SetBody(reqBody).
-		SetSuccessResult(&tokenResp).
-		Post(s.tokenURL)
+	resp, err := request.SetBody(reqBody).Post(s.tokenURL)
 
 	if err != nil {
-		logger.LegacyPrintf("repository.claude_oauth", "[OAuth] Step 3 FAILED - Request error: %v", err)
-		return nil, fmt.Errorf("request failed: %w", err)
+		return nil, &oauth.TokenError{Code: "request_failed", Cause: err}
 	}
 
-	logger.LegacyPrintf("repository.claude_oauth", "[OAuth] Step 3 Response - Status: %d, Body: %s", resp.StatusCode, logredact.RedactJSON(resp.Bytes()))
+	logger.LegacyPrintf("repository.claude_oauth", "[OAuth] Step 3 Response - Status: %d", resp.StatusCode)
 
 	if !resp.IsSuccessState() {
-		return nil, fmt.Errorf("token exchange failed: status %d, body: %s", resp.StatusCode, resp.String())
+		return nil, oauth.ParseTokenError(resp.StatusCode, resp.Bytes())
 	}
 
-	logger.LegacyPrintf("repository.claude_oauth", "[OAuth] Step 3 SUCCESS - Got access token")
-	return &tokenResp, nil
+	return decodeClaudeTokenResponse(resp.Bytes())
 }
 
-func (s *claudeOAuthService) RefreshToken(ctx context.Context, refreshToken, proxyURL string) (*oauth.TokenResponse, error) {
-	client, err := s.clientFactory(proxyURL)
+func (s *claudeOAuthService) RefreshToken(ctx context.Context, refreshToken, proxyURL, scope, clientID string) (*oauth.TokenResponse, error) {
+	request, err := s.grantRequest(ctx, proxyURL)
 	if err != nil {
-		return nil, fmt.Errorf("create HTTP client: %w", err)
+		return nil, err
 	}
+	clientID = oauth.EffectiveClientID(clientID)
 
 	reqBody := map[string]any{
 		"grant_type":    "refresh_token",
 		"refresh_token": refreshToken,
-		"client_id":     oauth.ClientID,
+		"client_id":     clientID,
 	}
 
-	var tokenResp oauth.TokenResponse
+	if scope != "" {
+		reqBody["scope"] = scope
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
-	resp, err := client.R().
-		SetContext(ctx).
-		SetHeader("Accept", "application/json, text/plain, */*").
-		SetHeader("Content-Type", "application/json").
-		SetHeader("User-Agent", "axios/1.13.6").
-		SetBody(reqBody).
-		SetSuccessResult(&tokenResp).
-		Post(s.tokenURL)
+	resp, err := request.SetBody(reqBody).Post(s.tokenURL)
 
 	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
+		// DNS 或拨号失败时未建立连接；已建立连接后断开则可能已经完成轮换。
+		var dial *net.OpError
+		var dns *net.DNSError
+		preConnect := errors.As(err, &dns) || (errors.As(err, &dial) && dial.Op == "dial")
+		return nil, &oauth.TokenError{Code: "request_failed", Cause: err, RotationUnknown: !preConnect}
 	}
 
 	if !resp.IsSuccessState() {
-		return nil, fmt.Errorf("token refresh failed: status %d, body: %s", resp.StatusCode, resp.String())
+		tokenErr := oauth.ParseTokenError(resp.StatusCode, resp.Bytes())
+		tokenErr.RotationUnknown = resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout
+		return nil, tokenErr
 	}
 
+	return decodeClaudeTokenResponse(resp.Bytes())
+}
+
+func decodeClaudeTokenResponse(body []byte) (*oauth.TokenResponse, error) {
+	var tokenResp oauth.TokenResponse
+	if err := json.Unmarshal(body, &tokenResp); err != nil {
+		return nil, &oauth.TokenError{Code: "invalid_token_response"}
+	}
+	if err := tokenResp.Validate(time.Now().Unix()); err != nil {
+		return nil, err
+	}
 	return &tokenResp, nil
 }
 

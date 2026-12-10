@@ -23,6 +23,7 @@ type rotatedClaudeTokenRepo struct {
 	account       *Account
 	err           error
 	reads         int
+	marked        string
 	cooldownCalls int
 	errorCalls    int
 }
@@ -40,6 +41,14 @@ func (r *rotatedClaudeTokenRepo) SetTempUnschedulable(context.Context, int64, ti
 func (r *rotatedClaudeTokenRepo) SetError(context.Context, int64, string) error {
 	r.errorCalls++
 	return nil
+}
+
+func (r *rotatedClaudeTokenRepo) MarkClaudeOAuthAccessTokenRejectedIfUnchanged(_ context.Context, account *Account, marker string) (bool, error) {
+	if account != r.account {
+		return false, nil
+	}
+	r.marked = marker
+	return true, nil
 }
 
 type rotatedClaudeTokenBody struct {
@@ -67,22 +76,23 @@ func TestGatewayService_RotatedClaudeToken(t *testing.T) {
 				cacheDeleteErr error
 				rejectRetry    bool
 				wantCalls      int
-				wantCooldown   int
+				wantFailure    bool
+				wantMarker     bool
 				wantError      int
 				warmup         bool
 			}{
 				{name: "rotated", storedToken: "new-token", wantCalls: 2},
-				{name: "cached_token_differs_from_snapshot", snapshotToken: "new-token", storedToken: "new-token", wantCalls: 2},
-				{name: "unchanged", storedToken: "old-token", wantCalls: 1, wantCooldown: 1},
-				{name: "missing", wantCalls: 1, wantCooldown: 1},
-				{name: "lookup_failed", lookupErr: errors.New("database unavailable"), wantCalls: 1, wantCooldown: 1},
-				{name: "retry_rejected", storedToken: "new-token", rejectRetry: true, wantCalls: 2, wantCooldown: 1},
-				{name: "disabled_account", storedToken: "new-token", inactive: true, wantCalls: 1, wantCooldown: 1},
-				{name: "unschedulable_account", storedToken: "new-token", unschedulable: true, wantCalls: 1, wantCooldown: 1},
+				{name: "cached_token_differs_from_snapshot", snapshotToken: "new-token", storedToken: "new-token", wantCalls: 1},
+				{name: "unchanged", storedToken: "old-token", wantCalls: 1, wantFailure: true, wantMarker: true},
+				{name: "missing", wantCalls: 1, wantFailure: true},
+				{name: "lookup_failed", lookupErr: errors.New("database unavailable"), wantCalls: 1, wantFailure: true},
+				{name: "retry_rejected", storedToken: "new-token", rejectRetry: true, wantCalls: 2, wantFailure: true},
+				{name: "disabled_account", storedToken: "new-token", inactive: true, wantCalls: 1, wantFailure: true},
+				{name: "unschedulable_account", storedToken: "new-token", unschedulable: true, wantCalls: 1, wantFailure: true},
 				{name: "cache_delete_failed", storedToken: "new-token", cacheDeleteErr: errors.New("cache unavailable"), wantCalls: 2},
-				{name: "setup_token", accountType: AccountTypeSetupToken, storedToken: "new-token", wantCalls: 1, wantError: 1},
+				{name: "setup_token", accountType: AccountTypeSetupToken, storedToken: "new-token", wantCalls: 1, wantFailure: true},
 				{name: "api_key", accountType: AccountTypeAPIKey, storedToken: "new-token", wantCalls: 1, wantError: 1},
-				{name: "warmup_keeps_single_attempt", storedToken: "new-token", warmup: true, wantCalls: 1, wantCooldown: 1},
+				{name: "warmup_keeps_single_attempt", storedToken: "new-token", warmup: true, wantCalls: 1, wantFailure: true},
 			} {
 				if tc.warmup && path != "messages" {
 					continue
@@ -102,6 +112,9 @@ func TestGatewayService_RotatedClaudeToken(t *testing.T) {
 					}
 					latest := *account
 					latest.Credentials = map[string]any{"access_token": tc.storedToken, "refresh_token": "new-refresh-token"}
+					if tc.name == "unchanged" {
+						latest.Credentials["refresh_token"] = "refresh-token"
+					}
 					if tc.inactive {
 						latest.Status = StatusError
 					}
@@ -125,7 +138,7 @@ func TestGatewayService_RotatedClaudeToken(t *testing.T) {
 							if account.Type == AccountTypeAPIKey {
 								require.Equal(t, "old-token", getHeaderRaw(req.Header, "x-api-key"))
 							} else {
-								require.Equal(t, "Bearer old-token", getHeaderRaw(req.Header, "authorization"))
+								require.Equal(t, "Bearer "+snapshotToken, getHeaderRaw(req.Header, "authorization"))
 							}
 							firstWireBody = wireBody
 							// The refresh completes only after the rejected request was sent.
@@ -137,7 +150,7 @@ func TestGatewayService_RotatedClaudeToken(t *testing.T) {
 							require.True(t, rejectedBodies[0].closed)
 							latest.Credentials["access_token"] = "third-token"
 						}
-						if calls == 1 || tc.rejectRetry {
+						if (calls == 1 && tc.name != "cached_token_differs_from_snapshot") || tc.rejectRetry {
 							body := &rotatedClaudeTokenBody{Reader: strings.NewReader(`{"type":"error","error":{"type":"authentication_error","message":"OAuth access token has been revoked"}}`)}
 							rejectedBodies = append(rejectedBodies, body)
 							return &http.Response{StatusCode: http.StatusUnauthorized, Header: make(http.Header), Body: body}, nil
@@ -164,7 +177,7 @@ func TestGatewayService_RotatedClaudeToken(t *testing.T) {
 					}}
 					svc := &GatewayService{
 						cfg: cfg, accountRepo: repo, httpUpstream: upstream,
-						claudeTokenProvider: NewClaudeTokenProvider(repo, cache, nil),
+						claudeTokenProvider: NewClaudeTokenProvider(repo, cache),
 						rateLimitService:    &RateLimitService{cfg: cfg, accountRepo: repo},
 						deferredService:     &DeferredService{},
 					}
@@ -189,7 +202,7 @@ func TestGatewayService_RotatedClaudeToken(t *testing.T) {
 						body = []byte(fmt.Sprintf(`{"model":"claude-sonnet-4-6","stream":%t,"input":"hello"}`, stream))
 						result, err = svc.ForwardAsResponses(context.Background(), c, account, body, nil)
 					}
-					if tc.wantCooldown == 0 && tc.wantError == 0 {
+					if !tc.wantFailure && tc.wantError == 0 {
 						require.NoError(t, err)
 						require.NotNil(t, result)
 						require.Equal(t, 11, result.Usage.InputTokens)
@@ -208,10 +221,19 @@ func TestGatewayService_RotatedClaudeToken(t *testing.T) {
 						require.False(t, c.Writer.Written(), "leave the response available for account failover")
 					}
 					require.Equal(t, tc.wantCalls, calls)
-					require.Equal(t, tc.wantCooldown, repo.cooldownCalls)
+					require.Zero(t, repo.cooldownCalls)
+					if tc.wantMarker {
+						require.Equal(t, claudeAccessIdentity(&latest, tc.storedToken), repo.marked)
+					} else {
+						require.Empty(t, repo.marked)
+					}
 					require.Equal(t, tc.wantError, repo.errorCalls)
 					require.Equal(t, snapshotToken, account.GetCredential("access_token"), "do not mutate the shared account snapshot")
-					require.Equal(t, "new-refresh-token", latest.GetCredential("refresh_token"), "do not overwrite rotated credentials")
+					if tc.name == "unchanged" {
+						require.Equal(t, "refresh-token", latest.GetCredential("refresh_token"))
+					} else {
+						require.Equal(t, "new-refresh-token", latest.GetCredential("refresh_token"))
+					}
 					for _, body := range rejectedBodies {
 						require.True(t, body.closed)
 					}

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	dbent "github.com/MACOS-DO/sub4api/ent"
+	"github.com/MACOS-DO/sub4api/internal/pkg/oauth"
 	"github.com/MACOS-DO/sub4api/internal/pkg/openai"
 )
 
@@ -39,6 +41,17 @@ type GrokOAuthRefreshSuccessRepository interface {
 
 type OpenAIOAuthRefreshSuccessRepository interface {
 	UpdateOpenAIOAuthCredentialsIfUnchanged(ctx context.Context, id int64, expectedCredentials map[string]any, expectedProxyID *int64, credentials map[string]any) (bool, error)
+}
+
+// ClaudeOAuthRefreshSuccessRepository 只提交与本次尝试匹配的凭据，并同步记录调度通知。
+type ClaudeOAuthRefreshSuccessRepository interface {
+	UpdateClaudeOAuthCredentialsIfUnchanged(ctx context.Context, expected *Account, credentials map[string]any, recoverAuthError bool) (bool, error)
+	MarkClaudeOAuthRefreshTokenUnusableIfUnchanged(ctx context.Context, expected *Account, fingerprint string) (bool, error)
+}
+
+// ClaudeOAuthAccessTokenRejectionRepository 将拒绝标记绑定到实际发送的授权。
+type ClaudeOAuthAccessTokenRejectionRepository interface {
+	MarkClaudeOAuthAccessTokenRejectedIfUnchanged(ctx context.Context, expected *Account, fingerprint string) (bool, error)
 }
 
 const (
@@ -143,6 +156,7 @@ type OAuthRefreshAPI struct {
 	openAIAuthMu       sync.Mutex
 	openAIAuthFailures map[int64]openAIOAuthAuthFailures
 	openAIAuthPrunedAt time.Time
+	claudeFailures     sync.Map // 轮换结果未知时，保存当前刷新凭据的摘要。
 }
 
 // NewOAuthRefreshAPI 创建统一刷新 API
@@ -185,6 +199,18 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 	executor OAuthRefreshExecutor,
 	refreshWindow time.Duration,
 ) (*OAuthRefreshResult, error) {
+	return api.refresh(ctx, account, executor, refreshWindow, false)
+}
+
+// RefreshNow 在同一把锁内做手动续期，等待期间凭据已更换时直接返回最新账号。
+func (api *OAuthRefreshAPI) RefreshNow(ctx context.Context, account *Account, executor OAuthRefreshExecutor) (*OAuthRefreshResult, error) {
+	if account == nil || !account.IsAnthropicOAuthOrSetupToken() {
+		return nil, errors.New("manual coordinated refresh requires Claude OAuth")
+	}
+	return api.refresh(ctx, account, executor, 0, true)
+}
+
+func (api *OAuthRefreshAPI) refresh(ctx context.Context, account *Account, executor OAuthRefreshExecutor, refreshWindow time.Duration, force bool) (*OAuthRefreshResult, error) {
 	if api == nil || api.accountRepo == nil {
 		return nil, errors.New("oauth refresh account repository is not configured")
 	}
@@ -194,20 +220,75 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 	if executor == nil {
 		return nil, errors.New("oauth refresh executor is nil")
 	}
+	claude := account.Platform == PlatformAnthropic && account.IsOAuth()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if claude {
+		if _, ok := api.accountRepo.(ClaudeOAuthRefreshSuccessRepository); !ok {
+			return nil, &providerConfigurationRefreshError{err: errors.New("Claude OAuth refresh success CAS repository is not configured")}
+		}
+	}
 	requestPath := isOAuthRefreshRequestPath(ctx)
 	cacheKey := executor.CacheKey(account)
 
 	// 0. 获取进程内互斥锁（防止同一进程内的并发刷新竞争）
 	localMu := api.getLocalLock(cacheKey)
-	if err := localMu.Lock(ctx); err != nil {
+	inClaudeTx := claude && dbent.TxFromContext(ctx) != nil
+	if inClaudeTx {
+		// 受限管理端已持有账号行锁。其他刷新可能正在等待该行，此处不能反过来等待它。
+		select {
+		case localMu.token <- struct{}{}:
+		default:
+			return &OAuthRefreshResult{LockHeld: true}, nil
+		}
+		unlock := func(context.Context) { localMu.Unlock() }
+		afterClaudeGrantTransaction(ctx, unlock, unlock)
+	} else if err := localMu.Lock(ctx); err != nil {
 		return nil, fmt.Errorf("oauth refresh local lock: %w", err)
+	} else {
+		defer localMu.Unlock()
 	}
-	defer localMu.Unlock()
 
-	// 1. 获取分布式锁
+	// 为凭据写入留出租约时间，避免在租约过期后继续轮换。
+	if claude {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, api.lockTTL*9/10)
+		defer cancel()
+	}
+	// 共用同一个 Redis 键，Claude 轮换使用带持有者标识的租约，超时的旧请求不能释放新锁。
 	if api.tokenCache != nil {
-		acquired, lockErr := api.tokenCache.AcquireRefreshLock(ctx, cacheKey, api.lockTTL)
+		var acquired bool
+		var lockErr error
+		if claude {
+			locker, ok := api.tokenCache.(ClaudeRefreshLeaseCache)
+			if !ok {
+				return nil, &providerConfigurationRefreshError{err: errors.New("Claude OAuth owned refresh lease unavailable")}
+			}
+			var release func(context.Context) error
+			release, acquired, lockErr = locker.AcquireClaudeRefreshLease(ctx, cacheKey, api.lockTTL)
+			if acquired && lockErr == nil {
+				unlock := func(done context.Context) {
+					cleanup, cancel := context.WithTimeout(context.WithoutCancel(done), defaultRefreshLockReleaseTimeout)
+					defer cancel()
+					if err := release(cleanup); err != nil {
+						slog.Warn("claude_refresh_lease_release_failed", "account_id", account.ID, "error", err)
+					}
+				}
+				if inClaudeTx {
+					// 先注册释放钩子，使后注册的凭据提交或回滚处理先完成。
+					afterClaudeGrantTransaction(ctx, unlock, unlock)
+				} else {
+					defer unlock(ctx)
+				}
+			}
+		} else {
+			acquired, lockErr = api.tokenCache.AcquireRefreshLock(ctx, cacheKey, api.lockTTL)
+		}
 		if lockErr != nil {
+			if claude {
+				return nil, &oauthRefreshStateUnavailableError{err: errors.New("Claude OAuth distributed lock is unavailable")}
+			}
 			// Redis 错误，降级为无锁刷新（进程内互斥锁仍生效）
 			slog.Warn("oauth_refresh_lock_failed_degraded",
 				"account_id", account.ID,
@@ -218,7 +299,9 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 			// 锁被其他 worker 持有
 			return &OAuthRefreshResult{LockHeld: true}, nil
 		} else {
-			defer api.releaseRefreshLock(ctx, cacheKey)
+			if !claude {
+				defer api.releaseRefreshLock(ctx, cacheKey)
+			}
 			if account.Platform == PlatformOpenAI && account.Type == AccountTypeOAuth {
 				// Reserve lease time for the irreversible rotation's detached save,
 				// cache invalidation and lock release, including request-path calls.
@@ -250,8 +333,11 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 	if freshAccount.ID != account.ID {
 		return nil, fmt.Errorf("%w: account identity mismatch", errOAuthRefreshAccountRereadFailed)
 	}
-	if !freshAccount.IsActive() {
-		if requestPath {
+	if claude && (freshAccount.Platform != account.Platform || freshAccount.Type != account.Type || !reflect.DeepEqual(freshAccount.ProxyID, account.ProxyID)) {
+		return nil, fmt.Errorf("%w: Claude OAuth identity changed", errOAuthRefreshAccountStateChanged)
+	}
+	if !freshAccount.IsActive() && !(claude && force && freshAccount.Status == StatusError && isClaudeRefreshAuthError(freshAccount.ErrorMessage)) {
+		if requestPath || (claude && force) {
 			return nil, fmt.Errorf("%w: account is not active", errOAuthRefreshAccountStateChanged)
 		}
 		return &OAuthRefreshResult{Account: freshAccount}, nil
@@ -265,7 +351,7 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 		if requestPath && freshAccount.IsGrokOAuth() && strings.TrimSpace(freshAccount.GetGrokRefreshToken()) == "" {
 			return nil, withGrokCredentialFailureSnapshot(errGrokOAuthRefreshTokenMissing, freshAccount)
 		}
-		if requestPath {
+		if requestPath || (claude && force) {
 			return nil, fmt.Errorf("%w: account is no longer refreshable", errOAuthRefreshAccountStateChanged)
 		}
 		return &OAuthRefreshResult{Account: freshAccount}, nil
@@ -274,16 +360,33 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 		return &OAuthRefreshResult{Account: snapshotOAuthRefreshAccount(freshAccount)}, failure
 	}
 
+	if claude && force && (account.GetCredential("refresh_token") != freshAccount.GetCredential("refresh_token") || account.GetCredential("access_token") != freshAccount.GetCredential("access_token") || account.GetCredential("client_id") != freshAccount.GetCredential("client_id") || account.GetCredentialAsInt64("_token_version") != freshAccount.GetCredentialAsInt64("_token_version")) {
+		return &OAuthRefreshResult{Account: freshAccount}, nil
+	}
+	if claude && force && !claudeRefreshTokenUsable(freshAccount) {
+		return nil, errors.New("Claude OAuth refresh token is unavailable; reauthorization required")
+	}
 	// 3. 二次检查是否仍需刷新（另一条路径可能已刷新）
-	if !executor.NeedsRefresh(freshAccount, refreshWindow) {
+	if !force && !executor.NeedsRefresh(freshAccount, refreshWindow) {
 		return &OAuthRefreshResult{
 			Account: freshAccount,
 		}, nil
+	}
+	if claude {
+		if blocked, exists := api.claudeFailures.Load(freshAccount.ID); exists {
+			if blocked == claudeRefreshCredentialFingerprint(freshAccount) {
+				return &OAuthRefreshResult{Account: freshAccount}, &providerCycleContainmentRefreshError{err: errors.New("Claude OAuth refresh credential requires reauthorization")}
+			}
+			api.claudeFailures.Delete(freshAccount.ID)
+		}
 	}
 
 	// 4. 执行平台特定刷新逻辑
 	attemptedAccount := snapshotOAuthRefreshAccount(freshAccount)
 	newCredentials, refreshErr := executor.Refresh(ctx, freshAccount)
+	if claude && refreshErr == nil && !claudeRefreshReturnedAccess(newCredentials) {
+		refreshErr = &oauth.TokenError{Code: "invalid_token_response"}
+	}
 	if refreshErr == nil && hasOpenAIRefreshCredentials(attemptedAccount, newCredentials) {
 		// The upstream rotation is irreversible. Cancellation of optional
 		// enrichment must not discard its result or cause an old-token retry.
@@ -307,9 +410,22 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		// A provider implementation may ignore cancellation and return late
 		// credentials. Never persist them after the attempt/cycle boundary.
+		if claude && (newCredentials != nil || refreshErr == nil || claudeRefreshOutcomeUncertain(refreshErr)) {
+			_ = api.markClaudeRefreshAttemptUnusable(ctx, attemptedAccount)
+			return &OAuthRefreshResult{Account: attemptedAccount}, &providerCycleContainmentRefreshError{err: ctxErr}
+		}
 		return nil, ctxErr
 	}
 	if refreshErr != nil {
+		var tokenError *oauth.TokenError
+		if claude && errors.As(refreshErr, &tokenError) && (tokenError.Code == "invalid_grant" || tokenError.Code == "refresh_token_expired" || tokenError.Code == "invalid_token_response" || tokenError.RotationUnknown) {
+			if markerErr := api.markClaudeRefreshAttemptUnusable(ctx, attemptedAccount); markerErr != nil {
+				return &OAuthRefreshResult{Account: attemptedAccount}, &providerCycleContainmentRefreshError{err: errors.New("Claude OAuth rejected credential marker could not be persisted")}
+			}
+		}
+		if claude && claudeRefreshOutcomeUncertain(refreshErr) {
+			return &OAuthRefreshResult{Account: attemptedAccount}, &providerCycleContainmentRefreshError{err: refreshErr}
+		}
 		// 竞争恢复：invalid_grant 可能是另一个 worker 已消费了旧 refresh_token
 		// 重新读取 DB，如果 refresh_token 已更新则说明是竞争，返回成功
 		var openAIError *openai.RefreshTokenError
@@ -353,8 +469,31 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 
 	// 5. 设置版本号 + 更新 DB
 	if newCredentials != nil {
-		newCredentials["_token_version"] = time.Now().UnixMilli()
-		if freshAccount.IsGrokOAuth() {
+		version := time.Now().UnixMilli()
+		if claude {
+			version = nextClaudeTokenVersion(attemptedAccount)
+		}
+		newCredentials["_token_version"] = version
+		if claude {
+			newCredentials = MergeCredentials(attemptedAccount.Credentials, newCredentials)
+			conditionalRepo := api.accountRepo.(ClaudeOAuthRefreshSuccessRepository)
+			recoverAuth := force && attemptedAccount.Status == StatusError && isClaudeRefreshAuthError(attemptedAccount.ErrorMessage)
+			applied, updateErr := conditionalRepo.UpdateClaudeOAuthCredentialsIfUnchanged(ctx, attemptedAccount, newCredentials, recoverAuth)
+			if updateErr != nil {
+				_ = api.markClaudeRefreshAttemptUnusable(ctx, attemptedAccount)
+				return nil, &providerCycleContainmentRefreshError{err: fmt.Errorf("Claude OAuth rotation persistence failed: %w", updateErr)}
+			}
+			if !applied {
+				_ = api.markClaudeRefreshAttemptUnusable(ctx, attemptedAccount)
+				return nil, &providerCycleContainmentRefreshError{err: errOAuthRefreshAccountStateChanged}
+			}
+			durable, readErr := api.finishClaudeGrant(ctx, attemptedAccount, true)
+			if readErr != nil || durable == nil {
+				return nil, &providerCycleContainmentRefreshError{err: errors.New("Claude OAuth rotation persisted but durable state is unavailable")}
+			}
+			freshAccount = durable
+			newCredentials = durable.Credentials
+		} else if freshAccount.IsGrokOAuth() {
 			conditionalRepo, ok := api.accountRepo.(GrokOAuthRefreshSuccessRepository)
 			if !ok {
 				return nil, &providerConfigurationRefreshError{
@@ -397,7 +536,7 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 				)
 				return &OAuthRefreshResult{Account: currentAccount}, nil
 			}
-			durableAccount, readErr := api.loadGrokDurableAccountAfterPersist(ctx, cacheKey, freshAccount.ID)
+			durableAccount, readErr := api.loadDurableAccountAfterPersist(ctx, cacheKey, freshAccount.ID)
 			if readErr != nil || durableAccount == nil {
 				if readErr == nil {
 					readErr = fmt.Errorf("account not found after Grok OAuth success CAS")
@@ -431,6 +570,16 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 		NewCredentials: newCredentials,
 		Account:        freshAccount,
 	}, nil
+}
+
+func claudeRefreshReturnedAccess(credentials map[string]any) bool {
+	token, _ := credentials["access_token"].(string)
+	return oauth.ValidAccessToken(token)
+}
+
+func claudeRefreshOutcomeUncertain(err error) bool {
+	var grantErr *oauth.TokenError
+	return errors.As(err, &grantErr) && (grantErr.RotationUnknown || grantErr.Code == "invalid_token_response")
 }
 
 func hasOpenAIRefreshCredentials(account *Account, credentials map[string]any) bool {
@@ -493,6 +642,28 @@ func persistOpenAIRefreshCredentials(parent context.Context, repo AccountReposit
 	return nil, false, &providerCycleContainmentRefreshError{err: fmt.Errorf("%w: OpenAI credentials changed repeatedly during persistence", errOAuthRefreshCredentialPersist)}
 }
 
+// 轮换结果未知时仅封存这份刷新凭据，仍然有效的访问令牌可用至到期。
+func (api *OAuthRefreshAPI) markClaudeRefreshAttemptUnusable(parent context.Context, attempted *Account) error {
+	fingerprint := claudeRefreshCredentialFingerprint(attempted)
+	api.claudeFailures.Store(attempted.ID, fingerprint)
+	// 在外层事务持有行锁时先记入进程内。无论该事务提交还是回滚，都须在释放行锁后再留存结果未知的标记。
+	if deferClaudeFailureMarker(parent, func(done context.Context) {
+		if err := api.persistClaudeFailureMarker(done, attempted, fingerprint); err != nil {
+			slog.Warn("claude_refresh_marker_failed", "account_id", attempted.ID)
+		}
+	}) {
+		return nil
+	}
+	return api.persistClaudeFailureMarker(parent, attempted, fingerprint)
+}
+
+func (api *OAuthRefreshAPI) persistClaudeFailureMarker(parent context.Context, attempted *Account, fingerprint string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), defaultRefreshPostPersistCleanupTimeout)
+	defer cancel()
+	_, err := api.accountRepo.(ClaudeOAuthRefreshSuccessRepository).MarkClaudeOAuthRefreshTokenUnusableIfUnchanged(ctx, attempted, fingerprint)
+	return err
+}
+
 func (api *OAuthRefreshAPI) releaseRefreshLock(parent context.Context, cacheKey string) {
 	cleanupParent := context.Background()
 	if parent != nil {
@@ -505,7 +676,7 @@ func (api *OAuthRefreshAPI) releaseRefreshLock(parent context.Context, cacheKey 
 	}
 }
 
-func (api *OAuthRefreshAPI) loadGrokDurableAccountAfterPersist(parent context.Context, cacheKey string, accountID int64) (*Account, error) {
+func (api *OAuthRefreshAPI) loadDurableAccountAfterPersist(parent context.Context, cacheKey string, accountID int64) (*Account, error) {
 	cleanupParent := context.Background()
 	if parent != nil {
 		cleanupParent = context.WithoutCancel(parent)
@@ -544,6 +715,9 @@ func (api *OAuthRefreshAPI) tryRecoverFromRefreshRace(ctx context.Context, usedA
 	if err != nil || reReadAccount == nil {
 		return nil, false
 	}
+	if usedAccount.Platform == PlatformAnthropic && (reReadAccount.ID != usedAccount.ID || reReadAccount.Platform != usedAccount.Platform || reReadAccount.Type != usedAccount.Type || !reReadAccount.IsActive() || !reflect.DeepEqual(reReadAccount.ProxyID, usedAccount.ProxyID)) {
+		return nil, false
+	}
 	if usedAccount.Platform == PlatformOpenAI && (reReadAccount.ID != usedAccount.ID || !reReadAccount.IsActive() || !canRecoverOpenAIOAuth(reReadAccount) || reReadAccount.GetCredential("chatgpt_account_id") != usedAccount.GetCredential("chatgpt_account_id")) {
 		return nil, false
 	}
@@ -572,14 +746,26 @@ func MergeCredentials(oldCreds, newCreds map[string]any) map[string]any {
 	return newCreds
 }
 
+func isClaudeRefreshAuthError(message string) bool {
+	return strings.HasPrefix(message, "Authentication failed (401):") || strings.HasPrefix(message, "OAuth 401") || strings.HasPrefix(message, "OAuth refresh failed:")
+}
+
 // BuildClaudeAccountCredentials 为 Claude 平台构建 OAuth credentials map
 // 消除 Claude 平台没有 BuildAccountCredentials 方法的问题
 func BuildClaudeAccountCredentials(tokenInfo *TokenInfo) map[string]any {
 	creds := map[string]any{
 		"access_token": tokenInfo.AccessToken,
-		"token_type":   tokenInfo.TokenType,
 		"expires_in":   strconv.FormatInt(tokenInfo.ExpiresIn, 10),
 		"expires_at":   strconv.FormatInt(tokenInfo.ExpiresAt, 10),
+	}
+	if tokenInfo.TokenType != "" {
+		creds["token_type"] = tokenInfo.TokenType
+	}
+	if tokenInfo.ClientID != "" {
+		creds["client_id"] = tokenInfo.ClientID
+	}
+	if tokenInfo.RefreshTokenExpiresAt != nil {
+		creds["refresh_token_expires_at"] = strconv.FormatInt(*tokenInfo.RefreshTokenExpiresAt, 10)
 	}
 	if tokenInfo.RefreshToken != "" {
 		creds["refresh_token"] = tokenInfo.RefreshToken

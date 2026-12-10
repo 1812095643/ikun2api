@@ -1394,16 +1394,19 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardDirect_InvalidTokenTyp
 		Name:     "anthropic-oauth",
 		Platform: PlatformAnthropic,
 		Type:     AccountTypeOAuth,
+		Status:   StatusActive,
 		Credentials: map[string]any{
 			"access_token": "oauth-token",
 		},
 	}
-	svc := &GatewayService{}
+	upstream := &anthropicHTTPUpstreamRecorder{}
+	svc := &GatewayService{httpUpstream: upstream}
 
 	result, err := svc.forwardAnthropicAPIKeyPassthrough(context.Background(), c, account, []byte(`{}`), "claude-3-5-sonnet-latest", "claude-3-5-sonnet-latest", false, time.Now())
 	require.Nil(t, result)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "requires apikey token")
+	require.Nil(t, upstream.lastReq, "the API-key path must not send an OAuth bearer")
+	require.False(t, c.Writer.Written())
 }
 
 func TestGatewayService_AnthropicAPIKeyPassthrough_ForwardDirect_UpstreamRequestError(t *testing.T) {

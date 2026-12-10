@@ -146,7 +146,7 @@ func (s *GatewayService) forwardAsResponsesWithoutHostedWebSearch(
 	anthropicBody = enforceCacheControlLimit(anthropicBody)
 
 	// 8. Get access token
-	token, tokenType, err := s.GetAccessToken(ctx, account)
+	ctx, token, tokenType, err := s.accessForUpstream(ctx, account)
 	if err != nil {
 		return nil, fmt.Errorf("get access token: %w", err)
 	}
@@ -178,9 +178,10 @@ func (s *GatewayService) forwardAsResponsesWithoutHostedWebSearch(
 			})
 		}
 		if resp.StatusCode == http.StatusUnauthorized && !retriedRotatedToken {
-			if rotatedToken := s.rotatedClaudeAccessToken(ctx, account, token); rotatedToken != "" {
+			if rotated := s.rotatedClaudeCredential(ctx, account, token); rotated != nil {
 				_ = resp.Body.Close()
-				token = rotatedToken
+				token = rotated.GetCredential("access_token")
+				ctx = withClaudeSentAccessToken(ctx, rotated, token)
 				retriedRotatedToken = true
 				continue
 			}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/MACOS-DO/sub4api/internal/config"
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
+	"github.com/MACOS-DO/sub4api/internal/pkg/oauth"
 	"github.com/MACOS-DO/sub4api/internal/pkg/openai"
 	"github.com/MACOS-DO/sub4api/internal/util/logredact"
 )
@@ -893,6 +894,8 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 				credentialsPersisted = result.NewCredentials != nil
 				_ = result.NewCredentials // 统一 API 已设置 _token_version 并更新 DB，无需重复操作
 			}
+		} else if account.Platform == PlatformAnthropic && account.IsOAuth() {
+			err = &providerConfigurationRefreshError{err: errors.New("Claude OAuth refresh coordinator is not configured")}
 		} else {
 			// 降级：直接调用 refresher（兼容旧路径）
 			attemptedAccount := snapshotOAuthRefreshAccount(account)
@@ -997,6 +1000,16 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 		// the provider without mutating account state.
 		if isSharedProviderRefreshError(err) {
 			return &providerConfigurationRefreshError{err: err}
+		}
+
+		// Claude 的凭据错误由协调器按版本处理。保留访问令牌的剩余有效期。
+		if account.IsAnthropicOAuthOrSetupToken() {
+			var tokenErr *oauth.TokenError
+			if errors.As(err, &tokenErr) && (tokenErr.Code == "invalid_grant" || tokenErr.Code == "refresh_token_expired" || tokenErr.Code == "invalid_token_response") {
+				return &accountPermanentRefreshError{err: err}
+			}
+			// 续期失败仅关联本次授权，不能用通用恢复路径停掉正在使用的新登录。
+			return err
 		}
 
 		// 不可重试错误（invalid_grant/invalid_client 等）直接标记 error 状态并返回
@@ -1190,6 +1203,10 @@ func (s *TokenRefreshService) retryBackoff(accountID int64, attempt int) time.Du
 
 // postRefreshActions 刷新成功后的后续动作（清除错误状态、缓存失效、调度器同步等）
 func (s *TokenRefreshService) postRefreshActions(ctx context.Context, account *Account) {
+	// Claude 的条件写入已发布最新账号快照，不应在此解除其他停调或回写旧快照。
+	if account.IsAnthropicOAuthOrSetupToken() {
+		return
+	}
 	s.clearAntigravityForceTokenRefresh(ctx, account, "success")
 
 	// Antigravity 账户：如果之前是因为缺少 project_id 而标记为 error，现在成功获取到了，清除错误状态
@@ -1249,6 +1266,9 @@ func (s *TokenRefreshService) postRefreshStateSyncWithCleanup(parent context.Con
 }
 
 func (s *TokenRefreshService) postRefreshStateSync(ctx context.Context, account *Account) {
+	if account.IsAnthropicOAuthOrSetupToken() {
+		return
+	}
 	// 对所有 OAuth 账号调用缓存失效（InvalidateToken 内部根据平台判断是否需要处理）
 	if s.cacheInvalidator != nil && account.Type == AccountTypeOAuth {
 		if err := s.cacheInvalidator.InvalidateToken(ctx, account); err != nil {

@@ -52,6 +52,7 @@ type AccountHandler struct {
 	claudeResetCredits      claudeResetReader
 	adminService            service.AdminService
 	oauthService            *service.OAuthService
+	oauthRefreshAPI         *service.OAuthRefreshAPI
 	openaiOAuthService      *service.OpenAIOAuthService
 	geminiOAuthService      *service.GeminiOAuthService
 	antigravityOAuthService *service.AntigravityOAuthService
@@ -1563,30 +1564,21 @@ func (h *AccountHandler) refreshSingleAccount(ctx context.Context, account *serv
 		if baseURL := strings.TrimSpace(account.GetCredential("base_url")); baseURL != "" {
 			newCredentials["base_url"] = baseURL
 		}
-	} else {
-		// Use Anthropic/Claude OAuth service to refresh token
-		tokenInfo, err := h.oauthService.RefreshAccountToken(ctx, account)
+	} else if account.Platform == service.PlatformAnthropic {
+		if h.oauthRefreshAPI == nil || h.oauthService == nil {
+			return nil, "", fmt.Errorf("Claude OAuth refresh coordinator is not configured")
+		}
+		result, err := h.oauthRefreshAPI.RefreshNow(ctx, account, service.NewClaudeTokenRefresher(h.oauthService))
 		if err != nil {
 			return nil, "", err
 		}
-
-		// Copy existing credentials to preserve non-token settings (e.g., intercept_warmup_requests)
-		newCredentials = make(map[string]any)
-		for k, v := range account.Credentials {
-			newCredentials[k] = v
+		if result == nil || result.LockHeld || result.Account == nil {
+			return nil, "", fmt.Errorf("Claude OAuth refresh is already in progress")
 		}
-
-		// Update token-related fields
-		newCredentials["access_token"] = tokenInfo.AccessToken
-		newCredentials["token_type"] = tokenInfo.TokenType
-		newCredentials["expires_in"] = strconv.FormatInt(tokenInfo.ExpiresIn, 10)
-		newCredentials["expires_at"] = strconv.FormatInt(tokenInfo.ExpiresAt, 10)
-		if strings.TrimSpace(tokenInfo.RefreshToken) != "" {
-			newCredentials["refresh_token"] = tokenInfo.RefreshToken
-		}
-		if strings.TrimSpace(tokenInfo.Scope) != "" {
-			newCredentials["scope"] = tokenInfo.Scope
-		}
+		// 续期协调器已负责条件写入和缓存失效，避免通用更新用旧快照再写一次。
+		return result.Account, "", nil
+	} else {
+		return nil, "", fmt.Errorf("unsupported OAuth refresh platform")
 	}
 
 	updatedAccount, err := h.adminService.UpdateAccount(ctx, account.ID, &service.UpdateAccountInput{
@@ -1702,6 +1694,16 @@ func (h *AccountHandler) ApplyOAuthCredentials(c *gin.Context) {
 	}
 	if err := service.ValidateUpstreamRequestIDHeaderExtra(req.Extra); err != nil {
 		response.ErrorFrom(c, err)
+		return
+	}
+
+	if existing.IsAnthropicOAuthOrSetupToken() {
+		account, err := h.oauthRefreshAPI.ApplyClaudeAuthorization(ctx, existing, req.Type, req.Credentials, req.Extra)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, h.buildAccountResponseWithRuntime(ctx, account))
 		return
 	}
 

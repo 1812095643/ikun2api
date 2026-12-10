@@ -225,6 +225,9 @@ func (a *Account) IsSchedulable() bool {
 	if !a.IsActive() || !a.Schedulable || a.UpstreamRatePaused() {
 		return false
 	}
+	if a.ClaudeOAuthCredentialsRejected() {
+		return false
+	}
 	now := time.Now()
 	if a.AutoPauseOnExpired && a.ExpiresAt != nil && !now.Before(*a.ExpiresAt) {
 		return false
@@ -242,6 +245,18 @@ func (a *Account) IsSchedulable() bool {
 		return false
 	}
 	return true
+}
+
+// ClaudeOAuthCredentialsRejected 只影响推理请求的选择，后台仍可续期恢复。
+func (a *Account) ClaudeOAuthCredentialsRejected() bool {
+	if a == nil || a.Platform != PlatformAnthropic || !a.IsOAuth() {
+		return false
+	}
+	if accountNeedsClaudeForceTokenRefresh(a) {
+		return true
+	}
+	expiresAt := a.GetCredentialAsTime("expires_at")
+	return a.GetCredential("access_token") != "" && expiresAt != nil && !time.Now().Before(*expiresAt) && !claudeRefreshTokenUsable(a)
 }
 
 // IsCredentialUsableForShadow 报告本账号(作为某 spark 影子的母账号)的凭据/传输是否可被影子透传使用。

@@ -1475,14 +1475,55 @@ func (s *GatewayService) GetAccessToken(ctx context.Context, account *Account) (
 	}
 }
 
+func (s *GatewayService) claudeGatewayAccess(ctx context.Context, account *Account) (string, *Account, error) {
+	provider := s.claudeTokenProvider
+	if provider == nil {
+		provider = NewClaudeTokenProvider(s.accountRepo, nil)
+	}
+	accessToken, observed, err := provider.claudeAccess(ctx, account)
+	if err == nil && !observed.IsSchedulable() {
+		err = errors.New("Claude account is not schedulable")
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", nil, ctx.Err()
+		}
+		if errors.Is(err, ErrProxyQuarantined) {
+			return "", nil, err
+		}
+		// 本地取凭据失败时按账号切换处理，保留原有的输出保护。
+		return "", nil, &UpstreamFailoverError{
+			Stage:             GatewayFailureStageAccountAuth,
+			Scope:             GatewayFailureScopeAccount,
+			Reason:            GatewayFailureReason("claude_credentials_unavailable"),
+			NextAccountAction: NextAccountRetry,
+			ClientStatusCode:  http.StatusBadGateway,
+			ClientMessage:     "Claude credentials unavailable; refresh or reauthentication required",
+		}
+	}
+	return accessToken, observed, nil
+}
+
+// 模型请求携带实际授权的摘要，计数和各协议入口使用同一规则。
+func (s *GatewayService) accessForUpstream(ctx context.Context, account *Account) (context.Context, string, string, error) {
+	if account.IsAnthropicOAuthOrSetupToken() {
+		token, observed, err := s.claudeGatewayAccess(ctx, account)
+		if err != nil {
+			return ctx, "", "", err
+		}
+		return withClaudeSentAccessToken(ctx, observed, token), token, "oauth", nil
+	}
+	token, kind, err := s.GetAccessToken(ctx, account)
+	return ctx, token, kind, err
+}
+
 func (s *GatewayService) getOAuthToken(ctx context.Context, account *Account) (string, string, error) {
-	// 对于 Anthropic OAuth 账号，使用 ClaudeTokenProvider 获取缓存的 token
-	if account.Platform == PlatformAnthropic && account.Type == AccountTypeOAuth && s.claudeTokenProvider != nil {
-		accessToken, err := s.claudeTokenProvider.GetAccessToken(ctx, account)
+	if account.IsAnthropicOAuthOrSetupToken() {
+		token, _, err := s.claudeGatewayAccess(ctx, account)
 		if err != nil {
 			return "", "", err
 		}
-		return accessToken, "oauth", nil
+		return token, "oauth", nil
 	}
 
 	// Grok OAuth: prefer access_token from credentials (background refresher keeps it warm).
@@ -1494,7 +1535,7 @@ func (s *GatewayService) getOAuthToken(ctx context.Context, account *Account) (s
 		return accessToken, "oauth", nil
 	}
 
-	// 其他情况（Gemini 有自己的 TokenProvider，setup-token 类型等）直接从账号读取
+	// 其他平台沿用各自的凭据流程。
 	accessToken := account.GetCredential("access_token")
 	if accessToken == "" {
 		return "", "", errors.New("access_token not found in credentials")

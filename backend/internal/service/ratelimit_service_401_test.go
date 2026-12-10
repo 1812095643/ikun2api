@@ -377,3 +377,133 @@ func TestDisabledAnthropicPoolCredential(t *testing.T) {
 	require.Equal(t, 1, repo.setErrorCalls)
 	require.Equal(t, a.ID, repo.lastErrorID)
 }
+
+func TestRateLimitService_Claude401CredentialBoundRecovery(t *testing.T) {
+	for _, accountType := range []string{AccountTypeOAuth, AccountTypeSetupToken} {
+		t.Run(accountType, func(t *testing.T) {
+			account := claudeLifecycleAccount(24 * time.Hour)
+			account.Type = accountType
+			executor := &claudeLifecycleExecutor{}
+			provider, repo := claudeLifecycleProvider(account, newClaudeTokenCacheStub(), executor)
+			service := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+			invalidator := &tokenCacheInvalidatorRecorder{}
+			service.SetTokenCacheInvalidator(invalidator)
+			ctx := withClaudeSentAccessToken(context.Background(), account, "old-access")
+			require.True(t, service.HandleUpstreamError(ctx, account, http.StatusUnauthorized, http.Header{}, []byte("unauthorized")))
+			require.Equal(t, 1, repo.extraWrites)
+			require.Equal(t, "old-refresh", repo.account.GetCredential("refresh_token"))
+			require.Equal(t, "old-access", repo.account.GetCredential("access_token"))
+			require.True(t, executor.NeedsRefresh(repo.account, time.Minute), "far-future access expiry must not suppress auth recovery")
+			require.False(t, repo.account.IsSchedulable(), "rejected bearer must be excluded from inference selection")
+			require.Len(t, invalidator.accounts, 1)
+			background := NewTokenRefreshService(repo, nil, nil, nil, nil, nil, nil, &config.Config{TokenRefresh: config.TokenRefreshConfig{MaxRetries: 1}}, nil)
+			background.SetRefreshAPI(provider.refreshAPI)
+			require.NoError(t, background.refreshWithRetry(context.Background(), repo.account, executor, executor, time.Minute))
+			require.Equal(t, 1, executor.calls)
+			require.False(t, executor.NeedsRefresh(repo.account, time.Minute))
+			require.True(t, repo.account.IsSchedulable(), "background refresh restores inference eligibility")
+			token, err := provider.GetAccessToken(context.Background(), account)
+			require.NoError(t, err)
+			require.Equal(t, "renewed", token)
+		})
+	}
+}
+
+func TestRateLimitService_Claude401UsesActualSentTokenNotRequestSnapshot(t *testing.T) {
+	snapshot := claudeLifecycleAccount(time.Hour)
+	latest := claudeLifecycleAccount(time.Hour)
+	latest.Credentials["access_token"] = "sent-new-access"
+	repo := &claudeLifecycleRepo{account: latest}
+	service := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+	ctx := withClaudeSentAccessToken(context.Background(), latest, "sent-new-access")
+	require.True(t, service.HandleUpstreamError(ctx, snapshot, http.StatusUnauthorized, http.Header{}, nil))
+	require.True(t, accountNeedsClaudeForceTokenRefresh(repo.account))
+	require.Equal(t, claudeAccessIdentity(latest, "sent-new-access"), repo.account.Extra[claudeForceTokenRefreshKey])
+}
+
+func TestRateLimitService_ClaudeDelayed401DoesNotRefreshNewLogin(t *testing.T) {
+	old := claudeLifecycleAccount(time.Hour)
+	latest := claudeLifecycleAccount(time.Hour)
+	latest.Credentials["access_token"] = "new-login"
+	latest.Credentials["refresh_token"] = "new-login-refresh"
+	repo := &claudeLifecycleRepo{account: latest}
+	service := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+	ctx := withClaudeSentAccessToken(context.Background(), old, "old-access")
+	require.False(t, service.HandleUpstreamError(ctx, old, http.StatusUnauthorized, http.Header{}, nil))
+	require.Zero(t, repo.extraWrites)
+	require.False(t, (&ClaudeTokenRefresher{}).NeedsRefresh(repo.account, time.Minute))
+	// A delayed Extra write after a newer login is also inert.
+	repo.account.Extra = map[string]any{claudeForceTokenRefreshKey: claudeAccessIdentity(old, "old-access")}
+	require.False(t, (&ClaudeTokenRefresher{}).NeedsRefresh(repo.account, time.Minute))
+}
+
+func TestRateLimitService_Claude401WithoutViableRefreshRequiresLogin(t *testing.T) {
+	for _, expired := range []bool{false, true} {
+		account := claudeLifecycleAccount(time.Hour)
+		account.Type = AccountTypeSetupToken
+		if expired {
+			account.Credentials["refresh_token_expires_at"] = time.Now().Add(-time.Minute).Format(time.RFC3339)
+		} else {
+			delete(account.Credentials, "refresh_token")
+		}
+		executor := &claudeLifecycleExecutor{}
+		provider, repo := claudeLifecycleProvider(account, newClaudeTokenCacheStub(), executor)
+		service := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+		require.True(t, service.HandleUpstreamError(withClaudeSentAccessToken(context.Background(), account, "old-access"), account, http.StatusUnauthorized, http.Header{}, nil))
+		token, err := provider.GetAccessToken(context.Background(), account)
+		require.ErrorContains(t, err, "reauthentication")
+		require.Empty(t, token)
+		require.Zero(t, executor.calls)
+		require.False(t, executor.NeedsRefresh(repo.account, time.Hour))
+	}
+}
+
+func TestRateLimitService_Claude401AtomicMarkerDoesNotOverwriteNewRejection(t *testing.T) {
+	old := claudeLifecycleAccount(time.Hour)
+	newLogin := claudeLifecycleAccount(time.Hour)
+	newLogin.Credentials["access_token"] = "new-login"
+	newLogin.Credentials["refresh_token"] = "new-login-refresh"
+	newLogin.Extra = map[string]any{claudeForceTokenRefreshKey: claudeAccessIdentity(newLogin, "new-login")}
+	repo := &claudeLifecycleRepo{account: old}
+	repo.beforeAccessMarker = func() { repo.account = newLogin }
+	service := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+	require.False(t, service.HandleUpstreamError(withClaudeSentAccessToken(context.Background(), old, "old-access"), old, http.StatusUnauthorized, http.Header{}, nil))
+	require.Zero(t, repo.extraWrites)
+	require.Equal(t, claudeAccessIdentity(newLogin, "new-login"), repo.account.Extra[claudeForceTokenRefreshKey])
+	require.False(t, repo.account.IsSchedulable())
+	require.True(t, (&ClaudeTokenRefresher{}).NeedsRefresh(repo.account, time.Minute))
+}
+
+func TestAccount_ClaudeCredentialSchedulingBoundaries(t *testing.T) {
+	account := claudeLifecycleAccount(time.Hour)
+	delete(account.Credentials, "refresh_token")
+	require.True(t, account.IsSchedulable(), "valid access survives absent RT")
+	account.Credentials["expires_at"] = time.Now().Add(-time.Second).Format(time.RFC3339)
+	require.False(t, account.IsSchedulable(), "no viable credential remains")
+	account.Credentials["refresh_token"] = "recoverable"
+	require.True(t, account.IsSchedulable(), "provider can refresh on demand")
+	// A metadata projection cannot prove rejection from stripped credentials.
+	delete(account.Credentials, "access_token")
+	delete(account.Credentials, "refresh_token")
+	require.False(t, account.ClaudeOAuthCredentialsRejected())
+	for _, platform := range []string{PlatformOpenAI, PlatformGemini, PlatformGrok, PlatformAntigravity} {
+		account.Platform = platform
+		require.False(t, account.ClaudeOAuthCredentialsRejected())
+	}
+}
+
+func TestClaudeDelayed401ForReusedAccessToken(t *testing.T) {
+	old := claudeLifecycleAccount(time.Hour)
+	sent := withClaudeSentAccessToken(context.Background(), old, old.GetCredential("access_token"))
+	for _, field := range []string{"refresh_token", "_token_version"} {
+		t.Run(field, func(t *testing.T) {
+			current := snapshotOAuthRefreshAccount(old)
+			current.Credentials[field] = "2"
+			repo := &claudeLifecycleRepo{account: current}
+			svc := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+			require.False(t, svc.HandleUpstreamError(sent, old, http.StatusUnauthorized, nil, nil))
+			require.Zero(t, repo.extraWrites)
+			require.True(t, current.IsSchedulable())
+		})
+	}
+}

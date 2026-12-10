@@ -1812,6 +1812,133 @@ func (r *accountRepository) updateOAuthCredentialsIfUnchanged(
 	return true, nil
 }
 
+// UpdateClaudeOAuthCredentialsIfUnchanged 在同一事务写入凭据和调度通知，且只接受本次刷新使用的账号状态。
+func (r *accountRepository) UpdateClaudeOAuthCredentialsIfUnchanged(ctx context.Context, expected *service.Account, credentials map[string]any, recoverAuthError bool) (bool, error) {
+	if expected == nil {
+		return false, errors.New("Claude OAuth account is required")
+	}
+	return r.writeClaudeOAuthGrant(ctx, expected, expected.Type, credentials, nil, recoverAuthError)
+}
+
+// ReplaceClaudeOAuthGrantIfUnchanged 用新登录替换旧授权，并移除上一份授权的身份字段。
+func (r *accountRepository) ReplaceClaudeOAuthGrantIfUnchanged(ctx context.Context, expected *service.Account, kind string, credentials, profile map[string]any, recoverAuthError bool) (bool, error) {
+	if profile == nil {
+		profile = map[string]any{}
+	}
+	return r.writeClaudeOAuthGrant(ctx, expected, kind, credentials, profile, recoverAuthError)
+}
+
+func (r *accountRepository) writeClaudeOAuthGrant(ctx context.Context, expected *service.Account, kind string, credentials, profile map[string]any, recoverAuthError bool) (bool, error) {
+	if r == nil || r.sql == nil || expected == nil {
+		return false, errors.New("Claude OAuth CAS repository is not configured")
+	}
+	if !expected.IsAnthropicOAuthOrSetupToken() || (kind != service.AccountTypeOAuth && kind != service.AccountTypeSetupToken) {
+		return false, errors.New("Claude OAuth CAS requires an OAuth account")
+	}
+	expectedJSON, err := json.Marshal(normalizeJSONMap(expected.Credentials))
+	if err != nil {
+		return false, err
+	}
+	credentialsJSON, err := json.Marshal(normalizeJSONMap(credentials))
+	if err != nil {
+		return false, err
+	}
+	clearKeys := []string{"claude_force_token_refresh", "claude_unusable_refresh_token"}
+	if profile != nil {
+		clearKeys = append(clearKeys, "org_uuid", "account_uuid", "email_address")
+	}
+	profileJSON, err := json.Marshal(normalizeJSONMap(profile))
+	if err != nil {
+		return false, err
+	}
+	result, err := r.accountTransactionScope(ctx).sql.ExecContext(ctx, `
+		WITH updated AS (
+		UPDATE accounts AS a
+		SET credentials = $1::jsonb, type = $13,
+			extra = (COALESCE(a.extra, '{}'::jsonb) - $14::text[]) || $15::jsonb,
+			status = CASE WHEN $10 THEN $11 ELSE a.status END,
+			error_message = CASE WHEN $10 THEN '' ELSE a.error_message END,
+			updated_at = NOW()
+		WHERE a.id = $2 AND a.deleted_at IS NULL
+			AND a.platform = $3 AND a.type = $4
+			AND a.credentials = $5::jsonb
+			AND a.proxy_id IS NOT DISTINCT FROM $6
+			AND a.status = $7 AND a.schedulable = $12 AND a.parent_account_id IS NULL
+			AND COALESCE(a.error_message, '') = $8
+		RETURNING a.id
+		)
+		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
+		SELECT $9, updated.id, NULL, NULL FROM updated
+	`, string(credentialsJSON), expected.ID, service.PlatformAnthropic, expected.Type,
+		string(expectedJSON), expected.ProxyID, expected.Status, expected.ErrorMessage,
+		service.SchedulerOutboxEventAccountChanged, recoverAuthError, service.StatusActive, expected.Schedulable,
+		kind, pq.Array(clearKeys), string(profileJSON))
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count == 0 {
+		return false, err
+	}
+	service.AfterAccountCommit(ctx, func(committed context.Context) { r.syncSchedulerAccountSnapshotDetached(committed, expected.ID) })
+	return true, nil
+}
+
+// MarkClaudeOAuthRefreshTokenUnusableIfUnchanged 仅标记可能已经消费的那一代刷新凭据。
+func (r *accountRepository) MarkClaudeOAuthRefreshTokenUnusableIfUnchanged(ctx context.Context, expected *service.Account, fingerprint string) (bool, error) {
+	return r.markClaudeOAuthCredentialIfUnchanged(ctx, expected, fingerprint, "claude_unusable_refresh_token")
+}
+
+// MarkClaudeOAuthAccessTokenRejectedIfUnchanged 在落库时再次核对凭据，旧 401 不能覆盖新登录。
+func (r *accountRepository) MarkClaudeOAuthAccessTokenRejectedIfUnchanged(ctx context.Context, expected *service.Account, fingerprint string) (bool, error) {
+	return r.markClaudeOAuthCredentialIfUnchanged(ctx, expected, fingerprint, "claude_force_token_refresh")
+}
+
+func (r *accountRepository) markClaudeOAuthCredentialIfUnchanged(ctx context.Context, expected *service.Account, fingerprint, markerKey string) (bool, error) {
+	if r == nil || r.sql == nil || expected == nil {
+		return false, errors.New("Claude OAuth CAS repository is not configured")
+	}
+	if expected.Platform != service.PlatformAnthropic || !expected.IsOAuth() || fingerprint == "" {
+		return false, errors.New("Claude OAuth marker requires a credential identity")
+	}
+	expectedJSON, err := json.Marshal(normalizeJSONMap(expected.Credentials))
+	if err != nil {
+		return false, err
+	}
+	result, err := r.accountTransactionScope(ctx).sql.ExecContext(ctx, `
+		WITH updated AS (
+		UPDATE accounts AS a
+		SET extra = jsonb_set(COALESCE(a.extra, '{}'::jsonb), ARRAY[$8]::text[], to_jsonb($1::text), true),
+			updated_at = NOW()
+		WHERE a.id = $2 AND a.deleted_at IS NULL
+			AND a.platform = $3 AND a.type = $4
+			AND a.parent_account_id IS NULL
+			AND CASE WHEN $8 = 'claude_unusable_refresh_token' THEN
+				a.credentials->'refresh_token' IS NOT DISTINCT FROM $5::jsonb->'refresh_token'
+				AND a.credentials->'client_id' IS NOT DISTINCT FROM $5::jsonb->'client_id'
+				AND a.credentials->'access_token' IS NOT DISTINCT FROM $5::jsonb->'access_token'
+				AND a.credentials->'expires_at' IS NOT DISTINCT FROM $5::jsonb->'expires_at'
+				AND a.credentials->'_token_version' IS NOT DISTINCT FROM $5::jsonb->'_token_version'
+			ELSE a.credentials = $5::jsonb AND a.proxy_id IS NOT DISTINCT FROM $6
+				AND a.status = $9 AND a.schedulable = $10 AND COALESCE(a.error_message, '') = $11
+			END
+			AND a.extra->>$8 IS DISTINCT FROM $1
+		RETURNING a.id
+		)
+		INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)
+		SELECT $7, updated.id, NULL, NULL FROM updated
+	`, fingerprint, expected.ID, service.PlatformAnthropic, expected.Type, string(expectedJSON), expected.ProxyID, service.SchedulerOutboxEventAccountChanged, markerKey, expected.Status, expected.Schedulable, expected.ErrorMessage)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count == 0 {
+		return false, err
+	}
+	service.AfterAccountCommit(ctx, func(committed context.Context) { r.syncSchedulerAccountSnapshotDetached(committed, expected.ID) })
+	return true, nil
+}
+
 // SetGrokOAuthRefreshErrorIfCredentialsUnchanged is the background-refresh
 // counterpart to reconciliation's stricter missing-refresh-token mutation. It
 // matches the complete credential document used by the failed upstream attempt

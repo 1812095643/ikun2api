@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
+	"github.com/MACOS-DO/sub4api/internal/pkg/oauth"
 	"github.com/stretchr/testify/require"
 )
 
@@ -912,7 +913,7 @@ func TestTokenRefreshService_RefreshWithRetry_ClearsTempUnschedulable(t *testing
 	require.Equal(t, 1, tempCache.deleteCalls) // Redis 缓存也应清除
 }
 
-// TestTokenRefreshService_RefreshWithRetry_NonRetryableErrorAllPlatforms 测试所有平台不可重试错误都 SetError
+// Claude 必须经协调器续期，其他平台仍沿用各自的失败处理。
 func TestTokenRefreshService_RefreshWithRetry_NonRetryableErrorAllPlatforms(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -948,7 +949,14 @@ func TestTokenRefreshService_RefreshWithRetry_NonRetryableErrorAllPlatforms(t *t
 
 			err := service.refreshWithRetry(context.Background(), account, refresher, refresher, time.Hour)
 			require.Error(t, err)
-			require.Equal(t, 1, repo.setErrorCalls) // 所有平台不可重试错误都应 SetError
+			if tt.platform == PlatformAnthropic {
+				var configurationErr *providerConfigurationRefreshError
+				require.ErrorAs(t, err, &configurationErr)
+				require.Zero(t, repo.setErrorCalls)
+				require.Zero(t, refresher.calls)
+			} else {
+				require.Equal(t, 1, repo.setErrorCalls)
+			}
 		})
 	}
 }
@@ -1806,4 +1814,23 @@ func TestPathA_DBUpdateFailed(t *testing.T) {
 	require.ErrorIs(t, err, errOAuthRefreshCredentialPersist)
 	require.Equal(t, 1, repo.updateCalls)  // DB 更新被尝试
 	require.Equal(t, 0, invalidator.calls) // DB 失败时不应触发缓存失效
+}
+
+func TestTokenRefreshService_ClaudeTerminalErrorsDoNotRetryOrDisableValidAccess(t *testing.T) {
+	for _, code := range []string{"invalid_grant", "refresh_token_expired", "invalid_token_response"} {
+		t.Run(code, func(t *testing.T) {
+			account := claudeLifecycleAccount(time.Minute)
+			repo := &claudeLifecycleRepo{account: account}
+			executor := &claudeLifecycleExecutor{err: &oauth.TokenError{StatusCode: 400, Code: code}}
+			service := NewTokenRefreshService(repo, nil, nil, nil, nil, nil, nil, &config.Config{TokenRefresh: config.TokenRefreshConfig{MaxRetries: 3}}, nil)
+			service.SetRefreshAPI(NewOAuthRefreshAPI(repo, nil))
+			err := service.refreshWithRetry(context.Background(), account, executor, executor, time.Hour)
+			require.Error(t, err)
+			require.Equal(t, 1, executor.calls)
+			require.Equal(t, StatusActive, repo.account.Status)
+			require.Equal(t, "old-access", repo.account.GetCredential("access_token"))
+			require.False(t, executor.NeedsRefresh(repo.account, time.Hour))
+			require.Zero(t, repo.saves)
+		})
+	}
 }

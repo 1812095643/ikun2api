@@ -542,10 +542,16 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 
 	if account.IsOAuth() {
 		apiURL = testClaudeAPIURL
-		authToken = account.GetCredential("access_token")
-		if authToken == "" {
-			return s.sendErrorAndEnd(c, "No access token available")
+		provider := s.claudeTokenProvider
+		if provider == nil {
+			provider = NewClaudeTokenProvider(s.accountRepo, nil)
 		}
+		token, observed, err := provider.claudeAccess(ctx, account)
+		if err != nil {
+			return s.sendErrorAndEnd(c, "Claude 账号当前没有可用于测试的访问令牌，请检查授权和代理状态")
+		}
+		authToken = token
+		ctx = withClaudeSentAccessToken(ctx, observed, token)
 	} else if account.Type == "apikey" {
 		authToken = account.GetCredential("api_key")
 		if authToken == "" {
@@ -626,6 +632,9 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 		body, _ := io.ReadAll(resp.Body)
 		errMsg := fmt.Sprintf("API returned %d: %s", resp.StatusCode, string(body))
 
+		if resp.StatusCode == http.StatusUnauthorized && account.IsAnthropicOAuthOrSetupToken() {
+			recordClaudeAccessRejection(ctx, s.accountRepo, nil, account)
+		}
 		// 403 表示账号被上游封禁，标记为 error 状态
 		if resp.StatusCode == http.StatusForbidden {
 			_ = s.accountRepo.SetError(ctx, account.ID, errMsg)

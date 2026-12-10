@@ -3,12 +3,17 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/oauth"
+	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/imroc/req/v3"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -372,7 +377,7 @@ func (s *ClaudeOAuthServiceSuite) TestRefreshToken() {
 			s.client.tokenURL = "http://in-process/token"
 			s.client.clientFactory = func(string) (*req.Client, error) { return newTestReqClient(rt), nil }
 
-			resp, err := s.client.RefreshToken(context.Background(), "rt", "")
+			resp, err := s.client.RefreshToken(context.Background(), "rt", "", "user:inference", "")
 
 			if tt.wantErr {
 				require.Error(s.T(), err)
@@ -391,4 +396,193 @@ func (s *ClaudeOAuthServiceSuite) TestRefreshToken() {
 
 func TestClaudeOAuthServiceSuite(t *testing.T) {
 	suite.Run(t, new(ClaudeOAuthServiceSuite))
+}
+
+func TestClaudeTokenGrantValidationHTTP(t *testing.T) {
+	for _, grant := range []string{"authorization_code", "refresh_token"} {
+		for _, tc := range []struct {
+			name, body string
+			valid      bool
+		}{
+			{"valid", `{"access_token":"access","expires_in":3600,"token_type":"bEaReR","refresh_token_expires_in":0}`, true},
+			{"absent_optional_fields", `{"access_token":"access","expires_in":1}`, true},
+			{"empty_access", `{"access_token":" ","expires_in":3600}`, false},
+			{"leading_access_space", `{"access_token":" secret","expires_in":3600}`, false},
+			{"trailing_access_space", `{"access_token":"secret ","expires_in":3600}`, false},
+			{"embedded_access_space", `{"access_token":"sec ret","expires_in":3600}`, false},
+			{"access_crlf", `{"access_token":"secret\r\nheader","expires_in":3600}`, false},
+			{"access_control", `{"access_token":"secret\u0000","expires_in":3600}`, false},
+			{"access_unicode_space", `{"access_token":"secret\u2003","expires_in":3600}`, false},
+			{"refresh_whitespace", `{"access_token":"secret","expires_in":3600,"refresh_token":" \t "}`, false},
+			{"opaque_refresh", `{"access_token":"access","expires_in":3600,"refresh_token":"opaque+/=:value"}`, true},
+			{"missing_expiry", `{"access_token":"secret"}`, false},
+			{"zero_expiry", `{"access_token":"secret","expires_in":0}`, false},
+			{"negative_expiry", `{"access_token":"secret","expires_in":-1}`, false},
+			{"overflow_expiry", `{"access_token":"secret","expires_in":9223372036854775807}`, false},
+			{"negative_refresh_expiry", `{"access_token":"secret","expires_in":1,"refresh_token_expires_in":-1}`, false},
+			{"overflow_refresh_expiry", `{"access_token":"secret","expires_in":1,"refresh_token_expires_in":9223372036854775807}`, false},
+			{"wrong_type", `{"access_token":"secret","expires_in":1,"token_type":"Basic"}`, false},
+			{"malformed", `{"access_token":"secret","expires_in":"secret"}`, false},
+			{"null", `null`, false},
+		} {
+			t.Run(grant+"/"+tc.name, func(t *testing.T) {
+				requests := make(chan map[string]any, 1)
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var body map[string]any
+					_ = json.NewDecoder(r.Body).Decode(&body)
+					requests <- body
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, tc.body)
+				}))
+				defer server.Close()
+				client := &claudeOAuthService{tokenURL: server.URL, clientFactory: createReqClient}
+				var response *oauth.TokenResponse
+				var err error
+				if grant == "authorization_code" {
+					response, err = client.ExchangeCodeForToken(context.Background(), "code", "verifier", "state", "", false)
+				} else {
+					response, err = client.RefreshToken(context.Background(), "refresh-secret", "", "", "imported-client")
+				}
+				if tc.valid {
+					require.NoError(t, err)
+					require.NotNil(t, response)
+				} else {
+					var tokenErr *oauth.TokenError
+					require.ErrorAs(t, err, &tokenErr)
+					require.Equal(t, "invalid_token_response", tokenErr.Code)
+					require.NotContains(t, err.Error(), "secret")
+					require.Nil(t, response)
+				}
+				body := <-requests
+				require.Equal(t, grant, body["grant_type"])
+				if grant == "refresh_token" {
+					require.Equal(t, "imported-client", body["client_id"])
+					require.NotContains(t, body, "scope")
+				} else {
+					require.Equal(t, oauth.ClientID, body["client_id"])
+				}
+			})
+		}
+	}
+}
+
+func TestClaudeGrantDoesNotRedirectSecrets(t *testing.T) {
+	var forwarded atomic.Int32
+	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		forwarded.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer next.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, next.URL, http.StatusTemporaryRedirect)
+	}))
+	defer origin.Close()
+	client := &claudeOAuthService{tokenURL: origin.URL, clientFactory: createReqClient}
+	_, err := client.ExchangeCodeForToken(context.Background(), "local-code", "local-verifier", "local-state", "", false)
+	require.Error(t, err)
+	_, err = client.RefreshToken(context.Background(), "local-refresh", "", "user:inference", "")
+	require.Error(t, err)
+	require.Zero(t, forwarded.Load())
+}
+
+func TestClaudeRefreshScopeRejectionDoesNotWidenHTTP(t *testing.T) {
+	const original = "org:create_api_key user:inference user:profile org:desktop_config"
+	for _, tc := range []struct {
+		name, clientID, accountType, granted, errorBody string
+		status                                          int
+	}{
+		{"string_error", "", service.AccountTypeOAuth, original, `{"error":"invalid_scope","error_description":"refresh-secret"}`, 400},
+		{"nested_type", "", service.AccountTypeOAuth, original, `{"error":{"type":"invalid_scope","message":"refresh-secret"}}`, 400},
+		{"nested_code", "", service.AccountTypeOAuth, original, `{"error":{"code":"invalid_scope"}}`, 400},
+		{"conflicting_type_and_code", "", service.AccountTypeOAuth, original, `{"error":{"type":"invalid_grant","code":"invalid_scope"}}`, 400},
+		{"generic_type_and_code", "", service.AccountTypeOAuth, original, `{"error":{"type":"invalid_request_error","code":"invalid_scope"}}`, 400},
+		{"wrong_status", "", service.AccountTypeOAuth, original, `{"error":"invalid_scope"}`, 401},
+		{"invalid_grant", "", service.AccountTypeOAuth, original, `{"error":"invalid_grant"}`, 400},
+		{"unstructured", "", service.AccountTypeOAuth, original, `invalid_scope refresh-secret`, 400},
+		{"description_only", "", service.AccountTypeOAuth, original, `{"error":"invalid_grant","error_description":"invalid_scope"}`, 400},
+		{"custom_client", "custom", service.AccountTypeOAuth, original, `{"error":"invalid_scope"}`, 400},
+		{"setup", "", service.AccountTypeSetupToken, original, `{"error":"invalid_scope"}`, 400},
+		{"unchanged", "", service.AccountTypeOAuth, "user:inference", `{"error":"invalid_scope"}`, 400},
+		{"no_inference", "", service.AccountTypeOAuth, "org:create_api_key user:profile", `{"error":"invalid_scope"}`, 400},
+		{"missing_scope", "", service.AccountTypeOAuth, "", `{"error":"invalid_scope"}`, 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := make(chan map[string]any, 4)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				requests <- body
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.errorBody)
+			}))
+			defer server.Close()
+			client := &claudeOAuthService{tokenURL: server.URL, clientFactory: createReqClient}
+			svc := service.NewOAuthService(nil, client)
+			defer svc.Stop()
+			expiry := time.Now().Unix() + 600
+			account := &service.Account{Type: tc.accountType, Credentials: map[string]any{
+				"refresh_token": "refresh-secret", "scope": tc.granted, "client_id": tc.clientID, "refresh_token_expires_at": expiry,
+			}}
+			_, err := svc.RefreshAccountToken(context.Background(), account)
+			require.Error(t, err)
+			require.NotContains(t, err.Error(), "refresh-secret")
+			require.Len(t, requests, 1)
+			body := <-requests
+			wantClient := tc.clientID
+			if wantClient == "" {
+				wantClient = oauth.ClientID
+			}
+			require.Equal(t, wantClient, body["client_id"])
+			if tc.granted == "" {
+				require.NotContains(t, body, "scope")
+			}
+			if tc.clientID == "custom" {
+				require.Equal(t, tc.granted, body["scope"])
+			}
+			if tc.accountType == service.AccountTypeSetupToken {
+				require.Equal(t, oauth.ScopeInference, body["scope"])
+			}
+			if tc.granted == original && tc.clientID == "" && tc.accountType != service.AccountTypeSetupToken {
+				require.Equal(t, "user:profile user:inference", body["scope"])
+			}
+		})
+	}
+}
+
+func TestClaudeRefreshEffectiveClientIDHTTP(t *testing.T) {
+	for _, throughService := range []bool{false, true} {
+		for _, tc := range []struct{ input, want string }{
+			{"", oauth.ClientID},
+			{" \t\n", oauth.ClientID},
+			{" " + oauth.ClientID + "\t", oauth.ClientID},
+			{" custom-client \t", "custom-client"},
+		} {
+			t.Run(tc.input+"/service="+fmt.Sprint(throughService), func(t *testing.T) {
+				requests := make(chan map[string]any, 1)
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var body map[string]any
+					_ = json.NewDecoder(r.Body).Decode(&body)
+					requests <- body
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"access_token":"access","expires_in":3600}`)
+				}))
+				defer server.Close()
+				client := &claudeOAuthService{tokenURL: server.URL, clientFactory: createReqClient}
+				if throughService {
+					svc := service.NewOAuthService(nil, client)
+					defer svc.Stop()
+					info, err := svc.RefreshToken(context.Background(), " opaque-refresh ", "", "", tc.input)
+					require.NoError(t, err)
+					require.Equal(t, tc.want, info.ClientID)
+				} else {
+					_, err := client.RefreshToken(context.Background(), " opaque-refresh ", "", "", tc.input)
+					require.NoError(t, err)
+				}
+				body := <-requests
+				require.Equal(t, tc.want, body["client_id"])
+				require.Equal(t, " opaque-refresh ", body["refresh_token"])
+			})
+		}
+	}
 }
