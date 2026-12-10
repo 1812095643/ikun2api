@@ -518,6 +518,27 @@ type ResponsesResponse struct {
 	XAIServerSideSearch bool `json:"-"`
 }
 
+// UnmarshalJSON 兼容将整秒写成 1700000000.0 的上游。只去掉全零的小数部分，
+// 保留 int64 精度，并沿用原字段对缺失、null 和越界值的处理。
+func (r *ResponsesResponse) UnmarshalJSON(data []byte) error {
+	type responseFields ResponsesResponse
+	wire := struct {
+		*responseFields
+		CreatedAt json.RawMessage `json:"created_at"`
+	}{responseFields: (*responseFields)(r)}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	raw := wire.CreatedAt
+	if len(raw) == 0 {
+		return nil
+	}
+	if whole, fraction, ok := bytes.Cut(raw, []byte(".")); ok && len(bytes.Trim(fraction, "0")) == 0 {
+		raw = whole
+	}
+	return json.Unmarshal(raw, &r.CreatedAt)
+}
+
 // ResponsesError describes an error in a failed response.
 type ResponsesError struct {
 	Code    string `json:"code"`

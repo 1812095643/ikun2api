@@ -155,12 +155,145 @@ func TestAnthropicEventToResponsesStream_CreatedAtStableAcrossEvents(t *testing.
 // ResponsesClientToolStreamRestorer 对部分事件走 unmarshal→re-marshal。
 // 结构体没有该字段时，上游带来的 created_at 会在这一步被静默抹掉。
 func TestResponsesStreamEvent_CreatedAtSurvivesUnmarshalRemarshal(t *testing.T) {
-	upstream := []byte(`{"type":"response.completed","response":{"id":"resp_9","object":"response",` +
-		`"created_at":1700000123,"model":"gpt-5.5","status":"completed","output":[]}}`)
+	for _, tc := range []struct {
+		name     string
+		event    string
+		status   string
+		payload  string
+		response ResponsesResponse
+	}{
+		{
+			name:    "created",
+			event:   "response.created",
+			status:  "in_progress",
+			payload: `"output":[]`,
+			response: ResponsesResponse{
+				Output: []ResponsesOutput{},
+			},
+		},
+		{
+			name:   "completed",
+			event:  "response.completed",
+			status: "completed",
+			payload: `"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi"}]}],` +
+				`"usage":{"input_tokens":26,"output_tokens":2,"total_tokens":28,"input_tokens_details":{"cached_tokens":8},"output_tokens_details":{"reasoning_tokens":1}}`,
+			response: ResponsesResponse{
+				Output: []ResponsesOutput{{
+					Type:    "message",
+					Role:    "assistant",
+					Content: []ResponsesContentPart{{Type: "output_text", Text: "hi"}},
+				}},
+				Usage: &ResponsesUsage{
+					InputTokens:         26,
+					OutputTokens:        2,
+					TotalTokens:         28,
+					InputTokensDetails:  &ResponsesInputTokensDetails{CachedTokens: 8},
+					OutputTokensDetails: &ResponsesOutputTokensDetails{ReasoningTokens: 1},
+				},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, timestamp := range []string{"1795771913", "1795771913.0"} {
+				t.Run(timestamp, func(t *testing.T) {
+					upstream := `{"type":"` + tc.event + `","response":{"id":"resp_9","object":"response",` +
+						`"created_at":` + timestamp + `,"model":"gpt-5.5","status":"` + tc.status + `",` + tc.payload + `}}`
+					want := tc.response
+					want.ID = "resp_9"
+					want.Object = "response"
+					want.CreatedAt = 1795771913
+					want.Model = "gpt-5.5"
+					want.Status = tc.status
 
-	var evt ResponsesStreamEvent
-	require.NoError(t, json.Unmarshal(upstream, &evt))
-	require.EqualValues(t, 1700000123, evt.Response.CreatedAt)
+					var evt ResponsesStreamEvent
+					require.NoError(t, json.Unmarshal([]byte(upstream), &evt))
+					require.Equal(t, tc.event, evt.Type)
+					require.Equal(t, &want, evt.Response)
 
-	require.EqualValues(t, 1700000123, requireCreatedAt(t, responseObjectOf(t, evt)))
+					wire, err := json.Marshal(evt)
+					require.NoError(t, err)
+					var strict struct {
+						Response struct {
+							CreatedAt *int64 `json:"created_at"`
+						} `json:"response"`
+					}
+					require.NoError(t, json.Unmarshal(wire, &strict), "strict clients require an integer timestamp")
+					require.NotNil(t, strict.Response.CreatedAt, "created_at must remain present")
+					require.Equal(t, want.CreatedAt, *strict.Response.CreatedAt)
+
+					var roundTrip ResponsesStreamEvent
+					require.NoError(t, json.Unmarshal(wire, &roundTrip))
+					require.Equal(t, evt, roundTrip, "output and usage must survive the wire round trip")
+				})
+			}
+		})
+	}
+}
+
+func TestResponsesResponse_CreatedAtExactInteger(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int64
+	}{
+		{raw: "0.0", want: 0},
+		{raw: "1795771913.000", want: 1795771913},
+		{raw: "-1795771913.0", want: -1795771913},
+		{raw: "9007199254740993.0", want: 9007199254740993},
+		{raw: "-9007199254740993.0", want: -9007199254740993},
+		{raw: "9223372036854775807", want: 9223372036854775807},
+		{raw: "9223372036854775807.0", want: 9223372036854775807},
+		{raw: "-9223372036854775808", want: -9223372036854775808},
+		{raw: "-9223372036854775808.0", want: -9223372036854775808},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			var response ResponsesResponse
+			require.NoError(t, json.Unmarshal([]byte(`{"created_at":`+tc.raw+`}`), &response))
+			require.Equal(t, tc.want, response.CreatedAt, "timestamps must not pass through float64")
+
+			wire, err := json.Marshal(response)
+			require.NoError(t, err)
+			var strict struct {
+				CreatedAt *int64 `json:"created_at"`
+			}
+			require.NoError(t, json.Unmarshal(wire, &strict))
+			require.NotNil(t, strict.CreatedAt, "even a zero timestamp must be emitted")
+			require.Equal(t, tc.want, *strict.CreatedAt)
+		})
+	}
+}
+
+func TestResponsesResponse_CreatedAtRejectsFractionAndOverflow(t *testing.T) {
+	for _, raw := range []string{
+		"1795771913.5",
+		"-1795771913.5",
+		"1795771913.0000000000000000001",
+		"9007199254740993.1",
+		"9223372036854775808",
+		"9223372036854775808.0",
+		"-9223372036854775809",
+		"-9223372036854775809.0",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			var response ResponsesResponse
+			require.Error(t, json.Unmarshal([]byte(`{"created_at":`+raw+`}`), &response))
+		})
+	}
+}
+
+func TestResponsesResponse_CreatedAtNullAndOmittedPreserveValue(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{name: "null", raw: `{"created_at":null}`},
+		{name: "omitted", raw: `{}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, initial := range []int64{0, 1795771913} {
+				response := ResponsesResponse{CreatedAt: initial}
+				require.NoError(t, json.Unmarshal([]byte(tc.raw), &response))
+				require.Equal(t, initial, response.CreatedAt, "retain encoding/json behavior for existing int64 fields")
+			}
+		})
+	}
 }
