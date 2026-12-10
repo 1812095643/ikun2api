@@ -28,3 +28,14 @@ func TestModelPlazaMetadataUsesCatalogAndOfficialUltraDescriptor(t *testing.T) {
 	require.Nil(t, svc.plazaModelMetadata("unknown-private-model"))
 	require.Nil(t, svc.plazaModelMetadata("gpt-6-unknown"))
 }
+
+func TestModelPlazaMetadataNanoBanana3UsesGoogleCatalogLimits(t *testing.T) {
+	metadata := (&ModelPlazaService{}).plazaModelMetadata("gemini-nano-banana-3")
+	require.NotNil(t, metadata)
+	require.Equal(t, "Google", metadata.Vendor)
+	require.Equal(t, int64(131072), metadata.CatalogContext)
+	require.Equal(t, int64(65536), metadata.MaxOutputTokens)
+	require.Equal(t, []string{"gemini"}, metadata.CatalogEndpoints)
+	require.Contains(t, metadata.TagsEN, "8K")
+	require.Contains(t, metadata.TagsZH, "8K")
+}

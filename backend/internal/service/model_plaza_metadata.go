@@ -71,6 +71,9 @@ func (s *ModelPlazaService) plazaModelMetadata(model string) *PlazaModelMetadata
 		if result.ContextWindow <= 0 {
 			result.CatalogContext = entry.Context
 		}
+		if result.MaxOutputTokens <= 0 {
+			result.MaxOutputTokens = entry.MaxOutputTokens
+		}
 		result.CatalogEndpoints = slices.Clone(entry.Endpoints)
 	}
 	if result.Vendor == "" && result.DescriptionZH == "" && result.DescriptionEN == "" && len(result.TagsZH)+len(result.TagsEN)+len(result.CatalogEndpoints) == 0 && result.CatalogContext <= 0 && result.ContextWindow <= 0 && result.MaxOutputTokens <= 0 && len(result.Capabilities) == 0 && result.UltraEffort == "" {
@@ -79,21 +82,22 @@ func (s *ModelPlazaService) plazaModelMetadata(model string) *PlazaModelMetadata
 	return result
 }
 
-// Basellm llm-metadata：New API 使用的展示目录，参考 e9e32eaa，按中英文合并，仅保留描述字段。
+// 模型广场展示目录合并 New API 使用的 Basellm 双语元数据与各厂商官方规格。
 //
 //go:embed data/model_plaza_catalog.json
 var plazaMetadataJSON []byte
 
 type plazaMetadataEntry struct {
-	Name          string   `json:"name"`
-	Rule          int      `json:"rule"`
-	Vendor        string   `json:"vendor"`
-	DescriptionZH string   `json:"description_zh"`
-	DescriptionEN string   `json:"description_en"`
-	TagsZH        []string `json:"tags_zh"`
-	TagsEN        []string `json:"tags_en"`
-	Context       int64    `json:"context"`
-	Endpoints     []string `json:"endpoints"`
+	Name            string   `json:"name"`
+	Rule            int      `json:"rule"`
+	Vendor          string   `json:"vendor"`
+	DescriptionZH   string   `json:"description_zh"`
+	DescriptionEN   string   `json:"description_en"`
+	TagsZH          []string `json:"tags_zh"`
+	TagsEN          []string `json:"tags_en"`
+	Context         int64    `json:"context"`
+	MaxOutputTokens int64    `json:"max_output_tokens"`
+	Endpoints       []string `json:"endpoints"`
 }
 
 var plazaMetadataExact, plazaMetadataRules = func() (map[string]*plazaMetadataEntry, []*plazaMetadataEntry) {
