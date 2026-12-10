@@ -552,6 +552,10 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	// 旧管理端保存检测间隔时不会发送预测名单；只有显式的空数组才清空已选模型。
+	if check := req.CodexAutoDegradationCheck; check != nil && check.BlacklistModels == nil && previousSettings.CodexAutoDegradationCheck != nil {
+		check.BlacklistModels = previousSettings.CodexAutoDegradationCheck.BlacklistModels
+	}
 	previousAuthSourceDefaults, err := h.settingService.GetAuthSourceDefaultSettings(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)

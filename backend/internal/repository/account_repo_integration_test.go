@@ -1142,6 +1142,102 @@ func (s *AccountRepoSuite) TestSetTempUnschedulableSkipsOutboxWhenWindowDoesNotE
 	s.Require().WithinDuration(until, *got.TempUnschedulableUntil, time.Second)
 }
 
+func (s *AccountRepoSuite) TestCodexDegradationBlockKeepsOtherRestrictions() {
+	const own = `{"source":"auto_degradation_check","error_message":"auto degradation check: degraded"}`
+	const foreign = `{"status_code":503,"error_message":"overloaded"}`
+	acc := mustCreateAccount(s.T(), s.client, &service.Account{
+		Name: "codex-block-ownership", Platform: service.PlatformOpenAI,
+		Extra: map[string]any{"model_rate_limits": map[string]any{"other": map[string]any{"rate_limit_reset_at": "2099-01-01T00:00:00Z"}}},
+	})
+	snapshot := func() *service.Account {
+		got, err := s.repo.GetByID(s.ctx, acc.ID)
+		s.Require().NoError(err)
+		return got
+	}
+	cache := &schedulerCacheRecorder{}
+	s.repo.schedulerCache = cache
+	until := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
+	applied, err := s.repo.CompareAndSwapCodexDegradationBlock(s.ctx, snapshot(), &until, own)
+	s.Require().NoError(err)
+	s.Require().True(applied)
+	stale := snapshot()
+	_, err = s.repo.sql.ExecContext(s.ctx, "UPDATE accounts SET temp_unschedulable_reason=$1 WHERE id=$2", foreign, acc.ID)
+	s.Require().NoError(err)
+	applied, err = s.repo.CompareAndSwapCodexDegradationBlock(s.ctx, stale, nil, "")
+	s.Require().NoError(err)
+	s.Require().False(applied)
+	later := until.Add(time.Hour)
+	applied, err = s.repo.CompareAndSwapCodexDegradationBlock(s.ctx, snapshot(), &later, own)
+	s.Require().NoError(err)
+	s.Require().False(applied)
+	s.Require().Equal(foreign, snapshot().TempUnschedulableReason)
+	s.Require().Len(cache.setAccounts, 1)
+
+	_, err = s.repo.sql.ExecContext(s.ctx, "UPDATE accounts SET temp_unschedulable_reason=$1, temp_unschedulable_until=$2 WHERE id=$3", own, later, acc.ID)
+	s.Require().NoError(err)
+	applied, err = s.repo.CompareAndSwapCodexDegradationBlock(s.ctx, stale, nil, "")
+	s.Require().NoError(err)
+	s.Require().False(applied)
+	applied, err = s.repo.CompareAndSwapCodexDegradationBlock(s.ctx, snapshot(), nil, "")
+	s.Require().NoError(err)
+	s.Require().True(applied)
+	s.Require().Len(cache.setAccounts, 2)
+	fresh := cache.setAccounts[1]
+	s.Require().Nil(fresh.TempUnschedulableUntil)
+	s.Require().Contains(fresh.Extra["model_rate_limits"], "other")
+	s.Require().Contains(snapshot().Extra["model_rate_limits"], "other")
+	var pending int
+	err = scanSingleRow(s.ctx, s.repo.sql, "SELECT count(*) FROM scheduler_outbox WHERE account_id=$1 AND event_type=$2 AND dedup_key IS NOT NULL", []any{acc.ID, service.SchedulerOutboxEventAccountChanged}, &pending)
+	s.Require().NoError(err)
+	s.Require().Equal(1, pending)
+}
+
+func TestCodexDegradationBlockRechecksAfterWaitingForRowLock(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	account := mustCreateAccount(t, integrationEntClient, &service.Account{Name: "codex-block-row-lock", Platform: service.PlatformOpenAI})
+	t.Cleanup(func() { _, _ = integrationDB.Exec("DELETE FROM accounts WHERE id=$1", account.ID) })
+	until := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
+	const own = `{"source":"auto_degradation_check"}`
+	_, err := integrationDB.ExecContext(ctx, "UPDATE accounts SET temp_unschedulable_until=$1, temp_unschedulable_reason=$2 WHERE id=$3", until, own, account.ID)
+	require.NoError(t, err)
+	account.TempUnschedulableReason, account.TempUnschedulableUntil = own, &until
+
+	// 第一条连接持有行锁，第二条连接带着旧的停调快照尝试解封。
+	writer, err := integrationDB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer writer.Rollback()
+	_, err = writer.ExecContext(ctx, "UPDATE accounts SET temp_unschedulable_reason='admin pause' WHERE id=$1", account.ID)
+	require.NoError(t, err)
+	reader, err := integrationDB.Conn(ctx)
+	require.NoError(t, err)
+	defer reader.Close()
+	var pid int
+	require.NoError(t, reader.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid))
+	type outcome struct {
+		applied bool
+		err     error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		applied, err := newAccountRepositoryWithSQL(nil, reader, nil).CompareAndSwapCodexDegradationBlock(ctx, account, nil, "")
+		done <- outcome{applied, err}
+	}()
+	defer cancel() // 即使断言失败，也要先取消等待，再关闭连接。
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := integrationDB.QueryRowContext(ctx, "SELECT cardinality(pg_blocking_pids($1)) > 0", pid).Scan(&waiting)
+		return err == nil && waiting
+	}, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, writer.Commit())
+	got := <-done
+	require.NoError(t, got.err)
+	require.False(t, got.applied)
+	var reason string
+	require.NoError(t, reader.QueryRowContext(ctx, "SELECT temp_unschedulable_reason FROM accounts WHERE id=$1", account.ID).Scan(&reason))
+	require.Equal(t, "admin pause", reason)
+}
+
 func (s *AccountRepoSuite) TestClearModelRateLimits_SyncsSchedulerSnapshot() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{
 		Name: "acc-clear-model-rate",

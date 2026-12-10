@@ -923,5 +923,5 @@ func equalCodexAutoDegradationCheckSettings(before, after *service.CodexAutoDegr
 		before.BlockMinutes != after.BlockMinutes {
 		return false
 	}
-	return equalStringSlice(before.Models, after.Models)
+	return equalStringSlice(before.Models, after.Models) && equalStringSlice(before.BlacklistModels, after.BlacklistModels)
 }

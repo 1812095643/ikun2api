@@ -34,8 +34,7 @@ type codexDegradationSetCall struct {
 	reason    string
 }
 
-// codexDegradationRepoStub 模拟 accounts 表：SetTempUnschedulable 保持与
-// 生产 SQL 一致的“单调只延长”语义，便于断言降级续期行为。
+// 测试仓库保留读取时的停调快照，探测途中可以模拟其他操作替换该记录。
 type codexDegradationRepoStub struct {
 	AccountRepository
 
@@ -68,37 +67,25 @@ func (r *codexDegradationRepoStub) GetByID(_ context.Context, id int64) (*Accoun
 	return &clone, nil
 }
 
-func (r *codexDegradationRepoStub) SetTempUnschedulable(_ context.Context, id int64, until time.Time, reason string) error {
+func (r *codexDegradationRepoStub) CompareAndSwapCodexDegradationBlock(_ context.Context, observed *Account, until *time.Time, reason string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.setCalls = append(r.setCalls, codexDegradationSetCall{accountID: id, until: until, reason: reason})
-	account := r.accounts[id]
-	if account == nil {
-		return ErrAccountNotFound
+	account := r.accounts[observed.ID]
+	if account == nil || !account.IsActive() || !account.Schedulable || account.TempUnschedulableReason != observed.TempUnschedulableReason {
+		return false, nil
 	}
-	// 单调只延长：与生产 SQL 的 WHERE temp_unschedulable_until IS NULL OR < $1 一致。
-	if account.TempUnschedulableUntil == nil || account.TempUnschedulableUntil.Before(until) {
-		account.TempUnschedulableUntil = &until
-		account.TempUnschedulableReason = reason
+	prior, current := observed.TempUnschedulableUntil, account.TempUnschedulableUntil
+	if (prior == nil) != (current == nil) || prior != nil && !prior.Equal(*current) {
+		return false, nil
 	}
-	return nil
-}
-
-func (r *codexDegradationRepoStub) ClearTempUnschedulable(_ context.Context, id int64) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.clearCalls = append(r.clearCalls, id)
-	account := r.accounts[id]
-	if account == nil {
-		return ErrAccountNotFound
+	account.TempUnschedulableUntil = until
+	account.TempUnschedulableReason = reason
+	if until == nil {
+		r.clearCalls = append(r.clearCalls, observed.ID)
+	} else {
+		r.setCalls = append(r.setCalls, codexDegradationSetCall{accountID: observed.ID, until: *until, reason: reason})
 	}
-	account.TempUnschedulableUntil = nil
-	account.TempUnschedulableReason = ""
-	return nil
-}
-
-func (r *codexDegradationRepoStub) ClearModelRateLimits(_ context.Context, _ int64) error {
-	return nil
+	return true, nil
 }
 
 func (r *codexDegradationRepoStub) UpdateExtra(_ context.Context, id int64, updates map[string]any) error {
@@ -190,6 +177,9 @@ func (p *codexDegradationProbeStub) probedIDs() []int64 {
 func fixedVerdict(status string) *codexDegradationProbeStub {
 	return &codexDegradationProbeStub{
 		next: func(_ int64, _ string) (CodexDiagnosticVerdict, error) {
+			if status == "degraded" {
+				return CodexDiagnosticVerdict{Status: status, PredictedModel: "gpt-5.6-sol", Reason: "fingerprint_mismatch"}, nil
+			}
 			return CodexDiagnosticVerdict{Status: status}, nil
 		},
 	}
@@ -202,8 +192,7 @@ func newCodexDegradationTestService(
 ) *CodexAutoDegradationCheckService {
 	settingRepo := &upstreamBillingProbeSettingRepo{values: settings}
 	settingService := NewSettingService(settingRepo, &config.Config{})
-	rateLimitService := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
-	return NewCodexAutoDegradationCheckService(repo, settingService, rateLimitService, probe)
+	return NewCodexAutoDegradationCheckService(repo, settingService, probe)
 }
 
 func enabledDegradationSettings() map[string]string {
@@ -214,10 +203,11 @@ func enabledDegradationSettings() map[string]string {
 
 func activeOpenAIOAuthAccount(id int64) *Account {
 	return &Account{
-		ID:       id,
-		Platform: PlatformOpenAI,
-		Type:     AccountTypeOAuth,
-		Status:   StatusActive,
+		ID:          id,
+		Platform:    PlatformOpenAI,
+		Type:        AccountTypeOAuth,
+		Status:      StatusActive,
+		Schedulable: true,
 	}
 }
 
@@ -238,6 +228,7 @@ func TestCodexAutoDegradationCheckSettingsDefaults(t *testing.T) {
 	require.Equal(t, 10, settings.IntervalMinutes)
 	require.Equal(t, 30, settings.BlockMinutes)
 	require.Equal(t, []string{"gpt-6.1-sol"}, settings.Models)
+	require.Empty(t, settings.BlacklistModels)
 
 	// parseSettings（GET 回显 / 保存合并）在 key 缺失时同样回填默认值。
 	parsed := settingsService.parseSettings(map[string]string{})
@@ -255,6 +246,7 @@ func TestCodexAutoDegradationCheckSettingsRoundTrip(t *testing.T) {
 		IntervalMinutes: 7,
 		BlockMinutes:    45,
 		Models:          []string{"gpt-6.1-sol"},
+		BlacklistModels: []string{"gpt-6-sol"},
 	}
 	updates, err := settingsService.buildSystemSettingsUpdates(ctx, &SystemSettings{CodexAutoDegradationCheck: want})
 	require.NoError(t, err)
@@ -288,6 +280,7 @@ func TestCodexAutoDegradationCheckSettingsValidation(t *testing.T) {
 		IntervalMinutes: 10,
 		BlockMinutes:    30,
 		Models:          []string{"gpt-6.1-sol"},
+		BlacklistModels: []string{"gpt-6-sol"},
 	}
 	require.NoError(t, ValidateCodexAutoDegradationCheckSettings(valid))
 
@@ -315,6 +308,16 @@ func TestCodexAutoDegradationCheckSettingsValidation(t *testing.T) {
 	empty.Models = []string{}
 	_, err = settingsService.buildSystemSettingsUpdates(ctx, &SystemSettings{CodexAutoDegradationCheck: &empty})
 	require.ErrorContains(t, err, "models must not be empty")
+
+	unknownBlacklist := *valid
+	unknownBlacklist.BlacklistModels = []string{"gpt-9-does-not-exist"}
+	_, err = settingsService.buildSystemSettingsUpdates(ctx, &SystemSettings{CodexAutoDegradationCheck: &unknownBlacklist})
+	require.ErrorContains(t, err, "unknown diagnostic blacklist model")
+
+	duplicateBlacklist := *valid
+	duplicateBlacklist.BlacklistModels = []string{"gpt-6-sol", "gpt-6-sol"}
+	_, err = settingsService.buildSystemSettingsUpdates(ctx, &SystemSettings{CodexAutoDegradationCheck: &duplicateBlacklist})
+	require.ErrorContains(t, err, "duplicate diagnostic blacklist model")
 
 	// 被拒绝的配置绝不落库。
 	require.NotContains(t, repo.values, SettingKeyCodexAutoDegradationCheck)
@@ -369,6 +372,7 @@ func TestCodexAutoDegradationCheckDegradedBlocksAndRechecksAfterBlock(t *testing
 
 	settings, err := svc.getSettings(context.Background())
 	require.NoError(t, err)
+	settings.BlacklistModels = []string{"gpt-5.6-sol"}
 	require.NoError(t, svc.runAccountCheck(context.Background(), account.ID, settings))
 
 	require.Len(t, repo.setCalls, 1)
@@ -400,6 +404,80 @@ func TestCodexAutoDegradationCheckDegradedBlocksAndRechecksAfterBlock(t *testing
 	state = repo.storedState(t, account.ID)
 	require.Equal(t, base.Add(60*time.Minute), state.NextCheckAt)
 	require.Equal(t, 2, probe.callCount())
+}
+
+func TestCodexAutoDegradationCheckMismatchOutsideBlacklistIsUncertain(t *testing.T) {
+	base := time.Date(2026, 10, 12, 8, 0, 0, 0, time.UTC)
+	account := activeOpenAIOAuthAccount(1)
+	repo := newCodexDegradationRepoStub(account)
+	probe := &codexDegradationProbeStub{next: func(_ int64, _ string) (CodexDiagnosticVerdict, error) {
+		return CodexDiagnosticVerdict{
+			Status:         codexAutoDegradationStatusDegraded,
+			Reason:         "fingerprint_mismatch",
+			PredictedModel: "gpt-5.6-sol",
+			Probability:    0.91,
+		}, nil
+	}}
+	svc := newCodexDegradationTestService(repo, probe, enabledDegradationSettings())
+	svc.now = func() time.Time { return base }
+
+	settings, err := svc.getSettings(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, settings.BlacklistModels)
+	require.NoError(t, svc.runAccountCheck(context.Background(), account.ID, settings))
+
+	require.Empty(t, repo.setCalls, "an unlisted predicted model must never auto-block")
+	state := repo.storedState(t, account.ID)
+	require.Equal(t, codexAutoDegradationStatusUncertain, state.Status)
+	require.Contains(t, state.Reason, "outside blacklist")
+	require.Equal(t, codexAutoDegradationStatusUncertain, state.ProbeResults[0].Status)
+	require.Equal(t, "fingerprint_mismatch_not_blacklisted", state.ProbeResults[0].Reason)
+	require.Equal(t, "gpt-5.6-sol", state.ProbeResults[0].PredictedModel)
+}
+
+func TestCodexAutoDegradationCheckMismatchWithoutBlacklistHitIsUncertain(t *testing.T) {
+	base := time.Date(2026, 10, 12, 8, 0, 0, 0, time.UTC)
+	account := activeOpenAIOAuthAccount(1)
+	repo := newCodexDegradationRepoStub(account)
+	probe := &codexDegradationProbeStub{next: func(_ int64, _ string) (CodexDiagnosticVerdict, error) {
+		return CodexDiagnosticVerdict{Status: codexAutoDegradationStatusDegraded, Reason: "fingerprint_mismatch"}, nil
+	}}
+	svc := newCodexDegradationTestService(repo, probe, enabledDegradationSettings())
+	svc.now = func() time.Time { return base }
+
+	settings, err := svc.getSettings(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, svc.runAccountCheck(context.Background(), account.ID, settings))
+	require.Empty(t, repo.setCalls)
+	state := repo.storedState(t, account.ID)
+	require.Equal(t, codexAutoDegradationStatusUncertain, state.Status)
+	require.Equal(t, "fingerprint_mismatch_not_blacklisted", state.ProbeResults[0].Reason)
+}
+
+func TestCodexAutoDegradationCheckBlacklistedMismatchBlocks(t *testing.T) {
+	base := time.Date(2026, 10, 12, 8, 0, 0, 0, time.UTC)
+	account := activeOpenAIOAuthAccount(1)
+	repo := newCodexDegradationRepoStub(account)
+	probe := &codexDegradationProbeStub{next: func(_ int64, _ string) (CodexDiagnosticVerdict, error) {
+		return CodexDiagnosticVerdict{
+			Status:         codexAutoDegradationStatusDegraded,
+			Reason:         "fingerprint_mismatch",
+			PredictedModel: "gpt-5.6-sol",
+		}, nil
+	}}
+	settingsJSON := `{"enabled":true,"interval_minutes":10,"block_minutes":30,"models":["gpt-6.1-sol"],"blacklist_models":["gpt-5.6-sol"]}`
+	svc := newCodexDegradationTestService(repo, probe, map[string]string{SettingKeyCodexAutoDegradationCheck: settingsJSON})
+	svc.now = func() time.Time { return base }
+
+	settings, err := svc.getSettings(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []string{"gpt-5.6-sol"}, settings.BlacklistModels)
+	require.NoError(t, svc.runAccountCheck(context.Background(), account.ID, settings))
+
+	require.Len(t, repo.setCalls, 1)
+	state := repo.storedState(t, account.ID)
+	require.Equal(t, codexAutoDegradationStatusDegraded, state.Status)
+	require.Equal(t, "fingerprint_mismatch", state.ProbeResults[0].Reason)
 }
 
 func TestCodexAutoDegradationCheckHealthyClearsOnlyOwnBlocks(t *testing.T) {
@@ -503,6 +581,46 @@ func TestCodexAutoDegradationCheckFailedProbeLeavesStateUntouched(t *testing.T) 
 	}
 }
 
+func TestCodexAutoDegradationCheckConcurrentBlockOwnership(t *testing.T) {
+	base := time.Now().UTC()
+	own := buildCodexAutoDegradationCheckReason("degraded", nil, base, nil)
+	const foreign = "administrator paused"
+	const overloaded = `{"status_code":503,"error_message":"overloaded"}`
+	for _, tc := range []struct {
+		name, verdict, before, replacement string
+		extension                          time.Duration
+	}{
+		{"administrator replaces same deadline", "normal", own, foreign, 0},
+		{"another check renews own block", "normal", own, own, time.Minute},
+		{"503 replaces block before renewal", "degraded", own, overloaded, 0},
+		{"shorter active 503 keeps ownership", "degraded", overloaded, overloaded, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := activeOpenAIOAuthAccount(1)
+			initial := base.Add(time.Minute)
+			replacement := initial.Add(tc.extension)
+			account.TempUnschedulableUntil, account.TempUnschedulableReason = &initial, tc.before
+			modelLimits := map[string]any{"other-model": map[string]any{"rate_limit_reset_at": base.Add(time.Hour)}}
+			account.Extra = map[string]any{"model_rate_limits": modelLimits}
+			repo := newCodexDegradationRepoStub(account)
+			probe := &codexDegradationProbeStub{next: func(int64, string) (CodexDiagnosticVerdict, error) {
+				account.TempUnschedulableUntil, account.TempUnschedulableReason = &replacement, tc.replacement
+				return CodexDiagnosticVerdict{Status: tc.verdict, PredictedModel: "gpt-5.6-sol", Reason: "fingerprint_mismatch"}, nil
+			}}
+			svc := newCodexDegradationTestService(repo, probe, nil)
+			svc.now = func() time.Time { return base }
+			settings := DefaultCodexAutoDegradationCheckSettings()
+			settings.BlacklistModels = []string{"gpt-5.6-sol"}
+			require.NoError(t, svc.runAccountCheck(context.Background(), account.ID, settings))
+			require.Equal(t, tc.replacement, account.TempUnschedulableReason)
+			require.Equal(t, replacement, *account.TempUnschedulableUntil)
+			require.Equal(t, modelLimits, account.Extra["model_rate_limits"])
+			require.Empty(t, repo.clearCalls)
+			require.Empty(t, repo.setCalls)
+		})
+	}
+}
+
 func TestCodexAutoDegradationCheckSkipsAccountsBeforeNextCheck(t *testing.T) {
 	base := time.Date(2026, 10, 12, 8, 0, 0, 0, time.UTC)
 	account := activeOpenAIOAuthAccount(1)
@@ -572,6 +690,9 @@ func TestCodexAutoDegradationCheckProbeModelsCombination(t *testing.T) {
 	verdicts := map[string]string{}
 	probe := &codexDegradationProbeStub{
 		next: func(_ int64, model string) (CodexDiagnosticVerdict, error) {
+			if verdicts[model] == "degraded" {
+				return CodexDiagnosticVerdict{Status: "degraded", PredictedModel: "gpt-5.6-sol"}, nil
+			}
 			return CodexDiagnosticVerdict{Status: verdicts[model]}, nil
 		},
 	}
@@ -579,27 +700,27 @@ func TestCodexAutoDegradationCheckProbeModelsCombination(t *testing.T) {
 
 	// 任一 degraded → degraded（阳性证据优先）。
 	verdicts = map[string]string{"a": "degraded", "b": "failed"}
-	status, reason, _ := svc.probeModels(context.Background(), 1, []string{"a", "b"})
+	status, reason, _ := svc.probeModels(context.Background(), 1, []string{"a", "b"}, []string{"gpt-5.6-sol"})
 	require.Equal(t, "degraded", status)
 	require.Contains(t, reason, "a")
 
 	// 无 degraded 但有 failed → failed（不封锁、不解封）。
 	verdicts = map[string]string{"a": "normal", "b": "failed"}
-	status, _, _ = svc.probeModels(context.Background(), 1, []string{"a", "b"})
+	status, _, _ = svc.probeModels(context.Background(), 1, []string{"a", "b"}, nil)
 	require.Equal(t, "failed", status)
 
 	// 全部 normal/uncertain → 健康。
 	verdicts = map[string]string{"a": "normal", "b": "uncertain"}
-	status, _, _ = svc.probeModels(context.Background(), 1, []string{"a", "b"})
+	status, _, _ = svc.probeModels(context.Background(), 1, []string{"a", "b"}, nil)
 	require.Equal(t, "uncertain", status)
 
 	verdicts = map[string]string{"a": "normal", "b": "normal"}
-	status, _, _ = svc.probeModels(context.Background(), 1, []string{"a", "b"})
+	status, _, _ = svc.probeModels(context.Background(), 1, []string{"a", "b"}, nil)
 	require.Equal(t, "normal", status)
 
 	// 探针不可用 → failed，不产生任何封锁倾向。
 	svc.probe = nil
-	status, reason, results := svc.probeModels(context.Background(), 1, []string{"a"})
+	status, reason, results := svc.probeModels(context.Background(), 1, []string{"a"}, nil)
 	require.Equal(t, "failed", status)
 	require.Equal(t, "a: probe_unavailable", reason)
 	require.Equal(t, []CodexAutoDegradationProbeResult{{Model: "a", Status: "failed", Reason: "probe_unavailable"}}, results)
@@ -624,7 +745,7 @@ func TestCodexAutoDegradationCheckPersistsProbeEvidence(t *testing.T) {
 	}}
 	svc := newCodexDegradationTestService(repo, probe, enabledDegradationSettings())
 	svc.now = func() time.Time { return base }
-	settings := &CodexAutoDegradationCheckSettings{Enabled: true, IntervalMinutes: 10, BlockMinutes: 30, Models: models}
+	settings := &CodexAutoDegradationCheckSettings{Enabled: true, IntervalMinutes: 10, BlockMinutes: 30, Models: models, BlacklistModels: []string{"gpt-5.6"}}
 	require.NoError(t, svc.runAccountCheck(context.Background(), account.ID, settings))
 
 	// Assert the persisted JSON contract, including absence of invented predictions.
@@ -665,7 +786,7 @@ func TestCodexAutoDegradationCheckCancellationRecordsUnattemptedModels(t *testin
 		return CodexDiagnosticVerdict{}, context.Canceled
 	}}
 	svc := &CodexAutoDegradationCheckService{probe: probe}
-	status, _, results := svc.probeModels(ctx, 1, []string{"first", "second"})
+	status, _, results := svc.probeModels(ctx, 1, []string{"first", "second"}, nil)
 	require.Equal(t, "failed", status)
 	require.Equal(t, 1, probe.callCount(), "canceled context must not issue another request")
 	require.Equal(t, []CodexAutoDegradationProbeResult{
@@ -686,6 +807,7 @@ func TestCodexAutoDegradationCheckPreservesLongerForeignBlock(t *testing.T) {
 	svc.now = func() time.Time { return base }
 	settings, err := svc.getSettings(context.Background())
 	require.NoError(t, err)
+	settings.BlacklistModels = []string{"gpt-5.6-sol"}
 	require.NoError(t, svc.runAccountCheck(context.Background(), account.ID, settings))
 	require.Equal(t, &until, account.TempUnschedulableUntil)
 	require.Equal(t, foreignReason, account.TempUnschedulableReason)

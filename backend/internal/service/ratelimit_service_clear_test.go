@@ -95,6 +95,47 @@ type tempUnschedCacheRecorder struct {
 	deleteErr  error
 }
 
+type degradationStatusCache struct {
+	tempUnschedCacheRecorder
+	state  *TempUnschedState
+	writes int
+}
+
+func (c *degradationStatusCache) GetTempUnsched(context.Context, int64) (*TempUnschedState, error) {
+	return c.state, nil
+}
+
+func (c *degradationStatusCache) SetTempUnsched(_ context.Context, _ int64, state *TempUnschedState) error {
+	c.state = state
+	c.writes++
+	return nil
+}
+
+func TestRateLimitService_DegradationStatusRechecksOnlyOwnCachedRecord(t *testing.T) {
+	until := time.Now().UTC().Add(time.Hour)
+	account := &Account{ID: 7, TempUnschedulableUntil: &until, TempUnschedulableReason: buildCodexAutoDegradationCheckReason("degraded", nil, until, nil)}
+	repo := &rateLimitClearRepoStub{getByIDAccount: account}
+	legacy := &TempUnschedState{UntilUnix: until.Unix(), ErrorMessage: "auto degradation check: degraded"}
+	cache := &degradationStatusCache{state: legacy}
+	svc := NewRateLimitService(repo, nil, &config.Config{}, nil, cache)
+
+	got, err := svc.GetTempUnschedStatus(context.Background(), account.ID)
+	require.NoError(t, err)
+	require.Equal(t, legacy.ErrorMessage, got.ErrorMessage)
+	require.Zero(t, cache.writes)
+	account.TempUnschedulableUntil = nil
+	got, err = svc.GetTempUnschedStatus(context.Background(), account.ID)
+	require.NoError(t, err)
+	require.Nil(t, got)
+	require.Empty(t, cache.deletedIDs)
+
+	cache.state = &TempUnschedState{UntilUnix: until.Unix(), StatusCode: 503}
+	got, err = svc.GetTempUnschedStatus(context.Background(), account.ID)
+	require.NoError(t, err)
+	require.Equal(t, 503, got.StatusCode)
+	require.Equal(t, 2, repo.getByIDCalls)
+}
+
 type recoverTokenInvalidatorStub struct {
 	accounts []*Account
 	err      error

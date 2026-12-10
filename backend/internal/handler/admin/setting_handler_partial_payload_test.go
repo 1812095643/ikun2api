@@ -3,6 +3,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -219,4 +220,27 @@ func TestUpdateSettingsCodexTicketAllowWithoutTicketPreservesPartialPayload(t *t
 	response = doUpdateSettings(t, h, map[string]any{"openai_codex_ticket_allow_without_ticket": false}, nil)
 	require.Equal(t, http.StatusOK, response.Code)
 	require.Equal(t, "false", repo.values[service.SettingKeyOpenAICodexTicketAllowWithoutTicket])
+}
+
+func TestUpdateSettingsDegradationBlacklistPreservedUnlessExplicitlyCleared(t *testing.T) {
+	key := service.SettingKeyCodexAutoDegradationCheck
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		key: `{"enabled":true,"interval_minutes":10,"block_minutes":30,"models":["gpt-6.1-sol"],"blacklist_models":["gpt-5.6-sol"]}`,
+	})
+	check := map[string]any{"enabled": true, "interval_minutes": 20, "block_minutes": 30, "models": []string{"gpt-6.1-sol"}}
+	for _, explicitClear := range []bool{false, true} {
+		if explicitClear {
+			check["blacklist_models"] = []string{}
+		}
+		rec := doUpdateSettings(t, h, map[string]any{key: check}, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var saved service.CodexAutoDegradationCheckSettings
+		require.NoError(t, json.Unmarshal([]byte(repo.values[key]), &saved))
+		require.Equal(t, 20, saved.IntervalMinutes)
+		if explicitClear {
+			require.Equal(t, []string{}, saved.BlacklistModels)
+		} else {
+			require.Equal(t, []string{"gpt-5.6-sol"}, saved.BlacklistModels)
+		}
+	}
 }

@@ -38,6 +38,7 @@ export interface CodexAutoDegradationCheckSettings {
   interval_minutes: number;
   block_minutes: number;
   models: string[];
+  blacklist_models: string[];
 }
 
 /** 全平台默认限额 map（key = PlatformType） */

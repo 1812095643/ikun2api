@@ -3,6 +3,7 @@ import { defineComponent, h } from "vue";
 import { flushPromises, mount, type DOMWrapper } from "@vue/test-utils";
 
 import type { DefaultPlatformQuotasMap } from "@/api/admin/settings";
+import * as codexTicketsAPI from "@/api/admin/codexTickets";
 import SettingsView from "../SettingsView.vue";
 
 vi.mock('@/views/admin/settings/SupportContactsSettings.vue', () => ({
@@ -717,6 +718,38 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     fetchPublicSettings.mockResolvedValue(undefined);
     adminSettingsFetch.mockResolvedValue(undefined);
+  });
+
+  it("旧配置默认只记录异常，预测模型名单可独立保存或清空", async () => {
+    ticketFeature.enabled = false;
+    const fingerprint = vi.spyOn(codexTicketsAPI, "fingerprint").mockResolvedValue({ commit: "local", models: ["gpt-6-sol", "gpt-5.6-sol"] });
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      codex_auto_degradation_check: { enabled: true, interval_minutes: 10, block_minutes: 30, models: ["gpt-6.1-sol"] },
+    });
+    const wrapper = mountView();
+    try {
+      await flushPromises();
+      await openGatewayTab(wrapper);
+      const group = wrapper.get("#codex-auto-degradation-blacklist");
+      const predicted = group.get<HTMLInputElement>('input[value="gpt-5.6-sol"]');
+      expect(predicted.element.checked).toBe(false);
+      expect(group.find('input[value="gpt-6.1-sol"]').exists()).toBe(false);
+      for (const checked of [true, false]) {
+        await predicted.setValue(checked);
+        await wrapper.get("form").trigger("submit.prevent");
+        await flushPromises();
+        expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+          codex_auto_degradation_check: {
+            enabled: true, interval_minutes: 10, block_minutes: 30,
+            models: ["gpt-6.1-sol"], blacklist_models: checked ? ["gpt-5.6-sol"] : [],
+          },
+        }));
+      }
+    } finally {
+      wrapper.unmount();
+      fingerprint.mockRestore();
+    }
   });
 
   it("保存模拟缓存开关与自定义百分比，关闭后保留比例", async () => {

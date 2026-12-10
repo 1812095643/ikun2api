@@ -2753,6 +2753,51 @@ func (r *accountRepository) ClearTempUnschedulable(ctx context.Context, id int64
 	return nil
 }
 
+// CompareAndSwapCodexDegradationBlock 只修改探测开始时读到的停调记录。
+// 状态改变与调度通知同一条语句提交，通知已在队列时仍返回实际更新结果。
+func (r *accountRepository) CompareAndSwapCodexDegradationBlock(ctx context.Context, observed *service.Account, until *time.Time, reason string) (bool, error) {
+	if !observed.IsOpenAIOAuthLike() {
+		return false, nil
+	}
+	owned := service.IsCodexAutoDegradationCheckReason(observed.TempUnschedulableReason)
+	if until == nil {
+		if !owned || observed.TempUnschedulableUntil == nil || reason != "" {
+			return false, nil
+		}
+	} else if !service.IsCodexAutoDegradationCheckReason(reason) {
+		return false, nil
+	}
+
+	id := observed.ID
+	event := service.SchedulerOutboxEventAccountChanged
+	var applied bool
+	err := scanSingleRow(ctx, r.sql, `
+		WITH updated AS (
+			UPDATE accounts SET temp_unschedulable_until = $4,
+				temp_unschedulable_reason = NULLIF($5, ''), updated_at = NOW()
+			WHERE id = $1 AND deleted_at IS NULL AND status = 'active' AND schedulable
+				AND platform = 'openai' AND type = $6
+				AND temp_unschedulable_until IS NOT DISTINCT FROM $2::timestamptz
+				AND COALESCE(temp_unschedulable_reason, '') = $3
+				AND ($4::timestamptz IS NULL OR temp_unschedulable_until IS NULL OR (
+					temp_unschedulable_until < $4 AND ($7 OR temp_unschedulable_until <= NOW())
+				))
+			RETURNING id
+		), notified AS (
+			INSERT INTO scheduler_outbox (event_type, account_id, dedup_key)
+			SELECT $8, id, $9 FROM updated
+			ON CONFLICT (dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING
+		)
+		SELECT EXISTS (SELECT 1 FROM updated)
+	`, []any{id, observed.TempUnschedulableUntil, observed.TempUnschedulableReason, until, reason,
+		observed.Type, owned, event, schedulerOutboxDedupKey(event, &id, nil, nil)}, &applied)
+	if err != nil || !applied {
+		return false, err
+	}
+	r.syncSchedulerAccountSnapshotDetached(ctx, id)
+	return true, nil
+}
+
 func (r *accountRepository) ClearRateLimit(ctx context.Context, id int64) error {
 	if scoped := r.accountTransactionScope(ctx); scoped != r {
 		return scoped.ClearRateLimit(ctx, id)

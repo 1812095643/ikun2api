@@ -4573,9 +4573,9 @@
                       >
                         <input
                           type="checkbox"
-                          :checked="form.codex_auto_degradation_check.models.includes(model)"
+                          v-model="form.codex_auto_degradation_check.models"
+                          :value="model"
                           :disabled="saving"
-                          @change="toggleCodexAutoDegradationModel(model, $event)"
                         />
                         <span class="font-mono">{{ model }}</span>
                       </label>
@@ -4587,6 +4587,35 @@
                       </span>
                     </div>
                   </div>
+                  <fieldset id="codex-auto-degradation-blacklist" class="mt-4">
+                    <legend class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                      {{ t("admin.settings.gatewayForwarding.codexAutoDegradationBlacklistModels") }}
+                    </legend>
+                    <p class="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                      {{ t("admin.settings.gatewayForwarding.codexAutoDegradationBlacklistModelsDesc") }}
+                    </p>
+                    <div class="flex flex-wrap gap-x-5 gap-y-2">
+                      <label
+                        v-for="model in codexAutoDegradationBlacklistChoices"
+                        :key="`blacklist-${model}`"
+                        class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
+                      >
+                        <input
+                          type="checkbox"
+                          v-model="form.codex_auto_degradation_check.blacklist_models"
+                          :value="model"
+                          :disabled="saving"
+                        />
+                        <span class="font-mono">{{ model }}</span>
+                      </label>
+                      <span
+                        v-if="codexAutoDegradationBlacklistChoices.length === 0"
+                        class="text-xs text-gray-400 dark:text-gray-500"
+                      >
+                        {{ t("admin.settings.gatewayForwarding.codexAutoDegradationModelsEmpty") }}
+                      </span>
+                    </div>
+                  </fieldset>
                 </div>
                 <div>
                   <h3 class="text-base font-semibold text-gray-900 dark:text-white">
@@ -9914,6 +9943,7 @@ const form = reactive<SettingsForm & { openai_request_timezone_settings: { auto_
     interval_minutes: 10,
     block_minutes: 30,
     models: ["gpt-6.1-sol"],
+    blacklist_models: [],
   },
   // codex_cli_only 加固
   min_codex_version: "",
@@ -10816,27 +10846,12 @@ const codexFingerprintNoRequired = computed(
 // 自动降智检测：可选模型来自指纹库版本接口；当前已选但不在库中的模型
 // 同样保留在选项里，否则已保存的选择会从界面上消失、无法取消。
 const codexAutoDegradationFingerprintModels = ref<string[]>([]);
-const codexAutoDegradationModelChoices = computed<string[]>(() => {
-  const selected = Array.isArray(form.codex_auto_degradation_check?.models)
-    ? form.codex_auto_degradation_check.models
-    : [];
-  const merged: string[] = [];
-  for (const model of [...codexAutoDegradationFingerprintModels.value, ...selected]) {
-    if (model && !merged.includes(model)) merged.push(model);
-  }
-  return merged;
-});
-
-function toggleCodexAutoDegradationModel(model: string, event: Event) {
-  const checked = (event.target as HTMLInputElement).checked;
-  const models = new Set(form.codex_auto_degradation_check.models ?? []);
-  if (checked) {
-    models.add(model);
-  } else {
-    models.delete(model);
-  }
-  form.codex_auto_degradation_check.models = [...models];
-}
+const codexAutoDegradationModelChoices = computed(() =>
+  [...new Set([...codexAutoDegradationFingerprintModels.value, ...form.codex_auto_degradation_check.models])],
+);
+const codexAutoDegradationBlacklistChoices = computed(() =>
+  [...new Set([...codexAutoDegradationFingerprintModels.value, ...form.codex_auto_degradation_check.blacklist_models])],
+);
 
 function normalizeCodexAutoDegradationCheck(value: unknown): CodexAutoDegradationCheckSettings {
   const fallback: CodexAutoDegradationCheckSettings = {
@@ -10844,6 +10859,7 @@ function normalizeCodexAutoDegradationCheck(value: unknown): CodexAutoDegradatio
     interval_minutes: 10,
     block_minutes: 30,
     models: ["gpt-6.1-sol"],
+    blacklist_models: [],
   };
   if (!value || typeof value !== "object") return fallback;
   const source = value as Partial<CodexAutoDegradationCheckSettings>;
@@ -10857,6 +10873,10 @@ function normalizeCodexAutoDegradationCheck(value: unknown): CodexAutoDegradatio
       Array.isArray(source.models) && source.models.length > 0
         ? source.models.map((model) => String(model)).filter(Boolean)
         : fallback.models,
+    blacklist_models:
+      Array.isArray(source.blacklist_models)
+        ? [...new Set(source.blacklist_models.map((model) => String(model)).filter(Boolean))]
+        : fallback.blacklist_models,
   };
 }
 
@@ -10871,6 +10891,9 @@ function sanitizeCodexAutoDegradationCheck(value: unknown): CodexAutoDegradation
     block_minutes: Math.floor(Number(source.block_minutes)) || 0,
     models: Array.isArray(source.models)
       ? [...new Set(source.models.map((model) => String(model).trim()).filter(Boolean))]
+      : [],
+    blacklist_models: Array.isArray(source.blacklist_models)
+      ? [...new Set(source.blacklist_models.map((model) => String(model).trim()).filter(Boolean))]
       : [],
   };
 }

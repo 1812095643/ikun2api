@@ -2443,7 +2443,8 @@ func (s *RateLimitService) GetTempUnschedStatus(ctx context.Context, accountID i
 		if err != nil {
 			return nil, err
 		}
-		if state != nil && state.UntilUnix > now {
+		// 老版本缓存检测结果时只保留了提示文字。对这类记录回源核对，以免读到已解除的停调。
+		if state != nil && state.UntilUnix > now && !strings.HasPrefix(state.ErrorMessage, codexDegradationMessagePrefix) {
 			return state, nil
 		}
 	}
@@ -2475,7 +2476,9 @@ func (s *RateLimitService) GetTempUnschedStatus(ctx context.Context, accountID i
 		}
 	}
 
-	if s.tempUnschedCache != nil {
+	// 检测停调已有数据库条件更新和调度快照。不给它写入跨规则共用的 Redis 键，
+	// 避免复查与新的 503 交错时删除或覆盖其他规则的状态。
+	if s.tempUnschedCache != nil && !IsCodexAutoDegradationCheckReason(account.TempUnschedulableReason) {
 		if err := s.tempUnschedCache.SetTempUnsched(ctx, accountID, state); err != nil {
 			slog.Warn("temp_unsched_cache_set_failed", "account_id", accountID, "error", err)
 		}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ const (
 	// 的机器可读标记。只有携带该 source 的封锁才会被本功能自动解除，
 	// 503 临时停调规则等其它子系统写入的封锁必须原样存活。
 	CodexAutoDegradationCheckReasonSource = "auto_degradation_check"
+	codexDegradationMessagePrefix         = "auto degradation check: "
 
 	codexAutoDegradationCheckDefaultIntervalMinutes = 10
 	codexAutoDegradationCheckDefaultBlockMinutes    = 30
@@ -56,23 +58,27 @@ type CodexAutoDegradationCheckSettings struct {
 	IntervalMinutes int      `json:"interval_minutes"`
 	BlockMinutes    int      `json:"block_minutes"`
 	Models          []string `json:"models"`
+	// 仅明确选中的预测模型可以触发停调，空名单只记录检测结果。
+	BlacklistModels []string `json:"blacklist_models"`
 }
 
 // DefaultCodexAutoDegradationCheckSettings 返回缺省配置：关闭、10 分钟一检、
-// 降智封锁 30 分钟、默认检测模型 gpt-6.1-sol。
+// 降智封锁 30 分钟、默认检测模型 gpt-6.1-sol、自动封锁黑名单为空。
 func DefaultCodexAutoDegradationCheckSettings() *CodexAutoDegradationCheckSettings {
 	return &CodexAutoDegradationCheckSettings{
 		Enabled:         false,
 		IntervalMinutes: codexAutoDegradationCheckDefaultIntervalMinutes,
 		BlockMinutes:    codexAutoDegradationCheckDefaultBlockMinutes,
 		Models:          []string{"gpt-6.1-sol"},
+		BlacklistModels: []string{},
 	}
 }
 
 // ValidateCodexAutoDegradationCheckSettings 是保存路径的校验入口：
 // interval/block ≥ 1；models 必须非空、无重复，且都是
 // ModelTraceDiagnosticModels() 的子集——指纹库换代后失效的模型在保存时
-// 直接拒绝并给出明确报错，而不是静默带病运行。
+// 直接拒绝并给出明确报错，而不是静默带病运行。blacklist_models 可为空，
+// 其中只能选指纹库实际能预测出的模型，不能重复。
 func ValidateCodexAutoDegradationCheckSettings(settings *CodexAutoDegradationCheckSettings) error {
 	if settings == nil {
 		return infraerrors.BadRequest("INVALID_CODEX_AUTO_DEGRADATION_CHECK_SETTINGS", "settings cannot be nil")
@@ -109,6 +115,29 @@ func ValidateCodexAutoDegradationCheckSettings(settings *CodexAutoDegradationChe
 			)
 		}
 		seen[model] = struct{}{}
+	}
+	if len(settings.BlacklistModels) == 0 {
+		return nil
+	}
+	predictions, err := ModelTraceGPTModels()
+	if err != nil {
+		return fmt.Errorf("load predicted model list: %w", err)
+	}
+	blacklistSeen := make(map[string]struct{}, len(settings.BlacklistModels))
+	for _, model := range settings.BlacklistModels {
+		if !slices.Contains(predictions, model) {
+			return infraerrors.BadRequest(
+				"INVALID_CODEX_AUTO_DEGRADATION_CHECK_BLACKLIST_MODELS",
+				fmt.Sprintf("unknown diagnostic blacklist model %q", model),
+			)
+		}
+		if _, dup := blacklistSeen[model]; dup {
+			return infraerrors.BadRequest(
+				"INVALID_CODEX_AUTO_DEGRADATION_CHECK_BLACKLIST_MODELS",
+				fmt.Sprintf("duplicate diagnostic blacklist model %q", model),
+			)
+		}
+		blacklistSeen[model] = struct{}{}
 	}
 	return nil
 }
@@ -149,9 +178,14 @@ func normalizeCodexAutoDegradationCheckSettings(settings *CodexAutoDegradationCh
 	if len(settings.Models) == 0 {
 		settings.Models = defaults.Models
 	}
+	if settings.BlacklistModels == nil {
+		settings.BlacklistModels = defaults.BlacklistModels
+	}
 }
 
-// CodexAutoDegradationProbeResult 保留请求模型与该次探测的实际判定。
+// CodexAutoDegradationProbeResult 保留请求模型与该次探测的实际判定；
+// 未命中自动封锁黑名单的 fingerprint_mismatch 会以 uncertain 保存，
+// 同时保留预测模型和概率作为异常证据。
 // 未获得预测时省略预测模型和概率，解析失败仍可保留实际已解析数量。
 type CodexAutoDegradationProbeResult struct {
 	Model          string   `json:"model"`
@@ -213,7 +247,7 @@ type codexAutoDegradationCheckReasonPayload struct {
 }
 
 func buildCodexAutoDegradationCheckReason(status string, models []string, until time.Time, results []CodexAutoDegradationProbeResult) string {
-	message := fmt.Sprintf("auto degradation check: %s", status)
+	message := codexDegradationMessagePrefix + status
 	var details []string
 	for _, result := range results {
 		if result.Status != codexAutoDegradationStatusDegraded || result.PredictedModel == "" {
@@ -285,10 +319,9 @@ func (p *codexAutoDegradationGatewayProbe) ProbeCodexAutoDegradation(ctx context
 // normal/uncertain → 解除本功能写入的封锁并按 interval_minutes 复检，
 // failed → 不封锁、不解封，按 interval_minutes 重试。
 type CodexAutoDegradationCheckService struct {
-	accountRepo      AccountRepository
-	settingService   *SettingService
-	rateLimitService *RateLimitService
-	probe            codexAutoDegradationProbe
+	accountRepo    AccountRepository
+	settingService *SettingService
+	probe          codexAutoDegradationProbe
 
 	parentCtx    context.Context
 	parentCancel context.CancelFunc
@@ -307,22 +340,24 @@ type codexAutoDegradationCheckDueAccountLister interface {
 	ListDueCodexAutoDegradationCheckAccounts(ctx context.Context, now time.Time, limit int) ([]Account, error)
 }
 
+type codexDegradationBlockRepository interface {
+	CompareAndSwapCodexDegradationBlock(ctx context.Context, observed *Account, until *time.Time, reason string) (bool, error)
+}
+
 func NewCodexAutoDegradationCheckService(
 	accountRepo AccountRepository,
 	settingService *SettingService,
-	rateLimitService *RateLimitService,
 	probe codexAutoDegradationProbe,
 ) *CodexAutoDegradationCheckService {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &CodexAutoDegradationCheckService{
-		accountRepo:      accountRepo,
-		settingService:   settingService,
-		rateLimitService: rateLimitService,
-		probe:            probe,
-		parentCtx:        ctx,
-		parentCancel:     cancel,
-		now:              time.Now,
-		instanceID:       uuid.NewString(),
+		accountRepo:    accountRepo,
+		settingService: settingService,
+		probe:          probe,
+		parentCtx:      ctx,
+		parentCancel:   cancel,
+		now:            time.Now,
+		instanceID:     uuid.NewString(),
 	}
 }
 
@@ -339,12 +374,11 @@ func ProvideCodexAutoDegradationCheckService(
 	gateway *OpenAIGatewayService,
 	accountRepo AccountRepository,
 	settingService *SettingService,
-	rateLimitService *RateLimitService,
 	lockCache LeaderLockCache,
 	db *sql.DB,
 ) *CodexAutoDegradationCheckService {
 	probe := &codexAutoDegradationGatewayProbe{gateway: gateway, timeout: codexAutoDegradationCheckProbeTimeout}
-	svc := NewCodexAutoDegradationCheckService(accountRepo, settingService, rateLimitService, probe)
+	svc := NewCodexAutoDegradationCheckService(accountRepo, settingService, probe)
 	svc.SetLeaderLock(lockCache, db)
 	svc.Start()
 	return svc
@@ -513,9 +547,8 @@ func (s *CodexAutoDegradationCheckService) currentTime() time.Time {
 
 // runAccountCheck 对单个账号执行一次完整的“探测 → 判定 → 状态迁移”。
 // 状态机约定（见需求）：
-//   - 尚未到期（含未来 next_check_at）→ 直接跳过，不产生任何写入；
-//   - degraded → SetTempUnschedulable(now+block_minutes, 带标记 reason)，
-//     next_check_at = now+block_minutes，复查时仍降级则续期；
+//   - 预测模型命中名单时按快照有条件地写停调，到期后复查；
+//   - 预测不符且未命中名单时记为 uncertain；
 //   - normal/uncertain → 若当前封锁 reason 带本功能标记则解除，
 //     next_check_at = now+interval_minutes；
 //   - failed（请求/HTTP/评分失败）→ 不封锁、不解封，next_check_at = now+interval_minutes。
@@ -541,7 +574,7 @@ func (s *CodexAutoDegradationCheckService) runAccountCheck(ctx context.Context, 
 	}
 	interval := time.Duration(settings.IntervalMinutes) * time.Minute
 
-	status, reason, results := s.probeModels(ctx, accountID, models)
+	status, reason, results := s.probeModels(ctx, accountID, models, settings.BlacklistModels)
 	state := &CodexAutoDegradationCheckState{
 		Status:       status,
 		CheckedAt:    now,
@@ -549,47 +582,68 @@ func (s *CodexAutoDegradationCheckService) runAccountCheck(ctx context.Context, 
 		Reason:       reason,
 		ProbeResults: results,
 	}
-	if previous != nil {
-		state.BlockedUntil = previous.BlockedUntil
+	owned := account.TempUnschedulableUntil != nil && IsCodexAutoDegradationCheckReason(account.TempUnschedulableReason)
+	if owned {
+		state.BlockedUntil = account.TempUnschedulableUntil
 	}
+	state.NextCheckAt = now.Add(interval)
 
 	switch status {
 	case codexAutoDegradationStatusDegraded:
 		until := now.Add(time.Duration(settings.BlockMinutes) * time.Minute)
-		// SetTempUnschedulable 是单调只延长：已有更晚的封锁（例如 503 规则的
-		// 长封锁）不会被缩短，reason 也不会被覆盖，标记语义保持成立。
-		if err := s.accountRepo.SetTempUnschedulable(ctx, accountID, until, buildCodexAutoDegradationCheckReason(status, models, until, results)); err != nil {
-			return fmt.Errorf("set temp unschedulable: %w", err)
+		if current := account.TempUnschedulableUntil; current != nil && current.After(now) {
+			if !owned {
+				break // 任何尚未到期的外部停调都保留其原归属，后续复查不能替它解封。
+			}
+			if !current.Before(until) {
+				state.NextCheckAt = *current
+				break
+			}
 		}
-		state.BlockedUntil = &until
-		state.NextCheckAt = until
-	case codexAutoDegradationStatusFailed:
-		// 探测失败绝不封锁、也绝不解除任何封锁。
-		state.NextCheckAt = now.Add(interval)
-	default: // normal / uncertain
-		state.NextCheckAt = now.Add(interval)
-		if account.TempUnschedulableUntil != nil && IsCodexAutoDegradationCheckReason(account.TempUnschedulableReason) {
-			if s.rateLimitService == nil {
-				return errors.New("rate limit service unavailable for clearing auto degradation block")
+		applied, err := s.updateBlock(ctx, account, &until, buildCodexAutoDegradationCheckReason(status, models, until, results))
+		if err != nil {
+			return err
+		}
+		if applied {
+			state.BlockedUntil = &until
+			state.NextCheckAt = until
+		} else {
+			state.BlockedUntil = nil
+		}
+	case codexAutoDegradationStatusNormal, codexAutoDegradationStatusUncertain:
+		if owned {
+			if _, err := s.updateBlock(ctx, account, nil, ""); err != nil {
+				return err
 			}
-			// 用 RateLimitService 清除：它同时清掉 Redis 临时停调缓存与
-			// 本功能从未写入的模型级限流，保证调度器立刻看到恢复。
-			if err := s.rateLimitService.ClearTempUnschedulable(ctx, accountID); err != nil {
-				return fmt.Errorf("clear temp unschedulable: %w", err)
-			}
+			// 原记录已解除或被并发替换，均不能再报告它仍由本轮检测控制。
 			state.BlockedUntil = nil
 		}
 	}
 	return s.accountRepo.UpdateExtra(ctx, accountID, map[string]any{CodexAutoDegradationCheckExtraKey: state})
 }
 
+func (s *CodexAutoDegradationCheckService) updateBlock(ctx context.Context, observed *Account, until *time.Time, reason string) (bool, error) {
+	repo, ok := s.accountRepo.(codexDegradationBlockRepository)
+	if !ok {
+		return false, errors.New("account repository does not support conditional degradation blocks")
+	}
+	return repo.CompareAndSwapCodexDegradationBlock(ctx, observed, until, reason)
+}
+
 // probeModels 顺序探测全部配置模型并合并判定：
-// 任一 degraded → degraded；否则任一 failed → failed；否则任一 uncertain →
-// uncertain（与 normal 同属健康）；全 normal → normal。
-func (s *CodexAutoDegradationCheckService) probeModels(ctx context.Context, accountID int64, models []string) (string, string, []CodexAutoDegradationProbeResult) {
+// 任一命中黑名单的 degraded → degraded；否则任一 failed → failed；
+// 否则任一 uncertain → uncertain（与 normal 同属健康）；全 normal → normal。
+// fingerprint_mismatch 未命中黑名单会保留预测证据，但降级为 uncertain，
+// 从而不会触发自动封锁。
+func (s *CodexAutoDegradationCheckService) probeModels(ctx context.Context, accountID int64, models, blacklistModels []string) (string, string, []CodexAutoDegradationProbeResult) {
+	blacklist := make(map[string]struct{}, len(blacklistModels))
+	for _, model := range blacklistModels {
+		blacklist[model] = struct{}{}
+	}
 	results := make([]CodexAutoDegradationProbeResult, 0, len(models))
 	var degraded []string
 	var failures []string
+	var uncertainReasons []string
 	uncertain := false
 	for _, model := range models {
 		var verdict CodexDiagnosticVerdict
@@ -619,6 +673,17 @@ func (s *CodexAutoDegradationCheckService) probeModels(ctx context.Context, acco
 		}
 		switch verdict.Status {
 		case codexAutoDegradationStatusDegraded:
+			if _, blocked := blacklist[verdict.PredictedModel]; verdict.PredictedModel == "" || !blocked {
+				result.Status = codexAutoDegradationStatusUncertain
+				result.Reason = "fingerprint_mismatch_not_blacklisted"
+				uncertain = true
+				predicted := verdict.PredictedModel
+				if predicted == "" {
+					predicted = "<none>"
+				}
+				uncertainReasons = append(uncertainReasons, fmt.Sprintf("%s → %s", model, predicted))
+				break
+			}
 			degraded = append(degraded, model)
 		case codexAutoDegradationStatusUncertain:
 			uncertain = true
@@ -639,7 +704,10 @@ func (s *CodexAutoDegradationCheckService) probeModels(ctx context.Context, acco
 		return codexAutoDegradationStatusFailed, strings.Join(failures, ";"), results
 	}
 	if uncertain {
-		return codexAutoDegradationStatusUncertain, "", results
+		if len(uncertainReasons) > 0 {
+			return codexAutoDegradationStatusUncertain, "fingerprint mismatches outside blacklist: " + strings.Join(uncertainReasons, "; "), results
+		}
+		return codexAutoDegradationStatusUncertain, "uncertain probe result", results
 	}
 	return codexAutoDegradationStatusNormal, "", results
 }
