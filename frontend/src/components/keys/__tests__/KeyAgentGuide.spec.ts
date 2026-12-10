@@ -46,10 +46,21 @@ describe('密钥接入指南', () => {
   it('覆盖终端、编辑器、桌面和手机客户端，并复用当前分组的手动配置', async () => {
     const wrapper = render()
     const names = wrapper.findAll('[data-test="guide-client"] option').map(option => option.text())
-    expect(names).toEqual(expect.arrayContaining(['Claude Code', 'Codex CLI', 'Cursor', 'Cline', 'OpenClaw', 'Chatbox', 'Kelivo', 'RikkaHub', 'Cherry Studio Mobile']))
+    expect(names).toEqual(expect.arrayContaining(['Gemini CLI', 'Codex CLI', 'Cursor', 'Cline', 'OpenClaw', 'Chatbox', 'Kelivo', 'RikkaHub', 'Cherry Studio Mobile']))
+    expect(names).not.toContain('Claude Code')
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('client')).toBe('gemini')
     await wrapper.get('[data-test="guide-client"]').setValue('codex')
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('client')).toBe('codex')
+  })
+
+  it('合并后仍能选择原有的 Codex WebSocket 和 System One 配置', async () => {
+    const openai = render(key({ platform: 'openai' }))
+    expect(openai.findComponent({ name: 'UseKeyModal' }).props('client')).toBe('codex')
+    await openai.get('[data-test="guide-client"]').setValue('codex-ws')
+    expect(openai.findComponent({ name: 'UseKeyModal' }).props('client')).toBe('codex-ws')
+
+    const typesafe = render(key({ platform: 'typesafe' }))
+    expect(typesafe.findComponent({ name: 'UseKeyModal' }).props('client')).toBe('systemone')
   })
 
   it('区分手机 Gemini 的地址规则，并使用当前密钥返回的模型', async () => {
@@ -112,5 +123,48 @@ describe('密钥接入指南', () => {
     expect(oldSignal.aborted).toBe(true)
     expect(wrapper.get<HTMLInputElement>('#guide-model').element.value).toBe('live-model-id')
     expect(wrapper.findComponent({ name: 'AAutoComplete' }).props('options')).toEqual([{ value: 'live-model-id', label: 'live-model-id' }])
+  })
+
+  it.each(['claude-code', 'codex', 'gemini-cli', 'opencode', 'claude-vscode', 'codex-vscode',
+    'claude-desktop', 'openclaw', 'hermes', 'pi', 'antigravity', 'cline'])('为 %s 提供 Magpie 步骤和直达入口', async clientId => {
+    const wrapper = render(key({ platform: 'antigravity' }))
+    await wrapper.get('[data-test="guide-client"]').setValue(clientId)
+    const methods = wrapper.findComponent({ name: 'ASegmented' })
+    expect(methods.props('options')).toEqual(expect.arrayContaining([{ value: 'magpie', label: 'Magpie' }]))
+    methods.vm.$emit('update:value', 'magpie')
+    await flushPromises()
+    expect(wrapper.text()).toContain('keys.access.guide.magpieImport')
+    expect(wrapper.find('.keys-agent-fields').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'UseKeyModal' }).exists()).toBe(false)
+    await wrapper.get('[data-test="guide-magpie-import"]').trigger('click')
+    expect(wrapper.emitted('magpie')).toHaveLength(1)
+  })
+
+  it('Grok Build 支持 Magpie，切换到手动配置后仍复用原入口', async () => {
+    const wrapper = render(key({ platform: 'grok' }))
+    const methods = wrapper.findComponent({ name: 'ASegmented' })
+    methods.vm.$emit('update:value', 'magpie')
+    await flushPromises()
+    await wrapper.get('[data-test="guide-magpie-import"]').trigger('click')
+    expect(wrapper.emitted('magpie')).toHaveLength(1)
+    methods.vm.$emit('update:value', 'manual')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('client')).toBe('grok')
+  })
+
+  it('限制分组、桥接及管理员隐藏导入时均不提供 Magpie 入口', () => {
+    for (const extra of [
+      { platform: 'anthropic', claude_code_only: true },
+      { platform: 'openai', bridge_required: true },
+      { platform: 'openai_bps' },
+      { platform: 'typesafe' },
+    ]) {
+      const wrapper = render(key(extra))
+      const methods = wrapper.findComponent({ name: 'ASegmented' })
+      if (methods.exists()) expect(methods.props('options')).not.toContainEqual({ value: 'magpie', label: 'Magpie' })
+      expect(wrapper.find('[data-test="guide-magpie-import"]').exists()).toBe(false)
+    }
+    const hidden = render(key(), false)
+    expect(hidden.find('[data-test="guide-method"]').exists()).toBe(false)
   })
 })

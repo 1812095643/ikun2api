@@ -1,4 +1,7 @@
 import type { CcSwitchApiFormat, CcSwitchClientType } from '@/utils/ccswitchImport'
+import type { KeyManualClient } from '@/utils/keyManualClients'
+
+export type KeyGuideMethod = 'manual' | 'ccswitch' | 'magpie'
 
 export interface KeyAgentGuide {
   id: string
@@ -6,8 +9,9 @@ export interface KeyAgentGuide {
   category: 'cli' | 'editor' | 'desktop' | 'mobile'
   description: string
   docs: string
-  manualClient?: string
+  manualClient?: KeyManualClient
   importClient?: CcSwitchClientType
+  magpieAgent?: string
   location?: string
   formats?: CcSwitchApiFormat[]
   steps?: string[]
@@ -24,37 +28,47 @@ export function getKeyAgentGuides(locale: string): KeyAgentGuide[] {
   ]
   return [
     {
-      id: 'claude-code', name: 'Claude Code', category: 'cli', manualClient: 'claude',
+      id: 'claude-code', name: 'Claude Code', category: 'cli', manualClient: 'claude', importClient: 'claude', magpieAgent: 'Claude Code',
       description: l('按终端类型配置环境变量，或合并用户级 settings.json。', 'Configure your shell or merge the user-level settings.json.'),
       docs: 'https://docs.anthropic.com/en/docs/claude-code',
     },
     {
-      id: 'codex', name: 'Codex CLI', category: 'cli', manualClient: 'codex',
+      id: 'codex', name: 'Codex CLI', category: 'cli', manualClient: 'codex', importClient: 'codex', magpieAgent: 'Codex CLI',
       description: l('配置用户目录中的 config.toml 和认证信息，模型目录按当前密钥获取。', 'Configure config.toml and authentication in your user directory. Load models available to this key.'),
       docs: 'https://developers.openai.com/codex/',
     },
     {
-      id: 'gemini-cli', name: 'Gemini CLI', category: 'cli', manualClient: 'gemini',
+      id: 'codex-ws', name: 'Codex CLI (WebSocket)', category: 'cli', manualClient: 'codex-ws',
+      description: l('使用 WebSocket 配置接入 Codex。', 'Connect Codex using the WebSocket configuration.'),
+      docs: 'https://developers.openai.com/codex/',
+    },
+    {
+      id: 'systemone', name: 'System One', category: 'cli', manualClient: 'systemone',
+      description: l('通过 TypeSafe 原生接口调用 Jev。', 'Call Jev through the native TypeSafe endpoint.'),
+      docs: '',
+    },
+    {
+      id: 'gemini-cli', name: 'Gemini CLI', category: 'cli', manualClient: 'gemini', importClient: 'gemini', magpieAgent: 'Gemini CLI',
       description: l('使用 Gemini 原生接口，按下方配置选择对应系统。', 'Use the native Gemini protocol and the configuration for your operating system.'),
       docs: 'https://github.com/google-gemini/gemini-cli',
     },
     {
-      id: 'grok-build', name: 'Grok Build', category: 'cli', manualClient: 'grok',
+      id: 'grok-build', name: 'Grok Build', category: 'cli', manualClient: 'grok', importClient: 'grokbuild', magpieAgent: 'Grok Build',
       description: l('配置终端环境和 Grok 模型目录，保存后重开终端。', 'Configure your shell and Grok model directory, then reopen the terminal.'),
       docs: 'https://docs.x.ai/',
     },
     {
-      id: 'opencode', name: 'OpenCode', category: 'cli', manualClient: 'opencode',
+      id: 'opencode', name: 'OpenCode', category: 'cli', manualClient: 'opencode', importClient: 'opencode', magpieAgent: 'OpenCode',
       description: l('把下方供应商配置合并进 opencode.json，保留原有项目设置。', 'Merge the provider configuration into opencode.json while retaining your project settings.'),
       docs: 'https://opencode.ai/docs/',
     },
     {
-      id: 'claude-vscode', name: 'Claude Code · VS Code', category: 'editor', manualClient: 'claude',
+      id: 'claude-vscode', name: 'Claude Code · VS Code', category: 'editor', manualClient: 'claude', importClient: 'claude', magpieAgent: 'Claude Code',
       description: l('安装 Claude Code 官方扩展，配置下方用户级 settings.json 后重新加载 VS Code 窗口。在扩展中选择自定义提供商。', 'Install the official Claude Code extension, apply the user-level settings.json below, and reload VS Code. Select the custom provider in the extension.'),
       docs: 'https://docs.anthropic.com/en/docs/claude-code',
     },
     {
-      id: 'codex-vscode', name: 'Codex · VS Code', category: 'editor', manualClient: 'codex',
+      id: 'codex-vscode', name: 'Codex · VS Code', category: 'editor', manualClient: 'codex', importClient: 'codex', magpieAgent: 'Codex CLI',
       description: l('安装 Codex 官方扩展，使用下方同一份用户级配置。保存后重新加载 VS Code，并在扩展中选中对应模型。', 'Install the official Codex extension and use the same user-level configuration below. Reload VS Code and choose the configured model.'),
       docs: 'https://developers.openai.com/codex/',
     },
@@ -71,6 +85,7 @@ export function getKeyAgentGuides(locale: string): KeyAgentGuide[] {
     },
     ...['Cline', 'Roo Code'].map(name => ({
       id: name === 'Cline' ? 'cline' : 'roo-code', name, category: 'editor' as const,
+      magpieAgent: name === 'Cline' ? 'Cline' : undefined,
       formats: ['openai_chat', 'anthropic'] as CcSwitchApiFormat[],
       description: l('在扩展中新增自定义模型提供商，逐项填写下方配置。', 'Add a custom provider in the extension using the fields below.'),
       docs: name === 'Cline' ? 'https://docs.cline.bot/' : 'https://docs.roocode.com/',
@@ -82,7 +97,7 @@ export function getKeyAgentGuides(locale: string): KeyAgentGuide[] {
       ],
     })),
     {
-      id: 'claude-desktop', name: 'Claude Desktop', category: 'desktop', importClient: 'claude-desktop',
+      id: 'claude-desktop', name: 'Claude Desktop', category: 'desktop', importClient: 'claude-desktop', magpieAgent: 'Claude Desktop',
       description: l('通过 CC Switch 的 Claude Desktop 配置页导入并切换供应商。', 'Import and switch providers through the Claude Desktop page in CC Switch.'),
       docs: 'https://claude.ai/download',
       steps: [
@@ -92,7 +107,7 @@ export function getKeyAgentGuides(locale: string): KeyAgentGuide[] {
       ],
     },
     {
-      id: 'openclaw', name: 'OpenClaw', category: 'desktop', importClient: 'openclaw',
+      id: 'openclaw', name: 'OpenClaw', category: 'desktop', importClient: 'openclaw', magpieAgent: 'OpenClaw',
       description: l('由 CC Switch 写入当前密钥和模型的供应商配置。', 'Use CC Switch to configure a provider with this key and model.'),
       docs: 'https://github.com/openclaw/openclaw',
       steps: [
@@ -102,11 +117,11 @@ export function getKeyAgentGuides(locale: string): KeyAgentGuide[] {
       ],
     },
     ...[
-      { id: 'hermes', name: 'Hermes', client: 'hermes' as const },
-      { id: 'pi', name: 'Pi', client: 'pi' as const },
-      { id: 'antigravity', name: 'Antigravity CLI', client: 'agy' as const },
+      { id: 'hermes', name: 'Hermes', client: 'hermes' as const, magpieAgent: 'Hermes Agent' },
+      { id: 'pi', name: 'Pi', client: 'pi' as const, magpieAgent: 'Pi' },
+      { id: 'antigravity', name: 'Antigravity CLI', client: 'agy' as const, magpieAgent: 'Antigravity CLI' },
     ].map(app => ({
-      id: app.id, name: app.name, category: 'cli' as const, importClient: app.client,
+      id: app.id, name: app.name, category: 'cli' as const, importClient: app.client, magpieAgent: app.magpieAgent,
       docs: 'https://github.com/farion1231/cc-switch',
       description: l('在 CC Switch 中安装应用并添加本站供应商。', 'Install the app and add this gateway as a provider in CC Switch.'),
       steps: [

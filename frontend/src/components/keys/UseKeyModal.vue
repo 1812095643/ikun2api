@@ -25,7 +25,7 @@
       <!-- Platform-specific content -->
       <template v-else-if="!client || clientTabs.some(tab => tab.id === client)">
         <!-- Description -->
-        <p class="text-sm text-gray-600 dark:text-gray-400">
+        <p v-if="!client" class="text-sm text-gray-600 dark:text-gray-400">
           {{ platformDescription }}
         </p>
 
@@ -52,7 +52,7 @@
           </nav>
         </div>
 
-        <KeyManualGuide v-if="embedded" :client="activeClientTab" :request="platform === 'typesafe'" />
+        <KeyManualGuide v-if="embedded && !hideSteps" :client="activeClientTab" :request="platform === 'typesafe'" />
 
         <!-- Codex Authentication Mode -->
         <div
@@ -284,6 +284,7 @@ import { useClipboard } from '@/composables/useClipboard'
 import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex'
 import type { GroupPlatform } from '@/types'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
+import { getKeyManualClients, type KeyManualClient } from '@/utils/keyManualClients'
 import {
   findCodexCatalogModel,
   formatCodexReasoningEffortTomlLine,
@@ -293,7 +294,8 @@ import {
 
 interface Props {
   embedded?: boolean
-  client?: string
+  client?: KeyManualClient
+  hideSteps?: boolean
   show: boolean
   apiKey: string
   baseUrl: string
@@ -369,28 +371,11 @@ const codexManifestContext = computed(() => {
 })
 
 // Reset tabs when platform changes
-const defaultClientTab = computed(() => {
-  if (props.claudeCodeOnly) return 'claude'
-  switch (props.platform) {
-    case 'openai_bps':
-    case 'openai':
-      return 'codex'
-    case 'grok':
-      return 'grok'
-    case 'gemini':
-      return 'gemini'
-    case 'antigravity':
-      return 'claude'
-    case 'typesafe':
-      return 'systemone'
-    default:
-      return 'claude'
-  }
-})
+const manualClients = computed(() => getKeyManualClients(props.platform, props.claudeCodeOnly, props.allowMessagesDispatch))
 
 watch(() => [props.platform, props.claudeCodeOnly], () => {
   activeTab.value = 'unix'
-  activeClientTab.value = defaultClientTab.value
+  activeClientTab.value = props.client ?? manualClients.value[0] ?? 'claude'
   codexAuthMode.value = 'api-key'
 }, { immediate: true })
 
@@ -476,65 +461,15 @@ const SparkleIcon = {
   }
 }
 
-const clientTabs = computed((): TabConfig[] => {
-  if (!props.platform) return []
-  if (props.claudeCodeOnly) {
-    return [{ id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon }]
-  }
-  switch (props.platform) {
-    case 'openai_bps':
-      return [{ id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon }]
-    case 'openai': {
-      const tabs: TabConfig[] = [
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'codex-ws', label: t('keys.useKeyModal.cliTabs.codexCliWs'), icon: TerminalIcon },
-      ]
-      if (props.allowMessagesDispatch) {
-        tabs.push({ id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon })
-      }
-      tabs.push({ id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon })
-      return tabs
-    }
-    case 'gemini':
-      return [
-        { id: 'gemini', label: t('keys.useKeyModal.cliTabs.geminiCli'), icon: SparkleIcon },
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
-      ]
-    case 'antigravity':
-      return [
-        { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
-        { id: 'gemini', label: t('keys.useKeyModal.cliTabs.geminiCli'), icon: SparkleIcon },
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
-      ]
-    case 'grok':
-      return [
-        { id: 'grok', label: t('keys.useKeyModal.cliTabs.grokCli'), icon: TerminalIcon },
-        { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
-      ]
-    case 'typesafe':
-      return [
-        { id: 'systemone', label: t('keys.useKeyModal.cliTabs.systemOne'), icon: TerminalIcon }
-      ]
-    case 'deepseek':
-    case 'minimax':
-    case 'composite':
-      return [
-        { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
-      ]
-    default:
-      return [
-        { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
-      ]
-  }
-})
+const manualClientLabels: Record<KeyManualClient, string> = {
+  claude: 'claudeCode', codex: 'codexCli', 'codex-ws': 'codexCliWs', gemini: 'geminiCli',
+  grok: 'grokCli', opencode: 'opencode', systemone: 'systemOne',
+}
+const clientTabs = computed((): TabConfig[] => manualClients.value.map(id => ({
+  id,
+  label: t('keys.useKeyModal.cliTabs.' + manualClientLabels[id]),
+  icon: id === 'gemini' ? SparkleIcon : TerminalIcon,
+})))
 
 // Shell tabs (3 types for environment variable based configs)
 const shellTabs: TabConfig[] = [

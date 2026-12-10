@@ -12,7 +12,7 @@ describe('smart-key model discovery', () => {
   it.each([['CC-Switch', useCcSwitchImport], ['Magpie', useMagpieImport]] as const)('%s reads the merged key catalog without changing import formats', async (_, useImport) => {
     fetchModels.mockClear()
     const scope = effectScope()
-    const key = { id: 5, name: 'Smart', key: 'local-synthetic-key', group, group_id: 1, group_ids: [1, 2] } as ApiKey
+    const key = { id: 5, name: 'Smart', key: 'local-synthetic-key', status: 'active', group, group_id: 1, group_ids: [1, 2] } as ApiKey
     const state = scope.run(() => useImport({ apiKey: () => key, baseUrl: () => 'https://local.test.invalid', siteName: () => 'IKUN2api' }))!
     await flushPromises()
     expect(fetchModels).toHaveBeenLastCalledWith('https://local.test.invalid', key.key, undefined, expect.any(AbortSignal))

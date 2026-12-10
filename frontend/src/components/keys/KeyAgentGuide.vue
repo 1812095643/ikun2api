@@ -7,34 +7,60 @@ import AntAutoComplete from 'ant-design-vue/es/auto-complete'
 import AntButton from 'ant-design-vue/es/button'
 import AntForm, { FormItem as AntFormItem } from 'ant-design-vue/es/form'
 import AntSelect from 'ant-design-vue/es/select'
+import AntSegmented from 'ant-design-vue/es/segmented'
 import AntSteps from 'ant-design-vue/es/steps'
 import type { ApiKey } from '@/types'
 import { fetchCcSwitchModels } from '@/api/ccswitch'
-import { getKeyAgentGuides } from '@/data/keyAgentGuides'
+import { getKeyAgentGuides, type KeyGuideMethod } from '@/data/keyAgentGuides'
 import {
-  CC_SWITCH_FORMATS, defaultCcSwitchClient, getCcSwitchFormats, normalizeCcSwitchBaseUrl,
+  CC_SWITCH_FORMATS, getCcSwitchFormats, normalizeCcSwitchBaseUrl,
   resolveCcSwitchEndpoint, validCcSwitchModel, type CcSwitchApiFormat, type CcSwitchClientType,
 } from '@/utils/ccswitchImport'
 import { maskApiKey } from '@/utils/maskApiKey'
+import { getKeyManualClients } from '@/utils/keyManualClients'
+import { getMagpieFormats, MAGPIE_IMPORT_DOCS_URL } from '@/utils/magpieImport'
 import { useClipboard } from '@/composables/useClipboard'
+import KeySetupSteps from './KeySetupSteps.vue'
 import UseKeyModal from './UseKeyModal.vue'
 
 const props = defineProps<{ apiKey: ApiKey; baseUrl: string; allowImport?: boolean }>()
-const emit = defineEmits<{ import: [client: CcSwitchClientType] }>()
+const emit = defineEmits<{ import: [client: CcSwitchClientType]; magpie: [] }>()
+const selectedId = defineModel<string | null>('clientId', { default: null })
+const preferredMethod = defineModel<KeyGuideMethod>('method', { default: 'manual' })
 const { t, locale } = useI18n()
 const { copyToClipboard } = useClipboard()
 const guides = computed(() => getKeyAgentGuides(locale.value))
-const selectedId = shallowRef('claude-code')
-const profile = computed(() => guides.value.find(guide => guide.id === selectedId.value) ?? guides.value[0]!)
+const group = computed(() => props.apiKey.group ?? null)
+const manualClients = computed(() => getKeyManualClients(group.value?.platform ?? null,
+  group.value?.claude_code_only, group.value?.allow_messages_dispatch))
+const clientGuides = computed(() => guides.value.filter(guide => !guide.manualClient || manualClients.value.includes(guide.manualClient)))
+const profile = computed(() => clientGuides.value.find(guide => guide.id === selectedId.value)
+  ?? clientGuides.value.find(guide => guide.manualClient && guide.manualClient === manualClients.value[0])
+  ?? guides.value[0]!)
 const guideOptions = computed(() => ['cli', 'editor', 'desktop', 'mobile'].map(category => ({
   label: t('keys.access.guide.categories.' + category),
-  options: guides.value.filter(guide => guide.category === category).map(guide => ({ value: guide.id, label: guide.name })),
-})))
+  options: clientGuides.value.filter(guide => guide.category === category).map(guide => ({ value: guide.id, label: guide.name })),
+})).filter(category => category.options.length))
 const format = shallowRef<CcSwitchApiFormat>('openai_chat')
 const formats = computed(() => getCcSwitchFormats(profile.value.importClient ?? 'opencode', props.apiKey.group ?? null)
   .filter(item => !profile.value.formats || profile.value.formats.includes(item)))
 const formatOptions = computed(() => CC_SWITCH_FORMATS.filter(item => formats.value.includes(item.value)))
 const available = computed(() => Boolean(props.apiKey.group) && formats.value.length > 0)
+const canUseCcSwitch = computed(() => props.allowImport && profile.value.importClient && available.value)
+const methodOptions = computed(() => [
+  ...(profile.value.manualClient || !canUseCcSwitch.value
+    ? [{ value: 'manual' as const, label: t('keys.access.guide.manualSetup') }] : []),
+  ...(canUseCcSwitch.value
+    ? [{ value: 'ccswitch' as const, label: 'CC Switch' }] : []),
+  ...(props.allowImport && profile.value.magpieAgent && getMagpieFormats(group.value).length
+    ? [{ value: 'magpie' as const, label: 'Magpie' }] : []),
+])
+const method = computed(() => methodOptions.value.find(option => option.value === preferredMethod.value)?.value
+  ?? methodOptions.value[0]?.value ?? 'manual')
+const introduction = computed(() => method.value === 'magpie'
+  ? t('keys.access.guide.magpieDescription', { client: profile.value.magpieAgent }) : profile.value.description)
+const docsUrl = computed(() => method.value === 'magpie' ? MAGPIE_IMPORT_DOCS_URL
+  : method.value === 'ccswitch' && profile.value.manualClient ? 'https://github.com/farion1231/cc-switch' : profile.value.docs)
 const model = shallowRef('')
 const models = shallowRef<string[]>([])
 const modelsState = shallowRef<'idle' | 'loading' | 'ready' | 'error'>('idle')
@@ -43,7 +69,7 @@ const modelOptions = computed(() => models.value.map(value => ({ value, label: v
 const filterModel = (input: string, option?: { value?: string | number }) =>
   String(option?.value ?? '').toLowerCase().includes(input.toLowerCase())
 const modelValid = computed(() => !model.value || validCcSwitchModel(model.value))
-const showParameters = computed(() => !profile.value.manualClient && (!profile.value.importClient || !props.allowImport) && available.value)
+const showParameters = computed(() => method.value === 'manual' && !profile.value.manualClient && available.value)
 const endpoint = computed(() => {
   try {
     const root = resolveCcSwitchEndpoint(props.baseUrl, 'claude', format.value, props.apiKey.group?.platform)
@@ -58,15 +84,12 @@ const fields = computed(() => [
   { id: 'url', label: profile.value.id === 'cursor' ? 'Override OpenAI Base URL' : 'Base URL', value: endpoint.value, copy: Boolean(endpoint.value) },
   { id: 'key', label: profile.value.id === 'cursor' ? 'OpenAI API Key' : 'API Key', value: props.apiKey.key, copy: true },
 ])
-const steps = computed(() => (profile.value.steps ?? []).map((title, index) => ({
-  title: profile.value.importClient && !props.allowImport && index === 1 ? t('keys.access.guide.manualImportStep') : title,
+const steps = computed(() => method.value === 'magpie' ? ['magpieInstall', 'magpieImport', 'magpieApply'].map(step => ({
+  title: t('keys.access.guide.' + step, { client: profile.value.magpieAgent }),
+})) : (profile.value.steps ?? []).map((title, index) => ({
+  title: profile.value.importClient && method.value === 'manual' && index === 1 ? t('keys.access.guide.manualImportStep') : title,
 })))
 
-watch([guides, () => props.apiKey.id], () => {
-  const defaultClient = defaultCcSwitchClient(props.apiKey.group ?? null)
-  const defaultId = ({ claude: 'claude-code', gemini: 'gemini-cli', grokbuild: 'grok-build' } as Record<string, string>)[defaultClient] ?? defaultClient
-  selectedId.value = guides.value.find(guide => guide.id === defaultId)?.id ?? 'claude-code'
-}, { immediate: true })
 watch([() => profile.value.id, formats], () => {
   const preferred = props.apiKey.group?.platform === 'anthropic' ? 'anthropic'
     : ['gemini', 'antigravity'].includes(props.apiKey.group?.platform ?? '') ? 'gemini_native' : 'openai_chat'
@@ -111,29 +134,37 @@ function copyRoot() {
   <div class="keys-agent-guide">
     <AntForm layout="vertical" class="keys-form">
       <AntFormItem :label="t('keys.access.guide.client')">
-        <AntSelect v-model:value="selectedId" :options="guideOptions" show-search option-filter-prop="label"
-          :aria-label="t('keys.access.guide.client')" popup-class-name="keys-overlay" data-test="guide-client" />
+        <AntSelect :value="profile.id" :options="guideOptions" show-search option-filter-prop="label"
+          :aria-label="t('keys.access.guide.client')" popup-class-name="keys-overlay" data-test="guide-client"
+          @update:value="selectedId = $event as string" />
       </AntFormItem>
     </AntForm>
-    <div class="keys-agent-guide-heading">
-      <h3>{{ profile.name }}</h3>
-      <a v-if="!profile.manualClient" :href="profile.docs" target="_blank" rel="noopener noreferrer">
+    <AntSegmented v-if="methodOptions.length > 1" :value="method" :options="methodOptions" class="keys-agent-methods"
+      :aria-label="t('keys.access.guide.method')" data-test="guide-method" @update:value="preferredMethod = $event as KeyGuideMethod" />
+    <div v-if="method !== 'manual' || !profile.manualClient || profile.category === 'editor'" class="keys-agent-intro">
+      <p>{{ introduction }}</p>
+      <a v-if="docsUrl" :href="docsUrl" target="_blank" rel="noopener noreferrer">
         {{ t('keys.access.guide.officialDocs') }}<ExportOutlined aria-hidden="true" />
       </a>
     </div>
-    <p class="keys-agent-description">{{ profile.description }}</p>
     <AntAlert v-if="apiKey.group?.bridge_required" type="warning" :message="t('keys.access.guide.bridgeRequired')" show-icon class="keys-agent-notice" />
-    <UseKeyModal v-if="profile.manualClient" embedded show :client="profile.manualClient" :api-key="apiKey.key" :base-url="baseUrl"
+    <UseKeyModal v-if="method === 'manual' && profile.manualClient" :key="profile.id" embedded show :client="profile.manualClient"
+      :hide-steps="profile.category === 'editor'" :api-key="apiKey.key" :base-url="baseUrl"
       :platform="apiKey.group?.platform ?? null" :claude-code-only="apiKey.group?.claude_code_only ?? false"
       :allow-messages-dispatch="apiKey.group?.allow_messages_dispatch ?? false" />
     <template v-else>
-      <AntAlert v-if="!available" type="info" :message="t('keys.access.guide.unavailable')" show-icon class="keys-agent-notice" />
-      <AntSteps class="keys-agent-steps" direction="vertical" size="small" :current="-1" :items="steps" />
-      <AntButton v-if="profile.importClient && available && allowImport" type="primary" @click="emit('import', profile.importClient!)">
+      <AntAlert v-if="!available && method !== 'magpie'" type="info" :message="t('keys.access.guide.unavailable')" show-icon class="keys-agent-notice" />
+      <KeySetupSteps v-if="method === 'ccswitch' && profile.manualClient" mode="one-click" app="CC Switch" />
+      <AntSteps v-else-if="steps.length && (available || method === 'magpie')" class="keys-agent-steps"
+        direction="vertical" size="small" :current="-1" :items="steps" />
+      <AntButton v-if="method === 'magpie'" type="primary" data-test="guide-magpie-import" @click="emit('magpie')">
+        <template #icon><ExportOutlined aria-hidden="true" /></template>{{ t('keys.access.guide.openMagpie') }}
+      </AntButton>
+      <AntButton v-else-if="method === 'ccswitch' && profile.importClient" type="primary" @click="emit('import', profile.importClient)">
         <template #icon><ExportOutlined aria-hidden="true" /></template>{{ t('keys.access.guide.openImport') }}
       </AntButton>
       <section v-if="showParameters" class="keys-agent-parameters">
-        <h4>{{ profile.location }}</h4>
+        <h4>{{ profile.location || t('keys.access.guide.parameters') }}</h4>
         <AntForm layout="vertical" class="keys-form">
           <AntFormItem :label="t('keys.ccsImport.format')">
             <AntSelect v-model:value="format" :options="formatOptions" :disabled="formats.length === 1" :aria-label="t('keys.ccsImport.format')" data-test="guide-format" />
@@ -173,7 +204,7 @@ function copyRoot() {
           </AntFormItem>
         </AntForm>
       </section>
-      <ul v-if="profile.tips?.length" class="keys-agent-tips">
+      <ul v-if="method === 'manual' && profile.tips?.length" class="keys-agent-tips">
         <li v-for="tip in profile.tips" :key="tip">{{ tip }}</li>
       </ul>
     </template>
@@ -182,10 +213,10 @@ function copyRoot() {
 
 <style scoped>
 .keys-agent-guide { min-width: 0; }
-.keys-agent-guide-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.keys-agent-guide-heading h3 { margin: 0; color: var(--ikun-text); font-size: 15px; font-weight: 500; }
-.keys-agent-guide-heading a { display: inline-flex; align-items: center; gap: 5px; color: var(--ikun-accent); font-size: 12px; }
-.keys-agent-description { margin-block: 8px 14px; color: var(--ikun-muted); line-height: 1.8; font-size: 13px; }
+.keys-agent-methods { max-width: 100%; margin-block-end: 8px; border: 1px solid var(--ikun-line); }
+.keys-agent-intro { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-block: 8px 14px; }
+.keys-agent-intro p { margin: 0; color: var(--ikun-muted); line-height: 1.8; font-size: 13px; }
+.keys-agent-intro a { display: inline-flex; align-items: center; gap: 5px; color: var(--ikun-accent); font-size: 12px; }
 .keys-agent-notice { margin-block: 14px; }
 .keys-agent-steps { margin-block: 16px; }
 .keys-agent-steps :deep(.ant-steps-item-title) { color: var(--ikun-text) !important; font-size: 13px; font-weight: 400; white-space: normal; line-height: 1.8; }

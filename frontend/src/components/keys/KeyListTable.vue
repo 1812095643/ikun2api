@@ -100,9 +100,11 @@ function formatResetTime(at: string) {
     <template #cell-usage="{ row }">
       <div class="keys-usage">
         <AntSkeleton v-if="usageLoading" active :title="false" :paragraph="{ rows: 2 }" data-test="usage-pending" />
-        <dl v-else class="keys-usage-values" :title="usage[row.id] ? undefined : t('usage.statsUnavailable')">
-          <dt>{{ t('keys.today') }}</dt><dd>{{ usage[row.id] ? '$' + usage[row.id].today_actual_cost.toFixed(4) : '—' }}</dd>
-          <dt>{{ t('keys.total') }}</dt><dd>{{ usage[row.id] ? '$' + usage[row.id].total_actual_cost.toFixed(4) : '—' }}</dd>
+        <dl v-else class="keys-usage-values" :class="{ 'is-unavailable': !usage[row.id] }" :title="usage[row.id] ? undefined : t('usage.statsUnavailable')">
+          <dt>{{ t('keys.today') }}</dt>
+          <dd class="keys-usage-today">{{ usage[row.id] ? '$' + usage[row.id].today_actual_cost.toFixed(4) : '—' }}</dd>
+          <dt>{{ t('keys.total') }}</dt>
+          <dd class="keys-usage-total">{{ usage[row.id] ? '$' + usage[row.id].total_actual_cost.toFixed(4) : '—' }}</dd>
         </dl>
         <KeyLimitMeter v-if="row.quota > 0" :label="t('keys.quota')" :used="row.quota_used" :limit="row.quota" />
       </div>
@@ -179,13 +181,16 @@ function formatResetTime(at: string) {
 .keys-ip-icon { flex: none; color: var(--ikun-accent); }
 .keys-row-funding { font-size: 11px; }
 .keys-token-cell { flex-wrap: nowrap; }
-.keys-token-cell :deep(code) { min-width: 0; overflow: hidden; text-overflow: ellipsis; background: var(--ikun-nav-hover); color: var(--ikun-text); }
+.keys-token-cell :deep(.api-key-preview) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .keys-token-cell :deep(button) { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; }
 .keys-token-cell :deep(button:hover) { background: var(--ikun-nav-hover); color: var(--ikun-accent); }
 .keys-usage { display: grid; gap: 6px; min-width: 0; }
 .keys-usage-values { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 8px; margin: 0; font-size: 12px; text-align: start; }
 .keys-usage-values dt { color: var(--ikun-muted); }
 .keys-usage-values dd { margin: 0; justify-self: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.keys-usage-today { color: var(--ikun-accent); }
+.keys-usage-total { color: var(--ikun-balance-text); }
+.keys-usage-values.is-unavailable dd { color: var(--ikun-muted); }
 .keys-usage :deep(.ant-skeleton-paragraph) { margin: 0; }
 .keys-usage :deep(.ant-skeleton-paragraph li) { height: 10px; }
 .keys-usage :deep(.ant-skeleton-paragraph li + li) { margin-block-start: 5px; }

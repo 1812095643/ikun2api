@@ -351,26 +351,38 @@ describe('user KeysView column settings', () => {
   })
 
 
-  it('shows all four actions and switches manual and one-click setup inside the same drawer', async () => {
+  it('保留四个行操作，并在同一抽屉合并接入指南与手动配置', async () => {
     const key = { ...createApiKey(), group_id: 1, group: { id: 1, name: 'Claude', platform: 'anthropic' } }
     listKeys.mockResolvedValue({ items: [key], total: 1, pages: 1 })
     const wrapper = await mountView()
     expect(wrapper.get('.keys-row-actions').findAll('button').map(button => button.text()))
       .toEqual(['common.edit', 'keys.access.action', 'keys.disable', 'common.delete'])
     await wrapper.get('[data-test="use-key"]').trigger('click')
-    expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('embedded')).toBe(true)
+    const guide = () => wrapper.findComponent({ name: 'KeyAgentGuide' })
+    const modes = wrapper.findComponent({ name: 'ASegmented' })
+    expect(modes.props('options')).toEqual([
+      { value: 'manual', label: 'keys.access.guide.title' },
+      { value: 'one-click', label: 'keys.access.oneClick' },
+    ])
+    expect(guide().props('apiKey')).toMatchObject({ id: key.id })
     expect(wrapper.findComponent({ name: 'CcSwitchImportDialog' }).exists()).toBe(false)
-    wrapper.findComponent({ name: 'ASegmented' }).vm.$emit('update:value', 'one-click')
+    guide().vm.$emit('update:clientId', 'openclaw')
+    guide().vm.$emit('import', 'openclaw')
     await nextTick()
-    expect(wrapper.findComponent({ name: 'UseKeyModal' }).exists()).toBe(false)
-    expect(wrapper.findComponent({ name: 'CcSwitchImportDialog' }).props('embedded')).toBe(true)
-    wrapper.findComponent({ name: 'ASegmented' }).vm.$emit('update:value', 'manual')
+    expect(guide().exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'CcSwitchImportDialog' }).props()).toMatchObject({ embedded: true, preferredClient: 'openclaw' })
+    modes.vm.$emit('update:value', 'manual')
     await nextTick()
-    expect(wrapper.findComponent({ name: 'UseKeyModal' }).exists()).toBe(true)
+    expect(guide().props('clientId')).toBe('openclaw')
     expect(wrapper.findComponent({ name: 'CcSwitchImportDialog' }).exists()).toBe(false)
-    wrapper.findComponent({ name: 'ASegmented' }).vm.$emit('update:value', 'guide')
+    guide().vm.$emit('update:method', 'magpie')
+    guide().vm.$emit('magpie')
     await nextTick()
-    expect(wrapper.findComponent({ name: 'KeyAgentGuide' }).props('apiKey')).toMatchObject({ id: key.id })
+    expect(wrapper.findComponent({ name: 'MagpieImportDialog' }).props('embedded')).toBe(true)
+    expect(wrapper.findComponent({ name: 'CcSwitchImportDialog' }).exists()).toBe(false)
+    modes.vm.$emit('update:value', 'manual')
+    await nextTick()
+    expect(guide().props()).toMatchObject({ clientId: 'openclaw', method: 'magpie' })
     wrapper.unmount()
   })
 

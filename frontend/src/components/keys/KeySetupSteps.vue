@@ -11,7 +11,7 @@ const items = computed(() => props.mode === 'manual' ? [
   { title: t('keys.access.cliStepVerify') },
 ] : [
   { title: t('keys.access.importInstall', { app: props.app ?? 'CC Switch' }) },
-  { title: t('keys.access.importConfigure') },
+  { title: t(props.magpie ? 'keys.access.magpieConfigure' : 'keys.access.importConfigure') },
   { title: t(props.magpie ? 'keys.access.magpieVerify' : 'keys.access.importVerify', { app: props.app ?? 'CC Switch' }) },
 ])
 </script>
