@@ -76,13 +76,22 @@ func TestTeamUsageSummaryMemberFilterScope(t *testing.T) {
 type teamKeyListScopeRepo struct {
 	*apiKeyRepoStub
 	teamKeysRepository
-	keys  []APIKey
-	scope *int64
+	keys      []APIKey
+	scope     *int64
+	allCalls  int
+	listCalls int
 }
 
 func (r *teamKeyListScopeRepo) ListTeamKeys(_ context.Context, _ int64, onlyUser *int64, _ pagination.PaginationParams, _ APIKeyListFilters) ([]APIKey, *pagination.PaginationResult, error) {
 	r.scope = onlyUser
+	r.listCalls++
 	return r.keys, &pagination.PaginationResult{Total: int64(len(r.keys))}, nil
+}
+
+func (r *teamKeyListScopeRepo) ListAllTeamKeys(_ context.Context, _ int64, onlyUser *int64, _ APIKeyListFilters) ([]APIKey, error) {
+	r.scope = onlyUser
+	r.allCalls++
+	return r.keys, nil
 }
 
 func TestTeamKeyList_PreservesMemberScopeAndLoadsConcurrency(t *testing.T) {
@@ -102,4 +111,25 @@ func TestTeamKeyList_PreservesMemberScopeAndLoadsConcurrency(t *testing.T) {
 	require.Len(t, keys, 1)
 	require.Equal(t, 3, keys[0].CurrentConcurrency)
 	require.Equal(t, &lastUse, keys[0].LastUsedAt)
+}
+
+func TestTeamKeyListSortCurrentConcurrencyBeforePagination(t *testing.T) {
+	repo := &teamKeyListScopeRepo{keys: []APIKey{{ID: 41}, {ID: 42}, {ID: 43}}}
+	svc := &APIKeyService{
+		apiKeyRepo: repo,
+		teamRepo:   &teamUsageFilterTestRepo{},
+		concurrencyService: NewConcurrencyService(&stubConcurrencyCacheForTest{
+			apiKeyConcurrency: map[int64]int{41: 3, 42: 9, 43: 6},
+		}),
+	}
+	keys, result, err := svc.ListTeamAPIKeys(context.Background(), 1, 10, pagination.PaginationParams{
+		Page: 1, PageSize: 2, SortBy: apiKeySortCurrentConcurrency, SortOrder: pagination.SortOrderDesc,
+	}, APIKeyListFilters{})
+	require.NoError(t, err)
+	require.Equal(t, 1, repo.allCalls)
+	require.Zero(t, repo.listCalls)
+	require.Nil(t, repo.scope)
+	require.Len(t, keys, 2)
+	require.Equal(t, []int64{42, 43}, []int64{keys[0].ID, keys[1].ID})
+	require.EqualValues(t, 3, result.Total)
 }

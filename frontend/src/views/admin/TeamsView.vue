@@ -182,7 +182,7 @@ onMounted(load)
           <button type="button" class="btn btn-secondary btn-sm" :disabled="recordPage >= recordPages" @click="view(detail.team.id, pane, recordPage + 1)">›</button>
         </div>
       </template>
-      <TeamActionDialog v-if="action" :action="action" @close="action = undefined" @completed="complete" />
+      <TeamActionDialog v-if="action" :action="action" :z-index="55" @close="action = undefined" @completed="complete" />
       <TotpStepUpDialog :controller="stepUp" />
     </div>
   </AppLayout>

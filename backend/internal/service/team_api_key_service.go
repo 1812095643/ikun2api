@@ -9,6 +9,7 @@ import (
 
 type teamKeysRepository interface {
 	ListTeamKeys(context.Context, int64, *int64, pagination.PaginationParams, APIKeyListFilters) ([]APIKey, *pagination.PaginationResult, error)
+	ListAllTeamKeys(context.Context, int64, *int64, APIKeyListFilters) ([]APIKey, error)
 	GetOwnedTeamKeySecret(context.Context, int64, int64, int64) (string, error)
 	MutateTeamKeys(context.Context, int64, int64, int64, func(context.Context) error) error
 }
@@ -51,6 +52,15 @@ func (s *APIKeyService) ListTeamAPIKeys(ctx context.Context, teamID, actor int64
 	var onlyUser *int64
 	if member.Role == TeamRoleMember {
 		onlyUser = &actor
+	}
+	if normalizedAPIKeySortBy(params.SortBy) == apiKeySortCurrentConcurrency {
+		keys, err := repo.ListAllTeamKeys(ctx, teamID, onlyUser, filters)
+		if err != nil {
+			return nil, nil, err
+		}
+		s.fillCurrentConcurrency(ctx, keys)
+		sortAPIKeysByCurrentConcurrency(keys, params.NormalizedSortOrder(pagination.SortOrderDesc))
+		return paginateAPIKeys(keys, params), apiKeyPaginationResult(int64(len(keys)), params), nil
 	}
 	keys, result, err := repo.ListTeamKeys(ctx, teamID, onlyUser, params, filters)
 	if err != nil {

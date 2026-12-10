@@ -1,28 +1,30 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, shallowRef } from 'vue'
+import { watchDebounced } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
+import { DeleteOutlined, EditOutlined, PlusOutlined, PoweroffOutlined, ReloadOutlined, RetweetOutlined, SearchOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
 import { userGroupsAPI } from '@/api/groups'
 import { teamsAPI } from '@/api/teams'
 import DataTable from '@/components/common/DataTable.vue'
-import GroupBadge from '@/components/common/GroupBadge.vue'
-import Pagination from '@/components/common/Pagination.vue'
-import SearchInput from '@/components/common/SearchInput.vue'
-import Select from '@/components/common/Select.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import ApiKeyConcurrencyBadge from '@/components/keys/ApiKeyConcurrencyBadge.vue'
 import ApiKeyCopyCell from '@/components/keys/ApiKeyCopyCell.vue'
 import ApiKeyStatusBadge from '@/components/keys/ApiKeyStatusBadge.vue'
 import ApiKeyTimeCell from '@/components/keys/ApiKeyTimeCell.vue'
 import type { Column } from '@/components/common/types'
-import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { useTeamPagedTable } from '@/composables/useTeamPagedTable'
 import { useAppStore } from '@/stores/app'
 import type { Group } from '@/types'
 import type { TeamAPIKey } from '@/types/teams'
-import { teamErrorText, formatTeamUsd } from '@/utils/teamFormat'
-import TeamRowActions from './TeamRowActions.vue'
+import { formatTeamUsd } from '@/utils/teamFormat'
+import TeamPagination from './TeamPagination.vue'
+import TeamTableEmpty from './TeamTableEmpty.vue'
 
-const props = defineProps<{ teamId: number; actorId?: number; canCreate: boolean; enabled: boolean; revision: number }>()
+const props = defineProps<{ teamId: number; actorId?: number; canCreate: boolean; enabled: boolean; revision: number; opening: boolean }>()
 const emit = defineEmits<{
   create: []
   edit: [key: TeamAPIKey]
@@ -36,6 +38,8 @@ const searchInput = shallowRef('')
 const search = shallowRef('')
 const groupId = shallowRef<number | ''>('')
 const status = shallowRef('')
+const sortBy = shallowRef<string>()
+const sortOrder = shallowRef<'asc' | 'desc'>()
 const groups = shallowRef<Group[]>([])
 const copying = shallowRef<number>()
 const copied = shallowRef<number>()
@@ -52,20 +56,21 @@ const stateOptions = computed(() => [
   ...statuses.map(value => ({ value, label: t('teams.ui.keyState.' + value) })),
 ])
 const columns = computed<Column[]>(() => [
-  { key: 'name', label: t('common.name'), class: 'team-key-name' },
-  { key: 'key', label: t('keys.apiKey'), class: 'team-key-value' },
-  { key: 'group', label: t('keys.group'), class: 'team-key-group' },
-  { key: 'current_concurrency', label: t('keys.currentConcurrency'), class: 'team-key-concurrency' },
-  { key: 'status', label: t('common.status'), class: 'team-key-status' },
-  { key: 'quota', label: t('teams.ui.quota'), class: 'team-key-quota' },
-  { key: 'last_used_at', label: t('keys.lastUsedAt'), class: 'team-key-last-used' },
-  { key: 'actions', label: t('common.actions'), class: 'team-key-actions' },
+  { key: 'name', label: t('common.name'), width: '10%', sortable: true },
+  { key: 'key', label: t('keys.apiKey'), width: '14%' },
+  { key: 'group', label: t('keys.group'), width: '20%', sortable: true },
+  { key: 'current_concurrency', label: t('keys.currentConcurrency'), width: '8%', sortable: true },
+  { key: 'status', label: t('common.status'), width: '8%' },
+  { key: 'quota', label: t('teams.ui.keyQuota'), width: '13%' },
+  { key: 'last_used_at', label: t('keys.lastUsedAt'), width: '14%' },
+  ...(props.enabled ? [{ key: 'actions', label: t('common.actions'), width: '13%' }] : []),
 ])
 const { rows, page, pageSize, total, pending, error, setPageSize, refresh } = useTeamPagedTable(
   (page, page_size, signal) => teamsAPI.listTeamAPIKeys(props.teamId, {
     page, page_size, search: search.value, group_id: groupId.value || undefined, status: status.value,
+    sort_by: sortBy.value, sort_order: sortOrder.value,
   }, signal),
-  () => [props.teamId, props.revision, search.value, groupId.value, status.value],
+  () => [props.teamId, props.revision, search.value, groupId.value, status.value, sortBy.value, sortOrder.value],
 )
 onMounted(async () => {
   try {
@@ -77,15 +82,20 @@ onMounted(async () => {
 })
 onScopeDispose(() => { copyController.abort(); clearTimeout(copiedTimer) })
 
-function filterSearch(value: string) { search.value = value.trim(); page.value = 1 }
+watchDebounced(searchInput, value => { search.value = value.trim(); page.value = 1 }, { debounce: 250 })
 function filterGroup(value: unknown) { groupId.value = typeof value === 'number' ? value : ''; page.value = 1 }
 function filterStatus(value: unknown) { status.value = typeof value === 'string' ? value : ''; page.value = 1 }
-function rowActions(row: TeamAPIKey) {
-  return [
-    ...(row.user_id === props.actorId ? [{ id: 'rotate', label: t('teams.ui.rotate') }] : []),
-    { id: 'status', label: t(row.status === 'active' ? 'teams.ui.suspend' : 'teams.ui.resume') },
-    { id: 'revoke', label: t('teams.ui.revoke'), danger: true },
-  ]
+function sortKeys(key: string, order: 'asc' | 'desc') {
+  sortBy.value = key
+  sortOrder.value = order
+  page.value = 1
+}
+function clearFilters() {
+  searchInput.value = ''
+  search.value = ''
+  groupId.value = ''
+  status.value = ''
+  page.value = 1
 }
 async function copyKey(row: TeamAPIKey) {
   if (!props.enabled || row.user_id !== props.actorId || copying.value !== undefined) return
@@ -114,38 +124,45 @@ async function copyKey(row: TeamAPIKey) {
 </script>
 
 <template>
-  <section class="min-w-0 space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        <SearchInput v-model="searchInput" class="w-full sm:max-w-56" :placeholder="t('teams.keys.searchPlaceholder')" @search="filterSearch" />
-        <Select :model-value="groupId" :options="groupOptions" :aria-label="t('keys.group')" class="w-36 max-w-full" @update:model-value="filterGroup" />
-        <Select :model-value="status" :options="stateOptions" :aria-label="t('common.status')" class="w-32 max-w-full" @update:model-value="filterStatus" />
+  <section class="team-surface" :aria-label="t('teams.ui.keys')">
+    <div class="team-toolbar">
+      <div class="team-filters">
+        <AntInput v-model:value="searchInput" class="team-search" :maxlength="100" allow-clear
+          :placeholder="t('teams.keys.searchPlaceholder')" :aria-label="t('teams.keys.searchPlaceholder')">
+          <template #prefix><SearchOutlined class="team-muted" aria-hidden="true" /></template>
+        </AntInput>
+        <AntSelect :value="groupId" :options="groupOptions" :aria-label="t('keys.group')"
+          class="team-select" show-search option-filter-prop="label" @change="filterGroup" />
+        <AntSelect :value="status" :options="stateOptions" :aria-label="t('common.status')"
+          class="team-select" @change="filterStatus" />
       </div>
-      <div class="ml-auto flex items-center gap-2">
-        <button type="button" :disabled="pending" class="btn btn-secondary gap-2" @click="refresh">
-          <Icon name="refresh" size="sm" :class="{ 'animate-spin': pending }" />{{ t('common.refresh') }}
-        </button>
-        <button v-if="canCreate" type="button" class="btn btn-primary gap-2" @click="emit('create')">
-          <Icon name="plus" size="sm" />{{ t('teams.ui.newKey') }}
-        </button>
+      <div class="team-actions">
+        <AntButton :loading="pending" @click="refresh">
+          <template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}
+        </AntButton>
+        <AntButton v-if="canCreate" type="primary" :loading="opening" @click="emit('create')">
+          <template #icon><PlusOutlined /></template>{{ t('teams.ui.newKey') }}
+        </AntButton>
       </div>
     </div>
-    <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ teamErrorText(error, t) }}</p>
-    <DataTable class="team-keys-table md:card" :columns="columns" :data="rows" row-key="id" :loading="pending"
-      :sticky-first-column="false" :sticky-actions-column="false" :expandable-actions="false">
+    <DataTable class="team-table team-keys-table" fluid :columns="columns" :data="rows" row-key="id" :loading="pending"
+      :sticky-first-column="false" :sticky-actions-column="false" :server-side-sort="true" @sort="sortKeys">
       <template #cell-name="{ row }">
-        <span class="block break-all font-medium text-gray-900 dark:text-white md:truncate" :title="row.name">{{ row.name }}</span>
+        <span class="team-key-name team-primary-text team-ellipsis" :title="row.name">{{ row.name }}</span>
       </template>
       <template #cell-key="{ row }">
-        <ApiKeyCopyCell class="justify-end lg:justify-start"
+        <ApiKeyCopyCell class="team-key-copy" :title="row.user_id === actorId ? row.key_preview : undefined"
           :preview="row.user_id === actorId ? row.key_preview : undefined"
           :show-copy="row.user_id === actorId && enabled"
           :copied="copied === row.id" :disabled="copying !== undefined" @copy="copyKey(row)" />
       </template>
       <template #cell-group="{ row }">
-        <GroupBadge v-if="row.group" :name="row.group.name" :platform="row.group.platform" :subscription-type="row.group.subscription_type"
-          :show-rate="false" class="max-w-full" :title="row.group.name" />
-        <span v-else class="text-gray-400">—</span>
+        <span v-if="row.group" class="team-key-group" :title="row.group.name">
+          <PlatformBrandIcon :platform="row.group.platform" />
+          <span class="team-ellipsis">{{ row.group.name }}</span>
+          <small class="team-key-rate team-caption team-number">{{ row.group.rate_multiplier }}×</small>
+        </span>
+        <span v-else class="team-muted">—</span>
       </template>
       <template #cell-current_concurrency="{ value }">
         <ApiKeyConcurrencyBadge :value="value" />
@@ -154,43 +171,57 @@ async function copyKey(row: TeamAPIKey) {
         <ApiKeyStatusBadge :value="value" />
       </template>
       <template #cell-quota="{ row }">
-        <span class="flex flex-wrap gap-x-1 text-xs tabular-nums">
-          <span>{{ formatTeamUsd(row.quota_used) }} /</span><span>{{ row.quota ? formatTeamUsd(row.quota) : t('teams.common.unlimited') }}</span>
+        <span class="team-quota-values">
+          <span>{{ formatTeamUsd(row.quota_used) }}</span><span>/ {{ row.quota ? formatTeamUsd(row.quota) : t('teams.common.unlimited') }}</span>
         </span>
       </template>
       <template #cell-last_used_at="{ value }">
-        <ApiKeyTimeCell :value="value" class="whitespace-normal" />
+        <ApiKeyTimeCell :value="value" class="team-key-time" />
       </template>
       <template #cell-actions="{ row }">
-        <div class="flex items-center justify-end gap-1">
-          <button type="button" class="btn btn-ghost btn-sm px-2" :aria-label="t('common.edit')" :title="t('common.edit')" @click="emit('edit', row)">
-            <Icon name="edit" size="sm" />
-          </button>
-          <TeamRowActions :items="rowActions(row)" @select="emit('action', row, $event)" />
+        <div v-if="enabled" class="team-key-actions">
+          <AntButton type="link" size="small" :disabled="opening" @click="emit('edit', row)">
+            <template #icon><EditOutlined /></template>{{ t('common.edit') }}
+          </AntButton>
+          <AntButton v-if="row.user_id === actorId" type="link" size="small" :title="t('teams.ui.rotate')"
+            :aria-label="t('teams.ui.rotate')" @click="emit('action', row, 'rotate')">
+            <template #icon><RetweetOutlined /></template>{{ t('teams.ui.rotateShort') }}
+          </AntButton>
+          <AntButton type="link" size="small" class="team-key-toggle" @click="emit('action', row, 'status')">
+            <template #icon><PoweroffOutlined /></template>{{ t(row.status === 'active' ? 'keys.disable' : 'keys.enable') }}
+          </AntButton>
+          <AntButton type="link" size="small" danger @click="emit('action', row, 'revoke')">
+            <template #icon><DeleteOutlined /></template>{{ t('teams.ui.revoke') }}
+          </AntButton>
         </div>
       </template>
       <template #empty>
-        <p class="px-4 py-10 text-center text-sm text-gray-500 dark:text-dark-300">{{ search || groupId || status ? t('teams.ui.noKeys') : t('keys.noKeysYet') }}</p>
+        <TeamTableEmpty :description="t(search || groupId || status ? 'teams.ui.noKeys' : 'teams.keys.emptyTitle')"
+          :loading="pending" :failed="!!error" @retry="refresh">
+          <AntButton v-if="search || groupId || status" size="small" @click="clearFilters">{{ t('keys.clearFilters') }}</AntButton>
+        </TeamTableEmpty>
       </template>
     </DataTable>
-    <Pagination v-if="total > 0" v-model:page="page" :total="total" :page-size="pageSize" @update:page-size="setPageSize" />
+    <TeamPagination v-model:page="page" :total="total" :page-size="pageSize" :loading="pending" @update:page-size="setPageSize" />
   </section>
 </template>
 
 <style scoped>
-.team-keys-table :deep(table) {
-  min-width: 44rem;
-  table-layout: fixed;
+.team-keys-table :deep(.ant-table-content > table) { min-width: max(100%, 850px); }
+.team-keys-table :deep(th), .team-keys-table :deep(td) { padding-inline: 10px; }
+.team-keys-table :deep(th) { white-space: normal; }
+.team-key-name { display: block; }
+.team-key-copy { flex-wrap: nowrap; gap: 6px; }
+.team-key-copy :deep(code) { overflow: hidden; text-overflow: ellipsis; }
+.team-key-copy :deep(button) { display: inline-grid; min-width: 26px; min-height: 26px; place-items: center; }
+.team-key-time { color: var(--ikun-muted); font-size: 12px; overflow-wrap: normal; }
+.team-keys-table :deep(.keys-status) { white-space: normal; }
+@container teams (max-width: 920px) {
+  .team-key-actions { gap: 4px; }
+  .team-key-actions .ant-btn { padding-inline: 3px; }
 }
-.team-keys-table :deep(th),
-.team-keys-table :deep(td) { padding-inline: 0.75rem; }
-.team-keys-table :deep(.team-key-name) { width: 14%; }
-.team-keys-table :deep(.team-key-value) { width: 18%; }
-.team-keys-table :deep(.team-key-group) { width: 13%; }
-.team-keys-table :deep(.team-key-concurrency) { width: 10%; }
-.team-keys-table :deep(.team-key-status) { width: 10%; }
-.team-keys-table :deep(.team-key-quota) { width: 12%; }
-.team-keys-table :deep(.team-key-last-used) { width: 14%; }
-.team-keys-table :deep(.team-key-actions) { width: 9%; }
-.team-keys-table :deep(.team-key-actions button) { padding-inline: 0.5rem; }
+@media (max-width: 767px) {
+  .team-key-name { white-space: normal; overflow-wrap: anywhere; }
+  .team-key-copy :deep(button) { min-width: 36px; min-height: 36px; }
+}
 </style>

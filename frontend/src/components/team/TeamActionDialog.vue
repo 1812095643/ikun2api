@@ -1,8 +1,10 @@
 <script lang="ts">
+import type { Group } from '@/types'
+
 export interface TeamField {
   id: string
   label: string
-  type?: 'text' | 'textarea' | 'number' | 'email' | 'password' | 'checkbox' | 'select' | 'date' | 'choice'
+  type?: 'text' | 'textarea' | 'number' | 'email' | 'password' | 'checkbox' | 'select' | 'date' | 'choice' | 'group'
   initial?: string | number | boolean
   choices?: { value: string | number; label: string }[]
   required?: boolean
@@ -18,6 +20,8 @@ export interface TeamField {
   inputMode?: 'numeric' | 'decimal'
   autocomplete?: string
   pattern?: string
+  groups?: Group[]
+  currentGroup?: Group
 }
 
 export type TeamForm = Record<string, string | number | boolean>
@@ -36,14 +40,18 @@ export interface TeamAction {
 <script setup lang="ts">
 import { computed, onMounted, reactive, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Icon from '@/components/icons/Icon.vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntCollapse, { CollapsePanel as AntCollapsePanel } from 'ant-design-vue/es/collapse'
+import AntDrawer from 'ant-design-vue/es/drawer'
+import AntSelect from 'ant-design-vue/es/select'
 import { totpAPI } from '@/api/totp'
 import { isStepUpCancelled } from '@/composables/useStepUp'
 import { teamErrorText } from '@/utils/teamFormat'
 import TeamFormField from './TeamFormField.vue'
+import '@/styles/teams-page.css'
 
-const props = defineProps<{ action: TeamAction }>()
+const props = defineProps<{ action: TeamAction; zIndex?: number }>()
 const emit = defineEmits<{ close: []; completed: [] }>()
 const { t } = useI18n()
 const id = useId()
@@ -69,7 +77,7 @@ function switchMethod() {
   form.password = ''
 }
 async function submit() {
-  if (busy.value || verification.value === 'loading') return
+  if (busy.value || verification.value === 'loading' || !validate()) return
   busy.value = true
   error.value = ''
   try {
@@ -81,48 +89,68 @@ async function submit() {
     busy.value = false
   }
 }
+function validate() {
+  const activeFields = [...fields.value, ...(props.action.verify ? [factor.value] : [])]
+  for (const field of activeFields) {
+    const value = form[field.id]
+    if (field.required && !String(value ?? '').trim()) {
+      error.value = t('teams.ui.fieldRequired', { name: field.label })
+      return false
+    }
+    if (field.type === 'number' && value !== '' && value != null) {
+      const amount = Number(value)
+      if (!Number.isFinite(amount) || (!field.step && !Number.isInteger(amount))
+        || (field.min != null && amount < field.min) || (field.max != null && amount > field.max)) {
+        error.value = t('teams.ui.fieldInvalid', { name: field.label })
+        return false
+      }
+    }
+    if (field.pattern && value && !new RegExp('^(?:' + field.pattern + ')$').test(String(value))) {
+      error.value = t('teams.ui.fieldInvalid', { name: field.label })
+      return false
+    }
+  }
+  return true
+}
 </script>
 
 <template>
-  <BaseDialog show :show-close-button="!busy" :close-on-escape="!busy" :title="action.title" :width="anyFields ? 'normal' : 'narrow'" @close="emit('close')">
-    <form :id="id" class="space-y-4" @submit.prevent="submit">
-      <p v-if="action.message" class="text-sm leading-relaxed text-gray-600 dark:text-dark-300">{{ action.message }}</p>
-      <div v-if="primary.length" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+  <AntDrawer open placement="right" :width="anyFields ? 'min(100%, 520px)' : 'min(100%, 420px)'" :title="action.title"
+    :closable="!busy" :keyboard="!busy" :mask-closable="!busy" :z-index="zIndex" root-class-name="team-drawer"
+    @close="!busy && emit('close')">
+    <form :id="id" class="team-action-form" @submit.prevent="submit">
+      <p v-if="action.message" class="team-form-message">{{ action.message }}</p>
+      <div v-if="primary.length" class="team-form-grid">
         <TeamFormField v-for="field in primary" :key="field.id" v-model="form[field.id]" :field="field" :disabled="busy" />
       </div>
-      <details v-if="advanced.length" class="group border-y border-gray-100 dark:border-dark-700">
-        <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded px-1 py-2.5 text-sm font-medium text-gray-600 outline-offset-2 dark:text-dark-200">
-          <Icon name="chevronRight" size="xs" class="group-open:rotate-90" />{{ t('teams.ui.advanced') }}
-        </summary>
-        <div class="grid grid-cols-1 gap-3 pb-3 sm:grid-cols-2">
-          <TeamFormField v-for="field in advanced" :key="field.id" v-model="form[field.id]" :field="field" :disabled="busy" />
-        </div>
-      </details>
-      <div v-if="action.verify" :class="{ 'border-t border-gray-100 pt-4 dark:border-dark-700': primary.length && !advanced.length }">
-        <p v-if="verification === 'loading'" class="text-sm text-gray-500" role="status">{{ t('common.loading') }}</p>
+      <AntCollapse v-if="advanced.length" ghost class="team-form-advanced">
+        <AntCollapsePanel key="advanced" :header="t('teams.ui.advanced')">
+          <div class="team-form-grid">
+            <TeamFormField v-for="field in advanced" :key="field.id" v-model="form[field.id]" :field="field" :disabled="busy" />
+          </div>
+        </AntCollapsePanel>
+      </AntCollapse>
+      <div v-if="action.verify" class="team-form-verification">
+        <p v-if="verification === 'loading'" class="team-caption" role="status">{{ t('common.loading') }}</p>
         <template v-else>
-          <label v-if="verification === 'choice'" class="mb-3 block text-sm font-medium">
-            {{ t('teams.ui.verification') }}
-            <select v-model="selectedMethod" class="input mt-1.5" @change="switchMethod">
-              <option value="password">{{ t('teams.ui.password') }}</option><option value="code">{{ t('teams.ui.totpCode') }}</option>
-            </select>
-          </label>
+          <div v-if="verification === 'choice'" class="team-form-field">
+            <label :for="id + '-verification'" class="team-form-label">{{ t('teams.ui.verification') }}</label>
+            <AntSelect :id="id + '-verification'" v-model:value="selectedMethod" :disabled="busy" :options="[
+              { value: 'password', label: t('teams.ui.password') },
+              { value: 'code', label: t('teams.ui.totpCode') },
+            ]" @change="switchMethod" />
+          </div>
           <TeamFormField :key="factor.id" v-model="form[factor.id]" :field="factor" :disabled="busy" />
         </template>
       </div>
-      <p v-if="error" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">{{ error }}</p>
+      <AntAlert v-if="error" type="warning" show-icon :message="error" role="alert" />
     </form>
-    <template #footer>
-      <div class="flex justify-end gap-2">
-        <button type="button" class="btn btn-secondary" :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</button>
-        <button type="submit" :form="id" class="btn" :class="action.danger ? 'btn-danger' : 'btn-primary'" :disabled="busy || verification === 'loading'">
+    <template #footer><div class="flex justify-end gap-2">
+        <AntButton :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</AntButton>
+        <AntButton type="primary" :danger="action.danger" :loading="busy"
+          :disabled="verification === 'loading'" html-type="submit" :form="id">
           {{ busy ? t('common.submitting') : action.submitLabel || t('common.confirm') }}
-        </button>
-      </div>
-    </template>
-  </BaseDialog>
+        </AntButton>
+      </div></template>
+  </AntDrawer>
 </template>
-
-<style scoped>
-summary::-webkit-details-marker { display: none; }
-</style>

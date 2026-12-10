@@ -1,38 +1,60 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { EditOutlined, LogoutOutlined, ReloadOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons-vue'
+import AntAvatar from 'ant-design-vue/es/avatar'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntTag from 'ant-design-vue/es/tag'
 import { teamsAPI } from '@/api/teams'
 import DataTable from '@/components/common/DataTable.vue'
-import Pagination from '@/components/common/Pagination.vue'
-import SearchInput from '@/components/common/SearchInput.vue'
 import type { Column } from '@/components/common/types'
 import type { TeamMember } from '@/types/teams'
-import { formatTeamUsd, teamErrorText, teamMemberName } from '@/utils/teamFormat'
+import { formatTeamDateTime, formatTeamUsd, teamMemberName } from '@/utils/teamFormat'
 import { normalizeTablePageSize } from '@/utils/tablePreferences'
-import TeamRowActions from './TeamRowActions.vue'
+import TeamPagination from './TeamPagination.vue'
+import TeamTableEmpty from './TeamTableEmpty.vue'
 
-const props = defineProps<{ teamId: number; owner: boolean; manager: boolean; revision: number }>()
+const props = defineProps<{
+  teamId: number; actorId?: number; owner: boolean; manager: boolean; revision: number; memberCount: number; maxMembers: number
+}>()
 const emit = defineEmits<{
   leave: []
   edit: [member: TeamMember]
   action: [member: TeamMember, action: string]
 }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const search = shallowRef('')
 const members = shallowRef<TeamMember[]>([])
 const page = shallowRef(1)
 const pageSize = shallowRef(normalizeTablePageSize(undefined))
+const memberSort = shallowRef<{ key: string; order: 'asc' | 'desc' }>()
 const pending = shallowRef(false)
 const error = shallowRef<unknown>()
+const refreshId = shallowRef(0)
 const visibleMembers = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
   return !query ? members.value : members.value.filter(row =>
     [row.nickname, row.username, row.email, String(row.user_id)].some(value => value?.toLocaleLowerCase().includes(query)),
   )
 })
+const memberCollator = computed(() => new Intl.Collator(locale.value, { numeric: true, sensitivity: 'base' }))
+const sortedMembers = computed(() => {
+  const state = memberSort.value
+  if (!state) return visibleMembers.value
+  const direction = state.order === 'asc' ? 1 : -1
+  return visibleMembers.value.map((row, index) => ({ row, index })).sort((a, b) => {
+    const left = memberSortValue(a.row, state.key)
+    const right = memberSortValue(b.row, state.key)
+    const comparison = typeof left === 'number' && typeof right === 'number'
+      ? left - right
+      : memberCollator.value.compare(String(left), String(right))
+    return comparison ? comparison * direction : a.index - b.index
+  }).map(item => item.row)
+})
 const pagedMembers = computed(() => {
   const start = (page.value - 1) * pageSize.value
-  return visibleMembers.value.slice(start, start + pageSize.value)
+  return sortedMembers.value.slice(start, start + pageSize.value)
 })
 watch(search, () => { page.value = 1 })
 watch(() => visibleMembers.value.length, total => {
@@ -43,16 +65,29 @@ function setPageSize(size: number) {
   pageSize.value = size
   page.value = 1
 }
+function memberSortValue(row: TeamMember, key: string): string | number {
+  if (key === 'display_name') return teamMemberName(row)
+  if (key === 'quota') return Number(row.quota_used ?? 0)
+  if (key === 'joined_at') {
+    const timestamp = Date.parse(row.joined_at || '')
+    return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY
+  }
+  const value = row[key as keyof TeamMember]
+  return value == null ? '' : String(value)
+}
+function sortMembers(key: string, order: 'asc' | 'desc') {
+  memberSort.value = { key, order }
+  page.value = 1
+}
 const memberColumns = computed<Column[]>(() => [
-  { key: 'username', label: t('teams.ui.members') },
-  { key: 'role', label: t('teams.ui.memberRole') },
-  { key: 'status', label: t('common.status') },
-  ...(props.manager ? [
-    { key: 'quota', label: t('teams.ui.quota') },
-    { key: 'actions', label: t('common.actions') },
-  ] : []),
+  { key: 'display_name', label: t('teams.ui.members'), sortable: true },
+  { key: 'role', label: t('teams.ui.memberRole'), width: 105, sortable: true },
+  { key: 'status', label: t('common.status'), width: 100, sortable: true },
+  ...(props.manager ? [{ key: 'quota', label: t('teams.members.columns.quota'), width: 153, sortable: true }] : []),
+  { key: 'joined_at', label: t('teams.members.columns.joinedAt'), width: 158, sortable: true },
+  ...(props.manager ? [{ key: 'actions', label: t('common.actions'), width: 230 }] : []),
 ])
-watch(() => [props.teamId, props.revision], async (_, __, onCleanup) => {
+watch(() => [props.teamId, props.revision, refreshId.value], async (_, __, onCleanup) => {
   const controller = new AbortController()
   const { signal } = controller
   onCleanup(() => controller.abort())
@@ -82,31 +117,74 @@ function rowActions(row: TeamMember) {
 </script>
 
 <template>
-  <section class="min-w-0 space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <SearchInput v-model="search" class="w-full sm:max-w-72" :placeholder="t('teams.ui.searchMember')" />
-      <button v-if="!owner" type="button" class="btn btn-secondary ml-auto" @click="emit('leave')">{{ t('teams.ui.leave') }}</button>
+  <section class="team-surface" :aria-label="t('teams.members.title')">
+    <div class="team-toolbar">
+      <div class="team-filters">
+        <AntInput v-model:value="search" class="team-search" :placeholder="t('teams.ui.searchMember')"
+          :aria-label="t('teams.ui.searchMember')" allow-clear>
+          <template #prefix><SearchOutlined class="team-muted" /></template>
+        </AntInput>
+        <span class="team-caption">{{ t('teams.members.subtitle', { count: memberCount, max: maxMembers }) }}</span>
+      </div>
+      <div class="team-actions">
+        <AntButton :loading="pending" @click="refreshId++">
+          <template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}
+        </AntButton>
+        <AntButton v-if="!owner" @click="emit('leave')">
+          <template #icon><LogoutOutlined /></template>{{ t('teams.ui.leave') }}
+        </AntButton>
+      </div>
     </div>
-    <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ teamErrorText(error, t) }}</p>
-    <DataTable class="md:card" :columns="memberColumns" :data="pagedMembers" :loading="pending" :expandable-actions="false" row-key="id">
-      <template #cell-username="{ row }">
-        <span class="block break-all font-medium">{{ teamMemberName(row) }}</span>
-        <span v-if="row.email && row.email !== teamMemberName(row)" class="block break-all text-xs text-gray-500 dark:text-dark-300">{{ row.email }}</span>
-      </template>
-      <template #cell-role="{ row }">{{ t('teams.roles.' + row.role) }}</template>
-      <template #cell-status="{ row }">
-        <span class="badge whitespace-nowrap" :class="row.status === 'active' ? 'badge-success' : 'badge-gray'">{{ t('teams.memberStatus.' + row.status) }}</span>
-      </template>
-      <template #cell-quota="{ row }">
-        <span class="whitespace-nowrap text-xs tabular-nums">{{ row.quota_used == null ? '—' : formatTeamUsd(row.quota_used) }} / {{ row.quota_limit ? formatTeamUsd(row.quota_limit) : t('teams.common.unlimited') }}</span>
-      </template>
-      <template #cell-actions="{ row }">
-        <div v-if="canManage(row)" class="flex items-center justify-end gap-1.5">
-          <button type="button" class="btn btn-ghost btn-sm" @click="emit('edit', row)">{{ t('common.edit') }}</button>
-          <TeamRowActions :items="rowActions(row)" @select="emit('action', row, $event)" />
+    <DataTable class="team-table team-members-table" fluid :columns="memberColumns" :data="pagedMembers" :loading="pending"
+      :sticky-first-column="false" :sticky-actions-column="false" :server-side-sort="true" row-key="id" @sort="sortMembers">
+      <template #cell-display_name="{ row }">
+        <div class="team-identity">
+          <AntAvatar :size="30" class="team-avatar" aria-hidden="true"><template #icon><UserOutlined /></template></AntAvatar>
+          <span class="team-identity-text">
+            <span class="team-primary-text">{{ teamMemberName(row) }}</span>
+            <span v-if="row.email && row.email !== teamMemberName(row)" class="team-caption team-ellipsis" :title="row.email">{{ row.email }}</span>
+          </span>
         </div>
       </template>
+      <template #cell-role="{ row }">
+        <span class="team-row-actions">
+          <AntTag class="team-tag" :color="row.role === 'owner' ? 'blue' : row.role === 'admin' ? 'geekblue' : 'default'">{{ t('teams.roles.' + row.role) }}</AntTag>
+          <span v-if="row.user_id === actorId" class="team-caption">{{ t('teams.members.youBadge') }}</span>
+        </span>
+      </template>
+      <template #cell-status="{ row }">
+        <AntTag class="team-tag" :color="row.status === 'active' ? 'success' : row.status === 'suspended' ? 'warning' : 'default'">{{ t('teams.memberStatus.' + row.status) }}</AntTag>
+      </template>
+      <template #cell-quota="{ row }">
+        <span class="team-quota-values">
+          <span>{{ row.quota_used == null ? '—' : formatTeamUsd(row.quota_used) }}</span>
+          <span>/ {{ row.quota_limit ? formatTeamUsd(row.quota_limit) : t('teams.common.unlimited') }}</span>
+        </span>
+      </template>
+      <template #cell-joined_at="{ value }"><time class="team-caption team-number" :datetime="value">{{ formatTeamDateTime(value) }}</time></template>
+      <template #cell-actions="{ row }">
+        <div v-if="canManage(row)" class="team-member-actions">
+          <AntButton type="link" size="small" @click="emit('edit', row)">
+            <template #icon><EditOutlined /></template>{{ t('common.edit') }}
+          </AntButton>
+          <AntButton v-for="item in rowActions(row)" :key="item.id" type="link" size="small"
+            :danger="item.danger" @click="emit('action', row, item.id)">{{ item.label }}</AntButton>
+        </div>
+        <span v-else class="team-muted">—</span>
+      </template>
+      <template #empty>
+        <TeamTableEmpty :description="t(search ? 'common.noData' : 'teams.members.empty')"
+          :loading="pending" :failed="!!error" @retry="refreshId++">
+          <AntButton v-if="search" size="small" @click="search = ''">{{ t('keys.clearFilters') }}</AntButton>
+        </TeamTableEmpty>
+      </template>
     </DataTable>
-    <Pagination v-if="visibleMembers.length > 0" v-model:page="page" :total="visibleMembers.length" :page-size="pageSize" @update:page-size="setPageSize" />
+    <TeamPagination v-model:page="page" :total="visibleMembers.length" :page-size="pageSize" :loading="pending" @update:page-size="setPageSize" />
   </section>
 </template>
+
+<style scoped>
+.team-members-table :deep(.ant-table-content > table) { min-width: max(100%, 980px); }
+.team-member-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
+.team-member-actions .ant-btn { padding-inline: 3px; }
+</style>

@@ -13,19 +13,7 @@ import (
 )
 
 func (r *apiKeyRepository) ListTeamKeys(ctx context.Context, teamID int64, onlyUser *int64, params pagination.PaginationParams, filters service.APIKeyListFilters) ([]service.APIKey, *pagination.PaginationResult, error) {
-	q := r.activeQuery().Where(apikey.TeamIDEQ(teamID))
-	if onlyUser != nil {
-		q.Where(apikey.UserIDEQ(*onlyUser))
-	}
-	if filters.GroupID != nil {
-		q.Where(apiKeyGroupMembership(*filters.GroupID))
-	}
-	if term := strings.TrimSpace(filters.Search); term != "" {
-		q.Where(apikey.NameContainsFold(term))
-	}
-	if filters.Status != "" {
-		q.Where(apikey.StatusEQ(filters.Status))
-	}
+	q := r.teamKeyListQuery(teamID, onlyUser, filters)
 	total, err := q.Clone().Count(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -43,6 +31,35 @@ func (r *apiKeyRepository) ListTeamKeys(ctx context.Context, teamID int64, onlyU
 		out = append(out, *apiKeyEntityToService(row))
 	}
 	return out, paginationResultFromTotal(int64(total), params), nil
+}
+
+func (r *apiKeyRepository) ListAllTeamKeys(ctx context.Context, teamID int64, onlyUser *int64, filters service.APIKeyListFilters) ([]service.APIKey, error) {
+	rows, err := r.teamKeyListQuery(teamID, onlyUser, filters).WithGroup().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]service.APIKey, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, *apiKeyEntityToService(row))
+	}
+	return out, nil
+}
+
+func (r *apiKeyRepository) teamKeyListQuery(teamID int64, onlyUser *int64, filters service.APIKeyListFilters) *ent.APIKeyQuery {
+	q := r.activeQuery().Where(apikey.TeamIDEQ(teamID))
+	if onlyUser != nil {
+		q.Where(apikey.UserIDEQ(*onlyUser))
+	}
+	if filters.GroupID != nil {
+		q.Where(apiKeyGroupMembership(*filters.GroupID))
+	}
+	if term := strings.TrimSpace(filters.Search); term != "" {
+		q.Where(apikey.NameContainsFold(term))
+	}
+	if filters.Status != "" {
+		q.Where(apikey.StatusEQ(filters.Status))
+	}
+	return q
 }
 
 func scanTeamKeyQuery(ctx context.Context, client *ent.Client, query string, args []any, dst ...any) error {

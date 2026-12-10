@@ -15,7 +15,7 @@
       <div v-if="isOpen" :id="panelId" class="date-picker-dropdown">
         <div class="date-picker-presets">
           <AntButton
-            v-for="preset in presets"
+            v-for="preset in availablePresets"
             :key="preset.value"
             type="text"
             class="date-picker-preset"
@@ -69,6 +69,7 @@ import AntButton from 'ant-design-vue/es/button'
 import antTheme from 'ant-design-vue/es/theme'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import { formatDateLocalInput } from '@/utils/dateInput'
 
 interface DatePreset {
   labelKey: string
@@ -79,6 +80,8 @@ interface DatePreset {
 interface Props {
   startDate: string
   endDate: string
+  timeZone?: string
+  dateOnly?: boolean
 }
 
 interface Emits {
@@ -119,23 +122,17 @@ const localStartDate = ref(props.startDate)
 const localEndDate = ref(props.endDate)
 const activePreset = ref<string | null>('last24Hours')
 
-const today = () => formatDateToString(new Date())
+const dateInZone = (date: Date) => formatDateLocalInput(date, props.timeZone)
+const today = () => dateInZone(new Date())
 
 // Tomorrow's date - used for max date to handle timezone differences
 // When user is in a timezone behind the server, "today" on server might be "tomorrow" locally
-const tomorrow = () => {
-  const d = new Date()
-  d.setDate(d.getDate() + 1)
-  return formatDateToString(d)
+function shiftCalendarDate(value: string, days: number): string {
+  const date = new Date(value + 'T00:00:00Z')
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
 }
-
-// Helper function to format date to YYYY-MM-DD using local timezone
-const formatDateToString = (date: Date): string => {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
+const tomorrow = () => shiftCalendarDate(today(), 1)
 
 const presets: DatePreset[] = [
   {
@@ -150,9 +147,7 @@ const presets: DatePreset[] = [
     labelKey: 'dates.yesterday',
     value: 'yesterday',
     getRange: () => {
-      const d = new Date()
-      d.setDate(d.getDate() - 1)
-      const yesterday = formatDateToString(d)
+      const yesterday = shiftCalendarDate(today(), -1)
       return { start: yesterday, end: yesterday }
     }
   },
@@ -163,8 +158,8 @@ const presets: DatePreset[] = [
       const end = new Date()
       const start = new Date(end.getTime() - 24 * 60 * 60 * 1000)
       return {
-        start: formatDateToString(start),
-        end: formatDateToString(end)
+        start: dateInZone(start),
+        end: dateInZone(end)
       }
     }
   },
@@ -173,10 +168,7 @@ const presets: DatePreset[] = [
     value: '7days',
     getRange: () => {
       const end = today()
-      const d = new Date()
-      d.setDate(d.getDate() - 6)
-      const start = formatDateToString(d)
-      return { start, end }
+      return { start: shiftCalendarDate(end, -6), end }
     }
   },
   {
@@ -184,10 +176,7 @@ const presets: DatePreset[] = [
     value: '14days',
     getRange: () => {
       const end = today()
-      const d = new Date()
-      d.setDate(d.getDate() - 13)
-      const start = formatDateToString(d)
-      return { start, end }
+      return { start: shiftCalendarDate(end, -13), end }
     }
   },
   {
@@ -195,36 +184,31 @@ const presets: DatePreset[] = [
     value: '30days',
     getRange: () => {
       const end = today()
-      const d = new Date()
-      d.setDate(d.getDate() - 29)
-      const start = formatDateToString(d)
-      return { start, end }
+      return { start: shiftCalendarDate(end, -29), end }
     }
   },
   {
     labelKey: 'dates.thisMonth',
     value: 'thisMonth',
     getRange: () => {
-      const now = new Date()
-      const start = formatDateToString(new Date(now.getFullYear(), now.getMonth(), 1))
-      return { start, end: today() }
+      const end = today()
+      return { start: end.slice(0, 7) + '-01', end }
     }
   },
   {
     labelKey: 'dates.lastMonth',
     value: 'lastMonth',
     getRange: () => {
-      const now = new Date()
-      const start = formatDateToString(new Date(now.getFullYear(), now.getMonth() - 1, 1))
-      const end = formatDateToString(new Date(now.getFullYear(), now.getMonth(), 0))
-      return { start, end }
+      const end = shiftCalendarDate(today().slice(0, 7) + '-01', -1)
+      return { start: end.slice(0, 7) + '-01', end }
     }
   }
 ]
+const availablePresets = computed(() => props.dateOnly ? presets.filter(preset => preset.value !== 'last24Hours') : presets)
 
 const displayValue = computed(() => {
   if (activePreset.value) {
-    const preset = presets.find((p) => p.value === activePreset.value)
+    const preset = availablePresets.value.find((p) => p.value === activePreset.value)
     if (preset) return t(preset.labelKey)
   }
 
@@ -258,7 +242,7 @@ const selectPreset = (preset: DatePreset) => {
 const onDateChange = () => {
   // Check if current dates match any preset
   activePreset.value = null
-  for (const preset of presets) {
+  for (const preset of availablePresets.value) {
     const range = preset.getRange()
     if (range.start === localStartDate.value && range.end === localEndDate.value) {
       activePreset.value = preset.value

@@ -76,5 +76,9 @@ export function teamErrorText(error: unknown, t: (key: string) => string): strin
   const detail = error as { reason?: string; message?: string } | null
   if (detail?.reason === 'TEAM_VERIFICATION_REQUIRED') return t('teams.ui.password') + ' / ' + t('teams.ui.authenticator')
   if (detail?.reason === 'TEAM_INVALID_MEMBER_NICKNAME') return t('teams.ui.invalidMemberNickname')
+  if (detail?.reason === 'TEAM_INSUFFICIENT_BALANCE' || detail?.reason === 'USER_INSUFFICIENT_BALANCE') {
+    return t('teams.ui.amountExceedsBalance')
+  }
+  if (detail?.reason === 'TEAM_FROZEN_BALANCE_NON_ZERO') return t('teams.ui.walletPending')
   return detail?.message || t('teams.states.loadFailed')
 }
