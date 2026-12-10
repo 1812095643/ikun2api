@@ -372,6 +372,7 @@ import Select from '@/components/common/Select.vue'
 import TextArea from '@/components/common/TextArea.vue'
 import { Icon } from '@/components/icons'
 import { useClipboard } from '@/composables/useClipboard'
+import { isGeminiImageGenerationModel } from '@/utils/imageModels'
 import { buildApiUrl } from '@/api/client'
 import { ADMIN_UI_REQUEST_HEADER } from '@/api/adminUIRequest'
 import { adminAPI } from '@/api/admin'
@@ -440,10 +441,9 @@ const grokTestModeOptions = computed(() => [
 ])
 const prioritizedGeminiModels = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3-flash-preview', 'gemini-3-pro-preview', 'gemini-2.0-flash']
 const supportsGeminiImageTest = computed(() => {
-  const modelID = selectedModelId.value.toLowerCase()
-  if (!modelID.startsWith('gemini-') || !modelID.includes('-image')) return false
-
-  return props.account?.platform === 'gemini' || props.account?.platform === 'antigravity'
+  const account = props.account
+  if (account?.platform !== 'gemini' && account?.platform !== 'antigravity') return false
+  return isGeminiImageGenerationModel(selectedModelId.value, account.credentials?.model_mapping)
 })
 
 const supportsOpenAIImageTest = computed(() => {
@@ -746,13 +746,15 @@ watch(
       await loadAvailableModels()
       if (isGrokAccount.value) {
         pickDefaultModelForMode()
-        applyDefaultPromptForMode()
       }
+      applyDefaultPromptForMode()
     } else {
       abortStream()
     }
   }
 )
+
+watch(selectedModelId, applyDefaultPromptForMode)
 
 watch(grokTestMode, () => {
   if (!isGrokAccount.value) return

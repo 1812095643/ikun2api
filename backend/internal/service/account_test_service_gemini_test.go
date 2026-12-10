@@ -39,6 +39,21 @@ func TestCreateGeminiTestPayload_ImageModel(t *testing.T) {
 	require.Equal(t, "1:1", parsed.GenerationConfig.ImageConfig.AspectRatio)
 }
 
+func TestCreateGeminiTestPayload_NanoBanana(t *testing.T) {
+	for _, model := range []string{"gemini-nano-banana-2.1", "gemini-nano-banana-3"} {
+		t.Run(model, func(t *testing.T) {
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(createGeminiTestPayload(model, ""), &payload))
+			require.NotContains(t, payload, "systemInstruction")
+			config := payload["generationConfig"].(map[string]any)
+			require.Equal(t, []any{"TEXT", "IMAGE"}, config["responseModalities"])
+			text := payload["contents"].([]any)[0].(map[string]any)["parts"].([]any)[0].(map[string]any)["text"]
+			require.Equal(t, defaultGeminiImageTestPrompt, text)
+			require.NotEqual(t, "hi", text)
+		})
+	}
+}
+
 func TestProcessGeminiStream_EmitsImageEvent(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)

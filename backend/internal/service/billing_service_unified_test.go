@@ -169,6 +169,35 @@ func TestCalculateCostUnified_ImageMode(t *testing.T) {
 	require.Equal(t, string(BillingModeImage), cost.BillingMode)
 }
 
+func TestCalculateCostUnified_NanoBananaFlatImagePricing(t *testing.T) {
+	cs := newTestChannelServiceWithCache(t, &channelCache{
+		pricingByGroupModel: map[channelModelKey]*ChannelModelPricing{
+			{groupID: 98, platform: PlatformGemini, model: "gemini-nano-banana-3"}: {Platform: PlatformGemini, BillingMode: BillingModeImage, PerRequestPrice: testPtrFloat64(0.2145)},
+		},
+		channelByGroupID:        map[int64]*Channel{98: {ID: 16, Status: StatusActive}},
+		groupPlatform:           map[int64]string{98: PlatformGemini},
+		wildcardByGroupPlatform: map[channelGroupPlatformKey][]*wildcardPricingEntry{},
+		mappingByGroupModel:     map[channelModelKey]string{},
+		wildcardMappingByGP:     map[channelGroupPlatformKey][]*wildcardMappingEntry{},
+		byID:                    map[int64]*Channel{},
+	})
+	bs := &BillingService{cfg: &config.Config{}, fallbackPrices: map[string]*ModelPricing{}}
+	resolver := NewModelPricingResolver(cs, bs)
+	groupID := int64(98)
+	for _, size := range []string{"1K", "2K", "4K", "8K", "8192x8192"} {
+		for _, count := range []int{1, 2} {
+			cost, err := bs.CalculateCostUnified(CostInput{
+				Ctx: context.Background(), Model: "gemini-nano-banana-3", GroupID: &groupID,
+				SizeTier: size, RequestCount: count, RateMultiplier: 1, Resolver: resolver,
+				Tokens: UsageTokens{InputTokens: 2000, OutputTokens: 1000, ImageOutputTokens: 1000},
+			})
+			require.NoError(t, err, size)
+			require.InDelta(t, 0.2145*float64(count), cost.ActualCost, 1e-12, size)
+			require.Equal(t, string(BillingModeImage), cost.BillingMode)
+		}
+	}
+}
+
 func channelTimeResolvedForTest(base *ModelPricing, intervals []PricingInterval) *ResolvedPricing {
 	return &ResolvedPricing{
 		Mode:        BillingModeToken,

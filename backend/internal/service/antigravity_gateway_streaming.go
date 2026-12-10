@@ -1221,15 +1221,22 @@ func (s *AntigravityGatewayService) extractImageInputSize(body []byte) string {
 }
 
 // isImageGenerationModel 判断模型是否为图片生成模型
-// 支持的模型：gemini-3.1-flash-image, gemini-3.1-flash-lite-image, gemini-3-pro-image, gemini-2.5-flash-image 等
+// Banana 系列没有 image 后缀，按数字版本识别，避免误把自定义包装名当成生图模型。
 func isImageGenerationModel(model string) bool {
-	modelLower := strings.ToLower(model)
+	modelLower := strings.ToLower(strings.TrimSpace(model))
 	// 移除 models/ 前缀
 	modelLower = strings.TrimPrefix(modelLower, "models/")
+	if version, ok := strings.CutPrefix(modelLower, "gemini-nano-banana-"); ok {
+		for _, part := range strings.Split(version, ".") {
+			if part == "" || strings.IndexFunc(part, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+				return false
+			}
+		}
+		return true
+	}
 
 	// 精确匹配或前缀匹配
-	return modelLower == "gemini-nano-banana-2.1" ||
-		modelLower == "gemini-3.1-flash-image" ||
+	return modelLower == "gemini-3.1-flash-image" ||
 		modelLower == "gemini-3.1-flash-image-preview" ||
 		strings.HasPrefix(modelLower, "gemini-3.1-flash-image-") ||
 		modelLower == "gemini-3.1-flash-lite-image" ||

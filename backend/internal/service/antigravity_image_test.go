@@ -47,6 +47,15 @@ func TestIsImageGenerationModel_CaseInsensitive(t *testing.T) {
 	require.True(t, isImageGenerationModel("GEMINI-2.5-FLASH-IMAGE"))
 }
 
+func TestIsImageGenerationModel_NanoBananaVersions(t *testing.T) {
+	for _, model := range []string{"gemini-nano-banana-2.1", "gemini-nano-banana-3", "models/gemini-nano-banana-3", " GEMINI-NANO-BANANA-3 "} {
+		require.True(t, isImageGenerationModel(model), model)
+	}
+	for _, model := range []string{"gemini-nano-banana-", "gemini-nano-banana-3-preview", "gemini-nano-banana-2..1", "custom-gemini-nano-banana-3"} {
+		require.False(t, isImageGenerationModel(model), model)
+	}
+}
+
 // TestExtractImageSize_ValidSizes 测试有效尺寸解析
 func TestExtractImageSize_ValidSizes(t *testing.T) {
 	svc := &AntigravityGatewayService{}

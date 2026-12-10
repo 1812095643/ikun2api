@@ -148,6 +148,27 @@ describe('AccountTestModal', () => {
     expect(preview.attributes('src')).toBe('data:image/png;base64,QUJD')
   })
 
+  it.each(['gemini-nano-banana-2.1', 'gemini-nano-banana-3', 'my-banana'])('Banana 模型或映射别名 %s 使用生图提示词和预览', async (model) => {
+    getAvailableModels.mockResolvedValue([{ id: model, display_name: model }])
+    const wrapper = mountModal({
+      id: 4290, name: 'Nano Banana', platform: 'gemini', type: 'apikey', status: 'active',
+      credentials: { model_mapping: { [model]: 'gemini-nano-banana-3' } }
+    })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+
+    const promptInput = wrapper.get('textarea.textarea-stub')
+    expect((promptInput.element as HTMLTextAreaElement).value).toContain('orange cat')
+    const startButton = wrapper.findAll('button').find((button) => button.text().includes('admin.accounts.startTest'))
+    await startButton!.trigger('click')
+    await flushPromises()
+
+    const [, request] = (global.fetch as any).mock.calls[0]
+    expect(JSON.parse(request.body)).toMatchObject({ model_id: model, prompt: expect.stringContaining('orange cat') })
+    expect(wrapper.find('img[alt="test-image-1"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('grok 账号测试默认选择 Grok 模型', async () => {
     getAvailableModels.mockResolvedValue([
       { id: 'grok-4.3', display_name: 'Grok 4.3' },
