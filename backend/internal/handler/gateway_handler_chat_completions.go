@@ -222,7 +222,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		if failoverClientGone(c) {
 			return
 		}
-		selection, err := h.gatewayService.SelectAccountWithLoadAwareness(c.Request.Context(), apiKey.GroupID, selectionSessionHash, reqModel, fs.FailedAccountIDs, "", int64(0))
+		selection, selectCtx, err := h.gatewayService.SelectAccountWithClaudeWebRecovery(c, c.Request.Context(), apiKey.GroupID, selectionSessionHash, reqModel, fs.FailedAccountIDs, "", 0)
 		if err != nil {
 			if errors.Is(err, service.ErrBridgeRequired) {
 				service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
@@ -233,6 +233,15 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				reqLog.Info("gateway.cc.account_select_aborted_client_disconnected", zap.Error(err))
 				return
 			}
+			if status, kind, message, handled := service.ClaudeWebSelectionError(c, err); handled {
+				markOpsRoutingCapacityLimited(c)
+				if streamStarted {
+					h.handleStreamingAwareError(c, status, kind, message, true)
+				} else {
+					h.chatCompletionsErrorResponse(c, status, kind, message)
+				}
+				return
+			}
 			if len(fs.FailedAccountIDs) == 0 {
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, groupPlatform)
 				cls = classifySelectionFailureError(err, cls)
@@ -240,7 +249,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 				}
 				message := cls.Message
-				if !cls.ModelNotFound {
+				if cls.Status == http.StatusServiceUnavailable && err != service.ErrNoAvailableAccounts {
 					message = "No available accounts: " + err.Error()
 				}
 				h.chatCompletionsErrorResponse(c, cls.Status, cls.ErrType, message)
@@ -261,6 +270,9 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				}
 				return
 			}
+		}
+		if selectCtx != c.Request.Context() {
+			c.Request = c.Request.WithContext(selectCtx)
 		}
 		account := selection.Account
 		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.openAISecurityAuditError) {
@@ -477,7 +489,12 @@ func (h *GatewayHandler) chatCompletionsErrorResponse(c *gin.Context, status int
 // handleCCFailoverExhausted writes a failover-exhausted error in CC format.
 func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
 	if lastErr != nil && lastErr.Reason == service.ClaudeWebAccountFailoverReason {
-		h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "server_error", "No available accounts. Please retry later.", streamStarted)
+		status, kind, message := h.claudeWebFailoverError(c, lastErr, "server_error")
+		if streamStarted {
+			h.handleStreamingAwareError(c, status, kind, message, true)
+		} else {
+			h.chatCompletionsErrorResponse(c, status, kind, message)
+		}
 		return
 	}
 	if streamStarted {

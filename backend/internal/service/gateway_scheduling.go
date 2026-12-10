@@ -1102,19 +1102,16 @@ func (s *GatewayService) resolvePlatform(ctx context.Context, groupID *int64, gr
 
 func (s *GatewayService) listSchedulableAccounts(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) ([]Account, bool, error) {
 	if s.schedulerSnapshot != nil {
+		if ctx.Value(claudeWebFreshCandidatesKey{}) == true && platform == PlatformAnthropic {
+			mode := s.schedulerSnapshot.resolveMode(platform, hasForcePlatform)
+			bucket := s.schedulerSnapshot.bucketFor(groupID, platform, mode)
+			useMixed := !hasForcePlatform
+			accounts, err := s.schedulerSnapshot.loadFallbackAccounts(ctx, bucket, useMixed)
+			return s.filterAccountsBySchedulingThreshold(ctx, accounts), useMixed, err
+		}
 		accounts, useMixed, err := s.schedulerSnapshot.ListSchedulableAccounts(ctx, groupID, platform, hasForcePlatform)
 		if err == nil {
 			accounts = s.filterAccountsBySchedulingThreshold(ctx, accounts)
-			if binding, _ := ctx.Value(claudeWebBindingKey{}).(*claudeWebBinding); binding != nil && binding.ReplaceAccount && len(accounts) == 0 {
-				// 换号时快照可能还未收录刚恢复的账号，复用合并回源后仍执行相同调度限制。
-				mode := s.schedulerSnapshot.resolveMode(platform, hasForcePlatform)
-				bucket := s.schedulerSnapshot.bucketFor(groupID, platform, mode)
-				accounts, err = s.schedulerSnapshot.loadFallbackAccounts(ctx, bucket, useMixed)
-				if err != nil {
-					return nil, useMixed, err
-				}
-				accounts = s.filterAccountsBySchedulingThreshold(ctx, accounts)
-			}
 			if platform == PlatformGrok || strings.EqualFold(platform, PlatformGrok) {
 				accounts = s.filterGrokFreeQuotaAccountsForGateway(ctx, accounts)
 			}

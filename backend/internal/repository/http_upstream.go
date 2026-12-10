@@ -58,6 +58,7 @@ const (
 	// defaultResponseHeaderTimeout: 默认等待响应头超时时间（5分钟）
 	// LLM 请求可能排队较久，需要较长超时
 	defaultResponseHeaderTimeout = 300 * time.Second
+	claudeWebRequestTimeout      = 5 * time.Minute
 	// defaultUpstreamDialTimeout: 默认 TCP/DNS 建连超时（10秒）
 	// Transport 不设置 DialContext 时会退化为零值 net.Dialer（无超时），建连阶段
 	// 只能依赖内核默认 TCP 重传（Linux 约 130 秒）。ResponseHeaderTimeout 只约束
@@ -329,7 +330,14 @@ func doUpstreamRequestWithHeaderTimeout(client *http.Client, req *http.Request, 
 		}
 		return nil, err
 	}
-	wireRequest, finishHeaderWait := withStreamResponseHeaderTimeout(wireRequest, headerTimeout)
+	webCompletion := isClaudeWebCompletionRequest(req)
+	if webCompletion {
+		// 保留建连、上传和响应头的总预算；收到响应头后，生成流只受流空闲和请求取消约束。
+		streamClient := *client
+		headerTimeout, streamClient.Timeout = streamClient.Timeout, 0
+		client = &streamClient
+	}
+	wireRequest, finishHeaderWait := withStreamResponseHeaderTimeout(wireRequest, headerTimeout, webCompletion)
 	resp, err := servertiming.Do(client, wireRequest)
 	if finishHeaderWait() {
 		cancel()
@@ -345,6 +353,12 @@ func doUpstreamRequestWithHeaderTimeout(client *http.Client, req *http.Request, 
 	decompressResponseBody(resp)
 	resp.Body = &cancelOnCloseBody{ReadCloser: resp.Body, cancel: cancel}
 	return resp, nil
+}
+
+func isClaudeWebCompletionRequest(req *http.Request) bool {
+	return req != nil && req.URL != nil && req.Method == http.MethodPost &&
+		service.HTTPUpstreamProfileFromContext(req.Context()) == service.HTTPUpstreamProfileClaudeWeb &&
+		strings.HasSuffix(req.URL.Path, "/completion")
 }
 
 var codexResponsesZstdEncoder = sync.OnceValues(func() (*zstd.Encoder, error) {
@@ -864,7 +878,7 @@ func (s *httpUpstreamService) getClientEntry(proxyURL string, accountID int64, a
 			s.mu.Unlock()
 			return nil, err
 		}
-		browser.SetTLSFingerprint(utls.HelloChrome_Auto).SetTimeout(5 * time.Minute)
+		browser.SetTLSFingerprint(utls.HelloChrome_Auto).SetTimeout(claudeWebRequestTimeout)
 		client = browser.GetClient()
 	} else {
 		transport, err := buildUpstreamTransport(settings, parsedProxy, protocolMode)

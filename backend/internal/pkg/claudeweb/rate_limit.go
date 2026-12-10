@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-const defaultRateLimitCooldown = 10 * time.Minute
-
 // rateLimitUntil 根据已解析的额度重置时间和 Retry-After 计算冷却截止时间。
 func rateLimitUntil(until time.Time, retryAfter string, now time.Time) time.Time {
 	value := strings.TrimSpace(retryAfter)
@@ -17,9 +15,6 @@ func rateLimitUntil(until time.Time, retryAfter string, now time.Time) time.Time
 		until = laterRateLimitReset(until, now.Add(time.Duration(seconds)*time.Second), now)
 	} else if date, err := http.ParseTime(value); err == nil {
 		until = laterRateLimitReset(until, date, now)
-	}
-	if until.IsZero() {
-		return now.UTC().Add(defaultRateLimitCooldown)
 	}
 	return until
 }

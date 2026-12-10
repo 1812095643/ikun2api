@@ -279,6 +279,10 @@ func (d *claudeWebDiagnostic) finish(ctx context.Context, c *gin.Context, accoun
 	}
 	if err != nil {
 		d.Error = claudeWebDiagnosticText(err.Error())
+		var upstream *claudeweb.CompletionError
+		if errors.As(err, &upstream) && upstream.UpstreamStage == "stream" {
+			status = upstream.StatusCode
+		}
 		var transport *claudeweb.TransportError
 		if errors.As(err, &transport) && transport.Err != nil {
 			d.Error += ": " + claudeWebDiagnosticText(sanitizeUpstreamErrorMessage(transport.Err.Error()))

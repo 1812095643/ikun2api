@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -43,28 +42,30 @@ var errClaudeWebQueueTimeout = errors.New("conversation queue timeout")
 var errClaudeWebSessionClosed = infraerrors.Conflict("CLAUDE_WEB_SESSION_CLOSED", "此 Web 会话已结束，请在客户端新建会话")
 
 type claudeWebBinding struct {
-	ID             string
-	NewID          string
-	Scope          string
-	Client         string
-	Config         string
-	AccountID      int64
-	Org            string
-	WebID          string
-	Parent         string
-	Matched        int
-	ParentConfig   string
-	LegacyConfig   string
-	Compacted      bool
-	SummaryHash    string
-	SeedHash       string
-	Superseded     bool
-	Rotate         bool
-	ReplaceAccount bool
-	CarryIDs       []string
-	RebuildHistory bool
-	Identity       claudeWebRequestIdentity
-	Source         *ParsedRequest
+	ID                  string
+	NewID               string
+	Scope               string
+	Client              string
+	Config              string
+	AccountID           int64
+	Org                 string
+	WebID               string
+	Parent              string
+	Matched             int
+	ParentConfig        string
+	LegacyConfig        string
+	Compacted           bool
+	SummaryHash         string
+	SeedHash            string
+	Superseded          bool
+	Rotate              bool
+	ReplaceAccount      bool
+	ReplacementCooldown *claudeWebCooldown
+	ReplacementCause    error
+	CarryIDs            []string
+	RebuildHistory      bool
+	Identity            claudeWebRequestIdentity
+	Source              *ParsedRequest
 }
 
 type claudeWebTurn struct {
@@ -350,18 +351,14 @@ func (s *GatewayService) PrepareClaudeWebSession(ctx context.Context, c *gin.Con
 		}
 		if b.AccountID > 0 {
 			_, err = web.eligibleGenerationAccount(ctx, b.AccountID, parsed.GroupID, parsed.Model)
-			if claudeWebAccountCanMove(err) && b.Client != "" && !b.Superseded {
-				// 本地状态已确认原账号不能接单，不等待后再重复检查，直接进入同组重选。
-				prepared, prepareErr := claudeweb.PrepareMessages(b.sourceRequest(parsed).Body.Bytes())
-				if prepareErr == nil && web.checkWebReplacement(ctx, b, prepared) == nil {
-					b.ReplaceAccount, err = true, nil
-				}
+			if claudeWebAccountCanMove(err) {
+				err = web.prepareWebAccountReplacement(ctx, c, b, err)
 			}
 			if err != nil {
-				if wait := claudeWebRetryAfter(err, time.Now()); wait > 0 {
-					c.Header("Retry-After", strconv.Itoa(wait))
+				setClaudeWebRetryAfter(c, err)
+				if _, recorded := c.Get(OpsUpstreamErrorDetailKey); !recorded {
+					setOpsUpstreamError(c, 0, "", claudeWebDiagnosticText(err.Error()))
 				}
-				setOpsUpstreamError(c, 0, "", claudeWebDiagnosticText(err.Error()))
 				return ctx, err
 			}
 			if !b.Superseded {
@@ -826,15 +823,26 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	var stream *claudeWebStream
 	switchAccount := func(cause error) (*ForwardResult, error) {
 		status := claudeWebErrorStatus(cause, http.StatusBadGateway)
-		if ctx.Err() == nil && (stream == nil || !stream.hasStarted()) && s.checkWebReplacement(ctx, b, prepared) == nil {
-			candidate := *b
-			candidate.ReplaceAccount = true
-			if candidate.AccountID == 0 {
-				candidate.AccountID = account.ID
+		if ctx.Err() == nil && (stream == nil || !stream.hasStarted()) {
+			if checkErr := s.checkWebReplacement(ctx, b, prepared); checkErr == nil {
+				candidate := *b
+				candidate.ReplaceAccount = true
+				candidate.ReplacementCause = cause
+				if candidate.AccountID == 0 {
+					candidate.AccountID = account.ID
+				}
+				return nil, newClaudeWebAccountSwitch(candidate, status, cause)
+			} else {
+				setOpsUpstreamError(c, 0, "", claudeWebDiagnosticText("会话换号检查："+checkErr.Error()))
 			}
-			return nil, newClaudeWebAccountSwitch(candidate, status, cause)
 		}
 		return nil, claudeWebResponseError(c, status, cause)
+	}
+	preparationError := func(err error) (*ForwardResult, error) {
+		if claudeWebPreparationCanSwitch(err) {
+			return switchAccount(err)
+		}
+		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
 	}
 	if b.Client != "" || b.Config == "" {
 		// 锁内补齐新范围的请求身份，并重读首轮并发刚建立的绑定。
@@ -1041,7 +1049,7 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		c.Set("claude_web_stream", stream)
 	}
 	var stopHeartbeat func()
-	if _, internal := c.Writer.(*claudeWebCompatWriter); stream != nil && !internal {
+	if stream != nil {
 		// 首包只发心跳，收到上游确认后再公布轮次 ID，心跳期间仍可安全换号。
 		stream.ping()
 		if stream.err != nil {
@@ -1056,10 +1064,10 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 	}
 	var retriedAccount bool
 	if err := s.retryWebAccountOperation(ctx, account, parsed, &retriedAccount, client.WarmUp, claudeWebRetryablePreparation); err != nil {
-		if claudeWebAccountCanMove(err) || claudeWebRetryablePreparation(err) {
+		if claudeWebRetryablePreparation(err) {
 			return switchAccount(err)
 		}
-		return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
+		return preparationError(err)
 	}
 	var preview *claudeweb.FinalAnswerPreview
 	if stream != nil && !compactRequest && prepared.ResponseSchema == nil && len(prepared.Request.Tools) > 0 && prepared.AllowsFinalAnswer() {
@@ -1072,10 +1080,10 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		if parsed.OnUpstreamAccepted != nil {
 			parsed.OnUpstreamAccepted()
 		}
-		if _, internal := c.Writer.(*claudeWebCompatWriter); internal && stream != nil && len(prepared.Request.Tools) == 0 {
-			stream.accept()
-		}
-		// 首包已由心跳交付，正文仍逐段转发。工具参数通过校验后才发布轮次 ID。
+	}
+	if _, internal := c.Writer.(*claudeWebCompatWriter); internal && stream != nil && len(prepared.Request.Tools) == 0 {
+		// 真正生成后才公布轮次 ID，流内先回限流时仍能正常换号。
+		prompt.OnStarted = stream.accept
 	}
 	var validationErr error
 	claimCorrection := false
@@ -1188,10 +1196,11 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			}
 			mapped := account.GetMappedModel(parsed.Model)
 			if _, err = client.CreateConversationWithID(strings.TrimSuffix(mapped, "-thinking"), strings.HasSuffix(mapped, "-thinking"), b.WebID); err != nil {
-				return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
+				// 已登记的候选 UUID 遇到不确定的建聊响应时，留给原账号只读核对。
+				return preparationError(err)
 			}
 		} else if readErr != nil {
-			return nil, claudeWebResponseError(c, claudeWebErrorStatus(readErr, http.StatusBadGateway), readErr)
+			return preparationError(readErr)
 		}
 		if err := clearVerification(); err != nil {
 			return nil, claudeWebResponseError(c, http.StatusServiceUnavailable, errors.New("原会话已核对，暂时无法保存核对状态，请重试"))
@@ -1202,12 +1211,12 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 		}
 		files, err := client.UploadFile(images)
 		if err != nil {
-			return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
+			return preparationError(err)
 		}
 		for _, data := range prompt.Documents {
 			id, err := s.uploadDocument(ctx, account, client, data)
 			if err != nil {
-				return nil, claudeWebResponseError(c, claudeWebErrorStatus(err, http.StatusBadGateway), err)
+				return preparationError(err)
 			}
 			files = append(files, id)
 		}
@@ -1249,13 +1258,16 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			}
 		}
 		model := strings.TrimSuffix(account.GetMappedModel(parsed.Model), "-thinking")
-		var lastSendErr error
+		var rejectedBeforeGeneration bool
 		send := func() error {
-			_, record, lastSendErr = client.SendMessage("", b.WebID, model, prompt, attachments, files, onText)
-			return lastSendErr
+			generationAccepted = false
+			var sendErr error
+			_, record, sendErr = client.SendMessage("", b.WebID, model, prompt, attachments, files, onText)
+			rejectedBeforeGeneration = turn.RecoveryParent == "" && claudeWebRejectedBeforeGeneration(sendErr, client.LastCompletion.Started)
+			return sendErr
 		}
-		err = s.retryWebAccountOperation(ctx, account, parsed, &retriedAccount, send, func(err error) bool {
-			return !generationAccepted && claudeWebRejectedBeforeGeneration(err)
+		err = s.retryWebAccountOperation(ctx, account, parsed, &retriedAccount, send, func(error) bool {
+			return rejectedBeforeGeneration
 		})
 		if err != nil && generationAccepted && ctx.Err() == nil && claudeWebCanReadInterruptedTurn(err) {
 			// 接到过生成确认时，只读找回原轮。长回复已经发出的部分将在保存前核对。
@@ -1275,7 +1287,8 @@ func (s *ClaudeWebService) forward(ctx context.Context, c *gin.Context, account 
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
 			nextState := "unknown"
-			allowSwitch := !generationAccepted && (claudeWebRejectedBeforeGeneration(err) || claudeWebAccountCanMove(err))
+			// 未收到响应头的传输故障不能证明请求没到达上游，原轮次只允许只读核对。
+			allowSwitch := turn.RecoveryParent == "" && (rejectedBeforeGeneration || errors.Is(err, ErrProxyQuarantinedBeforeDispatch))
 			var rejected *claudeweb.CompletionError
 			if allowSwitch || (!generationAccepted && errors.As(err, &rejected) && rejected.UpstreamStage == "completion" && rejected.StatusCode == http.StatusBadRequest) {
 				nextState = "prepared"
@@ -1525,16 +1538,13 @@ func claudeWebResponseError(c *gin.Context, status int, err error) error {
 	message := claudeWebClientMessage(status, err)
 	if value, ok := c.Get("claude_web_stream"); ok {
 		if stream, ok := value.(*claudeWebStream); ok {
-			stream.respondError(status, message, claudeWebRetryAfter(err, time.Now()))
+			stream.respondError(status, message, err)
 			return err
 		}
 	}
-	if !c.Writer.Written() {
-		if wait := claudeWebRetryAfter(err, time.Now()); wait > 0 {
-			c.Header("Retry-After", strconv.Itoa(wait))
-		}
-	}
+	setClaudeWebRetryAfter(c, err)
 	writeGatewayErrorResponse(c, status, claudeWebErrorType(status), message)
+	MarkResponseCommitted(c)
 	return err
 }
 

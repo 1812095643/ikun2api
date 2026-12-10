@@ -162,6 +162,19 @@ func TestHTTPAndSSEErrorsPreserveAccountPolicySignals(t *testing.T) {
 	if !errors.As(err, &upstream) || upstream.ResponseHeaders.Get("Retry-After") != "123" || upstream.RetryAfterSeconds != 123 {
 		t.Fatalf("重试响应头丢失: %v", err)
 	}
+	streaming := NewClient(context.Background(), "key", "org", func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"text/event-stream"}, "Retry-After": []string{"123"}},
+			Body:       io.NopCloser(strings.NewReader("data: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"wait\"}}\n\n")),
+		}, nil
+	})
+	_, _, err = streaming.SendMessage("", "conversation", "claude-opus-5-5", Prompt{Text: "question"}, nil, nil, nil)
+	if !errors.As(err, &upstream) || upstream.StatusCode != http.StatusTooManyRequests ||
+		upstream.ResponseHeaders.Get("Retry-After") != "123" || upstream.RetryAfterSeconds != 123 ||
+		!bytes.Contains(upstream.ResponseBody, []byte("wait")) {
+		t.Fatalf("流内限流信号丢失: %v", err)
+	}
 	broken := NewClient(context.Background(), "key", "org", func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded })
 	_, err = broken.GetQuota()
 	var transport *TransportError

@@ -307,7 +307,11 @@ func (s *ClaudeWebService) deleteNextIdleWebChat(ctx context.Context) (bool, err
 			delay = wait
 		}
 		var upstream *claudeweb.CompletionError
-		limited := seconds > 0 || (errors.As(opErr, &upstream) && upstream.StatusCode == http.StatusTooManyRequests)
+		upstreamLimited := errors.As(opErr, &upstream) && upstream.StatusCode == http.StatusTooManyRequests
+		if upstreamLimited && seconds == 0 && delay < 10*time.Minute {
+			delay = 10 * time.Minute
+		}
+		limited := seconds > 0 || upstreamLimited
 		// 同一账号/组织的删除任务共用上游退避窗口，不能换一个会话继续撞限流，也不修改聊天调度。
 		_, err = s.db.ExecContext(ctx, `UPDATE claude_web_session_deletions SET next_attempt_at=GREATEST(next_attempt_at,clock_timestamp()+$2*INTERVAL '1 second')
             WHERE (web_uuid=$1 AND attempts=$3) OR ($4 AND account_id=$5 AND org_uuid=$6)`, webID, int64(delay.Seconds()), attempts, limited, accountID, org)

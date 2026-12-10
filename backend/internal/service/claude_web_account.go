@@ -311,6 +311,9 @@ func (s *ClaudeWebService) eligibleGenerationAccount(ctx context.Context, accoun
 	if !current.claudeWebSupportsModel(model) {
 		return nil, errClaudeWebAccountModelUnavailable
 	}
+	if current.IsProxyQuarantined() {
+		return nil, ErrProxyQuarantined
+	}
 	if !current.IsSchedulable() {
 		// 只有额度窗口是唯一停调原因时才报限流；手动停用、代理隔离等不能当作到时可重试。
 		if current.IsRateLimited() {

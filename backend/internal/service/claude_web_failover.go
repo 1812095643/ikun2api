@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/claudeweb"
+	"github.com/gin-gonic/gin"
 )
 
 const claudeWebRetryDelay = 300 * time.Millisecond
@@ -24,10 +26,14 @@ func (e *claudeWebAccountSwitch) Error() string   { return e.cause.Error() }
 func (e *claudeWebAccountSwitch) Unwrap() []error { return []error{e.cause, e.signal} }
 
 func newClaudeWebAccountSwitch(binding claudeWebBinding, status int, cause error) *claudeWebAccountSwitch {
-	return &claudeWebAccountSwitch{binding: binding, cause: cause, signal: &UpstreamFailoverError{
+	signal := &UpstreamFailoverError{
 		StatusCode: status, SafeToFailoverAfterWrite: true, Scope: GatewayFailureScopeAccount,
 		Reason: ClaudeWebAccountFailoverReason, NextAccountAction: NextAccountRetry,
-	}}
+	}
+	if wait := claudeWebRetryAfter(cause, time.Now()); status == http.StatusTooManyRequests && wait > 0 {
+		signal.ResponseHeaders = http.Header{"Retry-After": []string{strconv.Itoa(wait)}}
+	}
+	return &claudeWebAccountSwitch{binding: binding, cause: cause, signal: signal}
 }
 
 // WithClaudeWebAccountSwitch 将原会话范围交给同一请求的下一次选号。
@@ -54,13 +60,25 @@ func claudeWebAccountCanMove(err error) bool {
 }
 
 // 明确拒绝的生成请求允许原账号重试一次。连接重置等不明确结果仍只做只读恢复。
-func claudeWebRejectedBeforeGeneration(err error) bool {
+func claudeWebRejectedBeforeGeneration(err error, started bool) bool {
 	var upstream *claudeweb.CompletionError
-	if !errors.As(err, &upstream) || upstream.UpstreamStage != "completion" {
+	if !errors.As(err, &upstream) {
 		return false
 	}
-	return upstream.StatusCode == http.StatusUnauthorized || upstream.StatusCode == http.StatusForbidden ||
-		upstream.StatusCode == http.StatusTooManyRequests || upstream.StatusCode >= http.StatusInternalServerError
+	if upstream.UpstreamStage == "stream" {
+		return !started && claudeWebRetryableStatus(upstream.StatusCode)
+	}
+	return upstream.UpstreamStage == "completion" && claudeWebRetryableStatus(upstream.StatusCode)
+}
+
+func claudeWebRetryableStatus(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden ||
+		status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+}
+
+func claudeWebPreparationCanSwitch(err error) bool {
+	var upstream *claudeweb.CompletionError
+	return claudeWebAccountCanMove(err) || (errors.As(err, &upstream) && claudeWebRetryableStatus(upstream.StatusCode))
 }
 
 func claudeWebRetryablePreparation(err error) bool {
@@ -69,11 +87,7 @@ func claudeWebRetryablePreparation(err error) bool {
 		return !errors.Is(err, ErrProxyQuarantined) && classifyUpstreamTransportError(transport.Err) == upstreamTransportTransient
 	}
 	var upstream *claudeweb.CompletionError
-	if !errors.As(err, &upstream) {
-		return false
-	}
-	return upstream.StatusCode == http.StatusUnauthorized || upstream.StatusCode == http.StatusForbidden ||
-		upstream.StatusCode == http.StatusTooManyRequests || upstream.StatusCode >= http.StatusInternalServerError
+	return errors.As(err, &upstream) && claudeWebRetryableStatus(upstream.StatusCode)
 }
 
 func claudeWebCanReadInterruptedTurn(err error) bool {
@@ -87,6 +101,10 @@ func (s *ClaudeWebService) retryWebAccountOperation(ctx context.Context, account
 	if err == nil || *used || ctx.Err() != nil || !retryable(err) {
 		return err
 	}
+	// 明确的上游额度窗口不能用一次固定间隔的重试提前结束。
+	if claudeWebRetryAfter(err, time.Now()) > 0 {
+		return err
+	}
 	*used = true
 	if err := sleepWithContext(ctx, claudeWebRetryDelay); err != nil {
 		return err
@@ -95,6 +113,94 @@ func (s *ClaudeWebService) retryWebAccountOperation(ctx context.Context, account
 		return err
 	}
 	return run()
+}
+
+// 原账号不可用时只从已核实的客户端历史恢复，避免生成中的原请求被重复执行。
+func (s *ClaudeWebService) prepareWebAccountReplacement(ctx context.Context, c *gin.Context, b *claudeWebBinding, cause error) error {
+	if b.Client == "" || b.Superseded {
+		return cause
+	}
+	prepared, err := claudeweb.PrepareMessages(b.Source.Body.Bytes())
+	if err == nil {
+		err = s.checkWebReplacement(ctx, b, prepared)
+	}
+	if err != nil {
+		detail := claudeWebDiagnosticText(cause.Error() + "；会话换号检查：" + err.Error())
+		setOpsUpstreamError(c, 0, "", detail)
+		return cause
+	}
+	b.ReplaceAccount = true
+	b.ReplacementCause = cause
+	var cooldown *claudeWebCooldown
+	if errors.As(cause, &cooldown) {
+		b.ReplacementCooldown = cooldown
+	}
+	return nil
+}
+
+type claudeWebFreshCandidatesKey struct{}
+
+// SelectAccountWithClaudeWebRecovery 在旧 Web 会话首次无候选时读实时状态，
+// 并通过原调度器最多重选一次。会话绑定随所选账号一起交给转发。
+func (s *GatewayService) SelectAccountWithClaudeWebRecovery(c *gin.Context, ctx context.Context, groupID *int64, sessionHash, model string, excludedIDs map[int64]struct{}, metadataUserID string, userID int64) (*AccountSelectionResult, context.Context, error) {
+	selectAccount := func(ctx context.Context) (*AccountSelectionResult, error) {
+		return s.SelectAccountWithLoadAwareness(ctx, groupID, sessionHash, model, excludedIDs, metadataUserID, userID)
+	}
+	result, err := selectAccount(ctx)
+	if !errors.Is(err, ErrNoAvailableAccounts) || ctx.Err() != nil {
+		return result, ctx, err
+	}
+	b, _ := ctx.Value(claudeWebBindingKey{}).(*claudeWebBinding)
+	if b == nil || b.AccountID == 0 || b.Source == nil || derefGroupID(b.Source.GroupID) != derefGroupID(groupID) ||
+		s.settingService == nil || s.settingService.claudeWeb == nil {
+		return nil, ctx, err
+	}
+	web := s.settingService.claudeWeb
+	if !b.ReplaceAccount {
+		// 预检后账号可能刚好停调，也可能已恢复但快照尚未更新。
+		if _, cause := web.eligibleGenerationAccount(ctx, b.AccountID, groupID, model); cause != nil {
+			if !claudeWebAccountCanMove(cause) {
+				return nil, ctx, cause
+			}
+			candidate := *b
+			if cause = web.prepareWebAccountReplacement(ctx, c, &candidate, cause); cause != nil {
+				return nil, ctx, cause
+			}
+			b = &candidate
+			ctx = context.WithValue(ctx, claudeWebBindingKey{}, b)
+		}
+	}
+	if s.schedulerSnapshot != nil || b.ReplaceAccount {
+		result, err = selectAccount(context.WithValue(ctx, claudeWebFreshCandidatesKey{}, true))
+	}
+	if errors.Is(err, ErrNoAvailableAccounts) {
+		// 绑定范围内没有可调度账号时，仍保留原账号有效的额度等待提示。
+		if b.ReplacementCooldown != nil && claudeWebRetryAfter(b.ReplacementCooldown, time.Now()) > 0 {
+			return nil, ctx, b.ReplacementCooldown
+		}
+		if b.ReplacementCause != nil {
+			return nil, ctx, b.ReplacementCause
+		}
+		if len(excludedIDs) == 0 {
+			return nil, ctx, errClaudeWebAccountUnavailable
+		}
+	}
+	return result, ctx, err
+}
+
+// ClaudeWebSelectionError 将绑定账号的准入错误转成公开协议错误。
+func ClaudeWebSelectionError(c *gin.Context, err error) (status int, kind, message string, ok bool) {
+	var upstream *claudeweb.CompletionError
+	handledUpstream := errors.As(err, &upstream) && claudeWebRetryableStatus(upstream.StatusCode)
+	if !claudeWebAccountCanMove(err) && !errors.Is(err, ErrClaudeWebDisabled) && !handledUpstream {
+		return 0, "", "", false
+	}
+	status, kind, message = ClaudeWebClientError(http.StatusServiceUnavailable, err)
+	setClaudeWebRetryAfter(c, err)
+	if _, recorded := c.Get(OpsUpstreamErrorDetailKey); !recorded {
+		setOpsUpstreamError(c, 0, "", claudeWebDiagnosticText(err.Error()))
+	}
+	return status, kind, message, true
 }
 
 // 换号只使用客户端送来的上下文。仍可能在旧账号生成的精确重试留在原会话核对。

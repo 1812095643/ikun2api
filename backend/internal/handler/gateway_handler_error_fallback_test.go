@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -163,6 +164,21 @@ func TestGatewayForwardErrorAlreadyCommunicated(t *testing.T) {
 		require.False(t, reported)
 	})
 
+	t.Run("committed SSE error is not appended twice", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, EndpointMessages, nil)
+		c.Header("Content-Type", "text/event-stream")
+		_, _ = c.Writer.WriteString(": ping\n\n")
+		before := c.Writer.Size()
+		_, _ = c.Writer.WriteString("event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\"}}\n\n")
+		service.MarkResponseCommitted(c)
+		require.True(t, gatewayForwardErrorAlreadyCommunicated(c, before, errors.New("stream interrupted")))
+		h := &GatewayHandler{}
+		require.False(t, h.ensureForwardErrorResponse(c, true))
+		require.Equal(t, 1, strings.Count(w.Body.String(), "event: error\n"))
+	})
+
 	t.Run("no write still needs fallback", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
@@ -219,4 +235,25 @@ func TestGatewayForwardErrorAlreadyCommunicated(t *testing.T) {
 
 		require.False(t, reported)
 	})
+}
+
+func TestClaudeWebFailoverExhaustedPreservesRateLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, EndpointMessages, nil)
+	handler := &GatewayHandler{cfg: &config.Config{}}
+	status, kind, message := handler.claudeWebFailoverError(c, &service.UpstreamFailoverError{
+		StatusCode: http.StatusTooManyRequests,
+		Reason:     service.ClaudeWebAccountFailoverReason,
+		ResponseHeaders: http.Header{
+			"Retry-After": []string{"120"},
+		},
+	}, "api_error")
+	require.Equal(t, http.StatusTooManyRequests, status)
+	require.Equal(t, "rate_limit_error", kind)
+	require.Equal(t, "Rate limit exceeded. Please retry later.", message)
+	require.Equal(t, "120", c.Writer.Header().Get("Retry-After"))
+	handler.chatCompletionsErrorResponse(c, status, kind, message)
+	require.Equal(t, http.StatusTooManyRequests, recorder.Code)
 }

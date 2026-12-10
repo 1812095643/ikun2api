@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/claudeweb"
+	pkghttputil "github.com/MACOS-DO/sub4api/internal/pkg/httputil"
+	"github.com/gin-gonic/gin"
 )
 
 type claudeWebRequestIdentity struct {
@@ -188,6 +191,12 @@ func claudeWebRetryAfter(err error, now time.Time) int {
 	return int(math.Ceil(until.Sub(now).Seconds()))
 }
 
+func setClaudeWebRetryAfter(c *gin.Context, err error) {
+	if wait := claudeWebRetryAfter(err, time.Now()); wait > 0 && !c.Writer.Written() {
+		c.Header("Retry-After", strconv.Itoa(min(wait, defaultRetryAfterMaxSeconds)))
+	}
+}
+
 func claudeWebErrorStatus(err error, fallback int) int {
 	if IsReasoningEffortPolicyDenied(err) {
 		return http.StatusForbidden
@@ -203,7 +212,7 @@ func claudeWebErrorStatus(err error, fallback int) int {
 	if errors.Is(err, errClaudeWebQueueTimeout) || errors.Is(err, ErrProxyQuarantined) {
 		return http.StatusServiceUnavailable
 	}
-	if errors.Is(err, claudeweb.ErrStreamIdleTimeout) {
+	if errors.Is(err, claudeweb.ErrStreamIdleTimeout) || errors.Is(err, pkghttputil.ErrStreamResponseHeaderTimeout) {
 		return http.StatusGatewayTimeout
 	}
 	if errors.Is(err, ErrClaudeWebDisabled) {

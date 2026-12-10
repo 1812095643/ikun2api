@@ -191,6 +191,9 @@ func (s *GatewayService) forwardClaudeWebCompatible(ctx context.Context, c *gin.
 		}
 		status := response.StatusCode
 		message := claudeWebClientMessage(status, completed.err)
+		if retryAfter := response.Header.Get("Retry-After"); retryAfter != "" && !c.Writer.Written() {
+			c.Header("Retry-After", retryAfter)
+		}
 		if protocol == "responses" {
 			writeResponsesError(c, status, claudeWebErrorType(status), message)
 		} else {

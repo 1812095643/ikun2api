@@ -109,7 +109,7 @@ func TestClaudeWebRetriesSameAccountOnceBeforeSwitching(t *testing.T) {
 	upstreamError := func() error {
 		return &claudeweb.CompletionError{StatusCode: http.StatusServiceUnavailable, UpstreamStage: "completion", Err: errors.New("fixture 503")}
 	}
-	shouldRetry := func(err error) bool { return claudeWebRejectedBeforeGeneration(err) }
+	shouldRetry := func(err error) bool { return claudeWebRejectedBeforeGeneration(err, false) }
 
 	for _, test := range []struct {
 		name       string
@@ -142,9 +142,27 @@ func TestClaudeWebRetriesSameAccountOnceBeforeSwitching(t *testing.T) {
 		})
 	}
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusBadGateway, 529} {
-		require.True(t, claudeWebRejectedBeforeGeneration(&claudeweb.CompletionError{StatusCode: status, UpstreamStage: "completion"}), status)
+		require.True(t, claudeWebRejectedBeforeGeneration(&claudeweb.CompletionError{StatusCode: status, UpstreamStage: "completion"}, false), status)
 	}
-	require.False(t, claudeWebRejectedBeforeGeneration(&claudeweb.CompletionError{StatusCode: http.StatusBadRequest, UpstreamStage: "completion"}))
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusGatewayTimeout, 529} {
+		require.True(t, claudeWebRejectedBeforeGeneration(&claudeweb.CompletionError{StatusCode: status, UpstreamStage: "stream"}, false), status)
+		require.False(t, claudeWebRejectedBeforeGeneration(&claudeweb.CompletionError{StatusCode: status, UpstreamStage: "stream"}, true), status)
+	}
+	require.False(t, claudeWebRejectedBeforeGeneration(&claudeweb.CompletionError{StatusCode: http.StatusBadRequest, UpstreamStage: "stream"}, false))
+	require.False(t, claudeWebRejectedBeforeGeneration(&claudeweb.CompletionError{StatusCode: http.StatusBadRequest, UpstreamStage: "completion"}, false))
+
+	t.Run("上游已明确要求等待时不提前同号重试", func(t *testing.T) {
+		usedRetry := false
+		attempts := 0
+		retryAt := time.Now().Add(time.Minute)
+		err := web.retryWebAccountOperation(context.Background(), account, parsed, &usedRetry, func() error {
+			attempts++
+			return &claudeweb.CompletionError{StatusCode: http.StatusTooManyRequests, RetryAt: retryAt}
+		}, shouldRetry)
+		require.Error(t, err)
+		require.Equal(t, 1, attempts)
+		require.False(t, usedRetry)
+	})
 }
 
 func TestClaudeWebPublicErrorsUseEnglishWithoutChannelDetails(t *testing.T) {

@@ -26,6 +26,9 @@ const ProxyFailureReason = "proxy_failure_guard: 代理连接异常，冷却后�
 
 var ErrProxyQuarantined = errors.New("account proxy is quarantined; direct fallback is forbidden")
 
+// ErrProxyQuarantinedBeforeDispatch 表示本地保护已确认没有发送请求。
+var ErrProxyQuarantinedBeforeDispatch = fmt.Errorf("request blocked before dispatch: %w", ErrProxyQuarantined)
+
 // State contains no proxy credentials, user input or provider authorization.
 // Presence is a durable scheduling gate: NotBefore expiring never clears it.
 type ProxyFailureState struct {
@@ -232,9 +235,8 @@ func (l *ProxyRequestLease) Failure(err error) error {
 	if errors.Is(context.Cause(l.ctx), ErrProxyQuarantined) {
 		return ErrProxyQuarantined
 	}
-	// Caller cancellation is not evidence that the proxy failed. A transport's
-	// own timeout, including waiting for headers, must trip the safety gate.
-	if errors.Is(err, context.Canceled) || errors.Is(l.ctx.Err(), context.Canceled) {
+	// 调用方取消或主动限定核对时间并非代理故障；传输层自己的超时仍走保护。
+	if errors.Is(err, context.Canceled) || l.ctx.Err() != nil {
 		return err
 	}
 	var networkErr net.Error

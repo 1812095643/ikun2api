@@ -410,17 +410,15 @@ func (claudeAI *ClaudeAI) SendMessage(email, convID, model string, prompt Prompt
 	if err != nil {
 		return 500, nil, fmt.Errorf("发送消息失败: %w", err)
 	}
-	defer func() { resp.Body.Close() }()
+	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusTooManyRequests {
-		body, _ := io.ReadAll(resp.Body)
-		return 429, nil, upstreamHTTPResponseError("completion", resp, body, "Upstream rate limit exceeded.")
-	}
 	if resp.StatusCode != http.StatusOK {
-		body, readErr := io.ReadAll(resp.Body)
-		bodyText := string(body)
-		if readErr != nil {
-			return resp.StatusCode, nil, fmt.Errorf("发送消息 HTTP %d（读取错误响应失败: %w）", resp.StatusCode, readErr)
+		// 响应状态已确定，错误正文只用于诊断和提取限流信息，避免上游未关流时一直等待。
+		closeErrorBody := time.AfterFunc(5*time.Second, func() { _ = resp.Body.Close() })
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		closeErrorBody.Stop()
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return resp.StatusCode, nil, upstreamHTTPResponseError("completion", resp, body, "Upstream rate limit exceeded.")
 		}
 		if resp.StatusCode == http.StatusBadRequest {
 			if rejected := rejectedWebParameter(body); rejected != nil {
@@ -429,9 +427,6 @@ func (claudeAI *ClaudeAI) SendMessage(email, convID, model string, prompt Prompt
 				}
 				return resp.StatusCode, nil, rejected
 			}
-		}
-		if bodyText == "" {
-			bodyText = "<empty response body>"
 		}
 		return resp.StatusCode, nil, upstreamHTTPResponseError("completion", resp, body, "Upstream request failed.")
 	}
@@ -444,10 +439,11 @@ func (claudeAI *ClaudeAI) SendMessage(email, convID, model string, prompt Prompt
 		idleTimeout = *prompt.IdleTimeout
 	}
 	var idleExpired atomic.Bool
+	stopIdle := func() {}
 	if idleTimeout > 0 {
 		closeBody := rawBody
 		idleTimer := time.AfterFunc(idleTimeout, func() { idleExpired.Store(true); _ = closeBody.Close() })
-		defer idleTimer.Stop()
+		stopIdle = func() { idleTimer.Stop() }
 		rawBody = &idleResponseBody{ReadCloser: rawBody, timer: idleTimer, interval: idleTimeout}
 	}
 	resp.Body = CaptureAccountUsage(rawBody, record, inputTokens)
@@ -457,13 +453,23 @@ func (claudeAI *ClaudeAI) SendMessage(email, convID, model string, prompt Prompt
 		if onText != nil {
 			onText(text)
 		}
-	}, &claudeAI.LastCompletion, prompt.HideThinking)
+	}, &claudeAI.LastCompletion, prompt.HideThinking, prompt.OnStarted)
+	stopIdle()
 	// 关闭采集流并等待采集 goroutine 结束：返回后 record 不再被并发写入，
 	// 调用日志可以安全读取 token 数与成功标记。
 	_ = resp.Body.Close()
 	if idleExpired.Load() {
 		record.Success = false
 		return http.StatusGatewayTimeout, record, ErrStreamIdleTimeout
+	}
+	var upstream *CompletionError
+	if errors.As(parseErr, &upstream) && upstream.UpstreamStage == "stream" {
+		// 流内错误可以和 HTTP 响应头一起提供额度恢复时间。
+		upstream.ResponseHeaders = resp.Header.Clone()
+		if value := resp.Header.Get("Retry-After"); upstream.StatusCode == http.StatusTooManyRequests && value != "" {
+			upstream.RetryAt = rateLimitUntil(upstream.RetryAt, value, time.Now())
+			upstream.RetryAfterSeconds = retryAfterSeconds(value)
+		}
 	}
 	var refusal *UpstreamRefusalError
 	if errors.As(parseErr, &refusal) {
@@ -532,10 +538,10 @@ func parseCompletionSSE(raw io.Reader, onText func(string)) error {
 }
 
 func parseCompletionSSEState(raw io.Reader, onText func(string), state *CompletionState) error {
-	return parseCompletionSSEVisible(raw, onText, state, false)
+	return parseCompletionSSEVisible(raw, onText, state, false, nil)
 }
 
-func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *CompletionState, hideThinking bool) error {
+func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *CompletionState, hideThinking bool, onStarted func()) error {
 	decoder := newEventDecoder(raw)
 
 	thinkingShown := false
@@ -574,6 +580,15 @@ func parseCompletionSSEVisible(raw io.Reader, onText func(string), state *Comple
 				status = http.StatusBadRequest
 			}
 			return upstreamHTTPError("stream", status, data, "", "Upstream stream failed.")
+		}
+		if state != nil && !state.Started {
+			switch ev.Type {
+			case "message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop":
+				state.Started = true
+				if onStarted != nil {
+					onStarted()
+				}
+			}
 		}
 		if ev.Type == "message_start" && state != nil {
 			state.AssistantUUID = ev.Message.UUID

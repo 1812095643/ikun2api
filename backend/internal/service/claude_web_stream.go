@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 
@@ -70,6 +69,9 @@ func (s *claudeWebStream) ping() {
 		s.event("ping", gin.H{"type": "ping"})
 		return
 	}
+	if _, internal := s.c.Writer.(*claudeWebCompatWriter); internal {
+		return
+	}
 	s.c.Header("Content-Type", "text/event-stream")
 	s.c.Header("Cache-Control", "no-cache")
 	s.c.Header("X-Accel-Buffering", "no")
@@ -123,6 +125,9 @@ func (s *claudeWebStream) accept() { s.mu.Lock(); defer s.mu.Unlock(); s.start()
 func (s *claudeWebStream) fail(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
 	s.start()
 	if s.opened {
 		s.event("content_block_stop", gin.H{"type": "content_block_stop", "index": 0})
@@ -132,6 +137,7 @@ func (s *claudeWebStream) fail(err error) {
 	MarkOpsStreamError(s.c, claudeWebErrorType(status), claudeWebClientMessage(status, err), status)
 	s.event("error", gin.H{"type": "error", "error": gin.H{"type": claudeWebErrorType(status), "message": claudeWebClientMessage(status, err)}})
 	s.closed = true
+	MarkResponseCommitted(s.c)
 }
 
 func (s *claudeWebStream) heartbeat() func() {
@@ -203,7 +209,7 @@ func deliverClaudeWeb(c *gin.Context, streaming bool, response map[string]any, s
 
 func (s *claudeWebStream) hasStarted() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.started }
 
-func (s *claudeWebStream) respondError(status int, message string, retryAfter int) {
+func (s *claudeWebStream) respondError(status int, message string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -211,16 +217,16 @@ func (s *claudeWebStream) respondError(status int, message string, retryAfter in
 	}
 	payload := gin.H{"type": "error", "error": gin.H{"type": claudeWebErrorType(status), "message": message}}
 	if !s.started && !gatewaySSEStarted(s.c) {
-		if retryAfter > 0 && !s.c.Writer.Written() {
-			s.c.Header("Retry-After", strconv.Itoa(retryAfter))
-		}
+		setClaudeWebRetryAfter(s.c, err)
 		s.closed = true
 		s.c.JSON(status, payload)
+		MarkResponseCommitted(s.c)
 		return
 	}
 	MarkOpsStreamError(s.c, claudeWebErrorType(status), message, status)
 	s.event("error", payload)
 	s.closed = true
+	MarkResponseCommitted(s.c)
 }
 
 const gatewayStreamHeartbeatBytesKey = "gateway_stream_heartbeat_bytes"

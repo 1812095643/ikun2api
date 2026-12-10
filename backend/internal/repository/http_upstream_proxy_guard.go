@@ -13,6 +13,7 @@ import (
 
 	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/pkg/httpclient"
+	pkghttputil "github.com/MACOS-DO/sub4api/internal/pkg/httputil"
 	"github.com/MACOS-DO/sub4api/internal/pkg/proxyurl"
 	"github.com/MACOS-DO/sub4api/internal/pkg/tlsfingerprint"
 	"github.com/MACOS-DO/sub4api/internal/service"
@@ -43,13 +44,20 @@ func (s *guardedHTTPUpstream) DoWithTLS(req *http.Request, proxy string, id int6
 	if id <= 0 {
 		return s.base.DoWithTLS(req, proxy, id, concurrency, profile)
 	}
+	webCompletion := isClaudeWebCompletionRequest(req)
 	lease, err := s.guard.Begin(req.Context(), id, proxy, req.URL.String())
 	if err != nil {
+		if webCompletion && errors.Is(err, service.ErrProxyQuarantined) {
+			return nil, service.ErrProxyQuarantinedBeforeDispatch
+		}
 		return nil, err
 	}
 	resp, err := s.base.DoWithTLS(req.WithContext(lease.Context()), proxy, id, concurrency, profile)
 	if err != nil {
-		err = lease.Failure(err)
+		// 网关等待生成响应头超时，不能据此隔离出口、取消同账号的其他请求。
+		if !webCompletion || !errors.Is(err, pkghttputil.ErrStreamResponseHeaderTimeout) {
+			err = lease.Failure(err)
+		}
 		if errors.Is(err, service.ErrProxyQuarantined) {
 			s.dropProxyConnections(proxy)
 		}
@@ -65,8 +73,10 @@ func (s *guardedHTTPUpstream) DoWithTLS(req *http.Request, proxy string, id int6
 	body := &proxyGuardResponseBody{ReadCloser: resp.Body, lease: lease}
 	body.onFailure = func() { s.dropProxyConnections(proxy) }
 	isSSE := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
+	body.webCompletion = webCompletion
 	body.anthropicSSE = isSSE && req.URL != nil && strings.HasSuffix(req.URL.Path, "/messages") && resp.StatusCode >= 200 && resp.StatusCode < 300
-	if s.idle > 0 && isSSE {
+	// Web 的生成流由协议层做空闲超时并走账号流超时策略，只保留一处计时。
+	if s.idle > 0 && isSSE && !webCompletion {
 		body.idle = s.idle
 		body.timerMu.Lock()
 		body.timer = time.AfterFunc(s.idle, func() {
@@ -96,6 +106,7 @@ type proxyGuardResponseBody struct {
 	timerMu        sync.Mutex
 	closed         bool
 	onFailure      func()
+	webCompletion  bool
 	anthropicSSE   bool
 	sseLine        []byte
 	sseTerminal    bool
@@ -118,7 +129,11 @@ func (b *proxyGuardResponseBody) Read(data []byte) (int, error) {
 		err = io.ErrUnexpectedEOF
 	}
 	if err != nil && err != io.EOF {
-		err = b.lease.Failure(err)
+		// 已返回生成响应头之后，单条流的读错误交给会话恢复处理。
+		// 代理实际被隔离时，仍向这条流传达隔离状态。
+		if !b.webCompletion || errors.Is(context.Cause(b.lease.Context()), service.ErrProxyQuarantined) {
+			err = b.lease.Failure(err)
+		}
 		if errors.Is(err, service.ErrProxyQuarantined) && b.onFailure != nil {
 			b.onFailure()
 		}

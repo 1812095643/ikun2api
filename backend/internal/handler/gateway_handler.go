@@ -723,7 +723,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				zap.Bool("has_bound_session", hasBoundSession),
 				zap.Int("failed_account_count", len(fs.FailedAccountIDs)),
 			)
-			selection, err := h.gatewayService.SelectAccountWithLoadAwareness(c.Request.Context(), currentAPIKey.GroupID, sessionKey, reqModel, fs.FailedAccountIDs, parsedReq.MetadataUserID, subject.UserID)
+			selection, selectCtx, err := h.gatewayService.SelectAccountWithClaudeWebRecovery(c, c.Request.Context(), currentAPIKey.GroupID, sessionKey, reqModel, fs.FailedAccountIDs, parsedReq.MetadataUserID, subject.UserID)
 			if err != nil {
 				if errors.Is(err, service.ErrBridgeRequired) {
 					service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
@@ -732,6 +732,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 				if failoverClientGone(c) {
 					reqLog.Info("gateway.account_select_aborted_client_disconnected", zap.Error(err))
+					return
+				}
+				if status, kind, message, handled := service.ClaudeWebSelectionError(c, err); handled {
+					markOpsRoutingCapacityLimited(c)
+					h.handleStreamingAwareError(c, status, kind, message, streamStarted)
 					return
 				}
 				if len(fs.FailedAccountIDs) == 0 {
@@ -748,7 +753,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						zap.Error(err),
 					)
 					message := cls.Message
-					if !cls.ModelNotFound {
+					if !cls.ModelNotFound && err != service.ErrNoAvailableAccounts {
 						message = "No available accounts: " + err.Error()
 					}
 					h.handleStreamingAwareError(c, cls.Status, cls.ErrType, message, streamStarted)
@@ -771,6 +776,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					}
 					return
 				}
+			}
+			if selectCtx != c.Request.Context() {
+				c.Request = c.Request.WithContext(selectCtx)
 			}
 			account := selection.Account
 			if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.anthropicSecurityAuditError) {
@@ -2129,7 +2137,8 @@ func (h *GatewayHandler) handleConcurrencyError(c *gin.Context, err error, slotT
 func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, platform string, streamStarted bool) {
 	statusCode := failoverErr.StatusCode
 	if failoverErr.Reason == service.ClaudeWebAccountFailoverReason {
-		h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available accounts. Please retry later.", streamStarted)
+		status, kind, message := h.claudeWebFailoverError(c, failoverErr, "api_error")
+		h.handleStreamingAwareError(c, status, kind, message, streamStarted)
 		return
 	}
 	responseBody := failoverErr.ResponseBody
@@ -2170,6 +2179,16 @@ func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *se
 	// 使用默认的错误映射
 	status, errType, errMsg := h.mapUpstreamError(statusCode)
 	h.handleStreamingAwareError(c, status, errType, errMsg, streamStarted)
+}
+
+func (h *GatewayHandler) claudeWebFailoverError(c *gin.Context, err *service.UpstreamFailoverError, fallbackType string) (int, string, string) {
+	if err.StatusCode == http.StatusTooManyRequests {
+		if !c.Writer.Written() {
+			applyRateLimitRetryAfter(c, err, h.cfg)
+		}
+		return http.StatusTooManyRequests, "rate_limit_error", "Rate limit exceeded. Please retry later."
+	}
+	return http.StatusServiceUnavailable, fallbackType, "Service temporarily unavailable. Please retry later."
 }
 
 // handleFailoverExhaustedSimple 简化版本，用于没有响应体的情况
@@ -2273,6 +2292,9 @@ func (h *GatewayHandler) ensureForwardErrorResponse(c *gin.Context, streamStarte
 func gatewayForwardErrorAlreadyCommunicated(c *gin.Context, writerSizeBeforeForward int, err error) bool {
 	if err == nil || c == nil || c.Writer == nil {
 		return false
+	}
+	if service.IsResponseCommitted(c) {
+		return true
 	}
 	if c.Writer.Size() == writerSizeBeforeForward {
 		return false

@@ -110,6 +110,60 @@ func TestHTTPUpstreamStreamHeaderTimeoutStopsAtHeaders(t *testing.T) {
 	require.Contains(t, string(body), "\"usage\":7")
 }
 
+func TestClaudeWebCompletionTimeoutStopsAtHeaders(t *testing.T) {
+	const budget = 250 * time.Millisecond
+	const ping = "data: {\"type\":\"ping\"}\n\n"
+	const terminal = "data: {\"type\":\"message_stop\"}\n\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("stall") {
+			<-r.Context().Done()
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		controller := http.NewResponseController(w)
+		for range 5 {
+			if _, err := io.WriteString(w, ping); err != nil || controller.Flush() != nil {
+				return
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(80 * time.Millisecond):
+			}
+		}
+		_, _ = io.WriteString(w, terminal)
+	}))
+	defer srv.Close()
+	client := srv.Client()
+	client.Timeout = budget
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	ctx = service.WithHTTPUpstreamProfile(ctx, service.HTTPUpstreamProfileClaudeWeb)
+	request := func(path string) *http.Request {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+path, nil)
+		require.NoError(t, err)
+		return req
+	}
+	resp, err := doUpstreamRequest(client, request("/chat_conversations/test/completion"))
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, resp.Body.Close())
+	require.NoError(t, err)
+	require.Equal(t, strings.Repeat(ping, 5)+terminal, string(body))
+	require.Equal(t, budget, client.Timeout)
+
+	_, err = doUpstreamRequest(client, request("/chat_conversations/test/completion?stall"))
+	require.ErrorIs(t, err, pkghttputil.ErrStreamResponseHeaderTimeout)
+	require.NoError(t, ctx.Err())
+
+	resp, err = doUpstreamRequest(client, request("/chat_conversations"))
+	require.NoError(t, err)
+	_, err = io.ReadAll(resp.Body)
+	require.NoError(t, resp.Body.Close())
+	require.ErrorContains(t, err, "Client.Timeout")
+}
+
 func TestHTTPUpstreamStreamHeaderTimeoutExcludesDialAndUpload(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -183,7 +237,7 @@ func TestHTTPUpstreamStreamHeaderTimeoutKeepsClientCancellation(t *testing.T) {
 func TestHTTPUpstreamStreamHeaderTimeoutLateWriteCallbackCannotAbortBody(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "http://upstream.test/v1/messages", nil)
 	req = req.WithContext(pkghttputil.MarkStreamRequest(req.Context()))
-	tracked, finish := withStreamResponseHeaderTimeout(req, 20*time.Millisecond)
+	tracked, finish := withStreamResponseHeaderTimeout(req, 20*time.Millisecond, false)
 	require.False(t, finish())
 	httptrace.ContextClientTrace(tracked.Context()).WroteRequest(httptrace.WroteRequestInfo{})
 	time.Sleep(60 * time.Millisecond)
