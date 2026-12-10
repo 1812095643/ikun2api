@@ -1,18 +1,30 @@
 <template>
-  <div class="relative" ref="dropdownRef">
+  <AntDropdown v-if="compact" v-model:open="showDropdown" :trigger="['click']" placement="bottomRight">
+    <AntButton :aria-label="t('common.autoRefresh.title')" aria-haspopup="menu" :aria-expanded="showDropdown">
+      <template #icon><ClockCircleOutlined /></template>
+      <span class="tabular-nums">
+        {{ enabled ? t('common.autoRefresh.countdown', { seconds: countdown }) : t('common.autoRefresh.title') }}
+      </span>
+    </AntButton>
+    <template #overlay>
+      <AntMenu :selected-keys="[enabled ? 'enabled' : '', String(intervalSeconds)]">
+        <MenuItem key="enabled" @click="$emit('update:enabled', !enabled)">{{ t('common.autoRefresh.enable') }}</MenuItem>
+        <MenuDivider />
+        <MenuItem v-for="sec in intervals" :key="String(sec)" @click="$emit('update:interval', sec)">
+          {{ t('common.autoRefresh.seconds', { n: sec }) }}
+        </MenuItem>
+      </AntMenu>
+    </template>
+  </AntDropdown>
+  <div v-else class="relative" ref="dropdownRef">
     <button
       type="button"
       @click="showDropdown = !showDropdown"
-      :class="compact
-        ? 'btn btn-secondary btn-sm min-h-9 shrink-0 gap-1.5 whitespace-nowrap'
-        : 'inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700'"
+      class="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700"
       :title="t('common.autoRefresh.title')"
-      :aria-label="compact ? t('common.autoRefresh.title') : undefined"
       :aria-expanded="showDropdown"
     >
-      <Icon v-if="compact" name="clock" size="sm" aria-hidden="true" :class="{ 'text-primary-600 dark:text-primary-300': enabled }" />
       <svg
-        v-else
         class="h-3.5 w-3.5"
         :class="enabled ? 'animate-spin' : ''"
         xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"
@@ -61,9 +73,12 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
+import { ClockCircleOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntDropdown from 'ant-design-vue/es/dropdown'
+import AntMenu, { MenuDivider, MenuItem } from 'ant-design-vue/es/menu'
 
-defineProps<{
+const props = defineProps<{
   enabled: boolean
   intervalSeconds: number
   countdown: number
@@ -86,6 +101,8 @@ function handleClickOutside(event: MouseEvent) {
   }
 }
 
-onMounted(() => document.addEventListener('click', handleClickOutside))
+onMounted(() => {
+  if (!props.compact) document.addEventListener('click', handleClickOutside)
+})
 onBeforeUnmount(() => document.removeEventListener('click', handleClickOutside))
 </script>

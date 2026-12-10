@@ -2,7 +2,6 @@ export default { channelCards: {
   "title": "Channel status",
   "updatedTo": "Updated {time}",
   "timeRange": "Time range",
-  "details": "Detailed statistics",
   "loadFailed": "Failed to load channel status",
   "retry": "Retry",
   "historyLoading": "Syncing history",

@@ -1,35 +1,37 @@
 <template>
   <AppLayout>
-    <div class="card mb-6 flex flex-wrap items-center gap-3 px-4 py-3">
-      <div class="tabs inline-flex" role="group" :aria-label="t('channelCards.timeRange')">
-        <button v-for="window in (['7d', '15d', '30d'] as const)" :key="window" type="button" class="tab !px-3 !py-1.5 text-xs" :class="currentWindow === window ? 'tab-active' : ''" :aria-pressed="currentWindow === window" @click="handleWindowChange(window)">{{ window }}</button>
+    <div class="channel-monitor-page">
+      <div class="channel-toolbar channel-panel mb-6">
+        <AntSegmented class="ikun-page-switcher channel-range" :value="currentWindow" :options="windows"
+          :aria-label="t('channelCards.timeRange')" @change="handleWindowChange" />
+        <ChannelStatusToolbarActions :loading="loading" @refresh="manualReload">
+          <AutoRefreshButton compact :enabled="autoRefresh.enabled.value" :interval-seconds="autoRefresh.intervalSeconds.value"
+            :countdown="countdown" :intervals="autoRefresh.intervals"
+            @update:enabled="autoRefresh.setEnabled" @update:interval="autoRefresh.setInterval" />
+        </ChannelStatusToolbarActions>
       </div>
-      <ChannelStatusToolbarActions :loading="loading" @refresh="manualReload">
-        <AutoRefreshButton compact :enabled="autoRefresh.enabled.value" :interval-seconds="autoRefresh.intervalSeconds.value"
-          :countdown="countdown" :intervals="autoRefresh.intervals"
-          @update:enabled="autoRefresh.setEnabled" @update:interval="autoRefresh.setInterval" />
-      </ChannelStatusToolbarActions>
+
+      <MonitorCardGrid
+        :items="items"
+        :window="currentWindow"
+        :countdown-seconds="countdown"
+        :loading="loading"
+        :detail-cache="detailCache"
+        @card-click="openDetail"
+      />
+
+      <MonitorDetailDialog
+        :show="showDetail"
+        :monitor-id="detailTarget?.id ?? null"
+        :title="detailTitle"
+        @close="closeDetail"
+      />
     </div>
-
-    <MonitorCardGrid
-      :items="items"
-      :window="currentWindow"
-      :countdown-seconds="countdown"
-      :loading="loading"
-      :detail-cache="detailCache"
-      @card-click="openDetail"
-    />
-
-    <MonitorDetailDialog
-      :show="showDetail"
-      :monitor-id="detailTarget?.id ?? null"
-      :title="detailTitle"
-      @close="closeDetail"
-    />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import AntSegmented from 'ant-design-vue/es/segmented'
 import ChannelStatusToolbarActions from '@/components/user/monitor/ChannelStatusToolbarActions.vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -56,6 +58,7 @@ const appStore = useAppStore()
 const items = ref<UserMonitorView[]>([])
 const loading = ref(false)
 const currentWindow = ref<MonitorWindow>('7d')
+const windows = ['7d', '15d', '30d']
 const detailCache = reactive<Record<number, UserMonitorDetail>>({})
 const showDetail = ref(false)
 const detailTarget = ref<UserMonitorView | null>(null)
@@ -125,7 +128,8 @@ async function ensureDetailsForWindow() {
 }
 
 // ── Handlers ──
-async function handleWindowChange(value: MonitorWindow) {
+async function handleWindowChange(value: string | number) {
+  if (value !== '7d' && value !== '15d' && value !== '30d') return
   currentWindow.value = value
   await ensureDetailsForWindow()
 }

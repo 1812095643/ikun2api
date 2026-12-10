@@ -64,7 +64,7 @@ export function formatMonitorPercent(value: number, locale = monitorIntlLocale()
 }
 
 export function formatMonitorMs(value: number | null | undefined): string {
-  if (value == null) return '-'
+  if (value == null) return '—'
   return value >= 1000 ? `${(value / 1000).toFixed(1)}s` : `${Math.round(value)}ms`
 }
 
@@ -164,11 +164,7 @@ export function formatLatencyPrivacy(
   return parts.length ? parts.join(' · ') : '-'
 }
 
-/**
- * KPI secondary line for latency: AVG + P90 only (P50 is the primary value).
- * Falls back to P95 when P90 is absent. Delimiter is " · " so MetricCell can
- * split into non-truncated chips.
- */
+/** 延迟补充值展示 AVG 与 P90，缺少 P90 时使用 P95。 */
 export function formatLatencyKpiSecondary(
   avg?: number | null | undefined,
   p90?: number | null | undefined,

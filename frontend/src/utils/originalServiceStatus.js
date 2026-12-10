@@ -146,10 +146,12 @@
     const rows = groups.map(group => {
       const status = getGroupStatus(group, summary);
       const uptime = getGroupUptime(group, history);
-      const components = (group.components || []).map(component => `<li><span class="ikun-openai-component-dot ikun-openai-component-${statusColor('operational')}"></span><span>${escapeOfficialText(component.name)}</span></li>`).join('');
-      return `<div class="ikun-openai-group" data-openai-group="${escapeOfficialText(group.id)}"><button type="button" class="ikun-openai-group-header" aria-expanded="false"><span class="ikun-openai-group-name"><span class="ikun-openai-status-icon ikun-openai-status-icon-small ikun-openai-status-${statusColor(status)}">${status === 'operational' ? '✓' : '!'}</span><strong>${escapeOfficialText(group.name)}</strong><span class="ikun-openai-group-count">${group.components.length} 个组成部分</span></span><span class="ikun-openai-group-uptime">${uptime ? `${escapeOfficialText(uptime)}% 官方可用率` : '暂无数据'}<span class="ikun-openai-chevron">›</span></span></button><div class="ikun-openai-group-chart">${buildOfficialChart(group, history.component_impacts || [], window)}</div><ul class="ikun-openai-group-components">${components}</ul></div>`;
+      const components = (group.components || []).map(component => `<li>${escapeOfficialText(component.name)}</li>`).join('');
+      const chart = data.history ? `<div class="ikun-openai-group-chart">${buildOfficialChart(group, history.component_impacts || [], window)}</div>` : '';
+      return `<div class="ikun-openai-group" data-openai-group="${escapeOfficialText(group.id)}"><button type="button" class="ikun-openai-group-header" aria-expanded="false"><span class="ikun-openai-group-name"><span class="ikun-openai-status-icon ikun-openai-status-icon-small ikun-openai-status-${statusColor(status)}">${status === 'operational' ? '✓' : '!'}</span><strong>${escapeOfficialText(group.name)}</strong></span><span class="ikun-openai-group-uptime">${uptime != null ? `${escapeOfficialText(uptime)}%` : ''}<span class="ikun-openai-chevron">›</span></span></button>${chart}<ul class="ikun-openai-group-components">${components}</ul></div>`;
     }).join('');
-    return `<section class="ikun-openai-panel ikun-openai-system-panel" aria-label="OpenAI 官方系统状态"><header class="ikun-openai-panel-header ikun-openai-system-header"><div class="ikun-openai-panel-title"><h2>系统状态</h2><span class="ikun-openai-period">近 24 小时 · 每格 30 分钟</span></div></header><div class="ikun-openai-system-body">${rows}</div></section>`;
+    const period = data.history ? '近 24 小时 · 每格 30 分钟' : '历史曲线暂不可用';
+    return `<section class="ikun-openai-panel ikun-openai-system-panel" aria-label="OpenAI 官方系统状态"><header class="ikun-openai-panel-header ikun-openai-system-header"><div class="ikun-openai-panel-title"><h2>系统状态</h2><span class="ikun-openai-period">${period}</span></div></header><div class="ikun-openai-system-body">${rows}</div></section>`;
   };
 
   const buildOfficialStack = data => `<div class="ikun-openai-status-stack">${buildOfficialIssuePanel(data)}${buildOfficialSystemPanel(data)}</div>`;

@@ -210,8 +210,8 @@ export const workspaceAPI = {
       )
     )
   },
-  async resetContext(id: number, kind: 'reply-context' | 'announcement-window') {
-    return (await apiClient.get<Record<string, unknown>>(`/workspace/reset/posts/${id}/${kind}`))
+  async resetContext(id: number, kind: 'reply-context' | 'announcement-window', signal?: AbortSignal) {
+    return (await apiClient.get<Record<string, unknown>>(`/workspace/reset/posts/${id}/${kind}`, { signal }))
       .data
   }
 }

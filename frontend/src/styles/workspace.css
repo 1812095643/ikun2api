@@ -393,6 +393,3 @@
     transition: none !important;
   }
 }
-
-.native-workspace.workspace-reset-original { background: #f7f8fa; }
-.dark .native-workspace.workspace-reset-original { background: #061325; }

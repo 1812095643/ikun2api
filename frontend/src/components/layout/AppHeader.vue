@@ -6,6 +6,7 @@ import { LayoutHeader } from 'ant-design-vue/es/layout'
 import AntButton from 'ant-design-vue/es/button'
 import HeaderBalancePopover from './HeaderBalancePopover.vue'
 import HeaderUtilities from './HeaderUtilities.vue'
+import OfficialVendorStatusButton from '@/components/user/monitor/OfficialVendorStatusButton.vue'
 import { useAppStore, useAuthStore, useAnnouncementStore } from '@/stores'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import Icon from '@/components/icons/Icon.vue'
@@ -68,6 +69,7 @@ watch(() => appStore.mobileOpen, open => {
       <slot name="breadcrumb" />
 
       <div class="ikun-topbar-actions">
+        <OfficialVendorStatusButton v-if="user" notice />
         <HeaderUtilities v-if="desktop" :dark="dark" @toggle-theme="emit('toggleTheme')">
           <template #balance><HeaderBalancePopover v-if="user" :user="user" /></template>
         </HeaderUtilities>

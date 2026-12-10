@@ -125,15 +125,8 @@ export default {
         warningCache: 'Cache rate watch %',
         criticalCache: 'Cache rate critical %',
       },
-      namedModelsEmpty: 'Platform model lists are empty: every real model name will be shown (not folded into “Other”).',
-      namedModelsCount: 'Showing {count} named model dimensions; unlisted models fold into per-platform “Other”.',
-      userContractTitle: 'User-facing display contract',
-      userContract: {
-        health: 'Health color weights: error rate 60% + first-token P50 20% + cache rate 20% (thresholds configurable above)',
-        trend: 'Trend can switch between pulse matrix and line chart (error · cache · first token)',
-        latency: 'Latency shows AVG · P50 · P90; absolute request / error counts are not shown',
-        models: 'Empty model lists show real names and never dump everything into “Other”',
-      },
+      namedModelsEmpty: 'Empty model lists aggregate requests by their actual model names.',
+      namedModelsCount: 'Aggregate {count} named models separately. Other models go into each platform’s “Other” group.',
     },
     admin: {
       descriptionV1:

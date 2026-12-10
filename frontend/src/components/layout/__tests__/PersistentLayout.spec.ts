@@ -2,11 +2,19 @@ import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, onMounted, ref, shallowRef } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { apiClient } from '@/api/client'
+import { buildFallbackVendorStatusSnapshot } from '@/api/vendorStatusCatalog'
+import zhCommon from '@/i18n/locales/zh/common'
 
 const mounts = { sidebar: 0, header: 0 }
 const pageChanges = { count: 0 }
+let authenticated = false
 
-vi.mock('@/stores', () => ({ useAppStore: () => ({ sidebarCollapsed: false }) }))
+vi.mock('@/stores', () => ({
+  useAppStore: () => ({ sidebarCollapsed: false }),
+  useAuthStore: () => ({ isAuthenticated: authenticated }),
+}))
 vi.mock('../AppSidebar.vue', async () => {
   const { onLayoutPageChange } = await import('../layoutShell')
   return {
@@ -19,14 +27,17 @@ vi.mock('../AppSidebar.vue', async () => {
     }),
   }
 })
-vi.mock('../AppHeader.vue', () => ({
-  default: defineComponent({
-    setup() {
-      onMounted(() => { mounts.header++ })
-      return () => h('header', { 'data-test': 'header' })
-    },
-  }),
-}))
+vi.mock('../AppHeader.vue', async () => {
+  const { default: OfficialVendorStatusButton } = await import('@/components/user/monitor/OfficialVendorStatusButton.vue')
+  return {
+    default: defineComponent({
+      setup() {
+        onMounted(() => { mounts.header++ })
+        return () => h('header', { 'data-test': 'header' }, [h(OfficialVendorStatusButton, { notice: true })])
+      },
+    }),
+  }
+})
 
 vi.mock('../ConsolePageHeading.vue', () => ({ default: defineComponent({ render: () => h('div') }) }))
 
@@ -38,7 +49,11 @@ const pageB = defineComponent({ setup: () => () => h(AppLayout, { class: 'page-b
 const plain = defineComponent({ setup: () => () => h('section', { class: 'login' }, 'login') })
 
 function layoutTestOptions() {
-  return { global: { plugins: [createI18n({ legacy: false, locale: 'zh' })] } }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: plain }],
+  })
+  return { global: { plugins: [createI18n({ legacy: false, locale: 'zh' }), router] } }
 }
 
 function mountShell() {
@@ -97,5 +112,51 @@ describe('PersistentLayout', () => {
     expect(wrapper.find('main').attributes('data-tour')).toBe('user-page-content')
     expect(wrapper.classes()).toContain('page-a')
     expect(mounts.sidebar).toBe(1)
+  })
+
+  it('从仪表盘进入官方状态抽屉，展示全部厂商并只计算已确认故障', async () => {
+    const snapshot = buildFallbackVendorStatusSnapshot()
+    snapshot.vendors = snapshot.vendors.map(vendor => {
+      if (vendor.id === 'openai') return { ...vendor, status: 'degraded' }
+      if (vendor.id === 'anthropic') return { ...vendor, status: 'outage', stale: true }
+      if (vendor.id === 'cohere') return { ...vendor, status: 'maintenance' }
+      return vendor
+    })
+    const getStatus = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: snapshot })
+    const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/dashboard', component: pageA },
+        { name: 'ChannelStatus', path: '/monitor', component: pageB },
+      ],
+    })
+    await router.push('/dashboard')
+    authenticated = true
+    const wrapper = mount(defineComponent({
+      setup: () => () => h(PersistentLayout, null, () => h(RouterView)),
+    }), {
+      attachTo: document.body,
+      global: { plugins: [router, createI18n({ legacy: false, locale: 'zh', messages: { zh: zhCommon } })] },
+    })
+    try {
+      await vi.waitFor(() => expect(wrapper.get('.ikun-vendor-notice').text()).toContain('当前 1 个官方上游存在故障'))
+      await wrapper.get('.ikun-vendor-notice').trigger('click')
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.fullPath).toBe('/monitor?official_status=1')
+        expect(document.querySelectorAll('.vendor-status-card')).toHaveLength(snapshot.vendors.length)
+      }, { timeout: 5000 })
+      const drawer = document.querySelector<HTMLElement>('.vendor-status-layout')!
+      expect(drawer.querySelector('.vendor-status-filters input:checked')?.closest('label')?.textContent?.trim())
+        .toBe(`全部 ${snapshot.vendors.length}`)
+      drawer.querySelector<HTMLButtonElement>('.vendor-drawer-close')!.click()
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/monitor'))
+      expect(getStatus).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+      authenticated = false
+      getStatus.mockRestore()
+      visibility.mockRestore()
+    }
   })
 })
