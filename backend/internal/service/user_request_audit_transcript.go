@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -9,6 +10,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/MACOS-DO/sub4api/internal/pkg/requestmodel"
 )
 
 type UserRequestAuditMessage struct {
@@ -117,25 +120,90 @@ func auditMessageEqual(a, b UserRequestAuditMessage) bool {
 	return a.Role == b.Role && a.Kind == b.Kind && a.Content == b.Content && a.Reasoning == b.Reasoning && a.ToolName == b.ToolName && a.CallID == b.CallID && !a.Incomplete && !b.Incomplete
 }
 
-// Client replay commonly omits private reasoning and protocol metadata. These
-// blocks stay in the reader; matching uses only actual message/tool identity.
-func auditReplayPrefix(request, history []UserRequestAuditMessage) int {
-	i, j := 0, 0
+// 回放可能重新序列化流式工具参数。只为识别相同历史比较 JSON 值，保留数字精度及原始审计内容。
+func auditReplayMessageEqual(a, b UserRequestAuditMessage) bool {
+	if auditMessageEqual(a, b) {
+		return true
+	}
+	if a.Role != "assistant" || b.Role != a.Role || a.Kind != "tool_call" || b.Kind != a.Kind || a.CallID == "" || a.CallID != b.CallID || a.ToolName != b.ToolName || a.Reasoning != b.Reasoning || a.Incomplete || b.Incomplete {
+		return false
+	}
+	left, ok := auditReplayJSON(a.Content)
+	if !ok {
+		return false
+	}
+	right, ok := auditReplayJSON(b.Content)
+	return ok && bytes.Equal(left, right)
+}
+
+func auditReplayJSON(raw string) ([]byte, bool) {
+	data := []byte(raw)
+	if !json.Valid(data) {
+		return nil, false
+	}
+	// 重复字段解码成 map 会丢失早先的值，有歧义的参数保留两次原文。
+	if _, conflict := requestmodel.ConflictingField("application/json", data); conflict {
+		return nil, false
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if decoder.Decode(&value) != nil {
+		return nil, false
+	}
+	encoded, err := json.Marshal(value)
+	return encoded, err == nil
+}
+
+// 已确认同一段历史时，用调用编号定位参数发生变化的位置，改动前后的参数都要展示。
+func auditReplayToolInputChanged(a, b UserRequestAuditMessage) bool {
+	return a.Role == "assistant" && b.Role == a.Role && a.Kind == "tool_call" && b.Kind == a.Kind &&
+		a.CallID != "" && a.CallID == b.CallID && a.ToolName != "" && a.ToolName == b.ToolName &&
+		a.Reasoning == b.Reasoning && !a.Incomplete && !b.Incomplete &&
+		json.Valid([]byte(a.Content)) && json.Valid([]byte(b.Content))
+}
+
+// 全量历史的开头可携带更新后的系统指令和工具定义，先分出这些块再比较对话。
+func auditReplayContextLen(messages []UserRequestAuditMessage) int {
+	for i, m := range messages {
+		if m.Role != "system" && m.Role != "developer" && m.Role != "tools" && m.Role != "reasoning" {
+			return i
+		}
+	}
+	return len(messages)
+}
+
+type auditReplayMatch struct {
+	matched        int
+	requestContext int
+	historyContext int
+}
+
+// 客户端重发历史时可能省略推理和协议元数据。以实际消息和工具调用确认历史，
+// 单独比较开头的指令，避免指令变化导致整段对话重复展示。
+func auditReplayPrefix(request, history []UserRequestAuditMessage) auditReplayMatch {
+	requestContext := auditReplayContextLen(request)
+	historyContext := auditReplayContextLen(history)
+	for k := range requestContext {
+		if request[k].Incomplete {
+			return auditReplayMatch{}
+		}
+	}
+	i, j := requestContext, historyContext
 	meaningful := false
 	ignored := func(m UserRequestAuditMessage) bool {
-		return m.Kind == "think" || m.Kind == "metadata" || m.Kind == "error"
+		return m.Kind == "think" || m.Kind == "error" || (m.Kind == "metadata" && m.Role != "system" && m.Role != "developer" && m.Role != "tools" && m.Role != "reasoning")
 	}
 	for {
 		for i < len(request) && ignored(request[i]) {
-			// Do not erase newly supplied private reasoning merely because it is
-			// excluded from ordinary replay comparison.
-			if request[i].Kind == "think" {
+			// 完整的空思考块可跳过，其余思考块必须精确匹配。
+			if request[i].Kind == "think" && (request[i].Content != "" || request[i].Reasoning != "" || request[i].Incomplete) {
 				found := false
 				for k := j; k < len(history) && ignored(history[k]); k++ {
 					found = found || auditMessageEqual(request[i], history[k])
 				}
 				if !found {
-					return 0
+					return auditReplayMatch{}
 				}
 			}
 			i++
@@ -145,12 +213,16 @@ func auditReplayPrefix(request, history []UserRequestAuditMessage) int {
 		}
 		if i == len(request) || j == len(history) {
 			if meaningful {
-				return i
+				return auditReplayMatch{matched: i, requestContext: requestContext, historyContext: historyContext}
 			}
-			return 0
+			return auditReplayMatch{}
 		}
-		if !auditMessageEqual(request[i], history[j]) {
-			return 0
+		if !auditReplayMessageEqual(request[i], history[j]) {
+			// 只省略已证实的前缀。从参数有变化的调用开始，保留后续内容及其原请求编号。
+			if meaningful && auditReplayToolInputChanged(request[i], history[j]) {
+				return auditReplayMatch{matched: i, requestContext: requestContext, historyContext: historyContext}
+			}
+			return auditReplayMatch{}
 		}
 		meaningful = meaningful || request[i].Role == "assistant" || request[i].Kind == "tool_result"
 		i++
@@ -158,8 +230,7 @@ func auditReplayPrefix(request, history []UserRequestAuditMessage) int {
 	}
 }
 
-// Only a complete prefix is replay evidence. A matching first question alone
-// never removes a new turn, and status markers do not participate in matching.
+// BuildUserRequestAuditTranscript 仅省略可证实的重复历史；同样的首个问题仍可能是新一轮。
 func BuildUserRequestAuditTranscript(rows []*UserRequestAudit) []UserRequestAuditMessage {
 	return buildUserRequestAuditTranscript(rows, nil)
 }
@@ -186,6 +257,7 @@ func buildUserRequestAuditTranscript(rows []*UserRequestAudit, seed *UserRequest
 		history = append(append([]UserRequestAuditMessage{}, previousRequest...), seedResponse...)
 		previousRetryable = seed.Status != "completed"
 	}
+	previousPair := history
 	for _, row := range rows {
 		req := auditDecodeChatML(row.RequestChatML, "user", row.ID)
 		response := auditDecodeChatML(row.ResponseChatML, "assistant", row.ID)
@@ -199,7 +271,13 @@ func buildUserRequestAuditTranscript(rows []*UserRequestAudit, seed *UserRequest
 				response = []UserRequestAuditMessage{{Role: "system", Kind: "metadata", Content: row.ResponseChatML, RequestID: row.ID}}
 			}
 		}
-		matched := auditReplayPrefix(req, history)
+		// 优先用上一轮原始请求与回复匹配；客户端按增量发送时再查累计历史。
+		matchedHistory := previousPair
+		match := auditReplayPrefix(req, matchedHistory)
+		if match.matched == 0 {
+			matchedHistory = history
+			match = auditReplayPrefix(req, matchedHistory)
+		}
 		// Exact resend of the previous full request is a retry, only inside an
 		// already proven conversation. Otherwise require assistant/tool evidence.
 		retry := previousRetryable && len(req) > 0 && len(req) == len(previousRequest)
@@ -207,17 +285,23 @@ func buildUserRequestAuditTranscript(rows []*UserRequestAudit, seed *UserRequest
 			retry = auditMessageEqual(req[i], previousRequest[i])
 		}
 		if retry {
-			matched = len(req)
+			match = auditReplayMatch{matched: len(req)}
 		}
-		out = append(out, req[matched:]...)
+		// 按位置比对，保留同一请求内重复出现或内容有变化的指令。
+		for k := range match.requestContext {
+			if k >= match.historyContext || !auditMessageEqual(req[k], matchedHistory[k]) {
+				out = append(out, req[k])
+			}
+		}
+		out = append(out, req[match.matched:]...)
 		out = append(out, response...)
 		// Rebase against the actual current full history, not errors/retries
 		// already displayed. This preserves subsequent prefix comparison.
-		if matched > 0 || len(history) == 0 {
-			history = append(append([]UserRequestAuditMessage{}, req...), response...)
+		previousPair = append(req, response...)
+		if match.matched > 0 || len(history) == 0 {
+			history = previousPair
 		} else {
-			history = append(history, req...)
-			history = append(history, response...)
+			history = append(history, previousPair...)
 		}
 		previousRequest = req
 		previousRetryable = row.Status != "completed"
