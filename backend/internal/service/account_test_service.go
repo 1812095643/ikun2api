@@ -3073,16 +3073,24 @@ func (s *AccountTestService) testOpenAIImageAPIKey(c *gin.Context, ctx context.C
 
 	s.sendEvent(c, TestEvent{Type: "test_start", Model: modelID})
 
-	// GPT Image models return base64 images by default and reject response_format.
-	payload := map[string]any{
-		"model":  modelID,
-		"prompt": prompt,
-		"n":      1,
+	// 测试账号直连上游，也要补齐正式网关使用的计费参数。
+	imageRequest := &OpenAIImagesRequest{
+		Model:  modelID,
+		Prompt: prompt,
+		Size:   account.OpenAIImageTestSize(),
 	}
-	if size := account.OpenAIImageTestSize(); size != "" {
-		payload["size"] = size
+	applyOpenAIImagesDefaults(imageRequest)
+	// GPT 生图默认返回 base64，测试请求不发送 response_format。
+	payloadBytes, err := json.Marshal(map[string]any{
+		"model":   imageRequest.Model,
+		"prompt":  imageRequest.Prompt,
+		"n":       imageRequest.N,
+		"size":    imageRequest.Size,
+		"quality": imageRequest.Quality,
+	})
+	if err != nil {
+		return s.sendErrorAndEnd(c, "Failed to build image request")
 	}
-	payloadBytes, _ := json.Marshal(payload)
 
 	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, bytes.NewReader(payloadBytes))
 	if err != nil {

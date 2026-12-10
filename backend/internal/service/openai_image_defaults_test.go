@@ -46,6 +46,50 @@ func TestOpenAIImageDefaultsJSONForwarding(t *testing.T) {
 	}
 }
 
+func TestOpenAIImageDefaultsJSONEditForwarding(t *testing.T) {
+	const payload = `{
+		"model": "gpt-image-2.5-sunburst",
+		"prompt": "把图1上衣替换成图2的上衣，同时图1的模特替换成图3的模特",
+		"images": [
+			{"image_url": "https://images.example/first.jpg"},
+			{"image_url": "https://images.example/second.jpg"},
+			{"image_url": "https://images.example/third.png"}
+		],
+		"input_fidelity": "high",
+		"background": "auto",
+		"output_format": "png",
+		"response_format": "url",
+		"n": 1,
+		"moderation": "auto",
+		"user": "user-123"`
+	for _, tc := range []struct {
+		name, fields, wantFields, quality string
+	}{
+		{"explicit", `,"size":"auto","quality":"xhigh"`, `,"size":"auto","quality":"xhigh"`, "xhigh"},
+		{"missing", "", `,"size":"1024x1024","quality":"medium"`, "medium"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(payload + tc.fields + "}")
+			account := newOpenAIImagesAPIKeyAccount()
+			account.Credentials["base_url"] = "https://images-upstream.example/v1"
+			account.Credentials["model_mapping"] = map[string]any{"gpt-image-2.5-sunburst": "gpt-image-2.5-sunburst-zj"}
+			upstream := &httpUpstreamRecorder{resp: openAIImagesJSONResponse()}
+			svc := newOpenAIImagesTestService(upstream)
+			c, _ := newOpenAIImagesTestContext(t, body)
+			c.Request.URL.Path = openAIImagesEditsEndpoint
+			parsed, err := svc.ParseOpenAIImagesRequest(c, body)
+			require.NoError(t, err)
+			result, err := svc.ForwardImages(c.Request.Context(), c, account, body, parsed, "")
+			require.NoError(t, err)
+			require.Equal(t, "https://images-upstream.example/v1/images/edits", upstream.lastReq.URL.String())
+			require.Equal(t, "application/json", upstream.lastReq.Header.Get("Content-Type"))
+			wantBody := strings.Replace(payload, "gpt-image-2.5-sunburst", "gpt-image-2.5-sunburst-zj", 1) + tc.wantFields + "}"
+			require.JSONEq(t, wantBody, string(upstream.lastBody))
+			require.Equal(t, tc.quality, result.imageBillingQuality)
+		})
+	}
+}
+
 func TestOpenAIImageDefaultsMultipartForwarding(t *testing.T) {
 	for _, tc := range []struct {
 		name, size, quality, wantSize, wantQuality string
@@ -53,12 +97,13 @@ func TestOpenAIImageDefaultsMultipartForwarding(t *testing.T) {
 		{"missing", "", "", "1024x1024", "medium"},
 		{"blank", " ", " ", "1024x1024", "medium"},
 		{"explicit", "3840x2160", "high", "3840x2160", "high"},
+		{"production edit", "1536x1024", "high", "1536x1024", "high"},
 		{"auto", "auto", "auto", "auto", "auto"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var body bytes.Buffer
 			writer := multipart.NewWriter(&body)
-			require.NoError(t, writer.WriteField("model", "gpt-image-2"))
+			require.NoError(t, writer.WriteField("model", "gpt-image-2.6-flare"))
 			require.NoError(t, writer.WriteField("prompt", "edit this image"))
 			if tc.size != "" {
 				require.NoError(t, writer.WriteField("size", tc.size))
@@ -79,7 +124,9 @@ func TestOpenAIImageDefaultsMultipartForwarding(t *testing.T) {
 			c.Request.Header.Set("Content-Type", writer.FormDataContentType())
 			parsed, err := svc.ParseOpenAIImagesRequest(c, body.Bytes())
 			require.NoError(t, err)
-			_, err = svc.ForwardImages(context.Background(), c, newOpenAIImagesAPIKeyAccount(), body.Bytes(), parsed, "")
+			account := newOpenAIImagesAPIKeyAccount()
+			account.Credentials["model_mapping"] = map[string]any{"gpt-image-2.6-flare": "gpt-image-2.6-flare-zj"}
+			_, err = svc.ForwardImages(context.Background(), c, account, body.Bytes(), parsed, "")
 			require.NoError(t, err)
 			_, params, err := mime.ParseMediaType(upstream.lastReq.Header.Get("Content-Type"))
 			require.NoError(t, err)
@@ -103,6 +150,7 @@ func TestOpenAIImageDefaultsMultipartForwarding(t *testing.T) {
 			}
 			require.Equal(t, []string{tc.wantSize}, fields["size"])
 			require.Equal(t, []string{tc.wantQuality}, fields["quality"])
+			require.Equal(t, []string{"gpt-image-2.6-flare-zj"}, fields["model"])
 			require.Equal(t, []string{"edit this image"}, fields["prompt"])
 		})
 	}

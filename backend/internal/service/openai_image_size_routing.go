@@ -62,7 +62,7 @@ func (a *Account) SupportsOpenAIImageSizeTier(tier string) bool {
 	return tiers == nil || slices.Contains(tiers, tier)
 }
 
-// OpenAIImageTestSize 返回测试连接应发送的尺寸：不限档位时为空（沿用上游默认），
+// OpenAIImageTestSize 返回测试连接应发送的尺寸：不限档位时留空，由请求构造统一补默认尺寸，
 // 否则取账号最低允许档位的代表尺寸。
 func (a *Account) OpenAIImageTestSize() string {
 	tiers := a.OpenAIImageSizeTiers()

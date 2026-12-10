@@ -80,15 +80,20 @@ func TestAccountTestService_OpenAIImageAPIKeyUsesConfiguredV1BaseURL(t *testing.
 		Credentials: map[string]any{
 			"api_key":  "test-api-key",
 			"base_url": "https://image-upstream.example/v1",
+			"model_mapping": map[string]any{
+				"gpt-image-2.5-flare": "gpt-image-2.5-flare-zj",
+			},
 		},
+		Extra: map[string]any{AccountExtraOpenAIImageSizeTiers: []string{"4K"}},
 	}
 
-	err := svc.testOpenAIImageAPIKey(c, context.Background(), account, "gpt-image-2", "draw a cat")
+	err := svc.testOpenAIAccountConnection(c, account, "gpt-image-2.5-flare", "draw a cat", AccountTestModeDefault)
 	require.NoError(t, err)
 	require.NotNil(t, upstream.lastReq)
 	require.Equal(t, HTTPUpstreamProfileOpenAI, HTTPUpstreamProfileFromContext(upstream.lastReq.Context()))
 	require.Equal(t, "https://image-upstream.example/v1/images/generations", upstream.lastReq.URL.String())
 	require.Equal(t, "Bearer test-api-key", upstream.lastReq.Header.Get("Authorization"))
+	require.JSONEq(t, `{"model":"gpt-image-2.5-flare-zj","prompt":"draw a cat","n":1,"size":"3840x2160","quality":"medium"}`, string(upstream.lastBody))
 	require.Contains(t, rec.Body.String(), "data:image/png;base64,aGVsbG8=")
 	require.Contains(t, rec.Body.String(), "\"success\":true")
 }
@@ -132,6 +137,8 @@ func TestAccountTestService_OpenAIImageAPIKeyOmitsUnsupportedResponseFormat(t *t
 			require.Equal(t, model, payload["model"])
 			require.Equal(t, "draw a cat", payload["prompt"])
 			require.Equal(t, float64(1), payload["n"])
+			require.Equal(t, "1024x1024", payload["size"])
+			require.Equal(t, "medium", payload["quality"])
 			// GPT Image models always return base64 images and reject this legacy parameter.
 			require.NotContains(t, payload, "response_format")
 			require.Contains(t, rec.Body.String(), "data:image/png;base64,aGVsbG8=")
