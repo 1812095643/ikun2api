@@ -95,6 +95,12 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 		body = parsed.Body.Bytes()
 		return nil
 	}
+	// 计数沿用消息入口的历史工具文本还原。只有同一调用方和会话中实际展示过的原文可以恢复。
+	if restored := s.prepareClaudeToolText(c, account, claude.NormalizeModelID(validationModel), body); !bytes.Equal(body, restored) {
+		if err := replaceBody(restored); err != nil {
+			return err
+		}
+	}
 	reqModel := parsed.Model
 
 	// Pre-filter: strip empty text blocks to prevent upstream 400.

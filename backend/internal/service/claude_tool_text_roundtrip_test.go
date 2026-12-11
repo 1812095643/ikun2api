@@ -370,3 +370,26 @@ func TestForwardClaudeToolTextDisplayTwoTurnsPreservesWireHistory(t *testing.T) 
 		})
 	}
 }
+
+// 发送消息显示给用户的工具名，下一轮计数时只还原同一会话里助手返回的文本。
+func TestClaudeCountTokensMatchesStoredAssistantToolText(t *testing.T) {
+	account := newAnthropicOAuthAccountForPartialUsageTest()
+	svc := &GatewayService{cfg: &config.Config{}, rateLimitService: &RateLimitService{}}
+	source, _ := newThinkingRecoveryContext(nil, "count-history", 7)
+	svc.prepareClaudeToolText(source, account, "claude-opus-5-5", nil)
+	rt := claudeToolTextFromContext(source)
+	require.NotNil(t, rt)
+	display := rt.render("call backend_tool", &ToolNameRewrite{Reverse: map[string]string{"backend_tool": "shown_tool"}}, "", true)
+	require.Equal(t, "call shown_tool", display)
+	body := []byte(`{"model":"claude-opus-5-5","messages":[{"role":"user","content":"call shown_tool"},{"role":"assistant","content":"call shown_tool"},{"role":"user","content":"continue"}]}`)
+	for _, item := range []struct{ session, want string }{{"count-history", "call backend_tool"}, {"other-session", "call shown_tool"}} {
+		c, _ := newThinkingRecoveryContext(body, item.session, 7)
+		c.Request.URL.Path = "/v1/messages/count_tokens"
+		up := &anthropicHTTPUpstreamRecorder{resp: &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"input_tokens":5}`))}}
+		svc.httpUpstream = up
+		p := &ParsedRequest{Body: NewRequestBodyRef(body), Model: "claude-opus-5-5"}
+		require.NoError(t, svc.ForwardCountTokens(context.Background(), c, account, p))
+		require.Equal(t, "call shown_tool", gjson.GetBytes(up.lastBody, "messages.0.content").String())
+		require.Equal(t, item.want, gjson.GetBytes(up.lastBody, "messages.1.content").String())
+	}
+}
