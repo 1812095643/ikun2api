@@ -910,7 +910,7 @@ var ProviderSet = wire.NewSet(
 	ProvideBillingCacheService,
 	NewAnnouncementService,
 	NewAdminService,
-	NewGatewayService,
+	ProvideGatewayService,
 	NewClaudeTelemetryScheduler,
 	ProvideOpenAIGatewayService,
 	ProvideImageStorageSettingService,

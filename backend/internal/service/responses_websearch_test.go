@@ -19,6 +19,18 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context, a *Account, body []byte, forward func([]byte) (*T, error), merge func(*T, *T) *T, search func(context.Context, *Account, string, *responsesWebSearchPlan) (*websearch.SearchResponse, error)) (*T, error) {
+	return forwardHostedResponsesWebSearchWithStore(ctx, hostedSearchEvidence{ctx: ctx}, c, a, body, forward, merge, search)
+}
+
+func normalizeResponsesWebSearchHistory(c *gin.Context, a *Account, body []byte) ([]byte, error) {
+	return (hostedSearchEvidence{ctx: c.Request.Context()}).normalizeHistory(c, a, body)
+}
+
+func responsesWebSearchInput(raw json.RawMessage, scope string, external bool) ([]json.RawMessage, bool, error) {
+	return (hostedSearchEvidence{ctx: context.Background()}).input(raw, scope, external)
+}
+
 func hostedSearchTestContext(t *testing.T, body string, keyID int64) (*gin.Context, *httptest.ResponseRecorder) {
 	t.Helper()
 	recorder := httptest.NewRecorder()

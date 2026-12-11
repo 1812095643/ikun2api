@@ -91,6 +91,7 @@ var ProviderSet = wire.NewSet(
 	NewDashboardAggregationRepository,
 	NewSettingRepository,
 	NewCodexTicketAttemptRepository,
+	NewResponsesWebSearchReplayRepository,
 	NewScopedAdminKeyRepository,
 	NewGeminiCachedContentRepository,
 	NewOpsRepository,

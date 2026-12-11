@@ -107,6 +107,10 @@ func hostedSearchPublicError(cause error) *hostedSearchUpstreamRejection {
 	if errors.As(cause, &rejected) {
 		return rejected
 	}
+	var storage *responsesWebSearchStorageError
+	if errors.As(cause, &storage) {
+		return &hostedSearchUpstreamRejection{Code: "server_error", Type: "server_error", Message: "Web search evidence storage unavailable"}
+	}
 	code, subject := responsesWebSearchErrorCode(cause), "Upstream request"
 	if code == "web_search_error" {
 		subject = "Web search request"
@@ -329,14 +333,15 @@ func (s *GatewayService) ForwardResponsesWithWebSearch(ctx context.Context, c *g
 	if err := CheckAccountContentModeration(ctx, c, account); err != nil {
 		return nil, err
 	}
+	store := hostedSearchEvidence{ctx: ctx, repo: s.responsesWebSearchReplayRepository}
 	if !responsesWebSearchEnabled(ctx, c, account, s.settingService, s.channelService) {
-		next, err := normalizeResponsesWebSearchHistory(c, account, body)
+		next, err := store.normalizeHistory(c, account, body)
 		if err != nil {
 			return nil, writeResponsesWebSearchRequestError(c, err)
 		}
 		return forward(next)
 	}
-	return forwardHostedResponsesWebSearch(ctx, c, account, body, forward, mergeClaudeWebSearchResult, executeResponsesWebSearch)
+	return forwardHostedResponsesWebSearchWithStore(ctx, store, c, account, body, forward, mergeClaudeWebSearchResult, executeResponsesWebSearch)
 }
 
 func mergeClaudeWebSearchResult(total, next *ForwardResult) *ForwardResult {
@@ -391,10 +396,10 @@ func mergeOpenAIWebSearchResult(total, next *OpenAIForwardResult) *OpenAIForward
 	return total
 }
 
-func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context, account *Account, body []byte, forward func([]byte) (*T, error), merge func(*T, *T) *T, search func(context.Context, *Account, string, *responsesWebSearchPlan) (*websearch.SearchResponse, error)) (*T, error) {
+func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store hostedSearchEvidence, c *gin.Context, account *Account, body []byte, forward func([]byte) (*T, error), merge func(*T, *T) *T, search func(context.Context, *Account, string, *responsesWebSearchPlan) (*websearch.SearchResponse, error)) (*T, error) {
 	// Disabling future searches never disables replay of already-paid evidence.
 	var replayErr error
-	body, replayErr = normalizeResponsesWebSearchHistory(c, account, body)
+	body, replayErr = store.normalizeHistory(c, account, body)
 	if replayErr != nil {
 		return nil, writeResponsesWebSearchRequestError(c, replayErr)
 	}
@@ -424,7 +429,10 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 		return nil, writeResponsesWebSearchRequestError(c, err)
 	}
 	scope := responsesWebSearchScope(c)
-	input, _, err := responsesWebSearchInput(request["input"], scope, false)
+	if scope == "" {
+		return nil, writeResponsesWebSearchRequestError(c, &responsesWebSearchStorageError{cause: errors.New("missing authenticated scope")})
+	}
+	input, _, err := store.input(request["input"], scope, false)
 	if err != nil {
 		return nil, writeResponsesWebSearchRequestError(c, err)
 	}
@@ -436,6 +444,7 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 	var usage json.RawMessage
 	var sources []websearch.SearchResult
 	var responseHeaders http.Header
+	unpublishedFrom := -1
 	var firstTokenMs *int
 	searchCalls := 0
 	remainingTokens := int64(-1)
@@ -449,6 +458,7 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 	var relay *responsesWebSearchRelay
 	if plan.OriginalStream {
 		relay = newResponsesWebSearchRelay(originalWriter, plan, originalMaxOutputTokens)
+		relay.deferSearchItems = store.repo != nil
 		defer relay.close()
 	}
 
@@ -462,6 +472,17 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 			}
 		}
 		if cause != nil {
+			var storageErr *responsesWebSearchStorageError
+			if unpublishedFrom >= 0 && errors.As(cause, &storageErr) {
+				// 同轮续接关联尚未保存完整，保留普通模型输出，撤下尚未发布的搜索引用。
+				kept := output[:unpublishedFrom]
+				for _, item := range output[unpublishedFrom:] {
+					if gjson.GetBytes(item, "type").Str != "web_search_call" {
+						kept = append(kept, item)
+					}
+				}
+				output = kept
+			}
 			// 原样复制失败正文会把上游附带的调试字段带给客户端，只保留协议标识、用量和已产生的输出。
 			safe := make(map[string]json.RawMessage)
 			for _, key := range []string{"id", "object", "created_at", "model", "usage"} {
@@ -513,8 +534,13 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 		}
 		finishResponsesWebSearchResult(total, plan.OriginalStream, time.Since(start), firstTokenMs)
 		if relay != nil && relay.isStarted() {
-			if publicID, lastID := relay.identity(), responsesSearchString(response["id"]); publicID != "" && lastID != "" && publicID != lastID {
-				putResponsesWebSearchReplay(scope, "alias:"+publicID, responsesWebSearchReplayEntry{alias: lastID})
+			if publicID, lastID := relay.identity(), responsesSearchString(response["id"]); cause == nil && searchCalls > 0 && publicID != "" && lastID != "" && publicID != lastID {
+				if storageErr := store.put(scope, "alias:"+publicID, responsesWebSearchReplayEntry{alias: lastID}); storageErr != nil {
+					response["status"] = rawResponsesSearchJSON("failed")
+					response["error"] = rawResponsesSearchJSON(hostedSearchPublicError(storageErr))
+					encoded, _ = json.Marshal(response)
+					cause = storageErr
+				}
 			}
 			if writeErr := relay.terminal(responsesSearchString(response["status"]), encoded); writeErr != nil {
 				return total, writeErr
@@ -555,6 +581,9 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 		}
 		roundStart := time.Now()
 		roundBase := len(output)
+		if store.repo != nil {
+			unpublishedFrom = roundBase
+		}
 		capture := &responsesWebSearchRoundWriter{header: make(http.Header), status: http.StatusOK, size: -1}
 		if relay != nil {
 			capture = relay.round(roundBase, sources)
@@ -662,6 +691,7 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 			}
 		}
 		var toolResults []json.RawMessage
+		var publishSearches []func()
 		hasClientCall := false
 		status := gjson.GetBytes(response["status"], "@this").String()
 		for roundIndex, item := range roundOutput {
@@ -676,7 +706,7 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 			query := gjson.Get(gjson.GetBytes(item, "arguments").String(), "query").String()
 			searchID := responsesWebSearchIDPrefix + uuid.NewString()
 			publicIndex := len(output)
-			if relay != nil {
+			if relay != nil && !relay.deferSearchItems {
 				announced := false
 				if capture.relay.streamed {
 					searchID, announced = capture.relay.searchID(roundIndex)
@@ -691,6 +721,16 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 				raw := rawResponsesSearchJSON(publicCall)
 				output = append(output, raw)
 				if relay != nil {
+					if relay.deferSearchItems {
+						publishSearches = append(publishSearches, func() {
+							relay.startSearchCall(publicIndex, searchID, false)
+							if publicCall["status"] == "completed" {
+								relay.searching(publicIndex, searchID)
+							}
+							relay.finishSearchCall(publicIndex, searchID, raw)
+						})
+						return
+					}
 					relay.finishSearchCall(publicIndex, searchID, raw)
 				}
 			}
@@ -711,7 +751,7 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 				return finish(&hostedResponsesWebSearchCallError{err: fmt.Errorf("web search exceeded max_tool_calls=%d", plan.MaxCalls)})
 			}
 			searchCalls++
-			if relay != nil {
+			if relay != nil && !relay.deferSearchItems {
 				relay.searching(publicIndex, searchID)
 			}
 			results, searchErr := search(ctx, account, query, plan)
@@ -725,7 +765,6 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 				callSources = append(callSources, map[string]string{"type": "url", "url": result.URL})
 			}
 			publicCall["action"] = map[string]any{"type": "search", "query": query, "queries": []string{query}, "sources": callSources}
-			closeCall()
 			sources = append(sources, results.Results...)
 			toolResult := rawResponsesSearchJSON(map[string]any{"type": "function_call_output", "call_id": gjson.GetBytes(item, "call_id").String(), "output": string(rawResponsesSearchJSON(map[string]any{"query": query, "results": results.Results}))})
 			toolResults = append(toolResults, toolResult)
@@ -733,12 +772,24 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 			if err != nil {
 				return finish(err)
 			}
-			putResponsesWebSearchReplay(scope, searchID, responsesWebSearchReplayEntry{call: item, result: toolResult, fingerprint: fingerprint})
+			if err := store.put(scope, searchID, responsesWebSearchReplayEntry{call: item, result: toolResult, fingerprint: fingerprint}); err != nil {
+				return finish(err)
+			}
+			closeCall()
 		}
 		if len(toolResults) > 0 {
 			responseID := gjson.GetBytes(response["id"], "@this").String()
-			putResponsesWebSearchReplay(scope, "pending:"+responseID, responsesWebSearchReplayEntry{pending: toolResults})
+			if responseID == "" {
+				return finish(errors.New("missing search response id"))
+			}
+			if err := store.put(scope, "pending:"+responseID, responsesWebSearchReplayEntry{pending: toolResults}); err != nil {
+				return finish(err)
+			}
 		}
+		for _, publish := range publishSearches {
+			publish()
+		}
+		unpublishedFrom = -1
 		if status != "completed" || len(toolResults) == 0 {
 			if rejected != nil {
 				return finish(rejected)
@@ -773,12 +824,18 @@ func writeResponsesWebSearchRequestError(c *gin.Context, err error) error {
 		return local
 	}
 	fields := gin.H{"type": "invalid_request_error", "message": err.Error()}
+	status := http.StatusBadRequest
+	var storage *responsesWebSearchStorageError
+	if errors.As(err, &storage) {
+		status = http.StatusServiceUnavailable
+		fields = gin.H{"type": "server_error", "message": "Web search evidence storage unavailable"}
+	}
 	if heartbeat || c.Writer.Written() && strings.Contains(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream") {
-		writeOpenAIResponsesSSEFailure(c, http.StatusBadRequest, fields)
+		writeOpenAIResponsesSSEFailure(c, status, fields)
 		return local
 	}
 	if !c.Writer.Written() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fields})
+		c.JSON(status, gin.H{"error": fields})
 	}
 	MarkResponseCommitted(c)
 	return local
@@ -790,18 +847,28 @@ func rawResponsesSearchJSON(value any) json.RawMessage {
 }
 
 // 优先回放当前调用方已有的搜索证据，第三方兼容网关只把无法关联的明文动作作为历史上下文传递。
-func normalizeResponsesWebSearchHistory(c *gin.Context, account *Account, body []byte) ([]byte, error) {
+func (store hostedSearchEvidence) normalizeHistory(c *gin.Context, account *Account, body []byte) ([]byte, error) {
 	if c == nil || c.Request == nil || c.Request.Method != http.MethodPost ||
 		(!strings.HasSuffix(strings.TrimRight(c.Request.URL.Path, "/"), "/responses") && !isOpenAIResponsesCompactPath(c)) {
 		return body, nil
 	}
 	scope := responsesWebSearchScope(c)
 	previousID := gjson.GetBytes(body, "previous_response_id").String()
-	alias, hasAlias := getResponsesWebSearchReplay(scope, "alias:"+previousID)
-	if hasAlias && alias.alias != "" {
-		previousID = alias.alias
+	var alias, pending *responsesWebSearchReplayEntry
+	if previousID != "" {
+		var err error
+		alias, err = store.get(scope, "alias:"+previousID)
+		if err != nil {
+			return nil, err
+		}
+		if alias != nil && alias.alias != "" {
+			previousID = alias.alias
+		}
+		pending, err = store.get(scope, "pending:"+previousID)
+		if err != nil {
+			return nil, err
+		}
 	}
-	pending, hasPending := getResponsesWebSearchReplay(scope, "pending:"+previousID)
 	replayCandidate := false
 	gjson.GetBytes(body, "input").ForEach(func(_, item gjson.Result) bool {
 		if item.Get("type").String() == "web_search_call" && (item.Get("id").String() == "" || strings.HasPrefix(item.Get("id").String(), responsesWebSearchIDPrefix)) {
@@ -810,7 +877,7 @@ func normalizeResponsesWebSearchHistory(c *gin.Context, account *Account, body [
 		}
 		return true
 	})
-	if !replayCandidate && !hasAlias && !hasPending {
+	if !replayCandidate && alias == nil && pending == nil {
 		return body, nil
 	}
 	var request map[string]json.RawMessage
@@ -818,15 +885,19 @@ func normalizeResponsesWebSearchHistory(c *gin.Context, account *Account, body [
 		return nil, errors.New("invalid Responses request JSON")
 	}
 	externalGateway := account != nil && account.IsOpenAIApiKey() && !isOfficialOpenAIModelsBaseURL(account.GetOpenAIBaseURL())
-	input, changed, err := responsesWebSearchInput(request["input"], scope, externalGateway)
+	input, changed, err := store.input(request["input"], scope, externalGateway)
 	if err != nil {
 		return nil, err
 	}
-	if hasAlias && alias.alias != "" {
+	if alias != nil && alias.alias != "" {
 		request["previous_response_id"] = rawResponsesSearchJSON(previousID)
 		changed = true
 	}
-	for _, result := range pending.pending {
+	var pendingItems []json.RawMessage
+	if pending != nil {
+		pendingItems = pending.pending
+	}
+	for _, result := range pendingItems {
 		callID := gjson.GetBytes(result, "call_id").String()
 		present := false
 		for _, item := range input {
@@ -847,7 +918,7 @@ func normalizeResponsesWebSearchHistory(c *gin.Context, account *Account, body [
 	return json.Marshal(request)
 }
 
-func responsesWebSearchInput(raw json.RawMessage, scope string, externalGateway bool) ([]json.RawMessage, bool, error) {
+func (store hostedSearchEvidence) input(raw json.RawMessage, scope string, externalGateway bool) ([]json.RawMessage, bool, error) {
 	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return []json.RawMessage{}, false, nil
 	}
@@ -869,7 +940,7 @@ func responsesWebSearchInput(raw json.RawMessage, scope string, externalGateway 
 			return nil, false, errors.New("web search history id must be a string when present")
 		}
 		if kind == "web_search_call" && id == "" {
-			entry, err := getResponsesWebSearchReplayWithoutID(scope, item)
+			entry, err := store.match(scope, item)
 			if errors.Is(err, errResponsesWebSearchReplayNotFound) {
 				if externalGateway {
 					if message := unanchoredResponsesSearchMessage(item); message != nil {
@@ -887,8 +958,11 @@ func responsesWebSearchInput(raw json.RawMessage, scope string, externalGateway 
 			normalized = append(normalized, entry.call, entry.result)
 			changed = true
 		} else if kind == "web_search_call" && strings.HasPrefix(id, responsesWebSearchIDPrefix) {
-			entry, ok := getResponsesWebSearchReplay(scope, id)
-			if !ok {
+			entry, err := store.get(scope, id)
+			if err != nil {
+				return nil, false, err
+			}
+			if entry == nil {
 				return nil, false, errors.New("gateway web search history is expired or belongs to another API key; resend the conversation as messages")
 			}
 			normalized = append(normalized, entry.call, entry.result)

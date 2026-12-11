@@ -23,11 +23,12 @@ const responsesWebSearchKeepaliveInterval = 15 * time.Second
 // across rounds, the internal search function replaced in place by a public
 // web_search_call item, and a single terminal event written by the loop.
 type responsesWebSearchRelay struct {
-	client       gin.ResponseWriter
-	functionName string
-	publicTools  json.RawMessage
-	publicChoice json.RawMessage
-	maxTokens    json.RawMessage
+	client           gin.ResponseWriter
+	functionName     string
+	publicTools      json.RawMessage
+	publicChoice     json.RawMessage
+	maxTokens        json.RawMessage
+	deferSearchItems bool
 
 	mu        sync.Mutex
 	started   bool
@@ -269,6 +270,9 @@ func (rr *responsesWebSearchRoundRelay) dispatch(header http.Header) {
 			rr.hidden[localIndex] = searchID
 			if id := responsesSearchString(item["id"]); id != "" {
 				rr.hiddenItems[id] = true
+			}
+			if relay.deferSearchItems {
+				return
 			}
 			global := rr.base + localIndex
 			_ = relay.emitLocked("response.output_item.added", map[string]json.RawMessage{

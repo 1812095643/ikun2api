@@ -24,12 +24,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, err
 	}
 
+	store := hostedSearchEvidence{ctx: ctx, repo: s.responsesWebSearchReplayRepository}
 	if responsesWebSearchEnabled(ctx, c, account, s.settingService, s.channelService) {
-		return forwardHostedResponsesWebSearch(ctx, c, account, body, func(next []byte) (*OpenAIForwardResult, error) {
+		return forwardHostedResponsesWebSearchWithStore(ctx, store, c, account, body, func(next []byte) (*OpenAIForwardResult, error) {
 			return s.forwardWithoutHostedWebSearch(ctx, c, account, next)
 		}, mergeOpenAIWebSearchResult, executeResponsesWebSearch)
 	}
-	next, err := normalizeResponsesWebSearchHistory(c, account, body)
+	next, err := store.normalizeHistory(c, account, body)
 	if err != nil {
 		return nil, writeResponsesWebSearchRequestError(c, err)
 	}

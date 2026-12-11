@@ -381,6 +381,7 @@ func provideCleanup(
 			}},
 			{"OpenAIWSPool", func() error {
 				if openAIGateway != nil {
+					openAIGateway.StopResponsesWebSearchReplayCleanup()
 					openAIGateway.CloseOpenAIWSPool()
 				}
 				return nil
