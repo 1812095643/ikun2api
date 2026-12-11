@@ -20,7 +20,7 @@ func TestContentModerationEngineProfilesPreserveLegacy(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "openai", view.Engine)
 	require.Equal(t, 1, view.APIKeyCount)
-	require.Equal(t, ContentModerationDefaultThresholds(), view.EngineConfigs["typesafe"].Thresholds)
+	require.Equal(t, moderationEngineDefaults(ContentModerationEngineTypeSafe).Thresholds, view.EngineConfigs["typesafe"].Thresholds)
 	engine := "typesafe"
 	base := "https://typesafe.example"
 	model := "jev-test"
@@ -58,10 +58,13 @@ func TestContentModerationEngineProfilesPreserveLegacy(t *testing.T) {
 func TestContentModerationEngineThresholdDefaultsAreIndependent(t *testing.T) {
 	openai := moderationEngineDefaults(ContentModerationEngineOpenAI)
 	typeSafe := moderationEngineDefaults(ContentModerationEngineTypeSafe)
-	require.Equal(t, openai.Thresholds, typeSafe.Thresholds)
+	want := ContentModerationDefaultThresholds()
+	want["probe"] = 0.9
+	require.Equal(t, want, typeSafe.Thresholds)
+	require.NotContains(t, openai.Thresholds, "probe")
 	typeSafe.Thresholds["sexual"] = 0.8
 	require.Equal(t, 0.65, openai.Thresholds["sexual"])
-	require.Equal(t, openai.Thresholds, moderationEngineDefaults(ContentModerationEngineTypeSafe).Thresholds)
+	require.Equal(t, want, moderationEngineDefaults(ContentModerationEngineTypeSafe).Thresholds)
 }
 
 func TestContentModerationTypeSafeAllCategoriesAndImages(t *testing.T) {
@@ -72,7 +75,8 @@ func TestContentModerationTypeSafeAllCategoriesAndImages(t *testing.T) {
 		var request typesafe.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 		require.Equal(t, "需要审核的文字", request.State)
-		require.Len(t, request.Questions, 13)
+		require.Len(t, request.Questions, len(typeSafeModerationQuestions()))
+		require.Contains(t, request.Questions, "probe")
 		answers := map[string]any{}
 		for _, category := range ContentModerationCategories() {
 			q, ok := request.Questions[category]
@@ -95,7 +99,7 @@ func TestContentModerationTypeSafeAllCategoriesAndImages(t *testing.T) {
 	result, err := s.callModeration(context.Background(), cfg, content.ModerationInput())
 	require.NoError(t, err)
 	require.Equal(t, int32(1), calls.Load())
-	require.Len(t, result.CategoryScores, 13)
+	require.Len(t, result.CategoryScores, len(typeSafeModerationQuestions()))
 	require.Equal(t, "typesafe", result.EngineMeta.Engine)
 	require.Equal(t, "jev-fixed", result.EngineMeta.Model)
 	require.Equal(t, TypeSafeModerationRulesVersion, result.EngineMeta.RulesVersion)

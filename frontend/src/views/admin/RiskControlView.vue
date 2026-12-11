@@ -299,7 +299,7 @@
             </div>
 
             <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-6">
-              <Select v-model="filters.result" :options="resultOptions" @change="reloadLogsFromFirstPage" />
+              <Select v-model="filters.result" data-test="log-result-filter" :options="resultOptions" @change="reloadLogsFromFirstPage" />
               <Select v-model="filters.group_id" :options="groupFilterOptions" @change="reloadLogsFromFirstPage" />
               <Select v-model="filters.endpoint" :options="endpointOptions" @change="reloadLogsFromFirstPage" />
               <input v-model.trim="filters.search" type="search" class="input" :placeholder="t('admin.riskControl.filters.search')" @keyup.enter="reloadLogsFromFirstPage" />
@@ -384,6 +384,7 @@
                         type="button"
                         class="group flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
                         :title="inputSummaryText(row)"
+                        :aria-label="t('admin.riskControl.inputDetailTitle')"
                         @click="openInputDetail(row)"
                       >
                         <span class="min-w-0 flex-1 truncate">{{ inputSummaryText(row) }}</span>
@@ -443,13 +444,26 @@
               <div v-if="configForm.engine === 'typesafe'" class="lg:col-span-2 text-sm text-amber-700 dark:text-amber-300" role="status">
                 {{ t('admin.riskControl.typeSafeNotice') }}
               </div>
+              <div v-if="configForm.engine === 'cloudflare'" data-test="audit-cloudflare-notice" class="lg:col-span-2 text-sm text-amber-700 dark:text-amber-300" role="status">
+                {{ t('admin.riskControl.cloudflareNotice') }}
+              </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.baseUrl') }}</label>
-                <input v-model.trim="configForm.base_url" data-test="audit-base-url" type="url" class="input" :placeholder="configForm.engine === 'typesafe' ? 'https://api.typesafe.ai' : 'https://api.openai.com'" />
+                <input v-model.trim="configForm.base_url" data-test="audit-base-url" type="url" class="input" :placeholder="engineDefaults[configForm.engine].base_url" />
               </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.model') }}</label>
-                <input v-model.trim="configForm.model" data-test="audit-model" type="text" class="input" :placeholder="configForm.engine === 'typesafe' ? 'jev-latest' : 'omni-moderation-latest'" />
+                <input v-model.trim="configForm.model" data-test="audit-model" type="text" class="input" :readonly="configForm.engine === 'cloudflare'" :placeholder="engineDefaults[configForm.engine].model" />
+              </div>
+              <div v-if="configForm.engine === 'cloudflare'">
+                <label for="audit-cloudflare-account-id" class="input-label">{{ t('admin.riskControl.cloudflareAccountId') }}</label>
+                <input id="audit-cloudflare-account-id" v-model.trim="configForm.cloudflare_account_id" data-test="audit-cloudflare-account-id" type="text" class="input" autocomplete="off" aria-describedby="audit-cloudflare-account-help" />
+                <p id="audit-cloudflare-account-help" class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.cloudflareAccountHint') }}</p>
+              </div>
+              <div v-if="configForm.engine === 'cloudflare'">
+                <label for="audit-cloudflare-gateway-id" class="input-label">{{ t('admin.riskControl.cloudflareGatewayId') }}</label>
+                <input id="audit-cloudflare-gateway-id" v-model.trim="configForm.cloudflare_gateway_id" data-test="audit-cloudflare-gateway-id" type="text" class="input" autocomplete="off" aria-describedby="audit-cloudflare-gateway-help" />
+                <p id="audit-cloudflare-gateway-help" class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.cloudflareGatewayHint') }}</p>
               </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.timeoutMs') }}</label>
@@ -601,7 +615,7 @@
                           <Icon name="upload" size="md" class="mt-0.5 text-gray-400" />
                           <div>
                             <p class="text-sm font-medium text-gray-800 dark:text-gray-100">{{ t('admin.riskControl.auditTestImages') }}</p>
-                            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.auditTestImagesHint') }}</p>
+                            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t(configForm.engine === 'cloudflare' ? 'admin.riskControl.cloudflareImagesHint' : 'admin.riskControl.auditTestImagesHint') }}</p>
                           </div>
                         </div>
                         <label class="btn btn-secondary inline-flex cursor-pointer items-center gap-2">
@@ -705,15 +719,16 @@
                   </div>
 
                   <div v-if="moderationTestResult" class="mt-4 rounded-lg border border-gray-100 bg-white p-3 dark:border-dark-700 dark:bg-dark-800">
-                    <p v-if="moderationTestResult.engine_meta" class="mb-2 break-words text-xs text-gray-500">
+                    <p v-if="moderationTestResult.engine_meta" data-test="audit-test-engine-meta" class="mb-2 break-words text-xs text-gray-500">
                       {{ engineLabel(moderationTestResult.engine_meta.engine) }} · {{ moderationTestResult.engine_meta.model }} · {{ moderationTestResult.engine_meta.rules_version }}
+                      <span v-if="moderationTestResult.engine_meta.audited_images !== undefined"> · {{ t('admin.riskControl.auditedImages', { count: moderationTestResult.engine_meta.audited_images }) }}</span>
                       <span v-if="moderationTestResult.engine_meta.skipped_images"> · {{ t('admin.riskControl.skippedImages', { count: moderationTestResult.engine_meta.skipped_images }) }}</span>
                     </p>
                     <div class="flex items-start justify-between gap-3">
                       <div>
                         <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.auditTestResult') }}</p>
                         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                          {{ t('admin.riskControl.auditTestHighest', { category: moderationTestResult.highest_category || '-', score: percent(moderationTestResult.highest_score) }) }}
+                          {{ t('admin.riskControl.auditTestHighest', { category: moderationCategoryLabel(moderationTestResult.highest_category, moderationTestResult.engine_meta?.category_names), score: percent(moderationTestResult.highest_score) }) }}
                         </p>
                       </div>
                       <span class="inline-flex rounded-full px-2 py-1 text-xs font-medium" :class="moderationTestResult.flagged ? 'bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300'">
@@ -732,7 +747,7 @@
                     <div class="mt-3 max-h-52 space-y-2 overflow-y-auto pr-1">
                       <div v-for="score in moderationScoreRows" :key="score.category">
                         <div class="mb-1 flex items-center justify-between gap-3 text-xs">
-                          <span class="truncate text-gray-600 dark:text-gray-300">{{ score.category }}</span>
+                          <span class="truncate text-gray-600 dark:text-gray-300">{{ moderationCategoryLabel(score.category, moderationTestResult?.engine_meta?.category_names) }}</span>
                           <span class="font-mono text-gray-500 dark:text-gray-400">{{ percent(score.score) }} / {{ percent(score.threshold) }}</span>
                         </div>
                         <div class="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
@@ -964,6 +979,8 @@
           <div v-else-if="activeSettingsTab === 'riskThresholds'" class="space-y-5">
             <p class="text-sm font-medium">{{ engineLabel(configForm.engine) }}</p>
             <p v-if="configForm.engine === 'typesafe'" class="text-sm text-amber-700 dark:text-amber-300">{{ t('admin.riskControl.typeSafeThresholds') }}</p>
+            <p v-if="configForm.engine === 'cloudflare'" data-test="audit-cloudflare-threshold-notice" class="text-sm text-amber-700 dark:text-amber-300">{{ t('admin.riskControl.cloudflareThresholds') }}</p>
+            <p v-if="configForm.engine === 'typesafe' || configForm.engine === 'cloudflare'" data-test="audit-probe-notice" class="text-sm text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.probeDetectionHint') }}</p>
             <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.riskThresholds') }}</h3>
@@ -988,7 +1005,7 @@
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
                     <label class="block truncate text-sm font-semibold text-gray-900 dark:text-white" :for="`risk-threshold-${row.category}`">
-                      {{ row.category }}
+                      {{ moderationCategoryLabel(row.category) }}
                     </label>
                     <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                       {{ t('admin.riskControl.riskThresholdDefault', { value: formatThresholdPercent(row.defaultValue) }) }}
@@ -1018,6 +1035,31 @@
                 </div>
               </div>
             </div>
+            <section v-if="configForm.engine !== 'openai'" data-test="custom-categories" class="space-y-4 border-t border-gray-200 pt-5 dark:border-dark-700">
+              <div class="flex items-center justify-between gap-3">
+                <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.customCategories') }}</h3>
+                <button type="button" data-test="add-custom-category" class="btn btn-secondary" @click="addCustomCategory">{{ t('admin.riskControl.addCustomCategory') }}</button>
+              </div>
+              <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.customCategoriesHint') }}</p>
+              <div v-for="(category, index) in configForm.custom_categories" :key="category.id" data-test="custom-category" class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-700">
+                <div class="flex items-start gap-3">
+                  <div class="min-w-0 flex-1">
+                    <label :for="`${category.id}-name`" class="mb-1 block text-sm font-medium">{{ t('admin.riskControl.customCategoryName') }}</label>
+                    <input :id="`${category.id}-name`" v-model="category.name" data-test="custom-category-name" class="input" />
+                  </div>
+                  <button type="button" data-test="remove-custom-category" class="btn btn-secondary mt-6" @click="configForm.custom_categories.splice(index, 1)">{{ t('common.delete') }}</button>
+                </div>
+                <div>
+                  <label :for="`${category.id}-instructions`" class="mb-1 block text-sm font-medium">{{ t('admin.riskControl.customCategoryInstructions') }}</label>
+                  <textarea :id="`${category.id}-instructions`" v-model="category.instructions" data-test="custom-category-instructions" rows="4" class="input" :placeholder="t('admin.riskControl.customCategoryPlaceholder')" />
+                </div>
+                <div class="max-w-xs">
+                  <label :for="`${category.id}-threshold`" class="mb-1 block text-sm font-medium">{{ t('admin.riskControl.riskThresholdPercent') }}</label>
+                  <input :id="`${category.id}-threshold`" :value="Number((category.threshold * 100).toFixed(4))" data-test="custom-category-threshold" type="number" min="0" max="100" step="0.1" class="input" @input="category.threshold = ($event.target as HTMLInputElement).valueAsNumber / 100" />
+                </div>
+                <label class="flex items-center gap-2 text-sm"><input v-model="category.enforce" type="checkbox" />{{ t('admin.riskControl.customCategoryEnforce') }}</label>
+              </div>
+            </section>
           </div>
 
           <div v-else-if="activeSettingsTab === 'keywords'" class="space-y-5">
@@ -1147,7 +1189,7 @@
             <div class="rounded-lg border border-gray-100 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800/70">
               <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.table.highest') }}</p>
               <p class="mt-1 truncate text-sm font-semibold text-gray-900 dark:text-white">
-                {{ inputDetailRow.highest_category || '-' }} / {{ percent(inputDetailRow.highest_score) }}
+                {{ moderationCategoryLabel(inputDetailRow.highest_category, inputDetailRow.engine_meta?.category_names) }} / {{ percent(inputDetailRow.highest_score) }}
               </p>
             </div>
             <div v-if="inputDetailRow.matched_keyword" class="rounded-lg border border-red-100 bg-red-50 p-4 dark:border-red-900/60 dark:bg-red-900/20">
@@ -1170,7 +1212,7 @@
                 {{ inputDetailRow.group_name }}
               </span>
             </div>
-            <pre class="mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-4 text-sm leading-6 text-gray-100 shadow-inner dark:bg-black/50">{{ inputDetailText }}</pre>
+            <pre class="mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-4 text-sm leading-6 text-gray-100 shadow-inner dark:bg-black/50">{{ inputSummaryText(inputDetailRow) }}</pre>
           </div>
         </div>
 
@@ -1202,6 +1244,7 @@ import type {
   ContentModerationAPIKeyLoad,
   ContentModerationAPIKeyStatus,
   ContentModerationConfig,
+  ContentModerationCustomCategory,
   ContentModerationExcludedAccount,
   ContentModerationLog,
   ContentModerationModelFilter,
@@ -1263,8 +1306,13 @@ const riskThresholdDefaults: Record<string, number> = {
   'sexual/minors': 65,
   violence: 95,
   'violence/graphic': 95,
+  probe: 90,
 }
 const riskThresholdCategories = Object.keys(riskThresholdDefaults)
+
+function riskThresholdCategoriesForEngine(engine: string): string[] {
+  return riskThresholdCategories.filter(category => category !== 'probe' || engine === 'typesafe' || engine === 'cloudflare')
+}
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -1293,8 +1341,13 @@ const moderationTestImages = ref<string[]>([])
 const moderationTestResult = ref<ContentModerationTestAuditResult | null>(null)
 const inputDetailRow = ref<ContentModerationLog | null>(null)
 const savedEngine = ref<ModerationEngine>('openai')
-const engineOptions: SelectOption[] = [{ value: 'openai', label: 'OpenAI' }, { value: 'typesafe', label: 'TypeSafe AI' }]
-const engineLabel = (engine: ModerationEngine) => engine === 'typesafe' ? 'TypeSafe AI' : 'OpenAI'
+const engineOptions: SelectOption[] = [{ value: 'openai', label: 'OpenAI' }, { value: 'typesafe', label: 'TypeSafe AI' }, { value: 'cloudflare', label: 'Cloudflare Workers AI' }]
+const engineLabel = (engine: ModerationEngine) => engineOptions.find(option => option.value === engine)?.label ?? engine
+const engineDefaults: Record<ModerationEngine, { base_url: string; model: string }> = {
+  openai: { base_url: 'https://api.openai.com', model: 'omni-moderation-latest' },
+  typesafe: { base_url: 'https://api.typesafe.ai', model: 'jev-latest' },
+  cloudflare: { base_url: 'https://api.cloudflare.com/client/v4', model: 'clef-flash' },
+}
 let statusTimer: number | null = null
 
 const configForm = reactive({
@@ -1303,6 +1356,8 @@ const configForm = reactive({
   mode: 'pre_block' as ModerationMode,
   base_url: 'https://api.openai.com',
   model: 'omni-moderation-latest',
+  cloudflare_account_id: '',
+  cloudflare_gateway_id: '',
   proxy_id: null as number | null,
   api_keys_text: '',
   api_key_configured: false,
@@ -1332,14 +1387,15 @@ const configForm = reactive({
   hit_retention_days: 180,
   non_hit_retention_days: 3,
   pre_hash_check_enabled: false,
-  thresholds: { ...riskThresholdDefaults } as Record<string, number>,
+  thresholds: riskThresholdsFromConfig(undefined, 'openai'),
+  custom_categories: [] as ContentModerationCustomCategory[],
   blocked_keywords_text: '',
   keyword_blocking_mode: 'keyword_and_api' as KeywordBlockingMode,
   model_filter_type: 'all' as ContentModerationModelFilterType,
   model_filter_models: [] as string[],
 })
 
-const engineFields = ['base_url', 'model', 'proxy_id', 'api_keys_text', 'api_key_configured', 'api_key_masked', 'api_key_count', 'api_key_masks', 'api_key_statuses', 'api_keys_mode', 'clear_api_key', 'timeout_ms', 'retry_count', 'thresholds'] as const
+const engineFields = ['base_url', 'model', 'cloudflare_account_id', 'cloudflare_gateway_id', 'proxy_id', 'api_keys_text', 'api_key_configured', 'api_key_masked', 'api_key_count', 'api_key_masks', 'api_key_statuses', 'api_keys_mode', 'clear_api_key', 'timeout_ms', 'retry_count', 'thresholds', 'custom_categories'] as const
 type EngineDraft = Pick<typeof configForm, typeof engineFields[number]> & { pendingDeletes: string[] }
 const engineDrafts = ref<Partial<Record<ModerationEngine, EngineDraft>>>({})
 
@@ -1348,42 +1404,63 @@ function captureEngineDraft(): EngineDraft {
 }
 
 function switchEngine(value: string | number | boolean | null) {
-  if ((value !== 'openai' && value !== 'typesafe') || apiKeyTesting.value || saving.value) return
+  if ((value !== 'openai' && value !== 'typesafe' && value !== 'cloudflare') || apiKeyTesting.value || saving.value) return
   engineDrafts.value[configForm.engine] = captureEngineDraft()
   configForm.engine = value
-  const draft = engineDrafts.value[value]
-  if (draft) {
-    const { pendingDeletes, ...fields } = structuredClone(toRaw(draft))
-    Object.assign(configForm, fields)
-    pendingDeleteApiKeyHashes.value = pendingDeletes
-  }
+  const draft = engineDrafts.value[value] ?? engineDraftFromConfig(undefined, value)
+  const { pendingDeletes, ...fields } = structuredClone(toRaw(draft))
+  Object.assign(configForm, fields)
+  pendingDeleteApiKeyHashes.value = pendingDeletes
   testedApiKeyStatuses.value = []
   moderationTestResult.value = null
 }
 
 function engineDraftFromConfig(config: ContentModerationConfig | undefined, engine: ModerationEngine): EngineDraft {
   return {
-    base_url: config?.base_url || (engine === 'typesafe' ? 'https://api.typesafe.ai' : 'https://api.openai.com'),
-    model: config?.model || (engine === 'typesafe' ? 'jev-latest' : 'omni-moderation-latest'),
+    base_url: config?.base_url || engineDefaults[engine].base_url,
+    model: config?.model || engineDefaults[engine].model,
+    cloudflare_account_id: config?.cloudflare_account_id ?? '',
+    cloudflare_gateway_id: config?.cloudflare_gateway_id ?? '',
     proxy_id: config?.proxy_id ?? null, api_keys_text: '', api_key_configured: config?.api_key_configured ?? false,
     api_key_masked: config?.api_key_masked ?? '', api_key_count: config?.api_key_count ?? 0,
     api_key_masks: [...(config?.api_key_masks ?? [])], api_key_statuses: [...(config?.api_key_statuses ?? [])],
     api_keys_mode: 'append', clear_api_key: false, pendingDeletes: [],
     timeout_ms: config?.timeout_ms ?? 3000, retry_count: config?.retry_count ?? 2,
-    thresholds: riskThresholdsFromConfig(config?.thresholds),
+    thresholds: riskThresholdsFromConfig(config?.thresholds, engine),
+    custom_categories: engine === 'openai' ? [] : (config?.custom_categories ?? []).map(category => ({ ...category })),
   }
 }
 
-function engineDraftPayload(draft: EngineDraft): UpdateModerationEngineConfig {
+function engineDraftPayload(draft: EngineDraft, engine: string): UpdateModerationEngineConfig {
   const keys = parseApiKeys(draft.api_keys_text)
   if (!draft.clear_api_key && draft.api_keys_mode === 'replace' && keys.length === 0) throw new Error('empty replacement keys')
   return {
     base_url: draft.base_url, model: draft.model, proxy_id: draft.proxy_id ?? 0,
+    cloudflare_account_id: engine === 'cloudflare' ? draft.cloudflare_account_id : undefined,
+    cloudflare_gateway_id: engine === 'cloudflare' ? draft.cloudflare_gateway_id : undefined,
     timeout_ms: draft.timeout_ms, retry_count: draft.retry_count,
-    thresholds: Object.fromEntries(riskThresholdCategories.map(k => [k, clampPercent(draft.thresholds[k]) / 100])),
+    thresholds: Object.fromEntries(riskThresholdCategoriesForEngine(engine).map(k => [k, clampPercent(draft.thresholds[k]) / 100])),
+    custom_categories: customCategoryPayload(draft.custom_categories, engine),
     clear_api_key: draft.clear_api_key, api_keys: keys.length ? keys : undefined,
     api_keys_mode: draft.api_keys_mode, delete_api_key_hashes: draft.pendingDeletes,
   }
+}
+
+function addCustomCategory() {
+  const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  configForm.custom_categories.push({ id: `custom_${id}`, name: '', instructions: '', threshold: 0.9 })
+}
+
+function customCategoryPayload(categories: ContentModerationCustomCategory[], engine: string): ContentModerationCustomCategory[] {
+  if (engine === 'openai') return []
+  return categories.map(category => {
+    const name = category.name.trim()
+    const instructions = category.instructions.trim()
+    if (!name || !instructions || !Number.isFinite(category.threshold) || category.threshold < 0 || category.threshold > 1) {
+      throw new Error(t('admin.riskControl.customCategoryInvalid'))
+    }
+    return { ...category, name, instructions }
+  })
 }
 
 const pagination = reactive({
@@ -1715,17 +1792,12 @@ const moderationScoreRows = computed<ModerationScoreRow[]>(() => {
 })
 
 const riskThresholdRows = computed<RiskThresholdRow[]>(() => (
-  riskThresholdCategories.map((category) => ({
+  riskThresholdCategoriesForEngine(configForm.engine).map((category) => ({
     category,
     value: configForm.thresholds[category] ?? riskThresholdDefaults[category],
     defaultValue: riskThresholdDefaults[category],
   }))
 ))
-
-const inputDetailText = computed(() => {
-  if (!inputDetailRow.value) return '-'
-  return inputDetailRow.value.input_excerpt || inputDetailRow.value.error || '-'
-})
 
 const queueUsagePercent = computed(() => `${Math.min(100, Math.max(0, status.value?.queue_usage_percent ?? 0)).toFixed(1)}%`)
 
@@ -1875,7 +1947,7 @@ function applyConfig(config: ContentModerationConfig) {
   configForm.hit_retention_days = config.hit_retention_days || 180
   configForm.non_hit_retention_days = Math.min(Math.max(config.non_hit_retention_days || 3, 1), 3)
   configForm.pre_hash_check_enabled = config.pre_hash_check_enabled ?? false
-  configForm.thresholds = riskThresholdsFromConfig(config.thresholds)
+  configForm.thresholds = riskThresholdsFromConfig(config.thresholds, configForm.engine)
   configForm.blocked_keywords_text = Array.isArray(config.blocked_keywords) ? config.blocked_keywords.join('\n') : ''
   configForm.keyword_blocking_mode = normalizeKeywordBlockingMode(config.keyword_blocking_mode)
   const modelFilter = normalizeModelFilter(config.model_filter)
@@ -1884,6 +1956,7 @@ function applyConfig(config: ContentModerationConfig) {
   engineDrafts.value = {
     openai: engineDraftFromConfig(config.engine_configs?.openai ?? (savedEngine.value === 'openai' ? config : undefined), 'openai'),
     typesafe: engineDraftFromConfig(config.engine_configs?.typesafe ?? (savedEngine.value === 'typesafe' ? config : undefined), 'typesafe'),
+    cloudflare: engineDraftFromConfig(config.engine_configs?.cloudflare ?? (savedEngine.value === 'cloudflare' ? config : undefined), 'cloudflare'),
   }
   const { pendingDeletes, ...fields } = structuredClone(toRaw(engineDrafts.value[configForm.engine]!))
   Object.assign(configForm, fields)
@@ -1948,6 +2021,8 @@ async function saveConfig() {
       mode: configForm.mode,
       base_url: configForm.base_url,
       model: configForm.model,
+      cloudflare_account_id: configForm.engine === 'cloudflare' ? configForm.cloudflare_account_id : undefined,
+      cloudflare_gateway_id: configForm.engine === 'cloudflare' ? configForm.cloudflare_gateway_id : undefined,
       // 后端语义：0 清除代理（直连），>0 指定代理
       proxy_id: configForm.proxy_id ?? 0,
       timeout_ms: Number(configForm.timeout_ms) || 3000,
@@ -1972,6 +2047,7 @@ async function saveConfig() {
       non_hit_retention_days: Math.min(Math.max(Number(configForm.non_hit_retention_days) || 3, 1), 3),
       pre_hash_check_enabled: configForm.pre_hash_check_enabled,
       thresholds: buildRiskThresholdPayload(),
+      custom_categories: customCategoryPayload(configForm.custom_categories, configForm.engine),
       blocked_keywords: blockedKeywordList.value,
       keyword_blocking_mode: configForm.keyword_blocking_mode,
       model_filter: modelFilterPayload,
@@ -1991,7 +2067,7 @@ async function saveConfig() {
     }
 
     engineDrafts.value[configForm.engine] = captureEngineDraft()
-    payload.engine_configs = Object.fromEntries(Object.entries(engineDrafts.value).map(([engine, draft]) => [engine, engineDraftPayload(draft)]))
+    payload.engine_configs = Object.fromEntries(Object.entries(engineDrafts.value).map(([engine, draft]) => [engine, engineDraftPayload(draft, engine)]))
     const updated = await adminAPI.riskControl.updateConfig(payload)
     applyConfig(updated)
     settingsOpen.value = false
@@ -2032,6 +2108,10 @@ async function loadLogs() {
 
 function canUnbanRow(row: ContentModerationLog): boolean {
   return Boolean(row.auto_banned && row.user_id && row.user_status === 'disabled')
+}
+
+function moderationCategoryLabel(category: string, names?: Record<string, string>): string {
+  return names?.[category] || (category === 'probe' ? t('admin.riskControl.probeDetection') : category || '-')
 }
 
 function inputSummaryText(row: ContentModerationLog): string {
@@ -2150,9 +2230,12 @@ async function testApiKeys(useInputKeys: boolean) {
     const result = await adminAPI.riskControl.testAPIKeys({
       engine: configForm.engine,
       thresholds: buildRiskThresholdPayload(),
+      custom_categories: customCategoryPayload(configForm.custom_categories, configForm.engine),
       api_keys: keys,
       base_url: configForm.base_url,
       model: configForm.model,
+      cloudflare_account_id: configForm.engine === 'cloudflare' ? configForm.cloudflare_account_id : undefined,
+      cloudflare_gateway_id: configForm.engine === 'cloudflare' ? configForm.cloudflare_gateway_id : undefined,
       timeout_ms: Number(configForm.timeout_ms) || 3000,
       // 与保存语义一致：0 强制直连，>0 指定代理，确保测试与实际审计走同一条链路
       proxy_id: configForm.proxy_id ?? 0,
@@ -2236,14 +2319,16 @@ async function handleModerationImagePaste(event: ClipboardEvent) {
 
 async function addModerationTestFiles(files: FileList | File[] | null) {
   if (!files) return
+  const imageLimit = configForm.engine === 'cloudflare' ? 4 : maxModerationTestImages
+  const imageSizeLimit = configForm.engine === 'cloudflare' ? 4 * 1024 * 1024 : maxModerationTestImageSize
   const items = Array.from(files).filter((file) => file.type.startsWith('image/'))
   for (const file of items) {
-    if (moderationTestImages.value.length >= maxModerationTestImages) {
-      appStore.showError(t('admin.riskControl.auditTestImageLimit', { count: maxModerationTestImages }))
+    if (moderationTestImages.value.length >= imageLimit) {
+      appStore.showError(t('admin.riskControl.auditTestImageLimit', { count: imageLimit }))
       return
     }
-    if (file.size > maxModerationTestImageSize) {
-      appStore.showError(t('admin.riskControl.auditTestImageTooLarge'))
+    if (file.size > imageSizeLimit) {
+      appStore.showError(t(configForm.engine === 'cloudflare' ? 'admin.riskControl.cloudflareImageTooLarge' : 'admin.riskControl.auditTestImageTooLarge'))
       continue
     }
     try {
@@ -2450,9 +2535,10 @@ function buildModelFilterPayload(): ContentModerationModelFilter {
   }
 }
 
-function riskThresholdsFromConfig(thresholds: Record<string, number> | null | undefined): Record<string, number> {
-  const out: Record<string, number> = { ...riskThresholdDefaults }
-  for (const category of riskThresholdCategories) {
+function riskThresholdsFromConfig(thresholds: Record<string, number> | null | undefined, engine: string): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const category of riskThresholdCategoriesForEngine(engine)) {
+    out[category] = riskThresholdDefaults[category]
     const value = thresholds?.[category]
     if (Number.isFinite(value)) {
       out[category] = clampPercent(Number(value) * 100)
@@ -2463,14 +2549,14 @@ function riskThresholdsFromConfig(thresholds: Record<string, number> | null | un
 
 function buildRiskThresholdPayload(): Record<string, number> {
   const payload: Record<string, number> = {}
-  for (const category of riskThresholdCategories) {
+  for (const category of riskThresholdCategoriesForEngine(configForm.engine)) {
     payload[category] = Number((clampPercent(configForm.thresholds[category]) / 100).toFixed(4))
   }
   return payload
 }
 
 function resetRiskThresholds() {
-  configForm.thresholds = { ...riskThresholdDefaults }
+  configForm.thresholds = riskThresholdsFromConfig(undefined, configForm.engine)
 }
 
 function clampPercent(value: unknown): number {

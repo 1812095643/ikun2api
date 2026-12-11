@@ -14,7 +14,10 @@ func moderationCategoryHit(scores, thresholds map[string]float64, category strin
 	}
 	threshold, present := thresholds[category]
 	if !present {
-		threshold = ContentModerationDefaultThresholds()[category]
+		threshold, present = ContentModerationDefaultThresholds()[category]
+		if !present {
+			return false
+		}
 	}
 	if threshold < 0 || threshold > 1 || math.IsNaN(threshold) || math.IsInf(threshold, 0) {
 		return false
@@ -26,10 +29,14 @@ func moderationCategoryHit(scores, thresholds map[string]float64, category strin
 func (cfg *ContentModerationConfig) flaggedCacheKey(inputHash string) string {
 	policy := struct {
 		Version, Engine, BaseURL, Model, Rules, Input string
+		Account, Gateway                              string                            `json:",omitempty"`
+		Categories                                    []ContentModerationCustomCategory `json:",omitempty"`
 		Thresholds                                    map[string]float64
-	}{Version: "moderation-cache-v2", Engine: moderationEngine(cfg.Engine), BaseURL: cfg.BaseURL, Model: cfg.Model, Input: inputHash, Thresholds: cfg.Thresholds}
+	}{Version: "moderation-cache-v2", Engine: moderationEngine(cfg.Engine), BaseURL: cfg.BaseURL, Model: cfg.Model, Input: inputHash, Thresholds: cfg.Thresholds, Categories: cfg.CustomCategories, Account: cfg.CloudflareAccountID, Gateway: cfg.CloudflareGatewayID}
 	if policy.Engine == ContentModerationEngineTypeSafe {
 		policy.Rules = TypeSafeModerationRulesVersion
+	} else if policy.Engine == ContentModerationEngineCloudflare {
+		policy.Rules = cloudflareModerationRulesVersion
 	}
 	raw, _ := json.Marshal(policy)
 	digest := sha256.Sum256(raw)

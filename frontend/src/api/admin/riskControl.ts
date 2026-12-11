@@ -1,7 +1,7 @@
 import { apiClient } from '../client'
 
 export type ModerationMode = 'off' | 'observe' | 'pre_block'
-export type ModerationEngine = 'openai' | 'typesafe'
+export type ModerationEngine = 'openai' | 'typesafe' | 'cloudflare'
 export interface ModerationEngineMeta {
   confirmation?: 'confirmed' | 'cleared'
   initial_scores?: Record<string, number>
@@ -10,6 +10,8 @@ export interface ModerationEngineMeta {
   model: string
   rules_version: string
   skipped_images: number
+  audited_images?: number
+  category_names?: Record<string, string>
 }
 export type KeywordBlockingMode = 'keyword_only' | 'keyword_and_api' | 'api_only'
 export type ContentModerationModelFilterType = 'all' | 'include' | 'exclude'
@@ -17,6 +19,14 @@ export type ContentModerationModelFilterType = 'all' | 'include' | 'exclude'
 export interface ContentModerationModelFilter {
   type: ContentModerationModelFilterType
   models: string[]
+}
+
+export interface ContentModerationCustomCategory {
+  id: string
+  name: string
+  instructions: string
+  threshold: number
+  enforce?: boolean
 }
 
 export interface ContentModerationExcludedAccount {
@@ -35,11 +45,13 @@ export interface SearchContentModerationAccountsParams {
 
 export interface ContentModerationConfig {
   engine?: ModerationEngine
-  engine_configs?: Record<ModerationEngine, ContentModerationConfig>
+  engine_configs?: Partial<Record<ModerationEngine, ContentModerationConfig>>
   enabled: boolean
   mode: ModerationMode
   base_url: string
   model: string
+  cloudflare_account_id?: string
+  cloudflare_gateway_id?: string
   proxy_id: number | null
   api_key_configured: boolean
   api_key_masked: string
@@ -55,6 +67,7 @@ export interface ContentModerationConfig {
   excluded_accounts: ContentModerationExcludedAccount[]
   record_non_hits: boolean
   thresholds: Record<string, number>
+  custom_categories?: ContentModerationCustomCategory[]
   worker_count: number
   queue_size: number
   block_status: number
@@ -94,9 +107,12 @@ export interface ContentModerationAPIKeyStatus {
 export interface TestContentModerationAPIKeysPayload {
   engine?: ModerationEngine
   thresholds?: Record<string, number>
+  custom_categories?: ContentModerationCustomCategory[]
   api_keys?: string[]
   base_url?: string
   model?: string
+  cloudflare_account_id?: string
+  cloudflare_gateway_id?: string
   timeout_ms?: number
   // null/undefined 沿用已保存配置的代理；0 强制直连；>0 指定代理
   proxy_id?: number
@@ -127,6 +143,8 @@ export interface UpdateContentModerationConfig {
   mode?: ModerationMode
   base_url?: string
   model?: string
+  cloudflare_account_id?: string
+  cloudflare_gateway_id?: string
   // undefined 不修改；0 清除（直连）；>0 指定代理
   proxy_id?: number
   api_key?: string
@@ -142,6 +160,7 @@ export interface UpdateContentModerationConfig {
   excluded_account_ids?: number[]
   record_non_hits?: boolean
   thresholds?: Record<string, number>
+  custom_categories?: ContentModerationCustomCategory[]
   worker_count?: number
   queue_size?: number
   block_status?: number
@@ -241,7 +260,7 @@ export interface ContentModerationLog {
 
 export type UpdateModerationEngineConfig = Pick<UpdateContentModerationConfig,
   'base_url' | 'model' | 'proxy_id' | 'api_keys' | 'api_keys_mode' | 'delete_api_key_hashes' |
-  'clear_api_key' | 'timeout_ms' | 'retry_count' | 'thresholds'>
+  'clear_api_key' | 'timeout_ms' | 'retry_count' | 'thresholds' | 'cloudflare_account_id' | 'cloudflare_gateway_id' | 'custom_categories'>
 
 export interface ListContentModerationLogsParams {
   page?: number

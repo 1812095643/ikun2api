@@ -89,6 +89,9 @@ func computeModerationEvalDigest(cfg *ContentModerationConfig) [sha256.Size]byte
 	_, _ = io.WriteString(h, "\x00")
 	_, _ = io.WriteString(h, cfg.Model)
 	_, _ = io.WriteString(h, "\x00")
+	if cfg.Engine == ContentModerationEngineTypeSafe || cfg.Engine == ContentModerationEngineCloudflare {
+		_, _ = io.WriteString(h, cfg.flaggedCacheKey(""))
+	}
 	if len(cfg.Thresholds) > 0 {
 		keys := make([]string, 0, len(cfg.Thresholds))
 		for k := range cfg.Thresholds {

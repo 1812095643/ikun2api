@@ -340,7 +340,8 @@ describe('admin RiskControlView', () => {
     await flushPromises()
     expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({ engine: 'openai', engine_configs: {
       openai: expect.objectContaining({ base_url: 'https://openai-edited.example', thresholds: expect.objectContaining({ sexual: 0.73 }) }),
-      typesafe: expect.objectContaining({ base_url: 'https://typesafe-edited.example', thresholds: expect.objectContaining({ sexual: 0.91 }) }),
+      typesafe: expect.objectContaining({ base_url: 'https://typesafe-edited.example', thresholds: expect.objectContaining({ sexual: 0.91, probe: 0.9 }) }),
+      cloudflare: expect.objectContaining({ base_url: 'https://api.cloudflare.com/client/v4', model: 'clef-flash' }),
     } }))
     expect(showError).not.toHaveBeenCalled()
     wrapper.unmount()

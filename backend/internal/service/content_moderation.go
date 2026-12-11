@@ -114,6 +114,7 @@ var contentModerationCategoryOrder = []string{
 	"sexual/minors",
 	"violence",
 	"violence/graphic",
+	"probe",
 }
 
 func ContentModerationDefaultThresholds() map[string]float64 {
@@ -141,12 +142,17 @@ func ContentModerationCategories() []string {
 }
 
 type ContentModerationConfig struct {
-	Engine   string                         `json:"engine,omitempty"`
-	TypeSafe *ContentModerationEngineConfig `json:"typesafe,omitempty"`
-	Enabled  bool                           `json:"enabled"`
-	Mode     string                         `json:"mode"`
-	BaseURL  string                         `json:"base_url"`
-	Model    string                         `json:"model"`
+	Engine     string                         `json:"engine,omitempty"`
+	TypeSafe   *ContentModerationEngineConfig `json:"typesafe,omitempty"`
+	Cloudflare *ContentModerationEngineConfig `json:"cloudflare,omitempty"`
+	// Effective-profile fields are stored only inside the Cloudflare profile.
+	CloudflareAccountID string                            `json:"-"`
+	CloudflareGatewayID string                            `json:"-"`
+	CustomCategories    []ContentModerationCustomCategory `json:"-"`
+	Enabled             bool                              `json:"enabled"`
+	Mode                string                            `json:"mode"`
+	BaseURL             string                            `json:"base_url"`
+	Model               string                            `json:"model"`
 	// ProxyID 指定审计请求使用的代理服务器（IP管理-代理服务器），nil 表示直连。
 	ProxyID              *int64                       `json:"proxy_id,omitempty"`
 	APIKey               string                       `json:"api_key,omitempty"`
@@ -188,6 +194,8 @@ type ContentModerationConfigView struct {
 	Mode                           string                                  `json:"mode"`
 	BaseURL                        string                                  `json:"base_url"`
 	Model                          string                                  `json:"model"`
+	CloudflareAccountID            string                                  `json:"cloudflare_account_id"`
+	CloudflareGatewayID            string                                  `json:"cloudflare_gateway_id"`
 	ProxyID                        *int64                                  `json:"proxy_id"`
 	APIKeyConfigured               bool                                    `json:"api_key_configured"`
 	APIKeyMasked                   string                                  `json:"api_key_masked"`
@@ -203,6 +211,7 @@ type ContentModerationConfigView struct {
 	ExcludedAccounts               []ContentModerationExcludedAccount      `json:"excluded_accounts"`
 	RecordNonHits                  bool                                    `json:"record_non_hits"`
 	Thresholds                     map[string]float64                      `json:"thresholds"`
+	CustomCategories               []ContentModerationCustomCategory       `json:"custom_categories"`
 	WorkerCount                    int                                     `json:"worker_count"`
 	QueueSize                      int                                     `json:"queue_size"`
 	BlockStatus                    int                                     `json:"block_status"`
@@ -252,12 +261,15 @@ type ContentModerationAPIKeyLoad struct {
 }
 
 type TestContentModerationAPIKeysInput struct {
-	Engine     string              `json:"engine"`
-	Thresholds *map[string]float64 `json:"thresholds"`
-	APIKeys    []string            `json:"api_keys"`
-	BaseURL    string              `json:"base_url"`
-	Model      string              `json:"model"`
-	TimeoutMS  int                 `json:"timeout_ms"`
+	Engine              string                             `json:"engine"`
+	Thresholds          *map[string]float64                `json:"thresholds"`
+	CustomCategories    *[]ContentModerationCustomCategory `json:"custom_categories"`
+	APIKeys             []string                           `json:"api_keys"`
+	BaseURL             string                             `json:"base_url"`
+	Model               string                             `json:"model"`
+	CloudflareAccountID *string                            `json:"cloudflare_account_id"`
+	CloudflareGatewayID *string                            `json:"cloudflare_gateway_id"`
+	TimeoutMS           int                                `json:"timeout_ms"`
 	// ProxyID nil 表示沿用已保存配置的代理；<=0 表示强制直连测试；>0 表示指定代理测试。
 	ProxyID *int64   `json:"proxy_id"`
 	Prompt  string   `json:"prompt"`
@@ -281,43 +293,46 @@ type ContentModerationTestAuditResult struct {
 }
 
 type UpdateContentModerationConfigInput struct {
-	Engine        *string                                       `json:"engine"`
-	EngineConfigs map[string]UpdateContentModerationEngineInput `json:"engine_configs"`
-	Enabled       *bool                                         `json:"enabled"`
-	Mode          *string                                       `json:"mode"`
-	BaseURL       *string                                       `json:"base_url"`
-	Model         *string                                       `json:"model"`
+	Engine              *string                                       `json:"engine"`
+	EngineConfigs       map[string]UpdateContentModerationEngineInput `json:"engine_configs"`
+	Enabled             *bool                                         `json:"enabled"`
+	Mode                *string                                       `json:"mode"`
+	BaseURL             *string                                       `json:"base_url"`
+	Model               *string                                       `json:"model"`
+	CloudflareAccountID *string                                       `json:"cloudflare_account_id"`
+	CloudflareGatewayID *string                                       `json:"cloudflare_gateway_id"`
 	// ProxyID nil 表示不修改；<=0 表示清除代理（恢复直连）；>0 表示指定代理。
-	ProxyID                        *int64                        `json:"proxy_id"`
-	APIKey                         *string                       `json:"api_key"`
-	APIKeys                        *[]string                     `json:"api_keys"`
-	APIKeysMode                    string                        `json:"api_keys_mode"`
-	DeleteAPIKeyHashes             *[]string                     `json:"delete_api_key_hashes"`
-	ClearAPIKey                    bool                          `json:"clear_api_key"`
-	TimeoutMS                      *int                          `json:"timeout_ms"`
-	SampleRate                     *int                          `json:"sample_rate"`
-	AllGroups                      *bool                         `json:"all_groups"`
-	GroupIDs                       *[]int64                      `json:"group_ids"`
-	ExemptAccountIDs               *[]int64                      `json:"exempt_account_ids"`
-	ExcludedAccountIDs             *[]int64                      `json:"excluded_account_ids"`
-	RecordNonHits                  *bool                         `json:"record_non_hits"`
-	Thresholds                     *map[string]float64           `json:"thresholds"`
-	WorkerCount                    *int                          `json:"worker_count"`
-	QueueSize                      *int                          `json:"queue_size"`
-	BlockStatus                    *int                          `json:"block_status"`
-	BlockMessage                   *string                       `json:"block_message"`
-	EmailOnHit                     *bool                         `json:"email_on_hit"`
-	AutoBanEnabled                 *bool                         `json:"auto_ban_enabled"`
-	BanThreshold                   *int                          `json:"ban_threshold"`
-	ViolationWindowHours           *int                          `json:"violation_window_hours"`
-	RetryCount                     *int                          `json:"retry_count"`
-	HitRetentionDays               *int                          `json:"hit_retention_days"`
-	NonHitRetentionDays            *int                          `json:"non_hit_retention_days"`
-	PreHashCheckEnabled            *bool                         `json:"pre_hash_check_enabled"`
-	BlockedKeywords                *[]string                     `json:"blocked_keywords"`
-	KeywordBlockingMode            *string                       `json:"keyword_blocking_mode"`
-	ModelFilter                    *ContentModerationModelFilter `json:"model_filter"`
-	CyberPolicyExcludeFromBanCount *bool                         `json:"cyber_policy_exclude_from_ban_count"`
+	ProxyID                        *int64                             `json:"proxy_id"`
+	APIKey                         *string                            `json:"api_key"`
+	APIKeys                        *[]string                          `json:"api_keys"`
+	APIKeysMode                    string                             `json:"api_keys_mode"`
+	DeleteAPIKeyHashes             *[]string                          `json:"delete_api_key_hashes"`
+	ClearAPIKey                    bool                               `json:"clear_api_key"`
+	TimeoutMS                      *int                               `json:"timeout_ms"`
+	SampleRate                     *int                               `json:"sample_rate"`
+	AllGroups                      *bool                              `json:"all_groups"`
+	GroupIDs                       *[]int64                           `json:"group_ids"`
+	ExemptAccountIDs               *[]int64                           `json:"exempt_account_ids"`
+	ExcludedAccountIDs             *[]int64                           `json:"excluded_account_ids"`
+	RecordNonHits                  *bool                              `json:"record_non_hits"`
+	Thresholds                     *map[string]float64                `json:"thresholds"`
+	WorkerCount                    *int                               `json:"worker_count"`
+	QueueSize                      *int                               `json:"queue_size"`
+	BlockStatus                    *int                               `json:"block_status"`
+	BlockMessage                   *string                            `json:"block_message"`
+	EmailOnHit                     *bool                              `json:"email_on_hit"`
+	AutoBanEnabled                 *bool                              `json:"auto_ban_enabled"`
+	BanThreshold                   *int                               `json:"ban_threshold"`
+	ViolationWindowHours           *int                               `json:"violation_window_hours"`
+	RetryCount                     *int                               `json:"retry_count"`
+	HitRetentionDays               *int                               `json:"hit_retention_days"`
+	NonHitRetentionDays            *int                               `json:"non_hit_retention_days"`
+	PreHashCheckEnabled            *bool                              `json:"pre_hash_check_enabled"`
+	BlockedKeywords                *[]string                          `json:"blocked_keywords"`
+	KeywordBlockingMode            *string                            `json:"keyword_blocking_mode"`
+	ModelFilter                    *ContentModerationModelFilter      `json:"model_filter"`
+	CyberPolicyExcludeFromBanCount *bool                              `json:"cyber_policy_exclude_from_ban_count"`
+	CustomCategories               *[]ContentModerationCustomCategory `json:"custom_categories"`
 }
 
 type ContentModerationModelFilter struct {
@@ -785,20 +800,22 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 	if input.CyberPolicyExcludeFromBanCount != nil {
 		cfg.CyberPolicyExcludeFromBanCount = *input.CyberPolicyExcludeFromBanCount
 	}
-	// Legacy flat updates target the selected engine; explicit profiles preserve both drafts.
-	if err := s.updateEngineProfile(ctx, cfg, cfg.Engine, UpdateContentModerationEngineInput{
-		BaseURL: input.BaseURL, Model: input.Model, ProxyID: input.ProxyID, APIKey: input.APIKey,
-		APIKeys: input.APIKeys, APIKeysMode: input.APIKeysMode, DeleteAPIKeyHashes: input.DeleteAPIKeyHashes,
-		ClearAPIKey: input.ClearAPIKey, TimeoutMS: input.TimeoutMS, RetryCount: input.RetryCount, Thresholds: input.Thresholds,
-	}); err != nil {
-		return nil, err
-	}
+	// Explicit profiles preserve independent drafts; flat fields target the selected engine.
 	for engine, profile := range input.EngineConfigs {
 		if err := s.updateEngineProfile(ctx, cfg, engine, profile); err != nil {
 			return nil, err
 		}
 	}
-	if err := s.validateConfig(ctx, cfg); err != nil {
+	if err := s.updateEngineProfile(ctx, cfg, cfg.Engine, UpdateContentModerationEngineInput{
+		BaseURL: input.BaseURL, Model: input.Model, ProxyID: input.ProxyID, APIKey: input.APIKey,
+		CloudflareAccountID: input.CloudflareAccountID, CloudflareGatewayID: input.CloudflareGatewayID,
+		APIKeys: input.APIKeys, APIKeysMode: input.APIKeysMode, DeleteAPIKeyHashes: input.DeleteAPIKeyHashes,
+		ClearAPIKey: input.ClearAPIKey, TimeoutMS: input.TimeoutMS, RetryCount: input.RetryCount, Thresholds: input.Thresholds,
+		CustomCategories: input.CustomCategories,
+	}); err != nil {
+		return nil, err
+	}
+	if err := s.validateConfig(ctx, cfg.effectiveEngine(cfg.Engine)); err != nil {
 		return nil, err
 	}
 	cfg.normalize()
@@ -839,6 +856,12 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 		return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_ENGINE", "内容审计引擎无效")
 	}
 	cfg = cfg.effectiveEngine(engine)
+	if input.CustomCategories != nil {
+		cfg.CustomCategories = append([]ContentModerationCustomCategory(nil), (*input.CustomCategories)...)
+	}
+	if err := validateModerationCustomCategories(engine, cfg.CustomCategories); err != nil {
+		return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_CATEGORIES", err.Error())
+	}
 	if input.Thresholds != nil {
 		cfg.Thresholds = mergeContentModerationThresholds(moderationEngineDefaults(engine).Thresholds, *input.Thresholds)
 	}
@@ -849,10 +872,19 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 		configured = true
 	}
 	if strings.TrimSpace(input.BaseURL) != "" {
+		if engine == ContentModerationEngineCloudflare && configured && len(keys) > 0 && cloudflareModerationOriginChanged(cfg.BaseURL, input.BaseURL) {
+			return nil, infraerrors.BadRequest("CLOUDFLARE_MODERATION_TOKEN_REQUIRED", "测试其他 Cloudflare 地址时请重新输入密钥")
+		}
 		cfg.BaseURL = input.BaseURL
 	}
 	if strings.TrimSpace(input.Model) != "" {
 		cfg.Model = input.Model
+	}
+	if input.CloudflareAccountID != nil {
+		cfg.CloudflareAccountID = *input.CloudflareAccountID
+	}
+	if input.CloudflareGatewayID != nil {
+		cfg.CloudflareGatewayID = *input.CloudflareGatewayID
 	}
 	if input.TimeoutMS > 0 {
 		cfg.TimeoutMS = input.TimeoutMS
@@ -866,7 +898,7 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 		}
 	}
 	cfg.normalize()
-	testInput, imageCount, err := buildModerationTestInput(input.Prompt, input.Images)
+	testInput, imageCount, err := buildModerationTestInputForEngine(cfg.Engine, input.Prompt, input.Images)
 	if err != nil {
 		return nil, err
 	}
@@ -1190,7 +1222,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		result *moderationAPIResult
 		err    error
 	)
-	moderationInput := content.ModerationInput()
+	moderationInput := content.moderationInputForEngine(cfg.Engine)
 	if s != nil && queueDelay == nil && hashText != "" && !nonReusable {
 		sfKey := hex.EncodeToString(evalDigest[:16]) + ":" + hashText
 		ch := s.inflightSync.DoChan(sfKey, func() (any, error) {
@@ -1238,6 +1270,14 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 	}
 
 	flagged, highestCategory, highestScore := evaluateModerationScores(result.CategoryScores, cfg.Thresholds)
+	if flagged && (cfg.Engine == ContentModerationEngineTypeSafe || cfg.Engine == ContentModerationEngineCloudflare) {
+		enforce, category, score := evaluateModerationScores(moderationEnforcedScores(cfg, result.CategoryScores), cfg.Thresholds)
+		if !enforce {
+			input.riskControlLogOnly = true
+		} else {
+			highestCategory, highestScore = category, score
+		}
+	}
 	if !flagged && hashText != "" && !nonReusable && s != nil {
 		s.storeCleanInputCache(hashText, evalDigest)
 	}
@@ -2007,6 +2047,9 @@ func (s *ContentModerationService) validateConfig(ctx context.Context, cfg *Cont
 	if !validModerationEngine(cfg.Engine) {
 		return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_ENGINE", "内容审计引擎无效")
 	}
+	if err := validateModerationCustomCategories(cfg.Engine, cfg.CustomCategories); err != nil {
+		return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_CATEGORIES", err.Error())
+	}
 	switch cfg.Mode {
 	case ContentModerationModeOff, ContentModerationModeObserve, ContentModerationModePreBlock:
 	default:
@@ -2014,6 +2057,11 @@ func (s *ContentModerationService) validateConfig(ctx context.Context, cfg *Cont
 	}
 	if _, err := url.ParseRequestURI(cfg.BaseURL); err != nil {
 		return infraerrors.BadRequest("INVALID_CONTENT_MODERATION_BASE_URL", "审计 Base URL 无效")
+	}
+	if cfg.Engine == ContentModerationEngineCloudflare {
+		if err := validateCloudflareModerationConfig(cfg, len(cfg.apiKeys()) > 0); err != nil {
+			return infraerrors.BadRequest("INVALID_CLOUDFLARE_MODERATION_CONFIG", err.Error())
+		}
 	}
 	if cfg.ProxyID != nil && s.proxyRepo != nil {
 		if _, err := s.proxyRepo.GetByID(ctx, *cfg.ProxyID); err != nil {
@@ -2090,6 +2138,9 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 func (s *ContentModerationService) callModerationOnceWithInput(ctx context.Context, cfg *ContentModerationConfig, apiKey string, input any, httpStatus *int) (*moderationAPIResult, error) {
 	if cfg.Engine == ContentModerationEngineTypeSafe {
 		return s.callTypeSafeModeration(ctx, cfg, apiKey, input, httpStatus)
+	}
+	if cfg.Engine == ContentModerationEngineCloudflare {
+		return s.callCloudflareModeration(ctx, cfg, apiKey, input, httpStatus)
 	}
 	base := strings.TrimRight(cfg.BaseURL, "/")
 	endpoint, err := url.JoinPath(base, "/v1/moderations")
@@ -2506,6 +2557,9 @@ func cloneContentModerationConfig(cfg *ContentModerationConfig) *ContentModerati
 	if cfg.TypeSafe != nil {
 		clone.TypeSafe = cfg.engineProfile(ContentModerationEngineTypeSafe)
 	}
+	if cfg.Cloudflare != nil {
+		clone.Cloudflare = cfg.engineProfile(ContentModerationEngineCloudflare)
+	}
 	clone.ProxyID = cloneInt64Ptr(cfg.ProxyID)
 	clone.APIKeys = append([]string(nil), cfg.APIKeys...)
 	clone.GroupIDs = append([]int64(nil), cfg.GroupIDs...)
@@ -2513,6 +2567,7 @@ func cloneContentModerationConfig(cfg *ContentModerationConfig) *ContentModerati
 	clone.ExcludedAccountIDs = append([]int64(nil), cfg.ExcludedAccountIDs...)
 	clone.BlockedKeywords = append([]string(nil), cfg.BlockedKeywords...)
 	clone.Thresholds = cloneFloatMap(cfg.Thresholds)
+	clone.CustomCategories = append([]ContentModerationCustomCategory(nil), cfg.CustomCategories...)
 	clone.ModelFilter = ContentModerationModelFilter{
 		Type:   cfg.ModelFilter.Type,
 		Models: append([]string(nil), cfg.ModelFilter.Models...),
@@ -2604,7 +2659,7 @@ func (cfg *ContentModerationConfig) normalize() {
 	}
 	cfg.GroupIDs = normalizeInt64IDs(cfg.GroupIDs)
 	cfg.ExcludedAccountIDs = normalizeExcludedAccountIDs(cfg.ExcludedAccountIDs)
-	cfg.Thresholds = mergeContentModerationThresholds(ContentModerationDefaultThresholds(), cfg.Thresholds)
+	cfg.Thresholds = moderationConfiguredThresholds(cfg.Engine, cfg.Thresholds, cfg.CustomCategories)
 	cfg.BlockedKeywords = normalizeBlockedKeywords(cfg.BlockedKeywords)
 	cfg.KeywordBlockingMode = normalizeKeywordBlockingMode(cfg.KeywordBlockingMode)
 	cfg.ModelFilter = normalizeContentModerationModelFilter(cfg.ModelFilter)
@@ -2832,6 +2887,8 @@ func (s *ContentModerationService) configView(cfg *ContentModerationConfig) *Con
 		Mode:                           cfg.Mode,
 		BaseURL:                        cfg.BaseURL,
 		Model:                          cfg.Model,
+		CloudflareAccountID:            cfg.CloudflareAccountID,
+		CloudflareGatewayID:            cfg.CloudflareGatewayID,
 		ProxyID:                        cloneInt64Ptr(cfg.ProxyID),
 		APIKeyConfigured:               len(keys) > 0,
 		APIKeyMasked:                   apiKeyMasked,
@@ -2847,6 +2904,7 @@ func (s *ContentModerationService) configView(cfg *ContentModerationConfig) *Con
 		ExcludedAccounts:               []ContentModerationExcludedAccount{},
 		RecordNonHits:                  cfg.RecordNonHits,
 		Thresholds:                     cloneFloatMap(cfg.Thresholds),
+		CustomCategories:               append([]ContentModerationCustomCategory{}, cfg.CustomCategories...),
 		WorkerCount:                    cfg.WorkerCount,
 		QueueSize:                      cfg.QueueSize,
 		BlockStatus:                    cfg.BlockStatus,
@@ -3068,7 +3126,10 @@ func buildContentModerationTestAuditResult(result *moderationAPIResult, threshol
 	for category, score := range result.CategoryScores {
 		scores[category] = score
 	}
-	thresholdSnapshot := mergeContentModerationThresholds(ContentModerationDefaultThresholds(), thresholds)
+	thresholdSnapshot := ContentModerationDefaultThresholds()
+	for category, threshold := range thresholds {
+		thresholdSnapshot[category] = threshold
+	}
 	flagged, highestCategory, highestScore := evaluateModerationScores(scores, thresholdSnapshot)
 	compositeScore := highestScore
 	return &ContentModerationTestAuditResult{
@@ -3110,7 +3171,7 @@ type moderationAPIResult struct {
 
 func evaluateModerationScores(scores map[string]float64, thresholds map[string]float64) (bool, string, float64) {
 	flagged, highestCategory, highestScore := false, "", 0.0
-	for _, category := range contentModerationCategoryOrder {
+	for _, category := range moderationScoreCategoryOrder(thresholds) {
 		score, present := scores[category]
 		if !present || score < 0 || score > 1 || math.IsNaN(score) || math.IsInf(score, 0) {
 			continue
@@ -3134,7 +3195,7 @@ func mergeContentModerationThresholds(base map[string]float64, override map[stri
 	if out == nil {
 		out = map[string]float64{}
 	}
-	for _, category := range contentModerationCategoryOrder {
+	for category := range base {
 		if v, ok := override[category]; ok {
 			if v < 0 {
 				v = 0
