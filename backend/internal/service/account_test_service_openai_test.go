@@ -153,6 +153,7 @@ func TestAccountTestService_OpenAIOAuthTestNormalizesGPT56Alias(t *testing.T) {
 		Platform:    PlatformOpenAI,
 		Type:        AccountTypeOAuth,
 		Concurrency: 1,
+		Extra:       map[string]any{openAIRequestCountryModeExtraKey: openAIRequestLocaleOverride, openAIRequestCountryExtraKey: "FR", openAIRequestTimezoneModeExtraKey: openAIRequestLocalePreserve},
 		Credentials: map[string]any{"access_token": "test-token"},
 	}
 
@@ -162,6 +163,7 @@ func TestAccountTestService_OpenAIOAuthTestNormalizesGPT56Alias(t *testing.T) {
 
 	body, err := io.ReadAll(upstream.requests[0].Body)
 	require.NoError(t, err)
+	require.Equal(t, "FR", gjson.GetBytes(body, "request_country").String())
 	require.Equal(t, "gpt-5.6-sol", gjson.GetBytes(body, "model").String())
 }
 
