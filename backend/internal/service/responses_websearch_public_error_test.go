@@ -23,7 +23,7 @@ import (
 func TestHostedSearchErrorsHideInternalDiagnostics(t *testing.T) {
 	const diagnostic = "test-only-private-diagnostic https://provider.invalid/internal"
 	for _, stream := range []bool{false, true} {
-		for _, origin := range []string{"provider", "http", "model_json", "model_sse", "transport"} {
+		for _, origin := range []string{"provider", "http", "plain_http", "model_json", "model_sse", "transport"} {
 			t.Run(fmt.Sprintf("%s/stream=%t", origin, stream), func(t *testing.T) {
 				body := fmt.Sprintf(`{"model":"test-model","input":"query","stream":%t}`, stream)
 				c, rec := hostedSearchTestContext(t, body, 911)
@@ -41,6 +41,9 @@ func TestHostedSearchErrorsHideInternalDiagnostics(t *testing.T) {
 						return nil, errors.New(diagnostic)
 					case "model_json":
 						c.JSON(http.StatusOK, gin.H{"object": "response", "id": "resp_bad", "status": "failed", "output": []any{}, "error": rejection, "diagnostics": diagnostic})
+					case "plain_http":
+						c.Data(http.StatusServiceUnavailable, "text/html", []byte(diagnostic))
+						return nil, errors.New(diagnostic)
 					case "model_sse":
 						writeHostedSearchSSE(c, []map[string]any{{"type": "error", "error": rejection}})
 					case "transport":
@@ -67,7 +70,7 @@ func TestHostedSearchErrorsHideInternalDiagnostics(t *testing.T) {
 					require.Contains(t, rec.Body.String(), "Web search request timed out")
 				} else {
 					require.Zero(t, searches)
-					if origin != "transport" {
+					if origin != "transport" && origin != "plain_http" {
 						require.Contains(t, rec.Body.String(), "unsupported_value")
 						require.Contains(t, rec.Body.String(), `"param":"model"`)
 					}
@@ -76,6 +79,12 @@ func TestHostedSearchErrorsHideInternalDiagnostics(t *testing.T) {
 					require.Equal(t, http.StatusBadRequest, rec.Code)
 					require.Equal(t, "17", rec.Header().Get("Retry-After"))
 					require.True(t, gjson.Valid(rec.Body.String()))
+				} else if origin == "transport" {
+					require.Equal(t, http.StatusBadGateway, rec.Code)
+					require.Equal(t, "server_error", gjson.Get(rec.Body.String(), "error.code").Str)
+				} else if origin == "plain_http" {
+					require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+					require.Equal(t, "server_error", gjson.Get(rec.Body.String(), "error.code").Str)
 				} else if stream {
 					require.Equal(t, 1, strings.Count(rec.Body.String(), "event: response.failed\n"))
 				}

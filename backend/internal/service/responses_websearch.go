@@ -146,6 +146,24 @@ func copyHostedSearchRetryAfter(dst, src http.Header) {
 	}
 }
 
+// 首个模型字节尚未抵达时，普通连接保留真实 HTTP 状态，已送出心跳的连接沿用 SSE。
+func writeHostedSearchEarlyFailure(c *gin.Context, status int, header http.Header, rejected *hostedSearchUpstreamRejection) {
+	heartbeat := StopOpenAICompactSSEKeepaliveCommitted(c)
+	if heartbeat || c.Writer.Written() && strings.Contains(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream") {
+		fields := gin.H{"type": rejected.Type, "code": rejected.Code, "message": rejected.Message}
+		if rejected.Param != "" {
+			fields["param"] = rejected.Param
+		}
+		writeOpenAIResponsesSSEFailure(c, status, fields)
+		return
+	}
+	if !c.Writer.Written() {
+		copyHostedSearchRetryAfter(c.Writer.Header(), header)
+		c.JSON(status, gin.H{"error": rejected})
+		MarkResponseCommitted(c)
+	}
+}
+
 // IsHostedResponsesWebSearchProviderError reports whether a hosted-search
 // failure came from the search provider rather than the model account.
 func IsHostedResponsesWebSearchProviderError(err error) bool {
@@ -572,28 +590,26 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 			return finish(capture.err)
 		}
 		if err != nil || capture.status >= http.StatusBadRequest {
+			if ctx.Err() != nil {
+				return total, ctx.Err()
+			}
 			if err == nil {
 				err = fmt.Errorf("upstream returned HTTP %d", capture.status)
 			}
 			if response == nil && total == nil && (relay == nil || !relay.isStarted()) {
+				safeToRepeat := hostedSearchCaptureCanRetry(capture.body.Bytes())
 				var retry *UpstreamFailoverError
-				if errors.As(err, &retry) && hostedSearchCaptureCanRetry(capture.body.Bytes()) {
+				if safeToRepeat && errors.As(err, &retry) {
 					return nil, err
 				}
 				if capture.status >= http.StatusBadRequest {
 					rejected := hostedSearchRejection(gjson.GetBytes(capture.body.Bytes(), "error"), capture.status)
-					heartbeat := StopOpenAICompactSSEKeepaliveCommitted(c)
-					if heartbeat || originalWriter.Written() && strings.Contains(strings.ToLower(originalWriter.Header().Get("Content-Type")), "text/event-stream") {
-						fields := gin.H{"type": rejected.Type, "code": rejected.Code, "message": rejected.Message}
-						if rejected.Param != "" {
-							fields["param"] = rejected.Param
-						}
-						writeOpenAIResponsesSSEFailure(c, capture.status, fields)
-					} else if !originalWriter.Written() {
-						copyHostedSearchRetryAfter(originalWriter.Header(), capture.header)
-						c.JSON(capture.status, gin.H{"error": rejected})
-						MarkResponseCommitted(c)
-					}
+					writeHostedSearchEarlyFailure(c, capture.status, capture.header, rejected)
+					return nil, rejected
+				}
+				if safeToRepeat {
+					rejected := hostedSearchPublicError(err)
+					writeHostedSearchEarlyFailure(c, http.StatusBadGateway, capture.header, rejected)
 					return nil, rejected
 				}
 			}
