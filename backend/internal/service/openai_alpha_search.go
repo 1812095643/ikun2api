@@ -54,6 +54,10 @@ func (s *OpenAIGatewayService) ForwardAlphaSearch(ctx context.Context, c *gin.Co
 		return nil, fmt.Errorf("sanitize alpha search request body: %w", err)
 	}
 	body = sanitizedBody
+	if account.hasExplicitOpenAILocale() {
+		// 独立搜索不使用订阅请求国家字段，只应用已有时区设置。
+		body = s.normalizeOpenAIRequestLocale(ctx, account, body, "alpha_search")
+	}
 
 	token, _, err := s.GetAccessToken(ctx, account)
 	if err != nil {

@@ -213,6 +213,13 @@ func (s *OpenAIGatewayService) normalizeOpenAIRequestLocale(ctx context.Context,
 	if account == nil || !account.IsOpenAI() {
 		return body
 	}
+	// 保留或省略时不必探测代理；显式覆盖已经带有经过校验的时区。
+	if account.hasExplicitOpenAILocale() {
+		switch account.getExtraString(openAIRequestTimezoneModeExtraKey) {
+		case openAIRequestLocalePreserve, openAIRequestLocaleOmit, openAIRequestLocaleOverride:
+			return normalizeOpenAIRequestLocale(ctx, account, body, transport)
+		}
+	}
 	clone := *account
 	clone.Extra = make(map[string]any, len(account.Extra)+1)
 	for k, v := range account.Extra {
@@ -220,4 +227,15 @@ func (s *OpenAIGatewayService) normalizeOpenAIRequestLocale(ctx context.Context,
 	}
 	clone.Extra[openAIRequestTimezoneExtraKey] = s.resolveOpenAIRequestTimezone(ctx, account)
 	return normalizeOpenAIRequestLocale(ctx, &clone, body, transport)
+}
+
+// 消息转换和直通会各自构建上游请求，在最后一层也应用已明确选择的地域策略。
+func (s *OpenAIGatewayService) applyExplicitOpenAILocale(ctx context.Context, account *Account, body []byte, transport string) []byte {
+	if account.hasExplicitOpenAILocale() {
+		return s.normalizeOpenAIRequestLocale(ctx, account, body, transport)
+	}
+	if account != nil && account.IsOpenAIApiKey() {
+		return normalizeOpenAIRequestCountry(account, body)
+	}
+	return body
 }

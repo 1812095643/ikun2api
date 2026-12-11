@@ -3392,7 +3392,8 @@
         </label>
       </div>
 
-      <OpenAIRequestTimezoneField v-if="form.platform === 'openai'" v-model="openAIRequestTimezone" />
+      <OpenAIRequestLocaleFields v-if="form.platform === 'openai' && accountCategory === 'oauth-based'" v-model="openAIRequestLocale" />
+      <OpenAIRequestTimezoneField v-else-if="form.platform === 'openai'" v-model="openAIRequestTimezone" />
 
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->
       <div
@@ -4279,6 +4280,8 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
+import OpenAIRequestLocaleFields from '@/components/account/OpenAIRequestLocaleFields.vue'
+import { readOpenAIRequestLocale, writeOpenAIRequestLocale } from '@/utils/openaiRequestLocale'
 import OpenAIRequestTimezoneField from '@/components/account/OpenAIRequestTimezoneField.vue'
 import OpenAIRequestCompressionField from '@/components/account/OpenAIRequestCompressionField.vue'
 import { setRequestCompression, supportsCustomRequestCompression, type OpenAIRequestCompression } from '@/utils/openaiRequestCompression'
@@ -4907,6 +4910,7 @@ const interceptWarmupRequests = ref(false)
 const autoPauseOnExpired = ref(true)
 const openaiPassthroughEnabled = ref(false)
 const openAIRequestTimezone = ref('')
+const openAIRequestLocale = ref(readOpenAIRequestLocale())
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
 const openaiFlattenNamespacesEnabled = ref(false)
@@ -5872,6 +5876,7 @@ const resetForm = () => {
   form.notes = ''
   form.platform = 'anthropic'
   openAIRequestTimezone.value = ''
+  openAIRequestLocale.value = readOpenAIRequestLocale()
   form.type = 'oauth'
   form.credentials = {}
   form.proxy_id = null
@@ -6013,7 +6018,8 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
   }
 
   const extra: Record<string, unknown> = { ...(base || {}) }
-  if (openAIRequestTimezone.value) extra.openai_request_timezone = openAIRequestTimezone.value
+  if (accountCategory.value === 'oauth-based') writeOpenAIRequestLocale(extra, openAIRequestLocale.value)
+  else if (openAIRequestTimezone.value) extra.openai_request_timezone = openAIRequestTimezone.value
   else delete extra.openai_request_timezone
   if (accountCategory.value === 'oauth-based') {
     extra.openai_oauth_responses_websockets_v2_mode = openaiOAuthResponsesWebSocketV2Mode.value

@@ -2095,7 +2095,8 @@
         </label>
       </div>
 
-      <OpenAIRequestTimezoneField v-if="account?.platform === 'openai'" v-model="openAIRequestTimezone" />
+      <OpenAIRequestLocaleFields v-if="account?.platform === 'openai' && (account.type === 'oauth' || account.type === 'setup-token')" v-model="openAIRequestLocale" />
+      <OpenAIRequestTimezoneField v-else-if="account?.platform === 'openai'" v-model="openAIRequestTimezone" />
 
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->
       <div
@@ -3553,6 +3554,8 @@ import Select from '@/components/common/Select.vue'
 import { claudeSubscriptionLabels, readClaudeSubscriptionLabel, type ClaudeSubscriptionLabel } from '@/utils/planType'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
+import OpenAIRequestLocaleFields from '@/components/account/OpenAIRequestLocaleFields.vue'
+import { readOpenAIRequestLocale, writeOpenAIRequestLocale } from '@/utils/openaiRequestLocale'
 import OpenAIRequestTimezoneField from '@/components/account/OpenAIRequestTimezoneField.vue'
 import AntigravityQuotaAssessment from '@/components/account/AntigravityQuotaAssessment.vue'
 import OpenAIRequestCompressionField from '@/components/account/OpenAIRequestCompressionField.vue'
@@ -4345,6 +4348,7 @@ const customBaseUrl = ref('')
 // OpenAI 自动透传开关（OAuth/API Key）
 const openaiPassthroughEnabled = ref(false)
 const openAIRequestTimezone = ref('')
+const openAIRequestLocale = ref(readOpenAIRequestLocale())
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
 const openaiFlattenNamespacesEnabled = ref(false)
@@ -4911,6 +4915,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   // Load OpenAI passthrough toggle (OpenAI OAuth/SetupToken/API Key)
   openaiPassthroughEnabled.value = false
   openAIRequestTimezone.value = ''
+  openAIRequestLocale.value = readOpenAIRequestLocale()
   openaiPassthroughModelFilterEnabled.value = false
   openaiFlattenNamespacesEnabled.value = false
   openAILongContextBillingEnabled.value = false
@@ -4941,6 +4946,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   webSearchEmulationMode.value = 'default'
   if (newAccount.platform === 'openai' && (newAccount.type === 'oauth' || newAccount.type === 'setup-token' || newAccount.type === 'apikey')) {
     openaiPassthroughEnabled.value = extra?.openai_passthrough === true || extra?.openai_oauth_passthrough === true
+    openAIRequestLocale.value = readOpenAIRequestLocale(extra)
     openAIRequestTimezone.value = typeof extra?.openai_request_timezone === 'string' ? extra.openai_request_timezone : ''
     const passthroughModelFilter = extra?.openai_passthrough_model_filter
     const previousModelMapping = Object.entries(newAccount.credentials?.model_mapping ?? {})
@@ -6530,7 +6536,8 @@ const handleSubmit = async () => {
     if (props.account.platform === 'openai' && (props.account.type === 'oauth' || props.account.type === 'setup-token' || props.account.type === 'apikey')) {
       const currentExtra = (props.account.extra as Record<string, unknown>) || {}
       const newExtra: Record<string, unknown> = { ...currentExtra }
-      if (openAIRequestTimezone.value) newExtra.openai_request_timezone = openAIRequestTimezone.value
+      if (props.account.type === 'oauth' || props.account.type === 'setup-token') writeOpenAIRequestLocale(newExtra, openAIRequestLocale.value)
+      else if (openAIRequestTimezone.value) newExtra.openai_request_timezone = openAIRequestTimezone.value
       else delete newExtra.openai_request_timezone
       const hadCodexCLIOnlyEnabled = currentExtra.codex_cli_only === true
       if (props.account.type === 'oauth' || props.account.type === 'setup-token') {

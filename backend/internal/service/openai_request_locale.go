@@ -42,6 +42,11 @@ func rewriteOpenAIRequestEnvironment(text, timezone string) (rewritten, previous
 }
 
 func rewriteOpenAIRequestEnvironmentAt(text, timezone, currentDate string, fillMissing bool) (rewritten, previous, reason string) {
+	return rewriteOpenAIEnvironmentFields(text, timezone, currentDate, fillMissing, false)
+}
+
+// 显式省略或覆盖只操作已有的顶层时区。旧策略可按原规则补齐缺失字段。
+func rewriteOpenAIEnvironmentFields(text, timezone, currentDate string, fillMissing, omit bool) (rewritten, previous, reason string) {
 	trimmed := strings.TrimSpace(text)
 	root := openAIEnvironmentFieldStart.FindStringSubmatchIndex(trimmed)
 	if root == nil || trimmed[root[2]:root[3]] != "environment_context" {
@@ -53,6 +58,7 @@ func rewriteOpenAIRequestEnvironmentAt(text, timezone, currentDate string, fillM
 	}
 	content := trimmed[root[1] : root[1]+rootCloseStart]
 	valueStart, valueEnd := -1, -1
+	fieldStart, fieldEnd := -1, -1
 	hasCurrentDate := false
 	for offset := 0; offset < len(content); {
 		rest := strings.TrimLeftFunc(content[offset:], unicode.IsSpace)
@@ -69,11 +75,17 @@ func rewriteOpenAIRequestEnvironmentAt(text, timezone, currentDate string, fillM
 			return text, "", "invalid_environment_context"
 		}
 		selfClosing := strings.HasSuffix(rest[:field[1]], "/>")
-		if name == "timezone" && (valueStart >= 0 || selfClosing) {
+		if name == "timezone" && (fieldStart >= 0 || (selfClosing && !omit)) {
 			return text, "", "invalid_environment_context"
+		}
+		if name == "timezone" {
+			fieldStart = offset
 		}
 		offset += field[1]
 		if selfClosing {
+			if name == "timezone" {
+				fieldEnd = offset
+			}
 			if name == "current_date" {
 				hasCurrentDate = true
 			}
@@ -90,15 +102,23 @@ func rewriteOpenAIRequestEnvironmentAt(text, timezone, currentDate string, fillM
 		case "current_date":
 			hasCurrentDate = true
 		case "timezone":
+			fieldEnd = offset + closeEnd
 			value := content[offset : offset+end]
 			previous = strings.TrimSpace(value)
-			if previous == "" || strings.Contains(value, "<") {
+			if (previous == "" && !omit) || strings.Contains(value, "<") {
 				return text, "", "invalid_environment_context"
 			}
 			valueStart = offset + len(value) - len(strings.TrimLeftFunc(value, unicode.IsSpace))
 			valueEnd = offset + len(strings.TrimRightFunc(value, unicode.IsSpace))
 		}
 		offset += closeEnd
+	}
+	if omit {
+		if fieldStart < 0 {
+			return text, "", "no_timezone"
+		}
+		base := len(text) - len(strings.TrimLeftFunc(text, unicode.IsSpace)) + root[1]
+		return text[:base+fieldStart] + text[base+fieldEnd:], previous, "omitted"
 	}
 	if !fillMissing {
 		if valueStart < 0 {
@@ -180,6 +200,14 @@ func normalizeOpenAIRequestLocale(ctx context.Context, account *Account, body []
 	if account == nil || !account.IsOpenAI() {
 		return body
 	}
+	if transport != "alpha_search" {
+		body = normalizeOpenAIRequestCountry(account, body)
+	}
+	mode := account.getExtraString(openAIRequestTimezoneModeExtraKey)
+	explicit := account.hasExplicitOpenAILocale()
+	if explicit && mode == openAIRequestLocalePreserve {
+		return body
+	}
 	timezone := account.OpenAIRequestTimezone()
 	currentDate := time.Now().In(openAIRequestLocation(timezone)).Format(time.DateOnly)
 	before := make([]*string, 0)
@@ -192,7 +220,7 @@ func normalizeOpenAIRequestLocale(ctx context.Context, account *Account, body []
 		if text.Type != gjson.String {
 			return
 		}
-		next, previous, reason := rewriteOpenAIRequestEnvironmentAt(text.String(), timezone, currentDate, true)
+		next, previous, reason := rewriteOpenAIEnvironmentFields(text.String(), timezone, currentDate, !explicit, explicit && mode == openAIRequestLocaleOmit)
 		if reason == "no_environment_context" {
 			return
 		}
@@ -201,6 +229,11 @@ func normalizeOpenAIRequestLocale(ctx context.Context, account *Account, body []
 		switch reason {
 		case "invalid_environment_context":
 			invalidEnvironment = true
+		case "omitted":
+			if updated, err := sjson.SetBytes(body, path, next); err == nil {
+				body = updated
+				replaced++
+			}
 		case "inserted", "replaced", "already_target":
 			loggedPrevious := previous
 			if len(loggedPrevious) > 128 {
@@ -243,6 +276,20 @@ func normalizeOpenAIRequestLocale(ctx context.Context, account *Account, body []
 			}
 		}
 	}
+	// 独立搜索与工具内搜索使用相同的时区策略，不改搜索城市和国家。
+	if explicit && transport == "alpha_search" {
+		path := "settings.user_location.timezone"
+		v := gjson.GetBytes(body, path)
+		if v.Exists() && mode == openAIRequestLocaleOmit {
+			if updated, err := sjson.DeleteBytes(body, path); err == nil {
+				body = updated
+			}
+		} else if v.Type == gjson.String && v.String() != timezone {
+			if updated, err := sjson.SetBytes(body, path, timezone); err == nil {
+				body = updated
+			}
+		}
+	}
 	webSearchBefore := make([]*string, 0)
 	webSearchAfter := make([]*string, 0)
 	tools := gjson.GetBytes(body, "tools")
@@ -254,6 +301,14 @@ func normalizeOpenAIRequestLocale(ctx context.Context, account *Account, body []
 				continue
 			}
 			value := tool.Get("user_location.timezone")
+			if explicit && mode == openAIRequestLocaleOmit {
+				if value.Exists() {
+					if next, err := sjson.DeleteBytes(body, "tools."+strconv.Itoa(index)+".user_location.timezone"); err == nil {
+						body = next
+					}
+				}
+				continue
+			}
 			if value.Type == gjson.String {
 				previous := value.String()
 				loggedPrevious := previous
@@ -270,7 +325,7 @@ func normalizeOpenAIRequestLocale(ctx context.Context, account *Account, body []
 				}
 				// 官方 user_location 还带 country/region/city（protocol/src/config_types.rs:482-491）。
 				// 只改 timezone 会让客户端真实国家/城市原样外泄，与伪装的时区自相矛盾。
-				if persona != nil {
+				if !explicit && persona != nil {
 					for field, personaValue := range persona.location {
 						key := "tools." + strconv.Itoa(index) + ".user_location." + field
 						if fieldValue := tool.Get("user_location." + field); fieldValue.Type == gjson.String && fieldValue.String() != personaValue {
@@ -308,5 +363,65 @@ func normalizeOpenAIRequestLocale(ctx context.Context, account *Account, body []
 		zap.Any("timezone_after", after), zap.Any("web_search_timezone_before", webSearchBefore),
 		zap.Any("web_search_timezone_after", webSearchAfter), zap.String("target_timezone", timezone),
 		zap.Int("matched_count", matched), zap.Int("replaced_count", replaced), zap.Int("inserted_count", inserted), zap.String("reason", reason))
+	return body
+}
+
+func normalizeOpenAIRequestCountry(account *Account, body []byte) []byte {
+	mode, country := account.openAIRequestCountryPolicy()
+	if mode == openAIRequestLocalePreserve {
+		return body
+	}
+	root := parseRawJSONView(body)
+	current := root.Get("request_country")
+	// 遍历解码后的顶层键以一并处理 JSON 转义的同名字段。嵌套对象保持原值。
+	occurrences := 0
+	if current.Exists() {
+		root.ForEach(func(k, v gjson.Result) bool {
+			if k.Str == "request_country" {
+				occurrences++
+			}
+			return occurrences < 2
+		})
+	}
+	if mode == openAIRequestLocaleOmit || occurrences > 1 {
+		if !current.Exists() {
+			return body
+		}
+		out := make([]byte, 1, len(body))
+		out[0] = '{'
+		root.ForEach(func(k, v gjson.Result) bool {
+			if k.Str != "request_country" {
+				if len(out) > 1 {
+					out = append(out, ',')
+				}
+				out = append(out, k.Raw...)
+				out = append(out, ':')
+				out = append(out, v.Raw...)
+			}
+			return true
+		})
+		clean := append(out, '}')
+		if mode == openAIRequestLocaleOmit {
+			return clean
+		}
+		return setOpenAIRequestCountry(clean, country)
+	}
+	if mode == openAIRequestCountryOverrideIfPresent && !current.Exists() {
+		return body
+	}
+	if (country == "XX" && current.Exists() && current.Type == gjson.Null) || (country != "XX" && current.Type == gjson.String && current.String() == country) {
+		return body
+	}
+	return setOpenAIRequestCountry(body, country)
+}
+
+func setOpenAIRequestCountry(body []byte, country string) []byte {
+	var value any = country
+	if country == "XX" {
+		value = nil
+	}
+	if updated, err := sjson.SetBytes(body, "request_country", value); err == nil {
+		return updated
+	}
 	return body
 }
