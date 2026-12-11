@@ -989,6 +989,9 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'Antigravity')
     await wrapper.get('[data-tour="account-form-name"]').setValue('Antigravity import')
+    const clientTools = wrapper.get<HTMLInputElement>('[data-testid="antigravity-gemini-client-tools"]')
+    expect(clientTools.element.checked).toBe(false)
+    await clientTools.setValue(true)
     for (const option of ['mixedScheduling', 'allowOverages']) {
       const label = wrapper.findAll('label').find(label => label.text() === `admin.accounts.${option}`)
       if (!label) throw new Error(`Missing ${option} checkbox`)
@@ -1005,6 +1008,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       expect(payload.extra).toEqual({
         mixed_scheduling: true,
         allow_overages: true,
+        antigravity_gemini_client_tools: true,
         upstream_request_id_header: 'x-trace-id',
       })
     }

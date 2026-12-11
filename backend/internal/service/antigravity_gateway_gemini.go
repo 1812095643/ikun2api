@@ -104,6 +104,10 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, ImageGenerationPermissionMessage())
 	}
 	forwardedModel := mappedModel
+	injectedBody, clientTools, err := buildAntigravityNativeBody(account, mappedModel, body)
+	if err != nil {
+		return nil, s.writeGoogleError(c, http.StatusBadRequest, err.Error())
+	}
 
 	// 获取 access_token
 	if s.tokenProvider == nil {
@@ -128,27 +132,6 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-
-	// Antigravity 上游要求必须包含身份提示词，注入到请求中
-	injectedBody, err := injectIdentityPatchToGeminiRequest(body)
-	if err != nil {
-		return nil, s.writeGoogleError(c, http.StatusBadRequest, "Invalid request body")
-	}
-
-	// 清理 Schema
-	if cleanedBody, err := cleanGeminiRequest(injectedBody); err == nil {
-		injectedBody = cleanedBody
-		logger.LegacyPrintf("service.antigravity_gateway", "[Antigravity] Cleaned request schema in forwarded request for account %s", account.Name)
-	} else {
-		logger.LegacyPrintf("service.antigravity_gateway", "[Antigravity] Failed to clean schema: %v", err)
-	}
-
-	// Antigravity v1internal rejects built-in + functionDeclarations mixes (#6464).
-	if reconciled, err := enableMixedGeminiToolInvocations(injectedBody); err == nil {
-		injectedBody = reconciled
-	}
-
-	injectedBody = ensureGeminiFunctionCallThoughtSignatures(injectedBody)
 
 	// 包装请求
 	wrappedBody, err := s.wrapV1InternalRequest(projectID, mappedModel, injectedBody)
@@ -214,7 +197,11 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 			if fallbackModel != "" && fallbackModel != mappedModel {
 				logger.LegacyPrintf("service.antigravity_gateway", "[Antigravity] Model not found (%s), retrying with fallback model %s (account: %s)", mappedModel, fallbackModel, account.Name)
 
-				fallbackWrapped, err := s.wrapV1InternalRequest(projectID, fallbackModel, injectedBody)
+				fallbackBody, fallbackTools, err := buildAntigravityNativeBody(account, fallbackModel, body)
+				if err != nil {
+					return nil, s.writeGoogleError(c, http.StatusBadRequest, err.Error())
+				}
+				fallbackWrapped, err := s.wrapV1InternalRequest(projectID, fallbackModel, fallbackBody)
 				if err == nil {
 					fallbackReq, err := antigravity.NewAPIRequest(ctx, upstreamAction, accessToken, fallbackWrapped)
 					if err == nil {
@@ -223,6 +210,8 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 							_ = resp.Body.Close()
 							resp = fallbackResp
 							forwardedModel = fallbackModel
+							clientTools = fallbackTools
+							injectedBody = fallbackBody
 						} else if fallbackResp != nil {
 							_ = fallbackResp.Body.Close()
 						}
@@ -420,6 +409,8 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 	}
 
 handleSuccess:
+	c.Set(antigravityGeminiToolsKey, clientTools)
+	defer c.Set(antigravityGeminiToolsKey, (*antigravityClientTools)(nil))
 	requestID := resp.Header.Get("x-request-id")
 	if requestID != "" {
 		c.Header("x-request-id", requestID)
@@ -484,7 +475,7 @@ handleSuccess:
 // cleanGeminiRequest 清理 Gemini 请求体中的 Schema
 func cleanGeminiRequest(body []byte) ([]byte, error) {
 	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
+	if err := decodeOpenAIJSONUseNumber(body, &payload); err != nil {
 		return nil, err
 	}
 

@@ -3809,6 +3809,11 @@
             </template>
           </HelpTooltip>
         </div>
+        <label v-if="form.platform === 'antigravity' && form.type === 'oauth'" class="mt-3 flex cursor-pointer items-center gap-2 text-sm">
+          <input v-model="geminiClientTools" type="checkbox" data-testid="antigravity-gemini-client-tools"
+            class="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500 dark:border-dark-500" />
+          {{ t('admin.accounts.geminiClientTools') }}
+        </label>
         <div v-if="form.platform === 'antigravity'" class="mt-3 flex items-center gap-2">
           <label class="flex cursor-pointer items-center gap-2">
             <input
@@ -4953,6 +4958,7 @@ adminAPI.settings.getWebSearchEmulationConfig().then(cfg => {
 loadQuotaNotifyGlobal()
 const mixedScheduling = ref(false) // For antigravity accounts: enable mixed scheduling
 const allowOverages = ref(false) // For antigravity accounts: enable AI Credits overages
+const geminiClientTools = ref(false)
 const antigravityAccountType = ref<'oauth' | 'upstream'>('oauth') // For antigravity: oauth or upstream
 const antigravityProjectId = ref('')
 const upstreamBaseUrl = ref('') // For upstream type: base URL
@@ -5064,6 +5070,7 @@ function buildAntigravityExtra(): Record<string, unknown> | undefined {
   const extra: Record<string, unknown> = {}
   if (mixedScheduling.value) extra.mixed_scheduling = true
   if (allowOverages.value) extra.allow_overages = true
+  if (form.type === 'oauth' && geminiClientTools.value) extra.antigravity_gemini_client_tools = true
   return Object.keys(extra).length > 0 ? extra : undefined
 }
 
@@ -5411,6 +5418,7 @@ watch(
       antigravityAccountType.value = 'oauth'
     } else {
       allowOverages.value = false
+      geminiClientTools.value = false
       antigravityProjectId.value = ''
       antigravityWhitelistModels.value = []
       antigravityModelMappings.value = []
@@ -5962,6 +5970,7 @@ const resetForm = () => {
   customBaseUrlEnabled.value = false
   customBaseUrl.value = ''
   allowOverages.value = false
+  geminiClientTools.value = false
   antigravityAccountType.value = 'oauth'
   antigravityProjectId.value = ''
   upstreamBaseUrl.value = ''

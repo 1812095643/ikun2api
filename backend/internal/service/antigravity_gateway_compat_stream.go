@@ -343,6 +343,7 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamWithTiming(
 		c.Status(http.StatusOK)
 	}
 	session := newAntigravityCompatStreamSession(originalModel, startTime, adapter, writer)
+	clientTools := antigravityToolsForResponse(c)
 	session.preContentKeepaliveSent = IsResponseCommitted(c) && c.Writer.Written()
 	session.preContentKeepaliveInterval = interval
 	events, stopScanner, maxLineSize, queueBudget := s.startAntigravityCompatScanner(resp.Body)
@@ -402,7 +403,12 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamWithTiming(
 			}
 			resetAntigravityCompatTimer(timeoutTimer, timeout)
 			s.observeAntigravityGeminiSSELine(c, event.line)
-			session.consume(event.line)
+			line, err := clientTools.restoreLine(event.line)
+			if err != nil {
+				writeAntigravityCompatStreamError(c, adapter, writer, "invalid_upstream_tool_call")
+				return nil, err
+			}
+			session.consume(line)
 
 		case <-timeoutCh:
 			if writer.Disconnected() {

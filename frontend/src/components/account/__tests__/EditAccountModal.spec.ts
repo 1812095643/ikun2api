@@ -1937,6 +1937,7 @@ describe('EditAccountModal', () => {
 
   it('loads and submits Antigravity configured project fallback', async () => {
     const account = buildAntigravityAccount('configured-project')
+    account.extra = { antigravity_gemini_client_tools: true, allow_overages: true }
     updateAccountMock.mockReset()
     checkMixedChannelRiskMock.mockReset()
     checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
@@ -1945,6 +1946,9 @@ describe('EditAccountModal', () => {
     const wrapper = mountModal(account)
     const input = wrapper.get<HTMLInputElement>('[data-testid="antigravity-project-id-input"]')
     expect(input.element.value).toBe('configured-project')
+    const tools = wrapper.get<HTMLInputElement>('[data-testid="antigravity-gemini-client-tools"]')
+    expect(tools.element.checked).toBe(true)
+    await tools.setValue(false)
 
     await input.setValue('  updated-project  ')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
@@ -1953,6 +1957,8 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock.mock.calls[0]?.[1]?.credentials?.antigravity_project_id).toBe(
       'updated-project'
     )
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('antigravity_gemini_client_tools')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.allow_overages).toBe(true)
   })
 
   it('clears Antigravity configured project fallback when input is empty', async () => {

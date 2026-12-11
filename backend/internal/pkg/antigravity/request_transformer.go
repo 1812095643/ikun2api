@@ -1,6 +1,7 @@
 package antigravity
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
@@ -572,7 +573,9 @@ func buildParts(content json.RawMessage, toolIDToName map[string]string, allowDu
 
 	// 解析为内容块数组
 	var blocks []ContentBlock
-	if err := json.Unmarshal(content, &blocks); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.UseNumber()
+	if err := decoder.Decode(&blocks); err != nil {
 		return nil, false, fmt.Errorf("parse content blocks: %w", err)
 	}
 

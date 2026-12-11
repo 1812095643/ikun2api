@@ -1,5 +1,10 @@
 package antigravity
 
+import (
+	"bytes"
+	"encoding/json"
+)
+
 // Gemini v1internal 请求/响应类型定义
 
 // V1InternalRequest v1internal 请求包装
@@ -50,6 +55,14 @@ type GeminiFunctionCall struct {
 	Name string `json:"name"`
 	Args any    `json:"args,omitempty"`
 	ID   string `json:"id,omitempty"`
+}
+
+// 工具参数可能包含超过 JavaScript 安全整数范围的业务 ID，保留其 JSON 数值。
+func (f *GeminiFunctionCall) UnmarshalJSON(data []byte) error {
+	type wireCall GeminiFunctionCall
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode((*wireCall)(f))
 }
 
 // GeminiFunctionResponse Gemini 函数响应

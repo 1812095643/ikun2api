@@ -116,6 +116,7 @@ func handleStreamReadError(err error, clientDisconnected bool, prefix string) (d
 }
 
 func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time) (*antigravityStreamResult, error) {
+	clientTools := antigravityToolsForResponse(c)
 	if upstreamResponseModelObserverFromContext(c) == nil {
 		beginUpstreamResponseModelObservation(c)
 	}
@@ -271,6 +272,13 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 
 				// 解包 v1internal 响应
 				inner, parseErr := s.unwrapV1InternalResponse([]byte(payload))
+				if clientTools != nil && parseErr == nil {
+					inner, parseErr = clientTools.restore(inner, true)
+					if parseErr != nil {
+						sendErrorEvent("invalid_upstream_tool_call")
+						return nil, parseErr
+					}
+				}
 				if parseErr == nil && inner != nil {
 					payload = string(inner)
 				}
@@ -353,6 +361,7 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 // handleGeminiStreamToNonStreaming 读取上游流式响应，合并为非流式响应返回给客户端
 // Gemini 流式响应是增量的，需要累积所有 chunk 的内容
 func (s *AntigravityGatewayService) handleGeminiStreamToNonStreaming(c *gin.Context, resp *http.Response, startTime time.Time) (*antigravityStreamResult, error) {
+	clientTools := antigravityToolsForResponse(c)
 	if upstreamResponseModelObserverFromContext(c) == nil {
 		beginUpstreamResponseModelObservation(c)
 	}
@@ -460,9 +469,13 @@ func (s *AntigravityGatewayService) handleGeminiStreamToNonStreaming(c *gin.Cont
 			if parseErr != nil {
 				continue
 			}
+			inner, parseErr = clientTools.restore(inner, false)
+			if parseErr != nil {
+				return nil, s.writeGoogleError(c, http.StatusBadGateway, parseErr.Error())
+			}
 
 			var parsed map[string]any
-			if err := json.Unmarshal(inner, &parsed); err != nil {
+			if err := decodeOpenAIJSONUseNumber(inner, &parsed); err != nil {
 				continue
 			}
 
@@ -773,6 +786,7 @@ func (s *AntigravityGatewayService) writeGoogleError(c *gin.Context, status int,
 // collectClaudeStreamResponse 收集上游流式响应，转换为 Claude 非流式格式返回
 // 用于处理客户端非流式请求但上游只支持流式的情况
 func (s *AntigravityGatewayService) collectClaudeStreamResponse(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string) ([]byte, *antigravityStreamResult, error) {
+	clientTools := antigravityToolsForResponse(c)
 	if upstreamResponseModelObserverFromContext(c) == nil {
 		beginUpstreamResponseModelObservation(c)
 	}
@@ -880,9 +894,13 @@ func (s *AntigravityGatewayService) collectClaudeStreamResponse(c *gin.Context, 
 				continue
 			}
 			upstreamResponseModelObserverFromContext(c).ObserveGemini(inner)
+			inner, parseErr = clientTools.restore(inner, false)
+			if parseErr != nil {
+				return nil, nil, parseErr
+			}
 
 			var parsed map[string]any
-			if err := json.Unmarshal(inner, &parsed); err != nil {
+			if err := decodeOpenAIJSONUseNumber(inner, &parsed); err != nil {
 				continue
 			}
 
@@ -1004,6 +1022,7 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 // 每读到一行上游 SSE 先交给 observeLine，由调用方记录它需要的上游信息。
 // opts 与非流式 antigravity.TransformGeminiToClaudeWithOptions 的选项含义相同；零值不改变输出。
 func streamGeminiSSEAsClaude(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string, cfg *config.Config, observeLine func(line string), opts antigravity.ResponseTransformOptions) (*antigravityStreamResult, error) {
+	clientTools := antigravityToolsForResponse(c)
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")
@@ -1168,7 +1187,12 @@ func streamGeminiSSEAsClaude(c *gin.Context, resp *http.Response, startTime time
 			observeLine(ev.line)
 
 			// 处理 SSE 行，转换为 Claude 格式
-			claudeEvents := processor.ProcessLine(strings.TrimRight(ev.line, "\r\n"))
+			line, err := clientTools.restoreLine(ev.line)
+			if err != nil {
+				sendErrorEvent("invalid_upstream_tool_call")
+				return nil, err
+			}
+			claudeEvents := processor.ProcessLine(strings.TrimRight(line, "\r\n"))
 			if len(claudeEvents) > 0 {
 				if firstTokenMs == nil {
 					ms := int(time.Since(startTime).Milliseconds())

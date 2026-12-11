@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -599,6 +600,10 @@ func TestBuildSchedulerMetadataAccount_KeepsQuotaStateForCachedAccounts(t *testi
 			extra: map[string]any{"quota_limit": 10.0, "quota_used": 10.0}, quotaExceeded: true,
 		},
 		{
+			name: "antigravity client tools enabled", platform: service.PlatformAntigravity, typ: service.AccountTypeOAuth,
+			extra: map[string]any{"antigravity_gemini_client_tools": true},
+		},
+		{
 			name: "gemini api key rolling daily quota exhausted", platform: service.PlatformGemini, typ: service.AccountTypeAPIKey,
 			extra: map[string]any{
 				"quota_daily_limit": 20.0, "quota_daily_used": 20.0,
@@ -652,7 +657,12 @@ func TestBuildSchedulerMetadataAccount_KeepsQuotaStateForCachedAccounts(t *testi
 			require.True(t, hit)
 			require.Len(t, snapshot, 1)
 			cached := snapshot[0]
-			require.Equal(t, tc.extra, cached.Extra)
+			expected := maps.Clone(tc.extra)
+			if tc.platform == service.PlatformAnthropic {
+				// 调度快照会显式写入默认模型白名单；配额断言仍比较整个投影。
+				expected[service.AccountModelAllowlistExtraKey] = map[string]any{"enabled": false}
+			}
+			require.Equal(t, expected, cached.Extra)
 			require.NotContains(t, cached.Extra, "unrelated")
 			require.Equal(t, tc.quotaExceeded, cached.IsQuotaExceeded())
 			require.Equal(t, !tc.quotaExceeded, cached.IsSchedulable())

@@ -3408,6 +3408,11 @@
             </template>
           </HelpTooltip>
         </div>
+        <label v-if="account?.platform === 'antigravity' && account.type === 'oauth'" class="mt-3 flex cursor-pointer items-center gap-2 text-sm">
+          <input v-model="geminiClientTools" type="checkbox" data-testid="antigravity-gemini-client-tools"
+            class="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500 dark:border-dark-500" />
+          {{ t('admin.accounts.geminiClientTools') }}
+        </label>
         <div v-if="account?.platform === 'antigravity'" class="mt-3 flex items-center gap-2">
           <label class="flex cursor-pointer items-center gap-2">
             <input
@@ -4282,6 +4287,7 @@ const readUpstreamRequestIdHeader = (extra: unknown): string => {
   return typeof value === 'string' ? value : ''
 }
 const allowOverages = ref(false) // For antigravity accounts: enable AI Credits overages
+const geminiClientTools = ref(false)
 const antigravityProjectId = ref('')
 const antigravityModelRestrictionMode = ref<'whitelist' | 'mapping'>('whitelist')
 const antigravityWhitelistModels = ref<string[]>([])
@@ -4878,6 +4884,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 	const extra = newAccount.extra as Record<string, unknown> | undefined
 	mixedScheduling.value = extra?.mixed_scheduling === true
 	allowOverages.value = extra?.allow_overages === true
+  geminiClientTools.value = newAccount.type === 'oauth' && extra?.antigravity_gemini_client_tools === true
   const savedAllowlist = extra?.model_allowlist as AccountModelAllowlist | undefined
   claudeModelAllowlist.value = { enabled: savedAllowlist?.enabled === true, models: [...(savedAllowlist?.models || [])] }
   editCnPassthroughEnabled.value = extra?.cn_passthrough === true
@@ -6402,6 +6409,8 @@ const handleSubmit = async () => {
       } else {
         delete newExtra.allow_overages
       }
+      if (props.account.type === 'oauth' && geminiClientTools.value) newExtra.antigravity_gemini_client_tools = true
+      else delete newExtra.antigravity_gemini_client_tools
       updatePayload.extra = newExtra
     }
 

@@ -3506,7 +3506,7 @@ func ensureGeminiFunctionCallThoughtSignatures(body []byte) []byte {
 	}
 
 	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
+	if err := decodeOpenAIJSONUseNumber(body, &payload); err != nil {
 		return body
 	}
 
@@ -3635,15 +3635,19 @@ func convertClaudeMessagesToGeminiGenerateContent(body []byte, model string) ([]
 // convertClaudeMessagesToGeminiRequest 同 convertClaudeMessagesToGeminiGenerateContent；
 // markedThinkingSignatures 见 convertClaudeMessagesToGeminiContents。
 func convertClaudeMessagesToGeminiRequest(body []byte, model string, markedThinkingSignatures bool) ([]byte, error) {
+	return convertClaudeMessagesToGeminiRequestOptions(body, model, markedThinkingSignatures, false)
+}
+
+func convertClaudeMessagesToGeminiRequestOptions(body []byte, model string, markedThinkingSignatures, keepCallIDs bool) ([]byte, error) {
 	var req map[string]any
-	if err := json.Unmarshal(body, &req); err != nil {
+	if err := decodeOpenAIJSONUseNumber(body, &req); err != nil {
 		return nil, err
 	}
 
 	toolUseIDToName := make(map[string]string)
 
 	systemText := extractClaudeSystemText(req["system"])
-	contents, err := convertClaudeMessagesToGeminiContents(req["messages"], toolUseIDToName, gemini.SupportsMultimodalFunctionResponses(model), markedThinkingSignatures)
+	contents, err := convertClaudeMessagesToGeminiContents(req["messages"], toolUseIDToName, gemini.SupportsMultimodalFunctionResponses(model), markedThinkingSignatures, keepCallIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -3665,7 +3669,9 @@ func convertClaudeMessagesToGeminiRequest(body []byte, model string, markedThink
 		out["generationConfig"] = generationConfig
 	}
 
-	stripGeminiFunctionIDs(out)
+	if !keepCallIDs {
+		stripGeminiFunctionIDs(out)
+	}
 	return json.Marshal(out)
 }
 
@@ -3725,7 +3731,7 @@ func extractClaudeSystemText(system any) string {
 
 // convertClaudeMessagesToGeminiContents 转换 Claude 历史。markedThinkingSignatures 为 true 时，思考块签名只有带
 // geminiVertexThinkingSignatureMarker 的才回传（去掉标记），tool_use 的签名不受影响。
-func convertClaudeMessagesToGeminiContents(messages any, toolUseIDToName map[string]string, multimodalToolResults bool, markedThinkingSignatures bool) ([]any, error) {
+func convertClaudeMessagesToGeminiContents(messages any, toolUseIDToName map[string]string, multimodalToolResults, markedThinkingSignatures, keepCallIDs bool) ([]any, error) {
 	arr, ok := messages.([]any)
 	if !ok {
 		return nil, errors.New("messages must be an array")
@@ -3813,13 +3819,11 @@ func convertClaudeMessagesToGeminiContents(messages any, toolUseIDToName map[str
 					if signature == "" {
 						signature = geminiDummyThoughtSignature
 					}
-					parts = append(parts, map[string]any{
-						"thoughtSignature": signature,
-						"functionCall": map[string]any{
-							"name": name,
-							"args": bm["input"],
-						},
-					})
+					call := map[string]any{"name": name, "args": bm["input"]}
+					if keepCallIDs {
+						call["id"] = id
+					}
+					parts = append(parts, map[string]any{"thoughtSignature": signature, "functionCall": call})
 				case "tool_result":
 					toolUseID, _ := bm["tool_use_id"].(string)
 					name := toolUseIDToName[toolUseID]
@@ -3838,6 +3842,9 @@ func convertClaudeMessagesToGeminiContents(messages any, toolUseIDToName map[str
 					response := map[string]any{
 						"name":     name,
 						"response": result,
+					}
+					if keepCallIDs {
+						response["id"] = toolUseID
 					}
 					if multimodalToolResults && len(media) > 0 {
 						response["parts"] = media
@@ -4487,10 +4494,12 @@ func convertClaudeGenerationConfig(req map[string]any) map[string]any {
 	if mt, ok := asInt(req["max_tokens"]); ok && mt > 0 {
 		out["maxOutputTokens"] = mt
 	}
-	if temp, ok := req["temperature"].(float64); ok {
+	switch temp := req["temperature"].(type) {
+	case float64, json.Number:
 		out["temperature"] = temp
 	}
-	if topP, ok := req["top_p"].(float64); ok {
+	switch topP := req["top_p"].(type) {
+	case float64, json.Number:
 		out["topP"] = topP
 	}
 	if stopSeq, ok := req["stop_sequences"].([]any); ok && len(stopSeq) > 0 {

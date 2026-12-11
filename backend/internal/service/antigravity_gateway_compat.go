@@ -45,6 +45,7 @@ type antigravityCompatRequest struct {
 }
 
 type antigravityCompatUpstreamCall struct {
+	clientTools  *antigravityClientTools
 	request      antigravityCompatRequest
 	billingModel string
 	prefix       string
@@ -280,6 +281,15 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 	if geminiImageGenerationDenied(c, nil, request.originalModel, mappedModel) {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", ImageGenerationPermissionMessage())
 	}
+	clientTools := newAntigravityClientTools(account, mappedModel)
+	if clientTools != nil {
+		if err := validateAntigravityCompatContext(request); err != nil {
+			return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		}
+		if err := validateAntigravityClientHistory(&claudeRequest); err != nil {
+			return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		}
+	}
 
 	if s.tokenProvider == nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadGateway, "api_error", "Antigravity token provider not configured")
@@ -297,13 +307,17 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 		_ = s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
 	}
-	geminiBody, err := s.buildAntigravityCompatGeminiBody(ctx, request.claudeBody, &claudeRequest, projectID, mappedModel)
+	geminiBody, err := s.buildAntigravityCompatGeminiBody(ctx, request.claudeBody, &claudeRequest, projectID, mappedModel, clientTools)
 	if err != nil {
+		if clientTools != nil && errors.Is(err, errAntigravityToolChoice) {
+			return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		}
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Invalid request")
 	}
 
 	request.reasoningEffort = ApplyThinkingEnabledFallback(request.reasoningEffort, request.originalBody, mappedModel)
 	return &antigravityCompatUpstreamCall{
+		clientTools:  clientTools,
 		request:      request,
 		billingModel: mappedModel,
 		prefix:       logPrefix(getSessionID(c), account.Name),
@@ -319,9 +333,10 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 	claudeRequest *antigravity.ClaudeRequest,
 	projectID string,
 	mappedModel string,
+	clientTools *antigravityClientTools,
 ) ([]byte, error) {
 	if strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
-		body, err := convertClaudeMessagesToGeminiGenerateContent(claudeBody, mappedModel)
+		body, err := convertClaudeMessagesToGeminiRequestOptions(claudeBody, mappedModel, false, clientTools != nil)
 		if err != nil {
 			return nil, err
 		}
@@ -342,6 +357,12 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 		if cleaned, cleanErr := cleanGeminiRequest(body); cleanErr == nil {
 			body = cleaned
 		}
+		if clientTools != nil {
+			body, err = clientTools.bind(body, claudeRequest.ToolChoice)
+			if err != nil {
+				return nil, err
+			}
+		}
 		return s.wrapV1InternalRequest(projectID, mappedModel, body)
 	}
 
@@ -358,7 +379,7 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 // tools (Codex/agent workflows) and drop the incompatible built-ins.
 func enableMixedGeminiToolInvocations(body []byte) ([]byte, error) {
 	var request map[string]any
-	if err := json.Unmarshal(body, &request); err != nil {
+	if err := decodeOpenAIJSONUseNumber(body, &request); err != nil {
 		return nil, err
 	}
 
@@ -455,6 +476,8 @@ func (s *AntigravityGatewayService) consumeAntigravityCompatResponse(
 	if requestID != "" {
 		c.Header("x-request-id", requestID)
 	}
+	c.Set(antigravityGeminiToolsKey, call.clientTools)
+	defer c.Set(antigravityGeminiToolsKey, (*antigravityClientTools)(nil))
 	streamResult, err := s.consumeAntigravityCompatSuccess(c, call, resp)
 	if err != nil {
 		return nil, err
