@@ -202,6 +202,13 @@ export async function getProxyAccounts(id: number): Promise<ProxyAccountSummary[
   return data
 }
 
+export async function changeAccountBindings(id: number, action: 'bind' | 'unbind', accounts: Array<{account_id:number;expected_proxy_id:number}>) {
+  const { data } = await apiClient.post<{success:number;failed:number;results:Array<{account_id:number;success:boolean;error?:string}>}>(
+    `/admin/proxies/${id}/accounts/bindings`, {action, accounts},
+  )
+  return data
+}
+
 /**
  * Batch create proxies
  * @param proxies - Array of proxy data to create
@@ -283,6 +290,7 @@ export const proxiesAPI = {
   checkProxyQuality,
   getStats,
   getProxyAccounts,
+  changeAccountBindings,
   batchCreate,
   batchDelete,
   exportData,

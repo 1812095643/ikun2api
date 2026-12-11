@@ -934,50 +934,8 @@
       </template>
     </BaseDialog>
 
-    <!-- Proxy Accounts Dialog -->
-    <BaseDialog
-      :show="showAccountsModal"
-      :title="t('admin.proxies.accountsTitle', { name: accountsProxy?.name || '' })"
-      width="normal"
-      @close="closeAccountsModal"
-    >
-      <div v-if="accountsLoading" class="flex items-center justify-center py-8 text-sm text-gray-500">
-        <Icon name="refresh" size="md" class="mr-2 animate-spin" />
-        {{ t('common.loading') }}
-      </div>
-      <div v-else-if="proxyAccounts.length === 0" class="py-6 text-center text-sm text-gray-500">
-        {{ t('admin.proxies.accountsEmpty') }}
-      </div>
-      <div v-else class="max-h-80 overflow-auto">
-        <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-dark-700">
-          <thead class="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-dark-800 dark:text-dark-400">
-            <tr>
-              <th class="px-4 py-2 text-left">{{ t('admin.proxies.accountName') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('admin.accounts.columns.platformType') }}</th>
-              <th class="px-4 py-2 text-left">{{ t('admin.proxies.accountNotes') }}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-900">
-            <tr v-for="account in proxyAccounts" :key="account.id">
-              <td class="px-4 py-2 font-medium text-gray-900 dark:text-white">{{ account.name }}</td>
-              <td class="px-4 py-2">
-                <PlatformTypeBadge :platform="account.platform" :type="account.type" />
-              </td>
-              <td class="px-4 py-2 text-gray-600 dark:text-gray-300">
-                {{ account.notes || '-' }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <template #footer>
-        <div class="flex justify-end">
-          <button @click="closeAccountsModal" class="btn btn-secondary">
-            {{ t('common.close') }}
-          </button>
-        </div>
-      </template>
-    </BaseDialog>
+    <ProxyAccountsDialog v-if="accountsProxy" :key="accountsProxy.id" :proxy="accountsProxy"
+      @updated="loadProxies" @close="accountsProxy = null" />
   </AppLayout>
 </template>
 
@@ -986,7 +944,7 @@ import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
-import type { Proxy, ProxyAccountSummary, ProxyProtocol, ProxyQualityCheckResult } from '@/types'
+import type { Proxy, ProxyProtocol, ProxyQualityCheckResult } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -1001,7 +959,7 @@ import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import CodexTicketProxyPool from '@/components/admin/proxy/CodexTicketProxyPool.vue'
 import { CODEX_TICKET_ENABLED } from '@/utils/featureFlags'
 import Icon from '@/components/icons/Icon.vue'
-import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
+import ProxyAccountsDialog from '@/components/admin/proxy/ProxyAccountsDialog.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { useSwipeSelect } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
@@ -1091,7 +1049,6 @@ const showImportData = ref(false)
 const showDeleteDialog = ref(false)
 const showBatchDeleteDialog = ref(false)
 const showExportDataDialog = ref(false)
-const showAccountsModal = ref(false)
 const submitting = ref(false)
 const exportingData = ref(false)
 const testingProxyIds = ref<Set<number>>(new Set())
@@ -1121,8 +1078,6 @@ useSwipeSelect(proxyTableRef, {
   batchUpdate
 })
 const accountsProxy = ref<Proxy | null>(null)
-const proxyAccounts = ref<ProxyAccountSummary[]>([])
-const accountsLoading = ref(false)
 const editingProxy = ref<Proxy | null>(null)
 const deletingProxy = ref<Proxy | null>(null)
 const showQualityReportDialog = ref(false)
@@ -2006,27 +1961,7 @@ const confirmBatchDelete = async () => {
   }
 }
 
-const openAccountsModal = async (proxy: Proxy) => {
-  accountsProxy.value = proxy
-  proxyAccounts.value = []
-  accountsLoading.value = true
-  showAccountsModal.value = true
-
-  try {
-    proxyAccounts.value = await adminAPI.proxies.getProxyAccounts(proxy.id)
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.proxies.accountsFailed'))
-    console.error('Error loading proxy accounts:', error)
-  } finally {
-    accountsLoading.value = false
-  }
-}
-
-const closeAccountsModal = () => {
-  showAccountsModal.value = false
-  accountsProxy.value = null
-  proxyAccounts.value = []
-}
+const openAccountsModal = (proxy: Proxy) => { accountsProxy.value = proxy }
 
 type ProxyCopyFormat = 'full' | 'withoutScheme' | 'address'
 

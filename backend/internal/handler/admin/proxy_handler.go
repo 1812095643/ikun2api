@@ -353,6 +353,29 @@ func (h *ProxyHandler) GetProxyAccounts(c *gin.Context) {
 	response.Success(c, out)
 }
 
+func (h *ProxyHandler) ChangeAccountBindings(c *gin.Context) {
+	proxyID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	var input struct {
+		Action   string                       `json:"action" binding:"required,oneof=bind unbind"`
+		Accounts []service.ProxyBindingChange `json:"accounts" binding:"required,min=1,max=200,dive"`
+	}
+	if err != nil || proxyID <= 0 || c.ShouldBindJSON(&input) != nil {
+		response.BadRequest(c, "请选择有效代理和账号")
+		return
+	}
+	binder, ok := h.adminService.(service.ProxyAccountBinder)
+	if !ok {
+		response.Error(c, 503, "暂时无法修改代理绑定")
+		return
+	}
+	result, err := binder.ChangeProxyAccountBindings(c.Request.Context(), proxyID, input.Action, input.Accounts)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // BatchCreateProxyItem represents a single proxy in batch create request
 type BatchCreateProxyItem struct {
 	Protocol string `json:"protocol" binding:"required,oneof=http https socks5 socks5h"`
