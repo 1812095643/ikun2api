@@ -144,7 +144,12 @@ func (h *ProxyHandler) GetByID(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, dto.ProxyFromServiceAdmin(proxy))
+	result := dto.ProxyFromServiceAdmin(proxy)
+	if c.Query("include_credentials") == "true" {
+		c.Header("Cache-Control", "no-store")
+		result.Password = proxy.Password
+	}
+	response.Success(c, result)
 }
 
 // Create handles creating a new proxy

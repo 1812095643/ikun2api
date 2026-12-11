@@ -994,6 +994,7 @@ export interface ClaudeModel {
 }
 
 export interface Proxy {
+  has_password?: boolean
 	claude_default?: boolean
   id: number
   name: string

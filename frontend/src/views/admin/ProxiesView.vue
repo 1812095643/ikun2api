@@ -155,7 +155,7 @@
                     v-for="fmt in getCopyFormats(row)"
                     :key="fmt.label"
                     class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-gray-100 dark:hover:bg-dark-600"
-                    @click.stop="copyFormat(fmt.value)"
+                    @click.stop="copyProxyUrl(row, fmt.kind)"
                   >
                     <span class="truncate font-mono text-gray-600 dark:text-gray-300">{{ fmt.label }}</span>
                   </button>
@@ -165,20 +165,21 @@
           </template>
 
           <template #cell-auth="{ row }">
-            <div v-if="row.username || row.password" class="flex items-center gap-1.5">
+            <div v-if="row.username || row.has_password" class="flex items-center gap-1.5">
               <div class="flex flex-col text-xs">
                 <span v-if="row.username" class="text-gray-700 dark:text-gray-200">{{ row.username }}</span>
-                <span v-if="row.password" class="font-mono text-gray-500 dark:text-gray-400">
-                  {{ visiblePasswordIds.has(row.id) ? row.password : '••••••' }}
+                <span v-if="row.has_password" class="font-mono text-gray-500 dark:text-gray-400">
+                  {{ visiblePasswords.get(row.id) || '••••••' }}
                 </span>
               </div>
               <button
-                v-if="row.password"
+                v-if="row.has_password"
                 type="button"
                 class="ml-1 rounded p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                @click.stop="visiblePasswordIds.has(row.id) ? visiblePasswordIds.delete(row.id) : visiblePasswordIds.add(row.id)"
+                :aria-label="t(visiblePasswords.has(row.id) ? 'admin.proxies.hideCredential' : 'admin.proxies.showCredential')"
+                @click.stop="togglePassword(row)"
               >
-                <Icon :name="visiblePasswordIds.has(row.id) ? 'eyeOff' : 'eye'" size="sm" />
+                <Icon :name="visiblePasswords.has(row.id) ? 'eyeOff' : 'eye'" size="sm" />
               </button>
             </div>
             <span v-else class="text-sm text-gray-400">-</span>
@@ -684,6 +685,14 @@
         class="space-y-5"
       >
         <div>
+          <label for="edit-proxy-url" class="input-label">{{ t('admin.proxies.importUrl') }}</label>
+          <div class="flex gap-2">
+            <input id="edit-proxy-url" v-model="editProxyUrl" type="text" autocomplete="off" spellcheck="false" class="input min-w-0" placeholder="socks5://host:1080" />
+            <button type="button" class="btn btn-secondary shrink-0" :disabled="!editProxyUrl.trim() || submitting" @click="importEditProxyUrl">{{ t('admin.proxies.applyUrl') }}</button>
+          </div>
+          <p v-if="importClearsAuth" class="input-hint">{{ t('admin.proxies.clearsAuth') }}</p>
+        </div>
+        <div>
           <label class="input-label">{{ t('admin.proxies.name') }}</label>
           <input v-model="editForm.name" type="text" required class="input" />
         </div>
@@ -999,6 +1008,7 @@ import { useTableSelection } from '@/composables/useTableSelection'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatDateTime } from '@/utils/format'
 import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
+import { parseProxyUrl, proxyHostPort } from '@/utils/proxyUrl'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -1049,7 +1059,11 @@ const editStatusOptions = computed(() => [
 ])
 
 const proxies = ref<Proxy[]>([])
-const visiblePasswordIds = reactive(new Set<number>())
+const visiblePasswords = reactive(new Map<number,string>())
+let credentialsController = new AbortController()
+const editProxyUrl = ref('')
+const importedCredentials = ref<{username:string;password:string} | null>(null)
+const importClearsAuth = computed(() => importedCredentials.value?.username === '' && importedCredentials.value?.password === '')
 const copyMenuProxyId = ref<number | null>(null)
 const loading = ref(false)
 const searchQuery = ref('')
@@ -1199,6 +1213,9 @@ const buildProxyQueryFilters = () => ({
 })
 
 const loadProxies = async () => {
+  credentialsController.abort()
+  credentialsController = new AbortController()
+  visiblePasswords.clear()
   if (abortController) {
     abortController.abort()
   }
@@ -1291,44 +1308,16 @@ const handleDataImported = () => {
   loadProxies()
 }
 
-// Parse proxy URL: protocol://user:pass@host:port or protocol://host:port
-// Host may be a domain, IPv4, or bracketed IPv6 ([2001:db8::1]).
-const parseProxyUrl = (
-  line: string
-): {
-  protocol: ProxyProtocol
-  host: string
-  port: number
-  username: string
-  password: string
-} | null => {
-  const trimmed = line.trim()
-  if (!trimmed) return null
-
-  // Regex to parse proxy URL (supports http, https, socks5, socks5h).
-  // Host alternatives: [bracketed-IPv6] | hostname/IPv4 (colon-free, so the
-  // match stops before the final :port).
-  const regex =
-    /^(https?|socks5h?):\/\/(?:([^:@\[\]]+):([^@\[\]]+)@)?(\[[0-9a-f:.]+\]|[^:\[\]]+):(\d+)$/i
-  const match = trimmed.match(regex)
-
-  if (!match) return null
-
-  const [, protocol, username, password, rawHost, port] = match
-  const portNum = parseInt(port, 10)
-
-  if (portNum < 1 || portNum > 65535) return null
-
-  // Strip brackets from IPv6 literals; the backend re-brackets via net.JoinHostPort.
-  const host = rawHost.replace(/^\[|\]$/g, '').trim()
-
-  return {
-    protocol: protocol.toLowerCase() as ProxyProtocol,
-    host,
-    port: portNum,
-    username: username?.trim() || '',
-    password: password?.trim() || ''
+function importEditProxyUrl() {
+  const parsed = parseProxyUrl(editProxyUrl.value)
+  if (!parsed) {
+    appStore.showError(t('admin.proxies.invalidImportUrl'))
+    return
   }
+  Object.assign(editForm, parsed)
+  importedCredentials.value = { username: parsed.username, password: parsed.password }
+  editPasswordDirty.value = true
+  editProxyUrl.value = ''
 }
 
 const parseBatchInput = () => {
@@ -1432,7 +1421,9 @@ const handleEdit = (proxy: Proxy) => {
   editForm.host = proxy.host
   editForm.port = proxy.port
   editForm.username = proxy.username || ''
-  editForm.password = proxy.password || ''
+  editForm.password = ''
+  editProxyUrl.value = ''
+  importedCredentials.value = null
   editForm.status = proxy.status === 'expired' ? 'inactive' : proxy.status
   editForm.expires_at = proxy.expires_at ? proxy.expires_at.slice(0, 10) : ''
   editForm.fallback_mode = proxy.fallback_mode === 'proxy' ? 'proxy' : 'none'
@@ -1445,6 +1436,9 @@ const handleEdit = (proxy: Proxy) => {
 
 const closeEditModal = () => {
   showEditModal.value = false
+  editProxyUrl.value = ''
+  editForm.password = ''
+  importedCredentials.value = null
   editingProxy.value = null
   editPasswordVisible.value = false
   editPasswordDirty.value = false
@@ -1472,7 +1466,7 @@ const handleUpdateProxy = async () => {
       protocol: editForm.protocol,
       host: editForm.host.trim(),
       port: editForm.port,
-      username: editForm.username.trim(),
+      username: editForm.username === importedCredentials.value?.username ? editForm.username : editForm.username.trim(),
       status: editForm.status,
       expires_at: editForm.expires_at ? Math.floor(new Date(editForm.expires_at).getTime() / 1000) : null,
       fallback_mode: editForm.fallback_mode,
@@ -1482,7 +1476,7 @@ const handleUpdateProxy = async () => {
 
     // Only include password if user actually modified the field
     if (editPasswordDirty.value) {
-      updateData.password = editForm.password.trim()
+      updateData.password = editForm.password === importedCredentials.value?.password ? editForm.password : editForm.password.trim()
     }
 
     await adminAPI.proxies.update(editingProxy.value.id, updateData)
@@ -2034,46 +2028,44 @@ const closeAccountsModal = () => {
   proxyAccounts.value = []
 }
 
-// ── Proxy URL copy ──
-function buildAuthPart(row: any): string {
-  const user = row.username ? encodeURIComponent(row.username) : ''
-  const pass = row.password ? encodeURIComponent(row.password) : ''
-  if (user && pass) return `${user}:${pass}@`
-  if (user) return `${user}@`
-  if (pass) return `:${pass}@`
-  return ''
-}
+type ProxyCopyFormat = 'full' | 'withoutScheme' | 'address'
 
-function buildProxyUrl(row: any): string {
-  return `${row.protocol}://${buildAuthPart(row)}${row.host}:${row.port}`
-}
-
-function getCopyFormats(row: any) {
-  const hasAuth = row.username || row.password
-  const fullUrl = buildProxyUrl(row)
-  const formats = [
-    { label: fullUrl, value: fullUrl },
-  ]
-  if (hasAuth) {
-    const withoutProtocol = fullUrl.replace(/^[^:]+:\/\//, '')
-    formats.push({ label: withoutProtocol, value: withoutProtocol })
-  }
-  formats.push({ label: `${row.host}:${row.port}`, value: `${row.host}:${row.port}` })
+function getCopyFormats(row: Proxy): { label: string; kind: ProxyCopyFormat }[] {
+  const formats: { label: string; kind: ProxyCopyFormat }[] = [{ label: t('admin.proxies.fullUrl'), kind: 'full' }]
+  if (row.username || row.has_password) formats.push({ label: t('admin.proxies.withoutProtocol'), kind: 'withoutScheme' })
+  formats.push({ label: proxyHostPort(row.host, row.port), kind: 'address' })
   return formats
 }
 
-function copyProxyUrl(row: any) {
-  copyToClipboard(buildProxyUrl(row), t('admin.proxies.urlCopied'))
+async function togglePassword(row: Proxy) {
+  if (visiblePasswords.delete(row.id)) return
+  const signal = credentialsController.signal
+  try {
+    const fresh = await adminAPI.proxies.getCredentials(row.id, signal)
+    if (!signal.aborted && fresh.password) visiblePasswords.set(row.id, fresh.password)
+  } catch {
+    if (!signal.aborted) appStore.showError(t('admin.proxies.credentialReadFailed'))
+  }
+}
+
+async function copyProxyUrl(row: Proxy, kind: ProxyCopyFormat = 'full') {
   copyMenuProxyId.value = null
+  const signal = credentialsController.signal
+  try {
+    const fresh = kind !== 'address' && row.has_password ? await adminAPI.proxies.getCredentials(row.id, signal) : row
+    if (signal.aborted) return
+    if (kind !== 'address' && fresh.has_password && !fresh.password) throw new Error('Missing credential')
+    const host = proxyHostPort(fresh.host, fresh.port)
+    const auth = fresh.username && fresh.password ? `${encodeURIComponent(fresh.username)}:${encodeURIComponent(fresh.password)}@` : ''
+    const value = kind === 'address' ? host : kind === 'withoutScheme' ? auth + host : `${fresh.protocol}://${auth}${host}`
+    await copyToClipboard(value, t('admin.proxies.urlCopied'))
+  } catch {
+    if (!signal.aborted) appStore.showError(t('admin.proxies.credentialReadFailed'))
+  }
 }
 
 function toggleCopyMenu(id: number) {
   copyMenuProxyId.value = copyMenuProxyId.value === id ? null : id
-}
-
-function copyFormat(value: string) {
-  copyToClipboard(value, t('admin.proxies.urlCopied'))
-  copyMenuProxyId.value = null
 }
 
 function closeCopyMenu() {
@@ -2087,6 +2079,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  credentialsController.abort()
+  visiblePasswords.clear()
   clearTimeout(searchTimeout)
   abortController?.abort()
   document.removeEventListener('click', closeCopyMenu)

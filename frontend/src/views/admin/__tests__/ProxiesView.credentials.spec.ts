@@ -63,4 +63,29 @@ describe('proxy credential updates', () => {
     await wrapper.get('#edit-proxy-form input[type="password"]').setValue(' new-password ')
     expect((await submit()).password).toBe('new-password')
   })
+
+  it('imports encoded credentials and IPv6 without changing the proxy name', async () => {
+    await edit()
+    await wrapper.get('#edit-proxy-url').setValue('socks5h://new%40user:p%3Ass@[2001:db8::1]:1080')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.proxies.applyUrl')!.trigger('click')
+    expect(await submit()).toMatchObject({ name: 'proxy', protocol: 'socks5h', host: '2001:db8::1', port: 1080, username: 'new@user', password: 'p:ss' })
+  })
+
+  it('clears old authentication when importing an unauthenticated URL', async () => {
+    await edit()
+    await wrapper.get('#edit-proxy-url').setValue('http://new.example:80')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.proxies.applyUrl')!.trigger('click')
+    expect(await submit()).toMatchObject({ host: 'new.example', port: 80, username: '', password: '' })
+  })
+
+  it.each(['http://host:99999', 'http://bad%zz:password@host:80', 'http://host/path:80', 'http://one:80\nhttp://two:80'])(
+    'preserves existing fields when rejecting %s', async url => {
+      await edit()
+      await wrapper.get('#edit-proxy-url').setValue(url)
+      await wrapper.findAll('button').find(button => button.text() === 'admin.proxies.applyUrl')!.trigger('click')
+      const payload = await submit()
+      expect(payload).toMatchObject({ host: 'proxy.example', port: 8080, username: 'old-user' })
+      expect(payload).not.toHaveProperty('password')
+    }
+  )
 })

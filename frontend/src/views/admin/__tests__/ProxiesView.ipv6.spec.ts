@@ -1,51 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { parseProxyUrl, proxyHostPort } from '@/utils/proxyUrl'
 
-// parseProxyUrl is not exported; assert on the source to lock in the
-// bracketed-IPv6 host alternative and exercise the regex directly.
-const source = readFileSync(
-  resolve(process.cwd(), 'src/views/admin/ProxiesView.vue'),
-  'utf8'
-)
-
-function extractRegex(): RegExp {
-  const match = source.match(/const regex =\s*\n?\s*(\/\^\(https\?[^;\n]+\/i)\n/)
-  expect(match, 'parseProxyUrl regex not found in ProxiesView.vue').toBeTruthy()
-  return new RegExp((match as RegExpMatchArray)[1].slice(1, -2), 'i')
-}
-
-describe('proxy batch URL parsing (IPv6 support)', () => {
-  it('keeps bracketed-IPv6 host alternative in the regex', () => {
-    expect(source).toContain('\\[[0-9a-f:.]+\\]')
+describe('代理 URL 导入', () => {
+  it.each([
+    ['socks5://[2001:db8::1]:1080', '2001:db8::1', 1080],
+    ['socks5h://[2001:db8::1]:1080', '2001:db8::1', 1080],
+    ['http://[::1]:80', '::1', 80],
+    ['https://proxy.example:443', 'proxy.example', 443],
+    ['http://192.168.1.1:8080', '192.168.1.1', 8080],
+  ])('解析 %s', (url, host, port) => {
+    expect(parseProxyUrl(String(url))).toMatchObject({ host, port })
   })
 
-  const regex = extractRegex()
+  it('解析百分号认证并按带方括号的 IPv6 地址复制', () => {
+    expect(parseProxyUrl('socks5://u%40ser:p%3Ass%25@[2001:db8::1]:1080')).toEqual({
+      protocol: 'socks5', host: '2001:db8::1', port: 1080, username: 'u@ser', password: 'p:ss%',
+    })
+    expect(proxyHostPort('2001:db8::1', 1080)).toBe('[2001:db8::1]:1080')
+  })
 
   it.each([
-    ['socks5://[2001:db8::1]:1080', true],
-    ['socks5h://[2001:db8::1]:1080', true],
-    ['http://[::1]:8080', true],
-    ['socks5://user:pass@[2001:db8::1]:1080', true],
-    ['socks5://proxy.example.com:1080', true],
-    ['http://192.168.1.1:8080', true],
-    ['socks5://user:pass@proxy.example.com:1080', true],
-    // bare IPv6 without brackets is ambiguous with host:port — rejected
-    ['socks5://2001:db8::1:1080', false],
-    // unsupported schemes / malformed ports stay invalid
-    ['ftp://example.com:21', false],
-    ['socks5://example.com:port', false]
-  ])('%s => %s', (line, expected) => {
-    expect(regex.test(line)).toBe(expected)
-  })
-
-  it('extracts bare IPv6 host without brackets', () => {
-    const m = 'socks5://user:pass@[2001:db8::1]:1080'.match(regex)
-    expect(m).toBeTruthy()
-    const [, , username, password, rawHost, port] = m as RegExpMatchArray
-    expect(username).toBe('user')
-    expect(password).toBe('pass')
-    expect(rawHost.replace(/^\[|\]$/g, '')).toBe('2001:db8::1')
-    expect(port).toBe('1080')
-  })
+    'socks5://2001:db8::1:1080', 'ftp://proxy.example:21', 'http://proxy.example:99999',
+    'http://proxy.example:port', 'socks5://bad%zz:pass@proxy.example:1080',
+    'http://example.com/path:1080', 'http://example.com:1080?q=x', 'http://[::::]:80',
+    'http://user:space%0a@host:1080', 'https://proxy.example',
+  ])('拒绝不完整或含非代理内容的地址 %s', url => expect(parseProxyUrl(url)).toBeNull())
 })

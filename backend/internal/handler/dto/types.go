@@ -494,11 +494,11 @@ type ProxyWithAccountCount struct {
 	LatencyChecked *time.Time `json:"latency_checked_at,omitempty"`
 }
 
-// AdminProxy 是管理员接口使用的 proxy DTO（包含密码等敏感字段）。
-// 注意：普通接口不得使用此 DTO。
+// AdminProxy 默认仅说明密码是否已配置。仅管理员主动请求单条凭据时才填充密码。
 type AdminProxy struct {
 	Proxy
-	Password string `json:"password,omitempty"`
+	HasPassword bool   `json:"has_password"`
+	Password    string `json:"password,omitempty"`
 }
 
 // AdminProxyWithAccountCount 是管理员接口使用的带账号统计的 proxy DTO。

@@ -86,6 +86,11 @@ export async function getById(id: number): Promise<Proxy> {
   return data
 }
 
+export async function getCredentials(id: number, signal?: AbortSignal): Promise<Proxy> {
+  const { data } = await apiClient.get<Proxy>(`/admin/proxies/${id}`, { params: { include_credentials: true }, signal })
+  return data
+}
+
 /**
  * Create new proxy
  * @param proxyData - Proxy data
@@ -269,6 +274,7 @@ export const proxiesAPI = {
   getAll,
   getAllWithCount,
   getById,
+  getCredentials,
   create,
   update,
   delete: deleteProxy,

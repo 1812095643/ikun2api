@@ -49,6 +49,44 @@ func (s *scopedProxyReadTestService) GetProxy(_ context.Context, id int64) (*ser
 	return &service.Proxy{ID: id, Username: "secret-user", Password: "secret-password"}, nil
 }
 
+func TestProxyCredentialRequiresExplicitFullAdminRead(t *testing.T) {
+	for _, tc := range []struct {
+		name, query       string
+		restricted, clear bool
+	}{
+		{"masked", "", false, false}, {"explicit", "?include_credentials=true", false, true}, {"scoped", "?include_credentials=true", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewProxyHandler(&scopedProxyReadTestService{})
+			r := gin.New()
+			if tc.restricted {
+				r.Use(func(c *gin.Context) {
+					c.Request = c.Request.WithContext(adminaccess.WithPrincipal(c.Request.Context(), &adminaccess.Principal{
+						Policy: adminaccess.Policy{GlobalPermissions: []string{"proxies.read"}},
+					}))
+				})
+			}
+			r.GET("/proxies/:id", h.GetByID)
+			out := httptest.NewRecorder()
+			r.ServeHTTP(out, httptest.NewRequest("GET", "/proxies/12"+tc.query, nil))
+			require.Equal(t, 200, out.Code)
+			var envelope struct {
+				Data map[string]any `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(out.Body.Bytes(), &envelope))
+			if tc.clear {
+				require.Equal(t, "secret-password", envelope.Data["password"])
+				require.Equal(t, "no-store", out.Header().Get("Cache-Control"))
+			} else {
+				require.NotContains(t, out.Body.String(), "secret-password")
+			}
+			if !tc.restricted {
+				require.Equal(t, true, envelope.Data["has_password"])
+			}
+		})
+	}
+}
+
 func TestScopedProxyReadBoundedPaginationAndProjection(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, tc := range []struct {
