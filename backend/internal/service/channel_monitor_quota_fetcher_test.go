@@ -649,8 +649,8 @@ func TestUsageQuotaTiers_MapsAllWindowKinds(t *testing.T) {
 		GrokRequestQuota:  &xai.QuotaWindow{Limit: &limit, Remaining: &remaining, ResetUnix: &resetUnix},
 		GrokTokenQuota:    &xai.QuotaWindow{Limit: &limit, Remaining: &remaining, ResetAt: "2026-08-19T00:00:00Z"},
 		AntigravityQuota: map[string]*AntigravityModelQuota{
-			"gemini-3-pro":   {Utilization: 45},
-			"gemini-3-flash": {Utilization: 55},
+			"gemini-3-pro":   {Utilization: new(45.0)},
+			"gemini-3-flash": {Utilization: new(55.0)},
 		},
 	}
 

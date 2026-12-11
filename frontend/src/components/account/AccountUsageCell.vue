@@ -1018,7 +1018,7 @@ const antigravityQuotaGroupBars = computed(() => {
 
 // 检查是否有从 API 获取的配额数据
 const hasAntigravityQuotaFromAPI = computed(() => {
-  return usageInfo.value?.antigravity_quota && Object.keys(usageInfo.value.antigravity_quota).length > 0
+  return Object.values(usageInfo.value?.antigravity_quota ?? {}).some(quota => quota.utilization != null)
 })
 
 // 从 API 配额数据中获取使用率（多模型取最高使用率）
@@ -1029,11 +1029,13 @@ const getAntigravityUsageFromAPI = (
   if (!quota) return null
 
   let maxUtilization = 0
+  let reported = false
   let earliestReset: string | null = null
 
   for (const model of modelNames) {
     const modelQuota = quota[model]
-    if (!modelQuota) continue
+    if (modelQuota?.utilization == null) continue
+    reported = true
 
     if (modelQuota.utilization > maxUtilization) {
       maxUtilization = modelQuota.utilization
@@ -1046,10 +1048,7 @@ const getAntigravityUsageFromAPI = (
   }
 
   // 如果没有找到任何匹配的模型
-  if (maxUtilization === 0 && earliestReset === null) {
-    const hasAnyData = modelNames.some((m) => quota[m])
-    if (!hasAnyData) return null
-  }
+  if (!reported) return null
 
   return {
     utilization: maxUtilization,

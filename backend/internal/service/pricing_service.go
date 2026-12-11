@@ -259,6 +259,7 @@ type tokenPriceOverrides struct {
 // LiteLLMModelPricing LiteLLM价格数据结构
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
+	channelReferenceFields              channelReferenceFields
 	MaxInputTokens                      int64 `json:"max_input_tokens,omitempty"`
 	MaxOutputTokens                     int64 `json:"max_output_tokens,omitempty"`
 	SupportsVision                      *bool `json:"supports_vision,omitempty"`
@@ -760,7 +761,8 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 		}
 
 		pricing := &LiteLLMModelPricing{
-			MaxInputTokens: entry.MaxInputTokens, MaxOutputTokens: entry.MaxOutputTokens,
+			channelReferenceFields: flatChannelReferenceFields(rawEntry, &entry),
+			MaxInputTokens:         entry.MaxInputTokens, MaxOutputTokens: entry.MaxOutputTokens,
 			SupportsVision: entry.SupportsVision, SupportsFunctionCalling: entry.SupportsFunctionCalling,
 			SupportsReasoning: entry.SupportsReasoning, SupportsAudioInput: entry.SupportsAudioInput,
 			SupportsAudioOutput: entry.SupportsAudioOutput, SupportsResponseSchema: entry.SupportsResponseSchema,

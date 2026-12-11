@@ -118,6 +118,34 @@ func TestAntigravityClientToolsAcrossProtocols(t *testing.T) {
 	}
 }
 
+func TestAntigravityClientToolsNoneDisablesProviderSearch(t *testing.T) {
+	const model = "gemini-3.1-pro-high"
+	received := make(chan []byte, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		received <- body
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: "+`{"response":{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}}`+"\n\n")
+	}))
+	defer upstream.Close()
+	target, err := url.Parse(upstream.URL)
+	require.NoError(t, err)
+	svc := newAntigravityCompatService(config.GatewayConfig{}, &responsesWireUpstream{client: upstream.Client(), target: target})
+	account := newAntigravityCompatAccount(AccountTypeOAuth)
+	account.Extra = map[string]any{antigravityGeminiToolsKey: true}
+	body := []byte(`{"model":"gemini-3.1-pro-high","messages":[{"role":"user","content":"hello"}],"max_tokens":64,"tools":[{"type":"web_search_20250305","name":"web_search"}],"tool_choice":{"type":"none"}}`)
+	c, _ := newAntigravityCompatContext(http.MethodPost, "/messages", body)
+	_, err = svc.Forward(context.Background(), c, account, body, false)
+	require.NoError(t, err)
+	wire := <-received
+	require.Equal(t, model, gjson.GetBytes(wire, "model").Str)
+	require.NotEqual(t, "web_search", gjson.GetBytes(wire, "requestType").Str)
+	require.False(t, gjson.GetBytes(wire, "request.tools").Exists())
+	require.Equal(t, "NONE", gjson.GetBytes(wire, "request.toolConfig.functionCallingConfig.mode").Str)
+	_, err = injectIdentityPatchToGeminiRequest([]byte("null"))
+	require.Error(t, err)
+}
+
 func TestAntigravityClientToolsRestrictions(t *testing.T) {
 	const raw = `{"tools":[{"functionDeclarations":[{"name":"first"},{"name":"second"}]}],"contents":[{"parts":[{"functionCall":{"name":"old"}}]}]}`
 	b := &antigravityClientTools{}

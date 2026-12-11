@@ -1247,6 +1247,17 @@ func (s *AccountTestService) fetchAntigravityOAuthUpstreamModels(ctx context.Con
 		return nil, nil, newUpstreamModelSyncConfigError("Antigravity token provider is not configured", nil)
 	}
 
+	proxyURL := ""
+	if account.ProxyID == nil && account.ProxyFallbackOriginID != nil {
+		return nil, nil, newUpstreamModelSyncConfigError("Antigravity account proxy unavailable", ErrProxyQuarantined)
+	}
+	if account.ProxyID != nil {
+		var err error
+		proxyURL, err = snapshotProxyURL(&AccountProxySnapshot{ProxyID: account.ProxyID, Proxy: account.Proxy}, time.Now())
+		if err != nil {
+			return nil, nil, newUpstreamModelSyncConfigError("Antigravity account proxy unavailable", err)
+		}
+	}
 	accessToken, err := s.antigravityGatewayService.GetTokenProvider().GetAccessToken(ctx, account)
 	if err != nil {
 		return nil, nil, newUpstreamModelSyncUpstreamError("Failed to get Antigravity access token", err)
@@ -1256,7 +1267,7 @@ func (s *AccountTestService) fetchAntigravityOAuthUpstreamModels(ctx context.Con
 		return nil, nil, newUpstreamModelSyncConfigError("No Antigravity access token is available", nil)
 	}
 
-	client, err := antigravity.NewClient(upstreamModelsProxyURL(account))
+	client, err := antigravity.NewClient(proxyURL)
 	if err != nil {
 		return nil, nil, newUpstreamModelSyncConfigError("Failed to configure Antigravity client", err)
 	}
@@ -1275,8 +1286,13 @@ func (s *AccountTestService) fetchAntigravityOAuthUpstreamModels(ctx context.Con
 	}
 
 	models := make([]string, 0, len(modelsResp.Models))
-	for modelID := range modelsResp.Models {
-		models = append(models, strings.TrimSpace(modelID))
+	for modelID, modelInfo := range modelsResp.Models {
+		if modelInfo.VisibleInCatalog(modelID) {
+			models = append(models, strings.TrimSpace(modelID))
+		}
+	}
+	if len(models) == 0 {
+		return nil, nil, newUpstreamModelSyncUpstreamError("Upstream returned no available models", nil)
 	}
 	body, err := json.Marshal(raw)
 	if err != nil {

@@ -289,6 +289,9 @@ func bindAntigravityToolChoice(req map[string]any, choice json.RawMessage, decla
 		case "auto":
 			call["mode"] = "AUTO"
 		case "none":
+			// 兼容协议显式禁止本轮使用全部工具，包括供应商执行的搜索和代码工具。
+			delete(req, "tools")
+			delete(call, "allowedFunctionNames")
 			call["mode"] = "NONE"
 		default:
 			return nil, errors.New("unsupported tool_choice for Gemini")

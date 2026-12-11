@@ -3408,6 +3408,7 @@
             </template>
           </HelpTooltip>
         </div>
+        <AntigravityQuotaAssessment v-if="show && account?.platform === 'antigravity' && account.type === 'oauth'" :key="account.id" :account-id="account.id" />
         <label v-if="account?.platform === 'antigravity' && account.type === 'oauth'" class="mt-3 flex cursor-pointer items-center gap-2 text-sm">
           <input v-model="geminiClientTools" type="checkbox" data-testid="antigravity-gemini-client-tools"
             class="h-4 w-4 rounded border-gray-300 text-primary-500 focus:ring-primary-500 dark:border-dark-500" />
@@ -3553,6 +3554,7 @@ import { claudeSubscriptionLabels, readClaudeSubscriptionLabel, type ClaudeSubsc
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import OpenAIRequestTimezoneField from '@/components/account/OpenAIRequestTimezoneField.vue'
+import AntigravityQuotaAssessment from '@/components/account/AntigravityQuotaAssessment.vue'
 import OpenAIRequestCompressionField from '@/components/account/OpenAIRequestCompressionField.vue'
 import { readRequestCompression, setRequestCompression, supportsCustomRequestCompression, type OpenAIRequestCompression } from '@/utils/openaiRequestCompression'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'

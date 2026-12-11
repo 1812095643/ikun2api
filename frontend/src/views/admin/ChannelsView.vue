@@ -460,6 +460,11 @@
                   </button>
                 </div>
               </div>
+              <AntigravityReferencePrices
+                v-if="showDialog && section.platform === 'antigravity' && section.model_pricing.length"
+                :entries="section.model_pricing"
+                @update:entries="section.model_pricing = $event"
+              />
               <div
                 v-if="section.model_pricing.length === 0"
                 class="rounded border border-dashed border-gray-300 p-2 text-center text-xs text-gray-400 dark:border-dark-500"
@@ -474,6 +479,7 @@
                   :key="idx"
                   :entry="entry"
                   :platform="section.platform"
+                  :auto-fill-default="section.platform !== 'antigravity'"
                   enable-time-pricing
                   enable-tier-multipliers
                   @update="updatePricingEntry(sIdx, idx, $event)"
@@ -679,6 +685,7 @@ import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
+import AntigravityReferencePrices from '@/components/admin/channel/AntigravityReferencePrices.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useKeyedDebouncedSearch } from '@/composables/useKeyedDebouncedSearch'
 

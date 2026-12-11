@@ -648,12 +648,32 @@ func extractProjectIDFromOnboardResponse(resp map[string]any) string {
 
 // ModelQuotaInfo 模型配额信息
 type ModelQuotaInfo struct {
-	RemainingFraction float64 `json:"remainingFraction"`
-	ResetTime         string  `json:"resetTime,omitempty"`
+	RemainingFraction *float64 `json:"remainingFraction,omitempty"`
+	ResetTime         string   `json:"resetTime,omitempty"`
+}
+
+// 某个模型的比例缺失或异常时，仍保留其重置时间和同目录的其他模型。
+func (q *ModelQuotaInfo) UnmarshalJSON(raw []byte) error {
+	var fields struct {
+		Remaining json.RawMessage `json:"remainingFraction"`
+		Reset     json.RawMessage `json:"resetTime"`
+	}
+	*q = ModelQuotaInfo{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil
+	}
+	_ = json.Unmarshal(fields.Reset, &q.ResetTime)
+	var value *float64
+	if json.Unmarshal(fields.Remaining, &value) == nil && value != nil && *value >= 0 && *value <= 1 {
+		q.RemainingFraction = value
+	}
+	return nil
 }
 
 // ModelInfo 模型信息
 type ModelInfo struct {
+	Disabled           bool            `json:"disabled,omitempty"`
+	IsInternal         bool            `json:"isInternal,omitempty"`
 	QuotaInfo          *ModelQuotaInfo `json:"quotaInfo,omitempty"`
 	DisplayName        string          `json:"displayName,omitempty"`
 	SupportsImages     *bool           `json:"supportsImages,omitempty"`
@@ -663,6 +683,10 @@ type ModelInfo struct {
 	MaxTokens          *int            `json:"maxTokens,omitempty"`
 	MaxOutputTokens    *int            `json:"maxOutputTokens,omitempty"`
 	SupportedMimeTypes map[string]bool `json:"supportedMimeTypes,omitempty"`
+}
+
+func (m ModelInfo) VisibleInCatalog(id string) bool {
+	return strings.TrimSpace(id) != "" && !strings.Contains(id, "*") && !m.Disabled && !m.IsInternal
 }
 
 // DeprecatedModelInfo 废弃模型转发信息

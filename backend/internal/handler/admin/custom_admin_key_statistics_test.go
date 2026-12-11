@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/adminaccess"
 	"github.com/MACOS-DO/sub4api/internal/pkg/xai"
@@ -24,6 +25,49 @@ type scopedStatisticsAccounts struct {
 
 func (s *scopedStatisticsAccounts) GetAccount(_ context.Context, id int64) (*service.Account, error) {
 	return s.accounts[id], nil
+}
+
+type assessmentAccounts struct {
+	service.AccountRepository
+	accounts map[int64]*service.Account
+}
+
+func (s *assessmentAccounts) GetByID(_ context.Context, id int64) (*service.Account, error) {
+	return s.accounts[id], nil
+}
+
+func TestScopedAdminAntigravityQuotaAssessment(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	accounts := map[int64]*service.Account{1: {
+		ID: 1, GroupIDs: []int64{1}, Platform: service.PlatformAntigravity, Type: service.AccountTypeOAuth,
+		Credentials: map[string]any{"access_token": "test-only-access", "expires_at": time.Now().Add(-24 * time.Hour).UTC().Format(time.RFC3339)},
+	}}
+	h := &AccountHandler{
+		adminService: &scopedStatisticsAccounts{accounts: accounts},
+		accountUsageService: service.NewAccountUsageService(&assessmentAccounts{accounts: accounts}, nil, nil, nil,
+			service.NewAntigravityQuotaFetcher(nil, nil), nil, nil, nil, service.NewUsageCache(), nil, nil),
+	}
+	for _, tc := range []struct {
+		group int64
+		code  int
+	}{{1, 200}, {2, 404}} {
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			p := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{
+				Permissions: []string{"accounts.usage.read"}, Platforms: []string{service.PlatformAntigravity},
+				AccountTypes: []string{service.AccountTypeOAuth}, GroupIDs: []int64{tc.group},
+			}}}}
+			c.Request = c.Request.WithContext(adminaccess.WithPrincipal(c.Request.Context(), p))
+		}, h.ScopedAdminKeyAccounts)
+		r.GET("/api/v1/admin/accounts/:id/antigravity-quota", func(c *gin.Context) { t.Fatal("受限查询应经过账号范围检查") })
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/admin/accounts/1/antigravity-quota", nil))
+		require.Equal(t, tc.code, w.Code, w.Body.String())
+		if tc.code == 200 {
+			require.Contains(t, w.Body.String(), "access_token_expired")
+		}
+		require.NotContains(t, w.Body.String(), "test-only-access")
+	}
 }
 func statisticsPolicy(permission string) adminaccess.Policy {
 	return adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{permission}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}, Platforms: []string{"openai"}}}}
@@ -69,7 +113,7 @@ func TestScopedAdminOpenAIRejectsBeforeUpstream(t *testing.T) {
 
 func TestScopedAdminUsageProjectionKeepsPlatformQuotaAndHidesCosts(t *testing.T) {
 	a := &service.Account{ID: 1, Platform: "openai", Type: "oauth", GroupIDs: []int64{1}}
-	u := &service.UsageInfo{FiveHour: &service.UsageProgress{Utilization: 25, WindowStats: &service.WindowStats{Cost: 123}}, SevenDaySonnet: &service.UsageProgress{Utilization: 30}, GeminiProDaily: &service.UsageProgress{Utilization: 40}, AntigravityQuota: map[string]*service.AntigravityModelQuota{"model": {Utilization: 50}}, Error: "TOKEN_SECRET", ValidationURL: "URL_SECRET", ForbiddenReason: "IDENTITY_SECRET"}
+	u := &service.UsageInfo{FiveHour: &service.UsageProgress{Utilization: 25, WindowStats: &service.WindowStats{Cost: 123}}, SevenDaySonnet: &service.UsageProgress{Utilization: 30}, GeminiProDaily: &service.UsageProgress{Utilization: 40}, AntigravityQuota: map[string]*service.AntigravityModelQuota{"model": {Utilization: new(50.0)}}, Error: "TOKEN_SECRET", ValidationURL: "URL_SECRET", ForbiddenReason: "IDENTITY_SECRET"}
 	out := scopedUsageDTO(u, statisticsPolicy("accounts.usage.read"), a)
 	require.Nil(t, out["five_hour"].(*service.UsageProgress).WindowStats)
 	require.NotNil(t, out["seven_day_sonnet"])

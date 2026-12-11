@@ -196,8 +196,8 @@ type AntigravityQuotaWindow struct {
 
 // AntigravityModelQuota Antigravity 单个模型的配额信息
 type AntigravityModelQuota struct {
-	Utilization float64 `json:"utilization"` // 使用率 0-100
-	ResetTime   string  `json:"reset_time"`  // 重置时间 ISO8601
+	Utilization *float64 `json:"utilization"` // 0-100，null 表示上游未报告有效数值。
+	ResetTime   string   `json:"reset_time"`  // 重置时间 ISO8601
 }
 
 // AntigravityModelDetail Antigravity 单个模型的详细能力信息
@@ -1230,7 +1230,10 @@ func (s *AccountUsageService) getAntigravityUsage(ctx context.Context, account *
 		fetchCtx, fetchCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer fetchCancel()
 
-		proxyURL := s.antigravityQuotaFetcher.GetProxyURL(fetchCtx, account)
+		proxyURL, proxyErr := s.antigravityQuotaFetcher.GetProxyURL(fetchCtx, account)
+		if proxyErr != nil {
+			return buildAntigravityDegradedUsage(proxyErr), nil
+		}
 		fetchResult, err := s.antigravityQuotaFetcher.FetchQuota(fetchCtx, account, proxyURL)
 		if err != nil {
 			degraded := buildAntigravityDegradedUsage(err)

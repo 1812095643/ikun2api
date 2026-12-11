@@ -292,13 +292,13 @@ func usageQuotaTiers(usage *UsageInfo) []domain.MonitorQuotaTier {
 	// Antigravity per-model 总量额度，Label = 模型名（按名排序保证输出稳定）。
 	for _, model := range sortedQuotaModelNames(usage.AntigravityQuota) {
 		q := usage.AntigravityQuota[model]
-		if q == nil {
+		if q == nil || q.Utilization == nil {
 			continue
 		}
 		tiers = append(tiers, domain.MonitorQuotaTier{
 			Window:      "total",
 			Label:       model,
-			UsedPercent: float64(q.Utilization),
+			UsedPercent: *q.Utilization,
 			ResetAt:     q.ResetTime,
 		})
 	}

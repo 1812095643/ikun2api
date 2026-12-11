@@ -2632,6 +2632,21 @@ func (h *OAuthHandler) SetupTokenCookieAuth(c *gin.Context) {
 	response.Success(c, tokenInfo)
 }
 
+// GetAntigravityQuotaAssessment 返回账号的只读配额和模型能力。
+func (h *AccountHandler) GetAntigravityQuotaAssessment(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "账号 ID 无效")
+		return
+	}
+	assessment, err := h.accountUsageService.AssessAntigravityQuota(c.Request.Context(), id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, assessment)
+}
+
 // GetUsage handles getting account usage information
 // GET /api/v1/admin/accounts/:id/usage?source=passive|active&force=true
 func (h *AccountHandler) GetUsage(c *gin.Context) {

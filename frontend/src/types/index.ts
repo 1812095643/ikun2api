@@ -1515,7 +1515,7 @@ export interface AntigravityQuotaGroup {
 }
 
 export interface AntigravityModelQuota {
-  utilization: number // 使用率 0-100
+  utilization: number | null // null 表示上游未上报。
   reset_time: string  // 重置时间 ISO8601
 }
 

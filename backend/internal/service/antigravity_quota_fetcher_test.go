@@ -4,6 +4,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
+	"github.com/MACOS-DO/sub4api/internal/pkg/adminaccess"
 	"github.com/MACOS-DO/sub4api/internal/pkg/antigravity"
 )
 
@@ -60,7 +63,7 @@ func TestBuildUsageInfo_BasicModels(t *testing.T) {
 		Models: map[string]antigravity.ModelInfo{
 			"claude-sonnet-4-20250514": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.75,
+					RemainingFraction: new(0.75),
 					ResetTime:         "2026-03-08T12:00:00Z",
 				},
 				DisplayName:      "Claude Sonnet 4",
@@ -77,7 +80,7 @@ func TestBuildUsageInfo_BasicModels(t *testing.T) {
 			},
 			"gemini-2.5-pro": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.50,
+					RemainingFraction: new(0.50),
 					ResetTime:         "2026-03-08T15:00:00Z",
 				},
 				DisplayName:     "Gemini 2.5 Pro",
@@ -99,12 +102,12 @@ func TestBuildUsageInfo_BasicModels(t *testing.T) {
 
 	sonnetQuota := info.AntigravityQuota["claude-sonnet-4-20250514"]
 	require.NotNil(t, sonnetQuota)
-	require.Equal(t, 25.0, sonnetQuota.Utilization) // (1 - 0.75) * 100 = 25
+	require.Equal(t, 25.0, *sonnetQuota.Utilization) // (1 - 0.75) * 100 = 25
 	require.Equal(t, "2026-03-08T12:00:00Z", sonnetQuota.ResetTime)
 
 	geminiQuota := info.AntigravityQuota["gemini-2.5-pro"]
 	require.NotNil(t, geminiQuota)
-	require.Equal(t, 50.0, geminiQuota.Utilization) // (1 - 0.50) * 100 = 50
+	require.Equal(t, 50.0, *geminiQuota.Utilization) // (1 - 0.50) * 100 = 50
 	require.Equal(t, "2026-03-08T15:00:00Z", geminiQuota.ResetTime)
 
 	// AntigravityQuotaDetails
@@ -137,7 +140,7 @@ func TestBuildUsageInfo_DeprecatedModels(t *testing.T) {
 		Models: map[string]antigravity.ModelInfo{
 			"claude-sonnet-4-20250514": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 1.0,
+					RemainingFraction: new(1.0),
 				},
 			},
 		},
@@ -160,7 +163,7 @@ func TestBuildUsageInfo_NoDeprecatedModels(t *testing.T) {
 	modelsResp := &antigravity.FetchAvailableModelsResponse{
 		Models: map[string]antigravity.ModelInfo{
 			"some-model": {
-				QuotaInfo: &antigravity.ModelQuotaInfo{RemainingFraction: 0.9},
+				QuotaInfo: &antigravity.ModelQuotaInfo{RemainingFraction: new(0.9)},
 			},
 		},
 	}
@@ -202,8 +205,90 @@ func TestBuildUsageInfo_ModelWithNilQuotaInfo(t *testing.T) {
 	info := fetcher.buildUsageInfo(modelsResp, "", "", nil)
 
 	require.NotNil(t, info)
-	require.Empty(t, info.AntigravityQuota, "models with nil QuotaInfo should be skipped")
-	require.Empty(t, info.AntigravityQuotaDetails, "models with nil QuotaInfo should be skipped from details too")
+	require.Nil(t, info.AntigravityQuota["model-without-quota"].Utilization)
+	require.Equal(t, "No Quota Model", info.AntigravityQuotaDetails["model-without-quota"].DisplayName)
+}
+
+func TestAntigravityAssessmentDistinguishesUnreportedQuota(t *testing.T) {
+	var res antigravity.FetchAvailableModelsResponse
+	require.NoError(t, json.Unmarshal([]byte(`{"models":{
+		"gemini-2.5-pro":{"quotaInfo":{"resetTime":"2030-01-01T00:00:00Z"},"supportsThinking":true},
+		"invalid":{"quotaInfo":{"remainingFraction":"bad","resetTime":"later"}},
+		"zero":{"quotaInfo":{"remainingFraction":1}},
+		"exhausted":{"quotaInfo":{"remainingFraction":0}},
+		"hidden":{"isInternal":true},"off":{"disabled":true},"wild-*":{} }}`), &res))
+	info := (&AntigravityQuotaFetcher{}).buildUsageInfo(&res, "", "", nil)
+	require.Nil(t, info.FiveHour)
+	require.Nil(t, info.AntigravityQuota["gemini-2.5-pro"].Utilization)
+	require.True(t, *info.AntigravityQuotaDetails["gemini-2.5-pro"].SupportsThinking)
+	require.Nil(t, info.AntigravityQuota["invalid"].Utilization)
+	require.Equal(t, "later", info.AntigravityQuota["invalid"].ResetTime)
+	require.Equal(t, 0.0, *info.AntigravityQuota["zero"].Utilization)
+	require.Equal(t, 100.0, *info.AntigravityQuota["exhausted"].Utilization)
+	for _, id := range []string{"off", "hidden", "wild-*"} {
+		require.NotContains(t, info.AntigravityQuota, id)
+	}
+	require.Len(t, usageQuotaTiers(info), 2)
+}
+
+func TestAntigravityAssessmentPreservesAccountAndOmitsPrivateErrors(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	globalUntil := now.Add(time.Hour)
+	familyUntil := now.Add(2 * time.Hour)
+	const id = int64(17)
+	const model = "gemini-3.1-pro-high"
+	const token = "unit-test-token"
+	account := Account{
+		ID: id, Platform: PlatformAntigravity, Type: AccountTypeOAuth, Status: StatusError,
+		Credentials:      map[string]any{"access_token": token, "model_mapping": map[string]any{model: model}},
+		RateLimitResetAt: &globalUntil, ErrorMessage: "403 forbidden operator-only",
+		Extra: map[string]any{modelRateLimitsKey: map[string]any{
+			antigravityGeminiModelRateLimitKey: map[string]any{"rate_limit_reset_at": familyUntil.Format(time.RFC3339)},
+		}},
+	}
+	repo := &stubOpenAIAccountRepo{accounts: []Account{account}}
+	svc := &AccountUsageService{accountRepo: repo, cache: NewUsageCache(), antigravityQuotaFetcher: &AntigravityQuotaFetcher{}}
+	svc.cache.antigravityCache.Store(id, &antigravityUsageCache{
+		accessTokenHash: sha256.Sum256([]byte(token)), timestamp: now,
+		usageInfo: &UsageInfo{UpdatedAt: &now, Error: "private diagnostic",
+			ValidationURL: "https://example.invalid/private", AntigravityQuota: map[string]*AntigravityModelQuota{model: {}},
+			AntigravityQuotaDetails: map[string]*AntigravityModelDetail{model: {SupportsImages: new(false)}},
+		},
+	})
+	restricted := adminaccess.WithPrincipal(ctx, &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{
+		{Permissions: []string{"accounts.usage.read"}, AccountTypes: []string{AccountTypeOAuth}, Platforms: []string{"openai"}, IncludeUngrouped: true},
+	}}})
+	_, err := svc.AssessAntigravityQuota(restricted, id)
+	require.Error(t, err)
+	assessment, err := svc.AssessAntigravityQuota(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, &globalUntil, assessment.LocalRateLimitUntil)
+	require.Equal(t, familyUntil, assessment.ModelRateLimitUntil[model])
+	require.Equal(t, errorCodeForbidden, assessment.ErrorCode)
+	encoded, err := json.Marshal(assessment)
+	require.NoError(t, err)
+	for _, private := range []string{token, "operator-only", "private", "validation_url", "forbidden_reason"} {
+		require.NotContains(t, string(encoded), private)
+	}
+	require.Equal(t, StatusError, repo.accounts[0].Status)
+	require.Equal(t, account.ErrorMessage, repo.accounts[0].ErrorMessage)
+}
+
+func TestAntigravityQuotaBoundProxyFailsClosed(t *testing.T) {
+	f := &AntigravityQuotaFetcher{}
+	a := &Account{Platform: PlatformAntigravity, Type: AccountTypeOAuth, ProxyID: new(int64(17))}
+	_, err := f.GetProxyURL(context.Background(), a)
+	require.ErrorIs(t, err, ErrProxyQuarantined)
+	_, err = f.FetchQuota(context.Background(), a, "")
+	require.ErrorIs(t, err, ErrProxyQuarantined)
+	a.Proxy = &Proxy{ID: 17, Protocol: "http", Host: "127.0.0.1", Port: 2020, Status: StatusActive, ExpiresAt: new(time.Now().Add(-time.Minute))}
+	_, err = f.GetProxyURL(context.Background(), a)
+	require.ErrorIs(t, err, ErrProxyQuarantined)
+	a.Proxy.ExpiresAt = nil
+	address, err := f.GetProxyURL(context.Background(), a)
+	require.NoError(t, err)
+	require.Equal(t, "http://127.0.0.1:2020", address)
 }
 
 func TestBuildUsageInfo_FiveHourPriorityOrder(t *testing.T) {
@@ -215,13 +300,13 @@ func TestBuildUsageInfo_FiveHourPriorityOrder(t *testing.T) {
 		Models: map[string]antigravity.ModelInfo{
 			"gemini-2.5-pro": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.40,
+					RemainingFraction: new(0.40),
 					ResetTime:         "2026-03-08T18:00:00Z",
 				},
 			},
 			"claude-sonnet-4-20250514": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.80,
+					RemainingFraction: new(0.80),
 					ResetTime:         "2026-03-08T12:00:00Z",
 				},
 			},
@@ -245,13 +330,13 @@ func TestBuildUsageInfo_FiveHourFallbackToClaude4(t *testing.T) {
 		Models: map[string]antigravity.ModelInfo{
 			"claude-sonnet-4": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.60,
+					RemainingFraction: new(0.60),
 					ResetTime:         "2026-03-08T14:00:00Z",
 				},
 			},
 			"gemini-2.5-pro": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.30,
+					RemainingFraction: new(0.30),
 				},
 			},
 		},
@@ -272,12 +357,12 @@ func TestBuildUsageInfo_FiveHourFallbackToGemini(t *testing.T) {
 		Models: map[string]antigravity.ModelInfo{
 			"gemini-2.5-pro": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.30,
+					RemainingFraction: new(0.30),
 				},
 			},
 			"other-model": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.90,
+					RemainingFraction: new(0.90),
 				},
 			},
 		},
@@ -298,7 +383,7 @@ func TestBuildUsageInfo_FiveHourNoPriorityModel(t *testing.T) {
 		Models: map[string]antigravity.ModelInfo{
 			"some-other-model": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.50,
+					RemainingFraction: new(0.50),
 				},
 			},
 		},
@@ -316,7 +401,7 @@ func TestBuildUsageInfo_FiveHourWithEmptyResetTime(t *testing.T) {
 		Models: map[string]antigravity.ModelInfo{
 			"claude-sonnet-4-20250514": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.50,
+					RemainingFraction: new(0.50),
 					ResetTime:         "", // empty reset time
 				},
 			},
@@ -337,7 +422,7 @@ func TestBuildUsageInfo_FullUtilization(t *testing.T) {
 		Models: map[string]antigravity.ModelInfo{
 			"claude-sonnet-4-20250514": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 0.0, // fully used
+					RemainingFraction: new(0.0), // fully used
 					ResetTime:         "2026-03-08T12:00:00Z",
 				},
 			},
@@ -348,7 +433,7 @@ func TestBuildUsageInfo_FullUtilization(t *testing.T) {
 
 	quota := info.AntigravityQuota["claude-sonnet-4-20250514"]
 	require.NotNil(t, quota)
-	require.Equal(t, 100.0, quota.Utilization)
+	require.Equal(t, 100.0, *quota.Utilization)
 }
 
 func TestBuildUsageInfo_ZeroUtilization(t *testing.T) {
@@ -358,7 +443,7 @@ func TestBuildUsageInfo_ZeroUtilization(t *testing.T) {
 		Models: map[string]antigravity.ModelInfo{
 			"claude-sonnet-4-20250514": {
 				QuotaInfo: &antigravity.ModelQuotaInfo{
-					RemainingFraction: 1.0, // fully available
+					RemainingFraction: new(1.0), // fully available
 				},
 			},
 		},
@@ -367,7 +452,7 @@ func TestBuildUsageInfo_ZeroUtilization(t *testing.T) {
 	info := fetcher.buildUsageInfo(modelsResp, "", "", nil)
 	quota := info.AntigravityQuota["claude-sonnet-4-20250514"]
 	require.NotNil(t, quota)
-	require.Equal(t, 0.0, quota.Utilization)
+	require.Equal(t, 0.0, *quota.Utilization)
 }
 
 func TestBuildUsageInfo_PreservesQuotaPrecision(t *testing.T) {
@@ -384,12 +469,12 @@ func TestBuildUsageInfo_PreservesQuotaPrecision(t *testing.T) {
 			fetcher := &AntigravityQuotaFetcher{}
 			info := fetcher.buildUsageInfo(&antigravity.FetchAvailableModelsResponse{
 				Models: map[string]antigravity.ModelInfo{
-					"claude-sonnet-4-20250514": {QuotaInfo: &antigravity.ModelQuotaInfo{RemainingFraction: tt.remaining}},
+					"claude-sonnet-4-20250514": {QuotaInfo: &antigravity.ModelQuotaInfo{RemainingFraction: new(tt.remaining)}},
 				},
 			}, "", "", nil)
 			quota := info.AntigravityQuota["claude-sonnet-4-20250514"]
 			require.NotNil(t, quota)
-			require.InDelta(t, tt.used, quota.Utilization, 0.00000001)
+			require.InDelta(t, tt.used, *quota.Utilization, 0.00000001)
 		})
 	}
 }
@@ -673,7 +758,7 @@ func TestFetchQuota_QueriesForwardEndpoint(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, res)
 			require.NotNil(t, res.UsageInfo)
-			require.Equal(t, tt.wantUtilization, res.UsageInfo.AntigravityQuota["gemini-3-flash"].Utilization)
+			require.Equal(t, tt.wantUtilization, *res.UsageInfo.AntigravityQuota["gemini-3-flash"].Utilization)
 			require.Len(t, res.UsageInfo.AntigravityQuotaGroups, 1)
 			require.InDelta(t, tt.wantGroupUtil, res.UsageInfo.AntigravityQuotaGroups[0].Windows[0].Utilization, 0.001)
 

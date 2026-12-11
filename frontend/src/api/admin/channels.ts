@@ -214,5 +214,20 @@ export async function syncPricingModels(platform: string): Promise<SyncPricingMo
   return data
 }
 
-const channelsAPI = { list, getById, create, update, remove, getModelDefaultPricing, syncPricingModels }
+export type ReferencePriceField = 'input_price' | 'output_price' | 'cache_read_price' | 'cache_write_price' | 'cache_write_1h_price' | 'image_input_price' | 'image_output_price'
+export type ReferencePrice = Partial<Record<ReferencePriceField, number>> & {
+  source: 'catalog' | 'google'
+  matched_model: string
+}
+export interface ReferencePricesResult {
+  prices: Record<string, ReferencePrice>
+  missing: string[]
+}
+
+export async function getAntigravityReferencePrices(models: string[], signal: AbortSignal): Promise<ReferencePricesResult> {
+  const { data } = await apiClient.post<ReferencePricesResult>('/admin/channels/pricing/reference-prices', { platform: 'antigravity', models }, { signal })
+  return data
+}
+
+const channelsAPI = { list, getById, create, update, remove, getModelDefaultPricing, syncPricingModels, getAntigravityReferencePrices }
 export default channelsAPI

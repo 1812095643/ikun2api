@@ -685,6 +685,9 @@ func injectIdentityPatchToGeminiRequest(body []byte) ([]byte, error) {
 	if err := decodeOpenAIJSONUseNumber(body, &request); err != nil {
 		return nil, fmt.Errorf("解析 Gemini 请求失败: %w", err)
 	}
+	if request == nil {
+		return nil, errors.New("Gemini 请求必须是 JSON 对象")
+	}
 
 	identityFound := false
 	systemChanged := false

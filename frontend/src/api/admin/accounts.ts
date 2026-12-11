@@ -386,6 +386,31 @@ export async function getUsage(id: number, source?: 'passive' | 'active', force?
   return data
 }
 
+export interface AntigravityQuotaAssessment {
+  updated_at?: string
+  quota: NonNullable<AccountUsageInfo['antigravity_quota']> | null
+  details: Record<string, {
+    display_name?: string
+    supports_images?: boolean
+    supports_thinking?: boolean
+    max_tokens?: number
+    max_output_tokens?: number
+    thinking_budget?: number
+    recommended?: boolean
+    supported_mime_types?: Record<string, boolean>
+  }> | null
+  groups?: AccountUsageInfo['antigravity_quota_groups']
+  local_rate_limit_until?: string
+  model_rate_limit_until?: Record<string, string>
+  error_code?: string
+  needs_reauth?: boolean
+}
+
+export async function getAntigravityQuotaAssessment(id: number, signal?: AbortSignal): Promise<AntigravityQuotaAssessment> {
+  const { data } = await apiClient.get<AntigravityQuotaAssessment>(`/admin/accounts/${id}/antigravity-quota`, { signal })
+  return data
+}
+
 export interface BatchAccountUsageResponse {
   usage: Record<string, AccountUsageInfo>
   errors: Record<string, string>
@@ -1234,6 +1259,7 @@ export const accountsAPI = {
   getStats,
   clearError,
   getUsage,
+  getAntigravityQuotaAssessment,
   getBatchUsage,
   getTodayStats,
   getBatchTodayStats,

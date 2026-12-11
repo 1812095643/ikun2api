@@ -67,6 +67,14 @@ describe('PricingEntryCard default price auto-fill', () => {
     })
   })
 
+  it('手动同步参考价的渠道添加模型时保持价格空白', async () => {
+    const wrapper = shallowMount(PricingEntryCard, { props: { entry: createEntry(), autoFillDefault: false } })
+    wrapper.findComponent({ name: 'ModelTagInput' }).vm.$emit('update:models', ['gemini-test'])
+    await flushPromises()
+    expect(getModelDefaultPricing).not.toHaveBeenCalled()
+    expect(emittedEntries(wrapper)).toMatchObject([{ models: ['gemini-test'], input_price: null, output_price: null }])
+  })
+
   it('does not overwrite prices when appending a model to an entry that already has one', async () => {
     const entry = createEntry(['claude-opus-4-7'])
     const wrapper = addModels(entry, ['claude-opus-4-7', 'claude-opus-4-8'])

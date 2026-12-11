@@ -15,6 +15,7 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/pkg/antigravity"
 	"github.com/MACOS-DO/sub4api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 // Forward 转发 Claude 协议请求（Claude → Gemini 转换）
@@ -113,6 +114,12 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 
 	// 转换 Claude 请求为 Gemini 格式
 	transform := func(req *antigravity.ClaudeRequest, opts antigravity.TransformOptions) ([]byte, error) {
+		if clientTools != nil && gjson.GetBytes(req.ToolChoice, "type").Str == "none" {
+			// 先移除本轮禁用的工具，避免搜索声明触发旧转换器的模型降级。
+			copyReq := *req
+			copyReq.Tools = nil
+			req = &copyReq
+		}
 		wire, err := antigravity.TransformClaudeToGeminiWithOptions(req, projectID, mappedModel, opts)
 		if err != nil {
 			return nil, err

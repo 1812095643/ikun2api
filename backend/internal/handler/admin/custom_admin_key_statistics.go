@@ -55,7 +55,7 @@ func (h *AccountHandler) scopedAdminStatistics(c *gin.Context) bool {
 	switch {
 	case c.Request.Method == "GET" && (path == "/:id/today-stats" || path == "/:id/stats"):
 		action = "accounts.stats.read"
-	case c.Request.Method == "GET" && path == "/:id/usage":
+	case c.Request.Method == "GET" && (path == "/:id/usage" || path == "/:id/antigravity-quota"):
 		action = "accounts.usage.read"
 	case c.Request.Method == "POST" && path == "/today-stats/batch":
 		action = "accounts.stats.read"
@@ -140,6 +140,8 @@ func (h *AccountHandler) scopedAdminStatistics(c *gin.Context) bool {
 		}
 	case "/:id/stats":
 		h.GetStats(c)
+	case "/:id/antigravity-quota":
+		h.GetAntigravityQuotaAssessment(c)
 	case "/:id/usage":
 		var u *service.UsageInfo
 		var err error

@@ -654,6 +654,25 @@ func (h *ChannelHandler) GetModelDefaultPricing(c *gin.Context) {
 	})
 }
 
+// ReferencePrices 读取渠道草稿可采用的参考价。
+func (h *ChannelHandler) ReferencePrices(c *gin.Context) {
+	var req struct {
+		Platform string   `json:"platform" binding:"required,oneof=antigravity"`
+		Models   []string `json:"models" binding:"required,min=1,max=512,dive,required,max=512"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ErrorFrom(c, infraerrors.BadRequest("INVALID_REFERENCE_REQUEST", "请选择 Antigravity 的 1 至 512 个具体模型"))
+		return
+	}
+	for _, id := range req.Models {
+		if strings.TrimSpace(id) != id || strings.Contains(id, "*") {
+			response.ErrorFrom(c, infraerrors.BadRequest("INVALID_REFERENCE_REQUEST", "请使用不含通配符或首尾空格的模型名称"))
+			return
+		}
+	}
+	response.Success(c, h.pricingService.ChannelReferencePrices(c.Request.Context(), req.Models))
+}
+
 // SyncPricingModels 返回 LiteLLM 定价目录中指定平台的最新模型列表
 // GET /api/v1/admin/channels/pricing/sync-models?platform=anthropic
 func (h *ChannelHandler) SyncPricingModels(c *gin.Context) {

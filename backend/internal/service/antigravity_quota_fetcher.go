@@ -50,6 +50,9 @@ func (f *AntigravityQuotaFetcher) CanFetch(account *Account) bool {
 
 // FetchQuota 获取 Antigravity 账户额度信息
 func (f *AntigravityQuotaFetcher) FetchQuota(ctx context.Context, account *Account, proxyURL string) (*QuotaResult, error) {
+	if (account.ProxyID != nil || account.ProxyFallbackOriginID != nil) && strings.TrimSpace(proxyURL) == "" {
+		return nil, ErrProxyQuarantined
+	}
 	accessToken := account.GetCredential("access_token")
 	projectID := account.GetCredential("project_id")
 
@@ -156,17 +159,17 @@ func (f *AntigravityQuotaFetcher) buildUsageInfo(modelsResp *antigravity.FetchAv
 
 	// 遍历所有模型，填充 AntigravityQuota 和 AntigravityQuotaDetails
 	for modelName, modelInfo := range modelsResp.Models {
-		if modelInfo.QuotaInfo == nil {
+		if !modelInfo.VisibleInCatalog(modelName) {
 			continue
 		}
-
-		// remainingFraction 是剩余比例 (0.0-1.0)，转换为使用率百分比
-		utilization := (1.0 - modelInfo.QuotaInfo.RemainingFraction) * 100
-
-		info.AntigravityQuota[modelName] = &AntigravityModelQuota{
-			Utilization: utilization,
-			ResetTime:   modelInfo.QuotaInfo.ResetTime,
+		quota := &AntigravityModelQuota{}
+		if q := modelInfo.QuotaInfo; q != nil {
+			quota.ResetTime = q.ResetTime
+			if left := q.RemainingFraction; left != nil && *left >= 0 && *left <= 1 {
+				quota.Utilization = new((1 - *left) * 100)
+			}
 		}
+		info.AntigravityQuota[modelName] = quota
 
 		// 填充模型详细能力信息
 		detail := &AntigravityModelDetail{
@@ -193,13 +196,12 @@ func (f *AntigravityQuotaFetcher) buildUsageInfo(modelsResp *antigravity.FetchAv
 	// 同时设置 FiveHour 用于兼容展示（取主要模型）
 	priorityModels := []string{"claude-sonnet-4-20250514", "claude-sonnet-4", "gemini-2.5-pro"}
 	for _, modelName := range priorityModels {
-		if modelInfo, ok := modelsResp.Models[modelName]; ok && modelInfo.QuotaInfo != nil {
-			utilization := (1.0 - modelInfo.QuotaInfo.RemainingFraction) * 100
+		if q := info.AntigravityQuota[modelName]; q != nil && q.Utilization != nil {
 			progress := &UsageProgress{
-				Utilization: utilization,
+				Utilization: *q.Utilization,
 			}
-			if modelInfo.QuotaInfo.ResetTime != "" {
-				if resetTime, err := time.Parse(time.RFC3339, modelInfo.QuotaInfo.ResetTime); err == nil {
+			if q.ResetTime != "" {
+				if resetTime, err := time.Parse(time.RFC3339, q.ResetTime); err == nil {
 					progress.ResetsAt = &resetTime
 					progress.RemainingSeconds = int(time.Until(resetTime).Seconds())
 				}
@@ -270,15 +272,22 @@ func buildAntigravityQuotaGroups(summary *antigravity.QuotaSummaryResponse) []*A
 }
 
 // GetProxyURL 获取账户的代理 URL
-func (f *AntigravityQuotaFetcher) GetProxyURL(ctx context.Context, account *Account) string {
-	if account.ProxyID == nil || f.proxyRepo == nil {
-		return ""
+func (f *AntigravityQuotaFetcher) GetProxyURL(ctx context.Context, account *Account) (string, error) {
+	if account.ProxyID == nil {
+		if account.ProxyFallbackOriginID != nil {
+			return "", ErrProxyQuarantined
+		}
+		return "", nil
 	}
-	proxy, err := f.proxyRepo.GetByID(ctx, *account.ProxyID)
-	if err != nil || proxy == nil {
-		return ""
+	proxy := account.Proxy
+	if f.proxyRepo != nil {
+		var err error
+		proxy, err = f.proxyRepo.GetByID(ctx, *account.ProxyID)
+		if err != nil {
+			return "", ErrProxyQuarantined
+		}
 	}
-	return proxy.URL()
+	return snapshotProxyURL(&AccountProxySnapshot{ProxyID: account.ProxyID, Proxy: proxy}, time.Now())
 }
 
 // classifyForbiddenType 根据 403 响应体判断禁止类型

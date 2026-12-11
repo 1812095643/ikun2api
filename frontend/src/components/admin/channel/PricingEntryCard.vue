@@ -338,7 +338,9 @@ const props = withDefaults(defineProps<{
   enableTierMultipliers?: boolean
   enableDownstreamScope?: boolean
   enablePricingOptions?: boolean
+  autoFillDefault?: boolean
 }>(), {
+  autoFillDefault: true,
   hideTokenIntervals: false,
   enableTimePricing: false,
   enableTierMultipliers: false,
@@ -435,29 +437,32 @@ async function onModelsUpdate(newModels: string[]) {
   emit('update', { ...props.entry, models: newModels })
 
   // 只为空条目首次加入的单个模型填充默认价，避免给多个模型套用同一个价格。
-  if (oldModels.length !== 0 || newModels.length !== 1 || usesCNY()) return
+  if (!props.autoFillDefault || oldModels.length !== 0 || newModels.length !== 1 || usesCNY() || newModels[0].includes('*')) return
 
   // 检查是否所有价格字段都为空
   const e = props.entry
-  const hasPrice = e.input_price != null || e.output_price != null ||
-                   e.cache_write_price != null || e.cache_write_1h_price != null || e.cache_write_12h_price != null || e.cache_read_price != null
+  const hasPrice = [e.input_price, e.output_price, e.cache_write_price, e.cache_write_1h_price, e.cache_write_12h_price,
+    e.cache_read_price, e.image_input_price, e.image_output_price].some(value => value != null && value !== '')
   if (hasPrice) return
 
   // 查询第一个新增模型的默认价格
   try {
     const result = await channelsAPI.getModelDefaultPricing(newModels[0])
-    if (result.found && (props.entry.models === oldModels || (props.entry.models.length === 1 && props.entry.models[0] === newModels[0])) && !usesCNY()) {
+    if (result.found && props.autoFillDefault && (props.entry.models === oldModels || (props.entry.models.length === 1 && props.entry.models[0] === newModels[0])) && !usesCNY()) {
+      // 管理员可能在查询期间刚填好价格，按提交时的草稿值逐项补空。
+      const fill = (current: number | string | null | undefined, rate: number | null | undefined) =>
+        current == null || current === '' ? perTokenToMTok(rate) : current
       emit('update', {
         ...props.entry,
         models: newModels,
-        input_price: perTokenToMTok(result.input_price ?? null),
-        output_price: perTokenToMTok(result.output_price ?? null),
-        cache_write_price: perTokenToMTok(result.cache_write_price ?? null),
-        cache_write_1h_price: perTokenToMTok(result.cache_write_1h_price ?? null),
-        cache_write_12h_price: perTokenToMTok(result.cache_write_12h_price ?? null),
-        cache_read_price: perTokenToMTok(result.cache_read_price ?? null),
-        image_input_price: perTokenToMTok(result.image_input_price ?? null),
-        image_output_price: perTokenToMTok(result.image_output_price ?? null),
+        input_price: fill(props.entry.input_price, result.input_price),
+        output_price: fill(props.entry.output_price, result.output_price),
+        cache_write_price: fill(props.entry.cache_write_price, result.cache_write_price),
+        cache_write_1h_price: fill(props.entry.cache_write_1h_price, result.cache_write_1h_price),
+        cache_write_12h_price: fill(props.entry.cache_write_12h_price, result.cache_write_12h_price),
+        cache_read_price: fill(props.entry.cache_read_price, result.cache_read_price),
+        image_input_price: fill(props.entry.image_input_price, result.image_input_price),
+        image_output_price: fill(props.entry.image_output_price, result.image_output_price),
         reasoning_effort_multipliers: props.entry.reasoning_effort_multipliers ?? result.reasoning_effort_multipliers ?? null,
       })
     }
