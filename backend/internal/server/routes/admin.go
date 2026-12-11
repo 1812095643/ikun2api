@@ -424,6 +424,8 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.GET("/codex-ticket-fingerprint", h.Admin.Account.GetCodexFingerprintVersion)
 		accounts.POST("/codex-ticket-fingerprint/refresh", h.Admin.Account.RefreshCodexFingerprint)
 		accounts.POST("/:id/codex-ticket-diagnostic", h.Admin.Account.DiagnoseCodexModels)
+		accounts.GET("/:id/claude-code-flags", h.Admin.Account.ClaudeCodeFlags)
+		accounts.PUT("/:id/claude-code-flags/monitor", h.Admin.Account.UpdateClaudeCodeMonitor)
 		accounts.GET("/:id/claude/reset-credits", h.Admin.Account.ClaudeResetCredits)
 		accounts.GET("/:id/claude-web/sessions", h.Admin.Account.ListClaudeWebSessions)
 		accounts.GET("/:id/claude-web/sessions/:session_id/turns", h.Admin.Account.ListClaudeWebSessionTurns)

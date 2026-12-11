@@ -71,11 +71,13 @@ var schedulerNeutralExtraKeyPrefixes = []string{
 }
 
 var schedulerNeutralExtraKeys = map[string]struct{}{
-	"codex_usage_updated_at":     {},
-	"codex_credits_snapshot":     {},
-	"codex_referral_snapshot":    {},
-	"grok_billing_snapshot":      {},
-	"session_window_utilization": {},
+	service.ClaudeCodeRiskExtraKey:    {},
+	service.ClaudeCodeMonitorExtraKey: {},
+	"codex_usage_updated_at":          {},
+	"codex_credits_snapshot":          {},
+	"codex_referral_snapshot":         {},
+	"grok_billing_snapshot":           {},
+	"session_window_utilization":      {},
 }
 
 const postgresParameterBatchSize = 50000
@@ -811,6 +813,7 @@ func lockAndMergeAccountProbeExtra(
 	extra := service.MergeOpenAICodexTicketExtra(copyJSONMap(normalizeJSONMap(account.Extra)), currentExtra)
 	extra = service.MergeProxyFailureGuardExtra(extra, currentExtra)
 	extra = service.MergeOpenAIBPSCredentialStateExtra(account, extra, currentExtra, identityUnchanged)
+	extra = preserveClaudeCodeRiskExtra(extra, currentExtra)
 	for _, key := range []string{service.AccountAutomationKey, service.AccountAutomationStateKey} {
 		delete(extra, key)
 		if value, ok := currentExtra[key]; ok && account.Type == service.AccountTypeAPIKey {
@@ -1845,7 +1848,7 @@ func (r *accountRepository) writeClaudeOAuthGrant(ctx context.Context, expected 
 	}
 	clearKeys := []string{"claude_force_token_refresh", "claude_unusable_refresh_token"}
 	if profile != nil {
-		clearKeys = append(clearKeys, "org_uuid", "account_uuid", "email_address")
+		clearKeys = append(clearKeys, "org_uuid", "account_uuid", "email_address", service.ClaudeCodeRiskExtraKey)
 	}
 	profileJSON, err := json.Marshal(normalizeJSONMap(profile))
 	if err != nil {
@@ -3151,7 +3154,7 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 	if scoped := r.accountTransactionScope(ctx); scoped != r {
 		return scoped.UpdateExtra(ctx, id, updates)
 	}
-	updates = stripCodexFingerprintSeedFromExtraUpdate(updates)
+	updates = stripClaudeCodeRiskExtra(stripCodexFingerprintSeedFromExtraUpdate(updates))
 	updates = stripProxyFailureGuardUpdate(updates)
 	if _, a := updates[service.AccountAutomationKey]; a {
 		updates = copyJSONMap(updates)
@@ -3452,7 +3455,7 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	updates.Extra = stripCodexFingerprintSeedFromExtraUpdate(updates.Extra)
+	updates.Extra = stripClaudeCodeRiskExtra(stripCodexFingerprintSeedFromExtraUpdate(updates.Extra))
 	updates.Extra = stripProxyFailureGuardUpdate(updates.Extra)
 
 	setClauses := make([]string, 0, 8)

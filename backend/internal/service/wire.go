@@ -924,6 +924,7 @@ var ProviderSet = wire.NewSet(
 	ProvideOAuthService,
 	ProvideProxyFailureGuard,
 	ProvideClaudeResetCreditService,
+	ProvideClaudeCodeFlagsService,
 	ProvideOpenAIOAuthService,
 	ProvideGrokOAuthService,
 	wire.Bind(new(GrokOAuthTokenService), new(*GrokOAuthService)),

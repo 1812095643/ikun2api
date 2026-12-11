@@ -52,6 +52,8 @@
       </span>
     </template>
 
+    <ClaudeCodeRiskBadge :account="account" />
+
     <p v-if="bpsCredentialState?.requires_manual_resume && !bpsCredentialFailed" class="max-w-[180px] text-xs text-amber-600 dark:text-amber-400">{{ t('admin.accounts.bps.manualResume') }}</p>
     <!-- Error Info Indicator -->
     <div v-if="hasError && account.error_message" class="group/error relative">
@@ -182,6 +184,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import BPSCredentialStatus from './BPSCredentialStatus.vue'
+import ClaudeCodeRiskBadge from './ClaudeCodeRiskBadge.vue'
 import { useBPSCredentialState } from '@/composables/useBPSCredentialState'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'

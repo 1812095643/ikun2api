@@ -35,6 +35,22 @@ import type {
   OpenCodeGoUsageState
 } from '@/types'
 
+export interface ClaudeCodeFlagsResponse {
+  fetched_at: string
+  source: string
+  client_version: string
+  features: Record<string, unknown>
+}
+
+export async function getClaudeCodeFlags(id: number, signal?: AbortSignal): Promise<ClaudeCodeFlagsResponse> {
+  const { data } = await apiClient.get<ClaudeCodeFlagsResponse>(`/admin/accounts/${id}/claude-code-flags`, { signal })
+  return data
+}
+
+export async function setClaudeCodeMonitor(id: number, enabled: boolean): Promise<void> {
+  await apiClient.put('/admin/accounts/' + id + '/claude-code-flags/monitor', { enabled })
+}
+
 /**
  * List all accounts with pagination
  * @param page - Page number (default: 1)

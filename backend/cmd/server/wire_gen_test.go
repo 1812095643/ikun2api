@@ -98,6 +98,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // pluginManager
 		nil, // claudeTelemetry
 		nil, // proxyFailureGuard
+		nil, // claudeCodeFlags
 	)
 
 	require.NotPanics(t, func() {

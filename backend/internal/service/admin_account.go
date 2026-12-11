@@ -436,6 +436,8 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	}
 	accountExtra = MergeOpenAICodexTicketExtra(accountExtra, nil)
 	delete(accountExtra, OpenAIBPSCredentialStateExtraKey)
+	delete(accountExtra, ClaudeCodeRiskExtraKey)
+	delete(accountExtra, ClaudeCodeMonitorExtraKey)
 	if input.Platform == PlatformTypeSafe && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("typesafe accounts only support apikey credentials")
 	}
@@ -1105,6 +1107,8 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 	updates = sanitizedCodexFingerprintExtraUpdates(updates)
 	updates = stripOpenAIAutoResetCreditManagedExtra(updates, true)
 	delete(updates, OpenAIBPSCredentialStateExtraKey)
+	delete(updates, ClaudeCodeRiskExtraKey)
+	delete(updates, ClaudeCodeMonitorExtraKey)
 	delete(updates, UpstreamBillingProbeEnabledExtraKey)
 	delete(updates, UpstreamBillingRateSyncEnabledExtraKey)
 	delete(updates, UpstreamBillingGroupSyncEnabledExtraKey)
@@ -1143,6 +1147,8 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		return nil, allowlistErr
 	}
 	delete(input.Extra, OpenAIBPSCredentialStateExtraKey)
+	delete(input.Extra, ClaudeCodeRiskExtraKey)
+	delete(input.Extra, ClaudeCodeMonitorExtraKey)
 	// Managed probe/session state may only enter through dedicated typed endpoints.
 	input.Extra = MergeOpenAICodexTicketExtra(input.Extra, nil)
 	input.Extra = sanitizedCodexFingerprintExtraUpdates(input.Extra)

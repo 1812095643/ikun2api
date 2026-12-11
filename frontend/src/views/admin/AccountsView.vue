@@ -496,7 +496,8 @@
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
     <CodexTicketDashboard v-if="CODEX_TICKET_ENABLED" :show="showCodexTickets" :account="codexTicketAcc" @close="showCodexTickets = false" @updated="handleAccountUpdated" />
     <CodexDiagnosticModal :show="showCodexDiagnostic" :account="codexDiagnosticAcc" @close="showCodexDiagnostic = false" @completed="handleCodexDiagnosticCompleted" />
-    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @codex-diagnostic="openCodexDiagnostic" @web-sessions="webSessionAccount = $event" />
+    <ClaudeCodeFlagsModal :show="!!claudeCodeFlagsAcc" :account="claudeCodeFlagsAcc" @close="closeClaudeCodeFlags" />
+    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @codex-diagnostic="openCodexDiagnostic" @claude-code-flags="claudeCodeFlagsAcc = $event" @web-sessions="webSessionAccount = $event" />
     <ClaudeWebSessionsDialog v-if="webSessionAccount" :key="webSessionAccount.id" :account="webSessionAccount" @close="webSessionAccount = null" />
     <SyncFromCrsModal :show="showSync" @close="showSync = false" @synced="reload" />
     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
@@ -550,6 +551,7 @@ import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrs
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
+import ClaudeCodeFlagsModal from '@/components/admin/account/ClaudeCodeFlagsModal.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import ClaudeWebSessionsDialog from '@/components/admin/account/ClaudeWebSessionsDialog.vue'
 import CodexTicketDashboard from '@/components/admin/account/CodexTicketDashboard.vue'
@@ -653,6 +655,11 @@ function closeAutomation() {
 
 const showCodexTickets = ref(false)
 const codexTicketAcc = ref<Account | null>(null)
+const claudeCodeFlagsAcc = ref<Account | null>(null)
+function closeClaudeCodeFlags() {
+  claudeCodeFlagsAcc.value = null
+  void load()
+}
 const showCodexDiagnostic = ref(false)
 const codexDiagnosticAcc = ref<Account | null>(null)
 const codexTicketGloballyEnabled = ref(false)
@@ -1516,6 +1523,7 @@ const isAnyModalOpen = computed(() => {
     showReAuth.value ||
     showTest.value ||
     showStats.value ||
+    !!claudeCodeFlagsAcc.value ||
     showSchedulePanel.value ||
     showErrorPassthrough.value ||
     showTLSFingerprintProfiles.value

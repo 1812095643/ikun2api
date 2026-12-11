@@ -133,6 +133,7 @@ func provideCleanup(
 	pluginManager *service.PluginManager,
 	claudeTelemetry *service.ClaudeTelemetryScheduler,
 	proxyFailureGuard *service.ProxyFailureGuard,
+	claudeCodeFlags *service.ClaudeCodeFlagsService,
 ) func() {
 	stopInvoiceWorker := func() {}
 	if invoiceService != nil {
@@ -150,6 +151,10 @@ func provideCleanup(
 		// 应用层清理步骤可并行执行，基础设施资源（Redis/Ent）最后按顺序关闭。
 		parallelSteps := []cleanupStep{
 			{"InvoiceWorker", func() error { stopInvoiceWorker(); return nil }},
+			{"ClaudeCodeFlagsService", func() error {
+				claudeCodeFlags.Stop()
+				return nil
+			}},
 			{"ProxyFailureGuard", func() error {
 				if proxyFailureGuard != nil {
 					proxyFailureGuard.Stop()
