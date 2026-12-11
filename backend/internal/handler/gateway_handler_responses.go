@@ -413,6 +413,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			if errors.As(err, &failoverErr) {
 				webHeartbeatOnly := failoverErr.Reason == service.ClaudeWebAccountFailoverReason &&
 					failoverErr.SafeToFailoverAfterWrite && gatewayStreamHasOnlyHeartbeats(c)
+				webHeartbeatOnly = webHeartbeatOnly || service.HostedSearchHasOnlyHeartbeats(c)
 				if c.Writer.Size() != writerSizeBeforeForward && !webHeartbeatOnly {
 					h.handleResponsesFailoverExhausted(c, failoverErr, true)
 					return

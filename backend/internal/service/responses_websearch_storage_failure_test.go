@@ -49,7 +49,7 @@ func TestHostedSearchEvidenceUnavailableAfterPaidSearch(t *testing.T) {
 				}, mergeOpenAIWebSearchResult, func(context.Context, *Account, string, *responsesWebSearchPlan) (*websearch.SearchResponse, error) {
 					searches++
 					return &websearch.SearchResponse{}, nil
-				})
+				}, hostedSearchOptions(c, nil))
 				var storage *responsesWebSearchStorageError
 				var retry *UpstreamFailoverError
 				require.ErrorAs(t, err, &storage)

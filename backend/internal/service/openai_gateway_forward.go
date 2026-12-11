@@ -28,7 +28,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if responsesWebSearchEnabled(ctx, c, account, s.settingService, s.channelService) {
 		return forwardHostedResponsesWebSearchWithStore(ctx, store, c, account, body, func(next []byte) (*OpenAIForwardResult, error) {
 			return s.forwardWithoutHostedWebSearch(ctx, c, account, next)
-		}, mergeOpenAIWebSearchResult, executeResponsesWebSearch)
+		}, mergeOpenAIWebSearchResult, executeResponsesWebSearch, hostedSearchOptions(c, s.cfg))
 	}
 	next, err := store.normalizeHistory(c, account, body)
 	if err != nil {

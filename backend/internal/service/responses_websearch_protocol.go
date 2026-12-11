@@ -23,6 +23,7 @@ type responsesWebSearchPlan struct {
 	OriginalTools      json.RawMessage
 	OriginalToolChoice json.RawMessage
 	OriginalStream     bool
+	SupportsFetch      bool
 }
 
 // RawMessage maps preserve provider extensions and integer precision throughout
@@ -187,6 +188,17 @@ func prepareResponsesWebSearch(body []byte) (*responsesWebSearchPlan, error) {
 		"description": "Search the public web for current information. Supply a specific search query.",
 		"parameters":  map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}, "required": []string{"query"}, "additionalProperties": false},
 		"strict":      true,
+	}
+	// 供应商只返回正文，不返回最终跳转地址。有域名限制时继续提供受限搜索。
+	if manager := getWebSearchManager(); manager != nil && manager.HasFetchProvider() && len(plan.AllowedDomains) == 0 {
+		plan.SupportsFetch = true
+		function["description"] = "Search the public web with query, or read a permitted public page with action=open_page and url."
+		function["parameters"] = map[string]any{"type": "object", "properties": map[string]any{
+			"action": map[string]any{"type": "string", "enum": []string{"search", "open_page"}},
+			"query":  map[string]any{"type": "string"}, "url": map[string]any{"type": "string"},
+		}, "additionalProperties": false}
+		// 两种动作各有一个必填字段，在真正执行前按动作核验。
+		function["strict"] = false
 	}
 	tools[searchIndex], _ = json.Marshal(function)
 	root["tools"], _ = json.Marshal(tools)

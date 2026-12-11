@@ -6116,6 +6116,7 @@
                           { value: 'brave', label: 'Brave Search' },
                           { value: 'tavily', label: 'Tavily' },
                           { value: 'exa', label: 'Exa' },
+                          { value: 'deepseek', label: 'DeepSeek Search / Fetch' },
                         ]"
                         class="w-36"
                         @click.stop

@@ -9,3 +9,9 @@ type Provider interface {
 	// Search executes a web search and returns results.
 	Search(ctx context.Context, req SearchRequest) (*SearchResponse, error)
 }
+
+// FetchProvider 表示可替调用方读取公开网页的供应商。
+type FetchProvider interface {
+	Provider
+	Fetch(context.Context, FetchRequest) (*FetchResponse, error)
+}

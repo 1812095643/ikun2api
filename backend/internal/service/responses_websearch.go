@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/pkg/websearch"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -341,7 +342,7 @@ func (s *GatewayService) ForwardResponsesWithWebSearch(ctx context.Context, c *g
 		}
 		return forward(next)
 	}
-	return forwardHostedResponsesWebSearchWithStore(ctx, store, c, account, body, forward, mergeClaudeWebSearchResult, executeResponsesWebSearch)
+	return forwardHostedResponsesWebSearchWithStore(ctx, store, c, account, body, forward, mergeClaudeWebSearchResult, executeResponsesWebSearch, hostedSearchOptions(c, s.cfg))
 }
 
 func mergeClaudeWebSearchResult(total, next *ForwardResult) *ForwardResult {
@@ -396,7 +397,28 @@ func mergeOpenAIWebSearchResult(total, next *OpenAIForwardResult) *OpenAIForward
 	return total
 }
 
-func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store hostedSearchEvidence, c *gin.Context, account *Account, body []byte, forward func([]byte) (*T, error), merge func(*T, *T) *T, search func(context.Context, *Account, string, *responsesWebSearchPlan) (*websearch.SearchResponse, error)) (*T, error) {
+type hostedSearchRunOptions struct {
+	heartbeatInterval time.Duration
+	fetch             func(context.Context, *Account, string) (*websearch.FetchResponse, error)
+}
+
+const hostedSearchHeartbeatOnlyKey = "hosted_search_heartbeat_only"
+
+func HostedSearchHasOnlyHeartbeats(c *gin.Context) bool {
+	return c != nil && c.GetBool(hostedSearchHeartbeatOnlyKey) && GatewayStreamHasOnlyHeartbeats(c)
+}
+
+func hostedSearchOptions(c *gin.Context, cfg *config.Config) hostedSearchRunOptions {
+	opt := hostedSearchRunOptions{fetch: executeHostedWebFetch}
+	if downstreamRejectsSSEComments(c) || cfg != nil && cfg.Gateway.StreamKeepaliveInterval <= 0 {
+		opt.heartbeatInterval = -1
+	} else if cfg != nil {
+		opt.heartbeatInterval = time.Duration(cfg.Gateway.StreamKeepaliveInterval) * time.Second
+	}
+	return opt
+}
+
+func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store hostedSearchEvidence, c *gin.Context, account *Account, body []byte, forward func([]byte) (*T, error), merge func(*T, *T) *T, search func(context.Context, *Account, string, *responsesWebSearchPlan) (*websearch.SearchResponse, error), options hostedSearchRunOptions) (*T, error) {
 	// Disabling future searches never disables replay of already-paid evidence.
 	var replayErr error
 	body, replayErr = store.normalizeHistory(c, account, body)
@@ -457,12 +479,20 @@ func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store 
 	}
 	var relay *responsesWebSearchRelay
 	if plan.OriginalStream {
-		relay = newResponsesWebSearchRelay(originalWriter, plan, originalMaxOutputTokens)
+		relay = newResponsesWebSearchRelay(ctx, originalWriter, plan, originalMaxOutputTokens, options.heartbeatInterval)
 		relay.deferSearchItems = store.repo != nil
-		defer relay.close()
+		defer func() {
+			relay.close()
+			// 外层处理器可据此区分纯心跳和已发出的模型内容。
+			recordOpenAIStreamKeepaliveBytes(c, relay.heartbeatBytes)
+			RecordGatewayStreamHeartbeat(c, relay.heartbeatBytes)
+		}()
 	}
 
 	finish := func(cause error) (*T, error) {
+		if relay != nil {
+			relay.close()
+		}
 		if response == nil {
 			response = map[string]json.RawMessage{
 				"id":         rawResponsesSearchJSON("resp_ws_" + uuid.NewString()),
@@ -619,6 +649,9 @@ func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store 
 			return finish(capture.err)
 		}
 		if err != nil || capture.status >= http.StatusBadRequest {
+			if relay != nil {
+				relay.close()
+			}
 			if ctx.Err() != nil {
 				return total, ctx.Err()
 			}
@@ -629,6 +662,9 @@ func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store 
 				safeToRepeat := hostedSearchCaptureCanRetry(capture.body.Bytes())
 				var retry *UpstreamFailoverError
 				if safeToRepeat && errors.As(err, &retry) {
+					if relay != nil && relay.heartbeatBytes > 0 {
+						c.Set(hostedSearchHeartbeatOnlyKey, true)
+					}
 					return nil, err
 				}
 				if capture.status >= http.StatusBadRequest {
@@ -703,7 +739,13 @@ func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store 
 				}
 				continue
 			}
-			query := gjson.Get(gjson.GetBytes(item, "arguments").String(), "query").String()
+			arguments := gjson.GetBytes(item, "arguments").Str
+			query := gjson.Get(arguments, "query").Str
+			action := "search"
+			if specified := gjson.Get(arguments, "action"); specified.Exists() {
+				action = specified.Str
+			}
+			targetURL := gjson.Get(arguments, "url").Str
 			searchID := responsesWebSearchIDPrefix + uuid.NewString()
 			publicIndex := len(output)
 			if relay != nil && !relay.deferSearchItems {
@@ -717,6 +759,9 @@ func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store 
 				relay.startSearchCall(publicIndex, searchID, announced)
 			}
 			publicCall := map[string]any{"type": "web_search_call", "id": searchID, "status": "failed", "action": map[string]any{"type": "search", "query": query}}
+			if action == "open_page" {
+				publicCall["action"] = map[string]any{"type": "open_page"}
+			}
 			closeCall := func() {
 				raw := rawResponsesSearchJSON(publicCall)
 				output = append(output, raw)
@@ -742,7 +787,11 @@ func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store 
 				closeCall()
 				return finish(&hostedResponsesWebSearchCallError{err: errors.New("model selected web_search outside the permitted tool_choice")})
 			}
-			if strings.TrimSpace(query) == "" || !gjson.Valid(gjson.GetBytes(item, "arguments").String()) || gjson.Get(gjson.GetBytes(item, "arguments").String(), "query").Type != gjson.String || gjson.GetBytes(item, "call_id").String() == "" {
+			validAction := action == "search" && strings.TrimSpace(query) != "" && gjson.Get(arguments, "query").Type == gjson.String
+			if action == "open_page" {
+				validAction = plan.SupportsFetch && len(plan.AllowedDomains) == 0 && gjson.Get(arguments, "url").Type == gjson.String && websearch.ValidateFetchURL(targetURL) == nil
+			}
+			if !validAction || !gjson.Valid(arguments) || gjson.GetBytes(item, "call_id").Str == "" {
 				closeCall()
 				return finish(&hostedResponsesWebSearchCallError{err: errors.New("model returned an invalid web search call")})
 			}
@@ -754,7 +803,18 @@ func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store 
 			if relay != nil && !relay.deferSearchItems {
 				relay.searching(publicIndex, searchID)
 			}
-			results, searchErr := search(ctx, account, query, plan)
+			var results *websearch.SearchResponse
+			var page *websearch.FetchResponse
+			var searchErr error
+			if action == "open_page" {
+				page, searchErr = options.fetch(ctx, account, targetURL)
+				if searchErr == nil {
+					publicCall["action"] = map[string]any{"type": "open_page", "url": targetURL}
+					results = &websearch.SearchResponse{Results: []websearch.SearchResult{{URL: page.URL, Title: page.Title}}}
+				}
+			} else {
+				results, searchErr = search(ctx, account, query, plan)
+			}
 			if searchErr != nil {
 				closeCall()
 				return finish(&hostedResponsesWebSearchProviderError{err: searchErr})
@@ -764,9 +824,13 @@ func forwardHostedResponsesWebSearchWithStore[T any](ctx context.Context, store 
 			for _, result := range results.Results {
 				callSources = append(callSources, map[string]string{"type": "url", "url": result.URL})
 			}
-			publicCall["action"] = map[string]any{"type": "search", "query": query, "queries": []string{query}, "sources": callSources}
+			var evidence any = page
+			if action == "search" {
+				publicCall["action"] = map[string]any{"type": "search", "query": query, "queries": []string{query}, "sources": callSources}
+				evidence = map[string]any{"query": query, "results": results.Results}
+			}
 			sources = append(sources, results.Results...)
-			toolResult := rawResponsesSearchJSON(map[string]any{"type": "function_call_output", "call_id": gjson.GetBytes(item, "call_id").String(), "output": string(rawResponsesSearchJSON(map[string]any{"query": query, "results": results.Results}))})
+			toolResult := rawResponsesSearchJSON(map[string]any{"type": "function_call_output", "call_id": gjson.GetBytes(item, "call_id").String(), "output": string(rawResponsesSearchJSON(evidence))})
 			toolResults = append(toolResults, toolResult)
 			fingerprint, err := responsesWebSearchFingerprint(rawResponsesSearchJSON(publicCall))
 			if err != nil {
@@ -997,6 +1061,26 @@ func unanchoredResponsesSearchMessage(item json.RawMessage) json.RawMessage {
 	})
 }
 
+func hostedSearchAccountProxy(account *Account) (string, error) {
+	if account == nil || account.ProxyID == nil && account.ProxyFallbackOriginID == nil {
+		return "", nil
+	}
+	return snapshotProxyURL(&AccountProxySnapshot{ProxyID: account.ProxyID, Proxy: account.Proxy}, time.Now())
+}
+
+func executeHostedWebFetch(ctx context.Context, account *Account, target string) (*websearch.FetchResponse, error) {
+	manager := getWebSearchManager()
+	if manager == nil || !manager.HasFetchProvider() {
+		return nil, errors.New("page fetch is unavailable")
+	}
+	proxy, err := hostedSearchAccountProxy(account)
+	if err != nil {
+		return nil, err
+	}
+	page, _, err := manager.FetchWithBestProvider(ctx, websearch.FetchRequest{URL: target, ProxyURL: proxy})
+	return page, err
+}
+
 func executeResponsesWebSearch(ctx context.Context, account *Account, query string, plan *responsesWebSearchPlan) (*websearch.SearchResponse, error) {
 	searchQuery := query
 	if len(plan.AllowedDomains) > 0 {
@@ -1010,7 +1094,11 @@ func executeResponsesWebSearch(ctx context.Context, account *Account, query stri
 	if manager == nil {
 		return nil, errors.New("web search provider is no longer configured")
 	}
-	response, _, err := manager.SearchWithBestProvider(ctx, websearch.SearchRequest{Query: searchQuery, MaxResults: plan.MaxResults, ProxyURL: resolveAccountProxyURL(account)})
+	proxy, err := hostedSearchAccountProxy(account)
+	if err != nil {
+		return nil, err
+	}
+	response, _, err := manager.SearchWithBestProvider(ctx, websearch.SearchRequest{Query: searchQuery, MaxResults: plan.MaxResults, ProxyURL: proxy})
 	if err != nil {
 		return nil, err
 	}
