@@ -223,6 +223,10 @@ func TestResponsesStreamEvent_CreatedAtSurvivesUnmarshalRemarshal(t *testing.T) 
 
 					var roundTrip ResponsesStreamEvent
 					require.NoError(t, json.Unmarshal(wire, &roundTrip))
+					if tc.event == "response.completed" {
+						// 输入可省略引用列表，网关发给客户端的文本项会补齐为空数组。
+						evt.Response.Output[0].Content[0].Annotations = []ResponsesAnnotation{}
+					}
 					require.Equal(t, evt, roundTrip, "output and usage must survive the wire round trip")
 				})
 			}
