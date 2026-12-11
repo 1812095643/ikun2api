@@ -156,6 +156,12 @@ func (r *responsesWebSearchRelay) publicResponse(raw json.RawMessage) json.RawMe
 	if r.publicID != "" {
 		object["id"] = rawResponsesSearchJSON(r.publicID)
 	}
+	if problem := gjson.ParseBytes(object["error"]); problem.IsObject() {
+		// 本地终态已按公开字段构造，外层创建事件的上游错误则未经过筛选。
+		if responsesSearchString(object["status"]) != "failed" {
+			object["error"] = json.RawMessage("null")
+		}
+	}
 	object["tools"] = r.publicTools
 	object["tool_choice"] = r.publicChoice
 	if len(r.maxTokens) != 0 {
@@ -182,7 +188,7 @@ type responsesWebSearchRoundRelay struct {
 	pending     []byte
 	event       []byte
 	streamed    bool
-	opening     bool // this round opens the client stream (created/in_progress)
+	opening     bool           // this round opens the client stream (created/in_progress)
 	hidden      map[int]string // round-local output_index -> public web_search_call id
 	hiddenItems map[string]bool
 }

@@ -40,7 +40,7 @@ type hostedResponsesWebSearchProviderError struct {
 	err error
 }
 
-func (e *hostedResponsesWebSearchProviderError) Error() string { return e.err.Error() }
+func (e *hostedResponsesWebSearchProviderError) Error() string { return "Web search request failed" }
 func (e *hostedResponsesWebSearchProviderError) Unwrap() error { return e.err }
 
 // hostedResponsesWebSearchCallError marks a search call the model produced but
@@ -61,6 +61,89 @@ func responsesWebSearchErrorCode(cause error) string {
 		return "web_search_error"
 	}
 	return "server_error"
+}
+
+// 供应商的错误正文可能含出站地址、访问凭据和内部诊断。只发布客户端能据此采取行动的协议字段。
+type hostedSearchUpstreamRejection struct {
+	Code    string `json:"code"`
+	Type    string `json:"type"`
+	Message string `json:"message"`
+	Param   string `json:"param,omitempty"`
+}
+
+func (e *hostedSearchUpstreamRejection) Error() string { return e.Message }
+
+func hostedSearchRejection(obj gjson.Result, status int) *hostedSearchUpstreamRejection {
+	e := &hostedSearchUpstreamRejection{Code: "server_error", Type: "server_error", Message: "Upstream request failed"}
+	code := obj.Get("code").String()
+	if code == "" {
+		code = obj.Get("type").String()
+	}
+	switch code {
+	case "model_not_found":
+		e.Code, e.Type, e.Message = code, "invalid_request_error", "The requested model is unavailable"
+	case "unsupported_value", "unsupported_parameter", "invalid_value", "missing_required_parameter", "invalid_request_error", "context_length_exceeded":
+		e.Code, e.Type, e.Message = code, "invalid_request_error", "The upstream could not accept this request"
+	case "rate_limit_error", "rate_limit_exceeded":
+		e.Code, e.Type, e.Message = code, "rate_limit_error", "Upstream rate limit reached"
+	default:
+		if status == http.StatusTooManyRequests {
+			e.Code, e.Type, e.Message = "rate_limit_exceeded", "rate_limit_error", "Upstream rate limit reached"
+		} else if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity {
+			e.Code, e.Type, e.Message = "invalid_request_error", "invalid_request_error", "The upstream could not accept this request"
+		}
+	}
+	if e.Type == "invalid_request_error" {
+		switch param := obj.Get("param").String(); param {
+		case "model", "input", "tools", "tool_choice", "max_tool_calls", "max_output_tokens", "previous_response_id":
+			e.Param = param
+		}
+	}
+	return e
+}
+
+func hostedSearchPublicError(cause error) *hostedSearchUpstreamRejection {
+	var rejected *hostedSearchUpstreamRejection
+	if errors.As(cause, &rejected) {
+		return rejected
+	}
+	code, subject := responsesWebSearchErrorCode(cause), "Upstream request"
+	if code == "web_search_error" {
+		subject = "Web search request"
+	}
+	message := subject + " failed"
+	var netErr net.Error
+	if errors.Is(cause, context.DeadlineExceeded) || (errors.As(cause, &netErr) && netErr.Timeout()) {
+		message = subject + " timed out"
+	}
+	return &hostedSearchUpstreamRejection{Code: code, Type: code, Message: message}
+}
+
+// 适配器可能在返回重试错误前已缓冲部分输出。只有空正文、纯心跳或单独的 HTTP 拒绝才允许重试。
+func hostedSearchCaptureCanRetry(body []byte) bool {
+	body = bytes.TrimSpace(body)
+	if len(body) == 0 {
+		return true
+	}
+	if json.Valid(body) {
+		root := gjson.ParseBytes(body)
+		return root.Get("error").IsObject() && !root.Get("output").Exists() && !root.Get("usage").Exists() && !root.Get("response").Exists()
+	}
+	for line := range bytes.SplitSeq(body, []byte("\n")) {
+		if line = bytes.TrimSpace(line); len(line) > 0 && line[0] != ':' {
+			return false
+		}
+	}
+	return true
+}
+
+func copyHostedSearchRetryAfter(dst, src http.Header) {
+	delay := src.Get("Retry-After")
+	if seconds, err := strconv.ParseUint(delay, 10, 31); err == nil {
+		dst.Set("Retry-After", strconv.FormatUint(seconds, 10))
+	} else if when, err := http.ParseTime(delay); err == nil {
+		dst.Set("Retry-After", when.UTC().Format(http.TimeFormat))
+	}
 }
 
 // IsHostedResponsesWebSearchProviderError reports whether a hosted-search
@@ -231,8 +314,7 @@ func (s *GatewayService) ForwardResponsesWithWebSearch(ctx context.Context, c *g
 	if !responsesWebSearchEnabled(ctx, c, account, s.settingService, s.channelService) {
 		next, err := normalizeResponsesWebSearchHistory(c, account, body)
 		if err != nil {
-			writeResponsesWebSearchRequestError(c, err)
-			return nil, err
+			return nil, writeResponsesWebSearchRequestError(c, err)
 		}
 		return forward(next)
 	}
@@ -296,8 +378,7 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 	var replayErr error
 	body, replayErr = normalizeResponsesWebSearchHistory(c, account, body)
 	if replayErr != nil {
-		writeResponsesWebSearchRequestError(c, replayErr)
-		return nil, replayErr
+		return nil, writeResponsesWebSearchRequestError(c, replayErr)
 	}
 	// Hosted mode targets function-tool upstreams. Foreign native search IDs
 	// cannot be resolved by this gateway and must not leak through as native
@@ -305,34 +386,29 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 	for _, item := range gjson.GetBytes(body, "input").Array() {
 		if item.Get("type").String() == "web_search_call" {
 			err := errors.New("native web search history cannot be replayed by this gateway; resend the complete search evidence as messages")
-			writeResponsesWebSearchRequestError(c, err)
-			return nil, err
+			return nil, writeResponsesWebSearchRequestError(c, err)
 		}
 	}
 	plan, err := prepareResponsesWebSearch(body)
 	if err != nil {
-		writeResponsesWebSearchRequestError(c, err)
-		return nil, err
+		return nil, writeResponsesWebSearchRequestError(c, err)
 	}
 	if plan == nil {
 		next, err := removeDisabledResponsesSearchTools(body)
 		if err != nil {
-			writeResponsesWebSearchRequestError(c, err)
-			return nil, err
+			return nil, writeResponsesWebSearchRequestError(c, err)
 		}
 		return forward(next)
 	}
 	start := time.Now()
 	var request map[string]json.RawMessage
 	if err := json.Unmarshal(plan.Body, &request); err != nil {
-		writeResponsesWebSearchRequestError(c, err)
-		return nil, err
+		return nil, writeResponsesWebSearchRequestError(c, err)
 	}
 	scope := responsesWebSearchScope(c)
 	input, _, err := responsesWebSearchInput(request["input"], scope, false)
 	if err != nil {
-		writeResponsesWebSearchRequestError(c, err)
-		return nil, err
+		return nil, writeResponsesWebSearchRequestError(c, err)
 	}
 
 	originalWriter := c.Writer
@@ -368,9 +444,16 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 			}
 		}
 		if cause != nil {
+			// 原样复制失败正文会把上游附带的调试字段带给客户端，只保留协议标识、用量和已产生的输出。
+			safe := make(map[string]json.RawMessage)
+			for _, key := range []string{"id", "object", "created_at", "model", "usage"} {
+				if value, ok := response[key]; ok {
+					safe[key] = value
+				}
+			}
+			response = safe
 			response["status"] = rawResponsesSearchJSON("failed")
-			response["error"] = rawResponsesSearchJSON(map[string]string{"code": responsesWebSearchErrorCode(cause), "message": strings.ReplaceAll(cause.Error(), plan.FunctionName, "web_search")})
-			delete(response, "incomplete_details")
+			response["error"] = rawResponsesSearchJSON(hostedSearchPublicError(cause))
 		}
 		normalizeResponsesWebSearchItems(output)
 		addResponsesWebSearchCitations(output, sources)
@@ -418,12 +501,18 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 			if writeErr := relay.terminal(responsesSearchString(response["status"]), encoded); writeErr != nil {
 				return total, writeErr
 			}
+			MarkResponseCommitted(c)
 			return total, cause
 		}
-		copyResponsesWebSearchHeaders(originalWriter.Header(), responseHeaders)
+		if cause == nil {
+			copyResponsesWebSearchHeaders(originalWriter.Header(), responseHeaders)
+		} else {
+			copyHostedSearchRetryAfter(originalWriter.Header(), responseHeaders)
+		}
 		if writeErr := writeResponsesWebSearchResponse(c, encoded, plan.OriginalStream); writeErr != nil {
 			return total, writeErr
 		}
+		MarkResponseCommitted(c)
 		return total, cause
 	}
 
@@ -487,20 +576,55 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 				err = fmt.Errorf("upstream returned HTTP %d", capture.status)
 			}
 			if response == nil && total == nil && (relay == nil || !relay.isStarted()) {
-				if capture.body.Len() > 0 {
-					copyResponsesWebSearchHeaders(originalWriter.Header(), capture.header)
-					originalWriter.WriteHeader(capture.status)
-					_, _ = originalWriter.Write(bytes.ReplaceAll(capture.body.Bytes(), []byte(plan.FunctionName), []byte("web_search")))
+				var retry *UpstreamFailoverError
+				if errors.As(err, &retry) && hostedSearchCaptureCanRetry(capture.body.Bytes()) {
+					return nil, err
 				}
-				return nil, err
+				if capture.status >= http.StatusBadRequest {
+					rejected := hostedSearchRejection(gjson.GetBytes(capture.body.Bytes(), "error"), capture.status)
+					heartbeat := StopOpenAICompactSSEKeepaliveCommitted(c)
+					if heartbeat || originalWriter.Written() && strings.Contains(strings.ToLower(originalWriter.Header().Get("Content-Type")), "text/event-stream") {
+						fields := gin.H{"type": rejected.Type, "code": rejected.Code, "message": rejected.Message}
+						if rejected.Param != "" {
+							fields["param"] = rejected.Param
+						}
+						writeOpenAIResponsesSSEFailure(c, capture.status, fields)
+					} else if !originalWriter.Written() {
+						copyHostedSearchRetryAfter(originalWriter.Header(), capture.header)
+						c.JSON(capture.status, gin.H{"error": rejected})
+						MarkResponseCommitted(c)
+					}
+					return nil, rejected
+				}
 			}
 			// A paid model round/search has already occurred. Emit a terminal failed
 			// response instead of replaying the whole request via account failover.
-			return finish(errors.New(err.Error()))
+			if capture.status >= http.StatusBadRequest {
+				return finish(hostedSearchRejection(gjson.GetBytes(capture.body.Bytes(), "error"), capture.status))
+			}
+			if observed, parseErr := parseResponsesWebSearchRound(capture.body.Bytes()); parseErr == nil && gjson.ParseBytes(observed["error"]).IsObject() {
+				return finish(hostedSearchRejection(gjson.ParseBytes(observed["error"]), 0))
+			} else {
+				var rejected *hostedSearchUpstreamRejection
+				if errors.As(parseErr, &rejected) {
+					return finish(rejected)
+				}
+			}
+			// 已暴露的轮次需要终态，保留超时类别并移除任何允许切号重放的错误类型。
+			return finish(hostedSearchPublicError(err))
 		}
 		response, err = parseResponsesWebSearchRound(capture.body.Bytes())
 		if err != nil {
 			return finish(err)
+		}
+		var rejected *hostedSearchUpstreamRejection
+		if responsesSearchString(response["status"]) == "failed" || gjson.ParseBytes(response["error"]).IsObject() {
+			rejected = hostedSearchRejection(gjson.ParseBytes(response["error"]), 0)
+			response["error"] = rawResponsesSearchJSON(rejected)
+			response["status"] = json.RawMessage(`"failed"`)
+			if len(response["output"]) == 0 {
+				response["output"] = json.RawMessage(`[]`)
+			}
 		}
 		usage = mergeResponsesWebSearchUsage(usage, response["usage"])
 		if remainingTokens >= 0 {
@@ -513,7 +637,7 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 		if err := json.Unmarshal(response["output"], &roundOutput); err != nil {
 			return finish(fmt.Errorf("invalid upstream Responses output: %w", err))
 		}
-		if relay != nil && !capture.relay.streamed {
+		if rejected == nil && relay != nil && !capture.relay.streamed {
 			// The adapter answered this round with one JSON object instead of SSE.
 			if err := relay.emitRoundItems(capture.header, response, roundBase, roundOutput, func(index int) bool {
 				return gjson.GetBytes(roundOutput[index], "type").String() == "function_call" && gjson.GetBytes(roundOutput[index], "name").String() == plan.FunctionName
@@ -600,6 +724,9 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 			putResponsesWebSearchReplay(scope, "pending:"+responseID, responsesWebSearchReplayEntry{pending: toolResults})
 		}
 		if status != "completed" || len(toolResults) == 0 {
+			if rejected != nil {
+				return finish(rejected)
+			}
 			return finish(nil)
 		}
 		if hasClientCall {
@@ -613,8 +740,32 @@ func forwardHostedResponsesWebSearch[T any](ctx context.Context, c *gin.Context,
 	}
 }
 
-func writeResponsesWebSearchRequestError(c *gin.Context, err error) {
-	c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "message": err.Error()}})
+type hostedSearchInputError struct{ error }
+
+func (e *hostedSearchInputError) Unwrap() error { return e.error }
+
+// IsHostedResponsesWebSearchRequestError 识别由托管层已经向客户端说明的入参错误。
+func IsHostedResponsesWebSearchRequestError(err error) bool {
+	var local *hostedSearchInputError
+	return errors.As(err, &local)
+}
+
+func writeResponsesWebSearchRequestError(c *gin.Context, err error) error {
+	local := &hostedSearchInputError{err}
+	heartbeat := StopOpenAICompactSSEKeepaliveCommitted(c)
+	if IsResponseCommitted(c) {
+		return local
+	}
+	fields := gin.H{"type": "invalid_request_error", "message": err.Error()}
+	if heartbeat || c.Writer.Written() && strings.Contains(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream") {
+		writeOpenAIResponsesSSEFailure(c, http.StatusBadRequest, fields)
+		return local
+	}
+	if !c.Writer.Written() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fields})
+	}
+	MarkResponseCommitted(c)
+	return local
 }
 
 func rawResponsesSearchJSON(value any) json.RawMessage {
@@ -829,7 +980,7 @@ func copyResponsesWebSearchHeaders(dst, src http.Header) {
 	}
 	for key, values := range src {
 		switch strings.ToLower(key) {
-		case "content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade":
+		case "content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "authorization", "cookie", "set-cookie", "location", "te", "trailer", "upgrade":
 			continue
 		}
 		dst.Del(key)
@@ -979,7 +1130,7 @@ func parseResponsesWebSearchRound(data []byte) (map[string]json.RawMessage, erro
 	scanner.Buffer(make([]byte, 4096), responsesWebSearchRoundLimit)
 	var payload []byte
 	var terminal map[string]json.RawMessage
-	var streamError string
+	var streamError *hostedSearchUpstreamRejection
 	var completedItems map[int]json.RawMessage
 	consume := func() {
 		if len(payload) == 0 || bytes.Equal(payload, []byte("[DONE]")) {
@@ -1004,7 +1155,11 @@ func parseResponsesWebSearchRound(data []byte) (map[string]json.RawMessage, erro
 					terminal = parsed
 				}
 			case "error":
-				streamError = gjson.GetBytes(payload, "message").String()
+				object := gjson.GetBytes(payload, "error")
+				if !object.IsObject() {
+					object = gjson.ParseBytes(payload)
+				}
+				streamError = hostedSearchRejection(object, 0)
 			}
 		}
 		payload = payload[:0]
@@ -1045,8 +1200,8 @@ func parseResponsesWebSearchRound(data []byte) (map[string]json.RawMessage, erro
 		}
 		return terminal, nil
 	}
-	if streamError != "" {
-		return nil, fmt.Errorf("upstream Responses error: %s", streamError)
+	if streamError != nil {
+		return nil, streamError
 	}
 	return nil, errors.New("upstream returned no complete Responses object")
 }

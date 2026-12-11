@@ -406,6 +406,9 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		}
 
 		if err != nil {
+			if service.IsHostedResponsesWebSearchRequestError(err) {
+				return
+			}
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
 				webHeartbeatOnly := failoverErr.Reason == service.ClaudeWebAccountFailoverReason &&

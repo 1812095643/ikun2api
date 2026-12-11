@@ -1086,6 +1086,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					reqLog.Warn("openai.upstream_failover_switching", failoverSwitchFields...)
 					continue
 				}
+				if service.IsHostedResponsesWebSearchRequestError(err) {
+					return
+				}
 				schedulingSucceeded := service.IsHostedResponsesWebSearchProviderError(err)
 				var schedulingFirstToken *int
 				if schedulingSucceeded && result != nil {

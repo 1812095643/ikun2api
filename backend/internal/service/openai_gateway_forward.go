@@ -31,8 +31,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 	next, err := normalizeResponsesWebSearchHistory(c, account, body)
 	if err != nil {
-		writeResponsesWebSearchRequestError(c, err)
-		return nil, err
+		return nil, writeResponsesWebSearchRequestError(c, err)
 	}
 	return s.forwardWithoutHostedWebSearch(ctx, c, account, next)
 }
