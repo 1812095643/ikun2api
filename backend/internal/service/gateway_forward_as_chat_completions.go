@@ -38,6 +38,9 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	}
 
 	startTime := time.Now()
+	if err := rejectGeminiAccountOnAnthropicChain(account); err != nil {
+		return nil, err
+	}
 	if account.IsClaudeWeb() {
 		return s.forwardClaudeWebCompatible(ctx, c, account, body, parsed, "chat_completions")
 	}
@@ -202,6 +205,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 				AccountName:        account.Name,
 				UpstreamStatusCode: resp.StatusCode,
 				UpstreamRequestID:  resp.Header.Get("x-request-id"),
+				UpstreamURL:        safeUpstreamURL(upstreamReq.URL.String()),
 				Kind:               "failover",
 				Message:            upstreamMsg,
 			})

@@ -163,6 +163,7 @@ func TestCodexResponsesCompressionWireContract(t *testing.T) {
 			client := &http.Client{Transport: codexCompressionLoopbackTransport{srv.Client().Transport, target}}
 			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, tc.target, bytes.NewReader(payload))
 			require.NoError(t, err)
+			req = service.WithOpenAIAccountHTTPTransport(req, &service.Account{Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Extra: map[string]any{"codex_request_compression": true}})
 			req.Header.Set("Content-Type", "application/json")
 			if tc.encoding != "" {
 				req.Header.Set("Content-Encoding", tc.encoding)

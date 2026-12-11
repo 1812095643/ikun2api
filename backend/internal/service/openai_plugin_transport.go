@@ -67,7 +67,13 @@ func (s *OpenAIGatewayService) doOpenAIUpstreamOnce(request *http.Request, proxy
 			return response, err
 		}
 	}
-	response, err := s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
+	// Compress only what goes over the wire, after every step that reads or
+	// rewrites the body (including plugins) has run.
+	wireRequest := request.Clone(request.Context())
+	if err := applyCodexRequestCompression(wireRequest, account); err != nil {
+		return nil, err
+	}
+	response, err := s.httpUpstream.Do(wireRequest, proxyURL, account.ID, account.Concurrency)
 	s.observeCodexTicketHTTPResponse(snapshot, response)
 	return response, err
 }

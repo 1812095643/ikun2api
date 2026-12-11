@@ -221,8 +221,9 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 		return nil, err
 	}
 
-	// 执行请求
+	// 执行请求（按配置对上游 JSON 请求体做 gzip 压缩）
 	client := s.httpClientForUpstreamRequest(entry.client, req)
+	client = s.httpClientWithGzip(client)
 	client = httpClientWithGrokAccessDeniedFallback(client)
 	resp, err := doUpstreamRequestWithHeaderTimeout(client, req, s.upstreamDrainTimeout(), s.streamResponseHeaderTimeout(profile))
 	if err != nil {
@@ -286,6 +287,7 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 	}
 
 	client := s.httpClientForUpstreamRequest(entry.client, req)
+	client = s.httpClientWithGzip(client)
 	client = httpClientWithGrokAccessDeniedFallback(client)
 	resp, err := doUpstreamRequestWithHeaderTimeout(client, req, s.upstreamDrainTimeout(), s.streamResponseHeaderTimeout(upstreamProfile))
 	if err != nil {
@@ -389,8 +391,8 @@ func compressOpenAIRequest(req *http.Request) error {
 		return nil
 	}
 	encoding, apiKey := service.OpenAIAPIKeyRequestCompression(req.Context())
-	if !apiKey && strings.EqualFold(req.URL.Scheme, "https") &&
-		strings.EqualFold(req.URL.Hostname(), "chatgpt.com") && req.URL.Path == "/backend-api/codex/responses" {
+	if !apiKey && service.CodexHTTPCompressionEnabled(req.Context()) && strings.EqualFold(req.URL.Scheme, "https") &&
+		strings.EqualFold(req.URL.Host, "chatgpt.com") && strings.TrimSuffix(req.URL.Path, "/") == "/backend-api/codex/responses" {
 		encoding = "zstd"
 	}
 	if encoding == "" {

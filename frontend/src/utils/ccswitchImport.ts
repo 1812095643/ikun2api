@@ -4,7 +4,7 @@ import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 
 // Verified against CC Switch v4.0.25 parser.rs/provider.rs and its site integration guide.
 export const CC_SWITCH_VERSION = '4.0.25'
-export type CcSwitchClientType = 'claude' | 'claude-desktop' | 'codex' | 'opencode' | 'pi' | 'gemini' | 'grokbuild' | 'openclaw' | 'hermes' | 'agy'
+export type CcSwitchClientType = 'claude' | 'claude-desktop' | 'codex' | 'codex-http' | 'codex-websocket' | 'opencode' | 'pi' | 'gemini' | 'grokbuild' | 'openclaw' | 'hermes' | 'agy'
 export type CcSwitchApiFormat = 'anthropic' | 'openai_chat' | 'openai_responses' | 'gemini_native'
 export type CcSwitchGroup = Pick<Group, 'platform' | 'claude_code_only' | 'allow_claude_desktop' | 'allow_messages_dispatch' | 'default_mapped_model'>
 
@@ -12,6 +12,8 @@ export const CC_SWITCH_CLIENTS: { value: CcSwitchClientType; label: string }[] =
   { value: 'claude', label: 'Claude Code CLI' },
   { value: 'claude-desktop', label: 'Claude Desktop' },
   { value: 'codex', label: 'Codex' },
+  { value: 'codex-http', label: 'Codex HTTP' },
+  { value: 'codex-websocket', label: 'Codex WebSocket' },
   { value: 'opencode', label: 'OpenCode' },
   { value: 'pi', label: 'Pi' },
   { value: 'gemini', label: 'Gemini CLI' },
@@ -27,9 +29,13 @@ export const CC_SWITCH_FORMATS: { value: CcSwitchApiFormat; label: string }[] = 
   { value: 'gemini_native', label: 'Gemini Native' }
 ]
 
+function isCodexClient(client: CcSwitchClientType): boolean {
+  return client === 'codex' || client === 'codex-http' || client === 'codex-websocket'
+}
+
 export function getCcSwitchFormats(client: CcSwitchClientType, group: CcSwitchGroup | null): CcSwitchApiFormat[] {
   if (!group || group.platform === 'typesafe') return []
-  if (group.platform === 'openai_bps') return client === 'codex' ? ['openai_responses'] : []
+  if (group.platform === 'openai_bps') return isCodexClient(client) ? ['openai_responses'] : []
   if (group.claude_code_only) {
     if (client !== 'claude' && !(client === 'claude-desktop' && group.allow_claude_desktop)) return []
     if (group.platform === 'openai' && !group.allow_messages_dispatch) return []
@@ -39,7 +45,7 @@ export function getCcSwitchFormats(client: CcSwitchClientType, group: CcSwitchGr
   if (group.platform === 'openai' && !group.allow_messages_dispatch) formats.splice(0, 1)
   if (['gemini', 'antigravity', 'composite'].includes(group.platform)) formats.push('gemini_native')
   if (client === 'gemini' || client === 'agy') return formats.filter(f => f === 'gemini_native')
-  if (client === 'codex' || client === 'grokbuild' || client === 'hermes') return formats.filter(f => f !== 'gemini_native')
+  if (isCodexClient(client) || client === 'grokbuild' || client === 'hermes') return formats.filter(f => f !== 'gemini_native')
   return formats
 }
 
@@ -58,7 +64,7 @@ export function defaultCcSwitchClient(group: CcSwitchGroup | null): CcSwitchClie
 export function defaultCcSwitchFormat(client: CcSwitchClientType, group: CcSwitchGroup | null): CcSwitchApiFormat {
   const formats = getCcSwitchFormats(client, group)
   const preferred = (client === 'claude' || client === 'claude-desktop') && formats.includes('anthropic') ? 'anthropic'
-    : client === 'codex' || client === 'grokbuild' ? 'openai_responses'
+    : isCodexClient(client) || client === 'grokbuild' ? 'openai_responses'
     : client === 'gemini' || client === 'agy' ? 'gemini_native'
       : group?.platform === 'openai' || group?.platform === 'openai_bps' || group?.platform === 'grok' ? 'openai_responses'
         : group?.platform === 'gemini' ? 'gemini_native' : 'anthropic'
@@ -67,7 +73,7 @@ export function defaultCcSwitchFormat(client: CcSwitchClientType, group: CcSwitc
 
 export function ccSwitchNeedsRouting(client: CcSwitchClientType, format: CcSwitchApiFormat): boolean {
   return ((client === 'claude' || client === 'claude-desktop') && format !== 'anthropic') ||
-    ((client === 'codex' || client === 'grokbuild') && format !== 'openai_responses')
+    ((isCodexClient(client) || client === 'grokbuild') && format !== 'openai_responses')
 }
 
 export function ccSwitchAllowsAutomaticModel(client: CcSwitchClientType, format: CcSwitchApiFormat, platform?: GroupPlatform): boolean {
@@ -168,7 +174,7 @@ export function encodeCcSwitchBase64(value: string): string {
 }
 
 export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput): string {
-  const app = input.clientType === 'claude-desktop' ? 'claude' : input.clientType
+  const app = input.clientType === 'claude-desktop' ? 'claude' : input.clientType === 'codex-http' || input.clientType === 'codex-websocket' ? 'codex' : input.clientType
   const platform = input.platform || undefined
   const endpoint = resolveCcSwitchEndpoint(input.baseUrl, input.clientType, input.apiFormat, platform)
   const root = normalizeCcSwitchBaseUrl(input.baseUrl).replace(/\/antigravity$/, '')
@@ -211,7 +217,7 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
     const config = [
       'model_provider = "ikun"', `model = ${JSON.stringify(model)}`, 'disable_response_storage = true', 'web_search = "live"', '',
       '[model_providers.ikun]', `name = ${JSON.stringify(name)}`, `base_url = ${JSON.stringify(endpoint)}`,
-      'wire_api = "responses"', buildCodexApiKeyAuthConfig(input.apiKey),
+      'wire_api = "responses"', ...(input.clientType === 'codex-http' || input.clientType === 'codex-websocket' ? ['supports_websockets = ' + String(input.clientType === 'codex-websocket')] : []), buildCodexApiKeyAuthConfig(input.apiKey),
       ...(input.apiFormat === 'openai_responses' ? [`model_catalog_url = ${JSON.stringify(root + '/v1/models')}`] : [])
     ].join('\n')
     entries.push(['configFormat', 'toml'], ['config', encodeCcSwitchBase64(config)])
