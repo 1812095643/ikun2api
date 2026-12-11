@@ -132,6 +132,14 @@ func TestLoadMinOutputTokensFromEnv(t *testing.T) {
 	require.Equal(t, 16, cfg.Gateway.MinOutputTokens)
 }
 
+func TestLoadUpstreamAutoGzipHostsFromEnv(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_UPSTREAM_AUTO_GZIP_HOSTS", "one.example, , *.two.example")
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, []string{"one.example", "*.two.example"}, cfg.Gateway.UpstreamAutoGzipHosts)
+}
+
 func TestLoadAntigravityGeminiOmitIncludeThoughtsFromEnv(t *testing.T) {
 	resetViperWithJWTSecret(t)
 	t.Setenv("GATEWAY_ANTIGRAVITY_GEMINI_OMIT_INCLUDE_THOUGHTS", "true")

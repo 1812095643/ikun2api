@@ -983,7 +983,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(importCodexSessionMock).toHaveBeenCalledTimes(1)
   })
 
-  it('只在自定义 OpenAI 地址显示压缩选项并保存所选格式', async () => {
+  it.each(['auto', 'zstd'])('只在自定义 OpenAI 地址显示压缩选项并保存 %s', async (mode) => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')
     await selectButtonByText(wrapper, 'API Key')
@@ -991,12 +991,12 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(wrapper.find(field).exists()).toBe(false)
     await wrapper.get('[data-testid="create-account-base-url"]').setValue('https://relay.example/v1')
     expect(wrapper.get<HTMLSelectElement>(field).element.value).toBe('')
-    await wrapper.get(field).setValue('zstd')
+    await wrapper.get(field).setValue(mode)
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Relay')
     await wrapper.get('form#create-account-form input[type="password"]').setValue('test-key')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
-    expect(createAccountMock.mock.calls[0]?.[0]?.extra?.openai_apikey_request_compression).toBe('zstd')
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra?.openai_apikey_request_compression).toBe(mode)
   })
 
   it('sends true explicitly when OpenAI long-context billing is enabled', async () => {

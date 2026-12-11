@@ -1232,6 +1232,8 @@ type GatewayConfig struct {
 	// UpstreamGzipRequestHosts: 需要 gzip 压缩上游请求体的主机名白名单（默认空=关闭）。
 	// 仅对可重放的 application/json 请求体生效；用于只接受 gzip 编码的上游（如 opencode.ai）。
 	UpstreamGzipRequestHosts []string `mapstructure:"upstream_gzip_request_hosts"`
+	// 在指定上游协商 gzip。未知能力的接口继续用原文。
+	UpstreamAutoGzipHosts []string `mapstructure:"upstream_auto_gzip_hosts"`
 
 	// UserMessageQueue: 用户消息串行队列配置
 	// 对 role:"user" 的真实用户消息实施账号级串行化 + RPM 自适应延迟
@@ -1996,14 +1998,21 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	}
 
 	// []string 无法被 mapstructure 从环境变量字符串直接反序列化，这里显式解析逗号分隔的主机白名单。
-	if raw, ok := os.LookupEnv("GATEWAY_UPSTREAM_GZIP_REQUEST_HOSTS"); ok {
+	for envKey, configKey := range map[string]string{
+		"GATEWAY_UPSTREAM_GZIP_REQUEST_HOSTS": "gateway.upstream_gzip_request_hosts",
+		"GATEWAY_UPSTREAM_AUTO_GZIP_HOSTS":    "gateway.upstream_auto_gzip_hosts",
+	} {
+		raw, ok := os.LookupEnv(envKey)
+		if !ok {
+			continue
+		}
 		hosts := make([]string, 0, 4)
 		for _, host := range strings.Split(raw, ",") {
 			if host = strings.TrimSpace(host); host != "" {
 				hosts = append(hosts, host)
 			}
 		}
-		viper.Set("gateway.upstream_gzip_request_hosts", hosts)
+		viper.Set(configKey, hosts)
 	}
 
 	// 默认值
@@ -2597,6 +2606,7 @@ func setDefaults() {
 
 	// Gateway
 	viper.SetDefault("gateway.upstream_gzip_request_hosts", []string{})
+	viper.SetDefault("gateway.upstream_auto_gzip_hosts", []string{})
 	viper.SetDefault("gateway.response_header_timeout", 600) // 600秒(10分钟)等待上游响应头，LLM高负载时可能排队较久
 	viper.SetDefault("gateway.stream_response_header_timeout", 90)
 	viper.SetDefault("gateway.openai_response_header_timeout", 0)

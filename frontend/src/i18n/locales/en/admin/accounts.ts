@@ -902,6 +902,9 @@ export default {
       // OpenAI specific hints
       openai: {
         requestCompression: 'Upstream request compression',
+        requestCompressionDefault: 'Use site setting (off by default)',
+        requestCompressionAuto: 'Detect gzip automatically',
+        requestCompressionAutoHint: 'Compress large JSON requests only after the upstream advertises gzip support.',
         requestCompressionOff: 'Off',
         requestCompressionHint: 'Choose a format supported by this upstream.',
         baseUrlHint: 'Leave default for official OpenAI API',

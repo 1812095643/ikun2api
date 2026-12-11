@@ -1032,6 +1032,9 @@ export default {
       // OpenAI specific hints
       openai: {
         requestCompression: '上游请求压缩',
+        requestCompressionDefault: '跟随站点（默认关闭）',
+        requestCompressionAuto: '自动检测 gzip',
+        requestCompressionAutoHint: '上游明确接受 gzip 后才压缩较大的 JSON 请求。',
         requestCompressionOff: '关闭',
         requestCompressionHint: '请按上游支持的格式选择。',
         baseUrlHint: '留空使用官方 OpenAI API',

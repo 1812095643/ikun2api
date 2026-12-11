@@ -55,19 +55,19 @@ func (s *httpUpstreamService) httpClientWithGzip(client *http.Client) *http.Clie
 // body addressed to an allowlisted host and gzip saves at least 10% of the
 // bytes. The original body is never consumed on a skip.
 func (s *httpUpstreamService) gzipUpstreamRequestBody(req *http.Request) *http.Request {
-	if req == nil || req.URL == nil || req.Body == nil || req.GetBody == nil {
+	if !upstreamGzipEligible(req) || !upstreamGzipHostAllowed(req.URL.Hostname(), s.cfg.Gateway.UpstreamGzipRequestHosts) {
 		return req
 	}
-	if req.ContentLength < upstreamGzipMinBodyBytes || req.ContentLength > upstreamGzipMaxBodyBytes {
-		return req
-	}
-	if !upstreamGzipHostAllowed(req.URL.Hostname(), s.cfg.Gateway.UpstreamGzipRequestHosts) {
-		return req
-	}
-	if !compressibleUpstreamJSON(req.Header) {
-		return req
-	}
+	return gzipEligibleUpstreamBody(req)
+}
 
+func upstreamGzipEligible(req *http.Request) bool {
+	return req != nil && req.URL != nil && req.Body != nil && req.GetBody != nil &&
+		req.ContentLength >= upstreamGzipMinBodyBytes && req.ContentLength <= upstreamGzipMaxBodyBytes && compressibleUpstreamJSON(req.Header)
+}
+
+// 强制白名单和自动模式共用大小、并发和节省比例判断，只替换出站副本。
+func gzipEligibleUpstreamBody(req *http.Request) *http.Request {
 	select {
 	case upstreamGzipSlots <- struct{}{}:
 	default:

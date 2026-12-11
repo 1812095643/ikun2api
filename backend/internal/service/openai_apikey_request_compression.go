@@ -38,8 +38,8 @@ func validateOpenAIAPIKeyCompression(platform, accountType, baseURL string, extr
 	if raw == nil || raw == "" {
 		return nil
 	}
-	if raw != "gzip" && raw != "zstd" {
-		return infraerrors.BadRequest("INVALID_OPENAI_APIKEY_REQUEST_COMPRESSION", "请求压缩请选择关闭、gzip 或 zstd")
+	if raw != "auto" && raw != "off" && raw != "gzip" && raw != "zstd" {
+		return infraerrors.BadRequest("INVALID_OPENAI_APIKEY_REQUEST_COMPRESSION", "请求压缩请选择关闭、自动检测、gzip 或 zstd")
 	}
 	if platform != PlatformOpenAI || accountType != AccountTypeAPIKey || customOpenAICompressionBase(baseURL) == nil {
 		return infraerrors.BadRequest("INVALID_OPENAI_APIKEY_COMPRESSION_TARGET", "请求压缩需要使用自定义上游地址的 OpenAI API Key 账号")
@@ -58,7 +58,7 @@ func WithOpenAIAccountHTTPTransport(req *http.Request, account *Account) *http.R
 		return req.WithContext(ctx)
 	}
 	encoding := ""
-	if mode := account.getExtraString(OpenAIAPIKeyRequestCompressionExtraKey); mode == "gzip" || mode == "zstd" {
+	if mode := account.getExtraString(OpenAIAPIKeyRequestCompressionExtraKey); mode == "off" || mode == "auto" || mode == "gzip" || mode == "zstd" {
 		base := customOpenAICompressionBase(account.GetCredential("base_url"))
 		if base != nil && req.URL != nil && req.URL.Scheme == base.Scheme && strings.EqualFold(req.URL.Host, base.Host) {
 			encoding = mode

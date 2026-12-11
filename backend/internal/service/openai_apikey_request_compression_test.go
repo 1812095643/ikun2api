@@ -17,6 +17,8 @@ func TestOpenAIAPIKeyCompressionScope(t *testing.T) {
 		wantEncoding                                   string
 	}{
 		{"custom", PlatformOpenAI, AccountTypeAPIKey, relay, relay, "gzip", true, "gzip"},
+		{"automatic", PlatformOpenAI, AccountTypeAPIKey, relay, relay, "auto", true, "auto"},
+		{"disabled", PlatformOpenAI, AccountTypeAPIKey, relay, relay, "off", true, "off"},
 		{"other_host", PlatformOpenAI, AccountTypeAPIKey, relay, "https://other.example/v1", "zstd", true, ""},
 		{"other_port", PlatformOpenAI, AccountTypeAPIKey, relay, "https://relay.example:8080/v1", "zstd", true, ""},
 		{"scheme_change", PlatformOpenAI, AccountTypeAPIKey, relay, "http://relay.example/v1", "gzip", true, ""},

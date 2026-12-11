@@ -1,4 +1,4 @@
-export type OpenAIRequestCompression = '' | 'gzip' | 'zstd'
+export type OpenAIRequestCompression = '' | 'off' | 'auto' | 'gzip' | 'zstd'
 
 const compressionKey = 'openai_apikey_request_compression'
 
@@ -15,7 +15,7 @@ export function supportsCustomRequestCompression(baseURL: string): boolean {
 
 export function readRequestCompression(extra?: Record<string, unknown> | null): OpenAIRequestCompression {
   const value = extra?.[compressionKey]
-  return value === 'gzip' || value === 'zstd' ? value : ''
+  return value === 'off' || value === 'auto' || value === 'gzip' || value === 'zstd' ? value : ''
 }
 
 export function setRequestCompression(extra: Record<string, unknown>, baseURL: string, mode: OpenAIRequestCompression) {

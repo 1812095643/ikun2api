@@ -463,14 +463,14 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
-  it('编辑时回显已选压缩，换回默认上游后清除设置', async () => {
+  it.each(['auto', 'off', 'gzip', 'zstd'])('编辑时回显 %s，换回默认上游后清除设置', async (mode) => {
     const account = buildAccount()
     account.credentials.base_url = 'https://relay.example/v1'
-    account.extra = { openai_apikey_request_compression: 'gzip' }
+    account.extra = { openai_apikey_request_compression: mode }
     updateAccountMock.mockReset().mockResolvedValue(account)
     const wrapper = mountModal(account)
     const field = '[data-testid="openai-request-compression"]'
-    expect(wrapper.get<HTMLSelectElement>(field).element.value).toBe('gzip')
+    expect(wrapper.get<HTMLSelectElement>(field).element.value).toBe(mode)
     await wrapper.get('[data-testid="edit-account-base-url"]').setValue('https://api.openai.com/v1')
     expect(wrapper.find(field).exists()).toBe(false)
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')

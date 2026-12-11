@@ -132,12 +132,13 @@ type openAIHTTP2Settings struct {
 // upstreamClientEntry 上游客户端缓存条目
 // 记录客户端实例及其元数据，用于连接池管理和淘汰策略
 type upstreamClientEntry struct {
-	client       *http.Client // HTTP 客户端实例
-	proxyKey     string       // 代理标识（用于检测代理变更）
-	poolKey      string       // 连接池配置标识（用于检测配置变更）
-	protocolMode string       // 协议模式（default/long_stream_h2/openai_h1/openai_h2/openai_h1_fallback）
-	lastUsed     int64        // 最后使用时间戳（纳秒），用于 LRU 淘汰
-	inFlight     int64        // 当前进行中的请求数，>0 时不可淘汰
+	gzipCapabilities upstreamGzipCapabilities
+	client           *http.Client // HTTP 客户端实例
+	proxyKey         string       // 代理标识（用于检测代理变更）
+	poolKey          string       // 连接池配置标识（用于检测配置变更）
+	protocolMode     string       // 协议模式（default/long_stream_h2/openai_h1/openai_h2/openai_h1_fallback）
+	lastUsed         int64        // 最后使用时间戳（纳秒），用于 LRU 淘汰
+	inFlight         int64        // 当前进行中的请求数，>0 时不可淘汰
 }
 
 type openAIHTTP2FallbackState struct {
@@ -223,7 +224,7 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 
 	// 执行请求（按配置对上游 JSON 请求体做 gzip 压缩）
 	client := s.httpClientForUpstreamRequest(entry.client, req)
-	client = s.httpClientWithGzip(client)
+	client = s.withAutomaticRequestGzip(client, entry, req, accountID)
 	client = httpClientWithGrokAccessDeniedFallback(client)
 	resp, err := doUpstreamRequestWithHeaderTimeout(client, req, s.upstreamDrainTimeout(), s.streamResponseHeaderTimeout(profile))
 	if err != nil {
@@ -287,7 +288,7 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 	}
 
 	client := s.httpClientForUpstreamRequest(entry.client, req)
-	client = s.httpClientWithGzip(client)
+	client = s.withAutomaticRequestGzip(client, entry, req, accountID)
 	client = httpClientWithGrokAccessDeniedFallback(client)
 	resp, err := doUpstreamRequestWithHeaderTimeout(client, req, s.upstreamDrainTimeout(), s.streamResponseHeaderTimeout(upstreamProfile))
 	if err != nil {
@@ -385,17 +386,21 @@ var codexResponsesZstdEncoder = sync.OnceValues(func() (*zstd.Encoder, error) {
 	return zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1), zstd.WithEncoderLevel(zstd.SpeedDefault))
 })
 
+func isCodexResponsesZstdDestination(req *http.Request) bool {
+	return strings.EqualFold(req.URL.Scheme, "https") &&
+		strings.EqualFold(req.URL.Host, "chatgpt.com") && strings.TrimSuffix(req.URL.Path, "/") == "/backend-api/codex/responses"
+}
+
 // 只编码本次实际发出的副本，业务请求的 GetBody 始终能取回原文。
 func compressOpenAIRequest(req *http.Request) error {
 	if req == nil || req.URL == nil || req.Method != http.MethodPost || req.Body == nil || req.GetBody == nil {
 		return nil
 	}
 	encoding, apiKey := service.OpenAIAPIKeyRequestCompression(req.Context())
-	if !apiKey && service.CodexHTTPCompressionEnabled(req.Context()) && strings.EqualFold(req.URL.Scheme, "https") &&
-		strings.EqualFold(req.URL.Host, "chatgpt.com") && strings.TrimSuffix(req.URL.Path, "/") == "/backend-api/codex/responses" {
+	if !apiKey && service.CodexHTTPCompressionEnabled(req.Context()) && isCodexResponsesZstdDestination(req) {
 		encoding = "zstd"
 	}
-	if encoding == "" {
+	if encoding != "gzip" && encoding != "zstd" {
 		return nil
 	}
 	mediaType, _, _ := strings.Cut(req.Header.Get("Content-Type"), ";")
