@@ -1,54 +1,209 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { RightOutlined } from '@ant-design/icons-vue'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntSkeleton from 'ant-design-vue/es/skeleton'
+import AntTimeline, { TimelineItem } from 'ant-design-vue/es/timeline'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
 import { announcementPreview } from '@/utils/announcementContent'
 import type { UserAnnouncement } from '@/types'
 
-const props = defineProps<{ items: UserAnnouncement[]; loading: boolean }>()
+const props = defineProps<{
+  items: UserAnnouncement[]
+  loading: boolean
+  emptyLabel: string
+  highlightedId?: number | null
+}>()
 const emit = defineEmits<{ open: [item: UserAnnouncement] }>()
 const { t, locale } = useI18n()
-const entries = computed(() => props.items.map(item => {
-  const date = new Date(item.starts_at || item.created_at)
-  const valid = !Number.isNaN(date.getTime())
-  return { item, preview: announcementPreview(item.content),
-    month: valid ? date.toLocaleDateString(locale.value, { year: 'numeric', month: 'long' }) : '—',
-    day: valid ? date.toLocaleDateString(locale.value, { month: '2-digit', day: '2-digit' }) : '—',
-    time: valid ? date.toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit', hour12: false }) : '' }
-}))
+
+interface TimelineEntry {
+  item: UserAnnouncement
+  date: string
+  day: string
+  time: string
+  preview: string
+}
+
+const months = computed(() => {
+  const monthFormat = new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: 'long' })
+  const dayFormat = new Intl.DateTimeFormat(locale.value, { day: 'numeric' })
+  const timeFormat = new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const groups = new Map<string, TimelineEntry[]>()
+  for (const item of props.items) {
+    const date = item.starts_at || item.created_at
+    const timestamp = Date.parse(date)
+    const valid = Number.isFinite(timestamp)
+    const month = valid ? monthFormat.format(timestamp) : '—'
+    const entries = groups.get(month) ?? []
+    entries.push({
+      item,
+      date,
+      day: valid ? dayFormat.format(timestamp) : '—',
+      time: valid ? timeFormat.format(timestamp) : '',
+      preview: announcementPreview(item.content),
+    })
+    groups.set(month, entries)
+  }
+  return [...groups.entries()]
+})
 </script>
+
 <template>
-  <div v-if="loading && !items.length" role="status" class="space-y-5 py-6" :aria-label="t('common.loading')">
-    <div v-for="n in 3" :key="n" class="h-20 animate-pulse rounded-lg bg-gray-100 motion-reduce:animate-none dark:bg-dark-700/40"></div>
+  <div v-if="loading && !items.length" class="timeline-skeleton" role="status" :aria-label="t('common.loading')">
+    <AntSkeleton v-for="index in 3" :key="index" active :paragraph="{ rows: 1 }" />
   </div>
-  <ol v-else-if="entries.length" class="announcement-timeline">
-    <li v-for="(entry, index) in entries" :key="entry.item.id">
-      <h3 v-if="index === 0 || entries[index - 1].month !== entry.month" class="timeline-month">{{ entry.month }}</h3>
-      <button type="button" class="timeline-entry group" :class="{ 'is-unread': !entry.item.read_at }" :aria-label="entry.item.title + ' · ' + (entry.item.read_at ? t('announcements.read') : t('announcements.unread'))" @click="emit('open', entry.item)">
-        <time class="timeline-date" :datetime="entry.item.starts_at || entry.item.created_at"><span>{{ entry.day }}</span><span class="timeline-time">{{ entry.time }}</span></time>
-        <span class="timeline-track" aria-hidden="true"><span class="timeline-dot"></span></span>
-        <span class="timeline-copy">
-          <span class="flex items-start justify-between gap-3"><span class="min-w-0 break-words font-semibold text-gray-900 dark:text-dark-50">{{ entry.item.title }}</span><span v-if="!entry.item.read_at" class="timeline-unread">{{ t('announcements.unread') }}</span></span>
-          <span v-if="entry.preview" class="mt-1.5 line-clamp-2 break-words text-sm leading-6 text-gray-500 dark:text-dark-400">{{ entry.preview }}</span>
-        </span>
-        <Icon name="chevronRight" size="sm" class="mt-1 shrink-0 text-gray-400 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none" />
-      </button>
-    </li>
-  </ol>
-  <div v-else class="py-14 text-center"><Icon name="bell" size="xl" class="mx-auto mb-3 text-gray-300 dark:text-dark-500" /><p class="text-sm text-gray-500 dark:text-dark-400">{{ t('announcements.empty') }}</p></div>
+  <div v-else-if="months.length">
+    <section v-for="[month, entries] in months" :key="month" class="timeline-period">
+      <h3 class="timeline-month">{{ month }}</h3>
+      <AntTimeline class="announcement-timeline" role="list">
+        <TimelineItem v-for="{ item, date, day, time, preview } in entries" :key="item.id"
+          :class="{ 'is-unread': !item.read_at }">
+          <template #label>
+            <time class="timeline-date" :datetime="date"><strong>{{ day }}</strong><span>{{ time }}</span></time>
+          </template>
+          <template #dot><span class="timeline-dot" aria-hidden="true" /></template>
+          <button type="button" class="timeline-entry" :class="{ 'is-highlighted': item.id === highlightedId }"
+            :data-announcement-id="item.id" aria-haspopup="dialog" @click="emit('open', item)">
+            <span class="timeline-copy">
+              <span class="timeline-title">
+                <strong>{{ item.title }}</strong>
+                <span v-if="!item.read_at" class="timeline-unread">{{ t('announcements.unread') }}</span>
+              </span>
+              <span v-if="preview" class="timeline-preview">{{ preview }}</span>
+            </span>
+            <RightOutlined class="timeline-arrow" aria-hidden="true" />
+          </button>
+        </TimelineItem>
+      </AntTimeline>
+    </section>
+  </div>
+  <AntEmpty v-else class="timeline-empty" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE"
+    :description="emptyLabel" />
 </template>
+
 <style scoped>
-.timeline-month { @apply mb-4 mt-6 text-xs font-semibold tracking-wide text-gray-400 dark:text-dark-400; }
-.announcement-timeline > li:first-child .timeline-month { @apply mt-0; }
-.timeline-entry { @apply relative flex w-full items-start gap-3 rounded-lg pr-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40 sm:gap-4; }
-.timeline-date { @apply flex w-12 shrink-0 flex-col items-start pt-1 text-xs font-medium tabular-nums text-gray-500 dark:text-dark-300; }
-.timeline-time { @apply mt-1 font-normal text-gray-400 dark:text-dark-500; }
-.timeline-track { @apply relative flex w-3 self-stretch justify-center; }
-.timeline-track::after { content: ''; @apply absolute bottom-0 top-3 w-px bg-gray-200 dark:bg-dark-600; }
-.announcement-timeline > li:last-child .timeline-track::after { @apply hidden; }
-.timeline-dot { @apply relative z-10 mt-1.5 h-2 w-2 shrink-0 rounded-full bg-gray-300 ring-4 ring-white dark:bg-dark-500 dark:ring-dark-800; }
-.is-unread .timeline-dot { @apply bg-primary-500 dark:bg-primary-400; }
-.timeline-copy { @apply min-w-0 flex-1 pb-7; }
-.timeline-unread { @apply shrink-0 rounded-md bg-primary-50 px-1.5 py-0.5 text-[10px] font-medium text-primary-700 dark:bg-primary-900/25 dark:text-primary-300; }
-.timeline-entry:hover .timeline-copy { @apply opacity-80; }
+.timeline-period + .timeline-period { margin-top: 20px; }
+.timeline-month {
+  margin: 0 0 10px;
+  color: var(--ikun-muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.announcement-timeline {
+  --timeline-label-width: 45px;
+  --timeline-axis: 55px;
+  --timeline-card-start: 67px;
+}
+.announcement-timeline :deep(.ant-timeline-item) { padding-block-end: 8px; }
+.announcement-timeline :deep(.ant-timeline-item-last) { padding-block-end: 0; }
+.announcement-timeline :deep(.ant-timeline-item .ant-timeline-item-label) {
+  inset-block-start: 9px;
+  inset-inline-start: 0;
+  width: var(--timeline-label-width);
+  text-align: start;
+}
+.announcement-timeline :deep(.ant-timeline-item .ant-timeline-item-content) {
+  inset-block-start: 0;
+  min-height: 0;
+  margin-inline-start: var(--timeline-card-start);
+}
+.announcement-timeline :deep(.ant-timeline-item .ant-timeline-item-tail) {
+  inset-block-start: 17px;
+  inset-inline-start: var(--timeline-axis);
+  height: 100%;
+  border-inline-start: 1px solid var(--ikun-line);
+}
+.announcement-timeline :deep(.ant-timeline-item .ant-timeline-item-head-custom) {
+  inset-block-start: 18px;
+  inset-inline-start: calc(var(--timeline-axis) + .5px);
+  margin: 0;
+  padding: 3px 0;
+  background: var(--ikun-panel);
+}
+.timeline-date {
+  display: grid;
+  gap: 1px;
+  color: var(--ikun-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.timeline-date strong { color: var(--ikun-text); font-size: 13px; font-weight: 600; }
+.timeline-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ikun-muted) 48%, var(--ikun-panel));
+}
+.is-unread .timeline-dot { background: var(--ikun-accent); }
+.timeline-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--ikun-radius);
+  background: transparent;
+  color: var(--ikun-text);
+  text-align: start;
+  transition: background-color var(--ikun-color-duration);
+}
+.is-unread .timeline-entry { background: color-mix(in srgb, var(--ikun-accent) 4%, var(--ikun-panel)); }
+.timeline-entry:hover { background: color-mix(in srgb, var(--ikun-accent) 7%, var(--ikun-panel)); }
+.timeline-entry:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--ikun-accent) 12%, var(--ikun-panel));
+}
+.timeline-entry:focus-visible .timeline-title strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.timeline-copy { display: grid; min-width: 0; gap: 3px; }
+.timeline-title { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
+.timeline-title strong { font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.timeline-unread {
+  border-radius: 4px;
+  padding-inline: 5px;
+  color: var(--ikun-accent);
+  background: color-mix(in srgb, var(--ikun-accent) 10%, var(--ikun-panel));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+}
+.timeline-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  color: var(--ikun-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.timeline-arrow { display: flex; color: var(--ikun-muted); font-size: 10px; }
+.timeline-entry:hover .timeline-arrow { color: var(--ikun-accent); }
+.timeline-skeleton { display: grid; gap: 14px; padding-block: 6px; }
+.timeline-empty { padding-block: 27px; color: var(--ikun-muted); }
+.timeline-entry.is-highlighted {
+  background: color-mix(in srgb, var(--ikun-accent) 10%, var(--ikun-panel));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .timeline-entry.is-highlighted { animation: announce-target 780ms ease-in-out 2; }
+}
+@keyframes announce-target {
+  50% { background: color-mix(in srgb, var(--ikun-accent) 20%, var(--ikun-panel)); }
+}
+@media (max-width: 480px) {
+  .announcement-timeline {
+    --timeline-label-width: 37px;
+    --timeline-axis: 40px;
+    --timeline-card-start: 51px;
+  }
+}
 </style>

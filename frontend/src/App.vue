@@ -7,7 +7,6 @@ import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import UserOnboarding from '@/components/Guide/UserOnboarding.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
 import { resolveRouteDocumentTitle } from '@/router/title'
-import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
 import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore } from '@/stores'
 import { getSetupStatus } from '@/api/setup'
 import { updateFavicon } from '@/utils/branding'
@@ -175,6 +174,5 @@ onMounted(async () => {
   </PersistentLayout>
   <UserOnboarding v-if="authStore.isAuthenticated" />
   <Toast />
-  <AnnouncementPopup />
   <AdminComplianceDialog />
 </template>

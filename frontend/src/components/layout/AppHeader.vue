@@ -66,7 +66,10 @@ watch(() => appStore.mobileOpen, open => {
         </AntButton>
       </div>
 
-      <slot name="breadcrumb" />
+      <div class="ikun-topbar-center">
+        <slot name="breadcrumb" />
+        <slot name="announcements" />
+      </div>
 
       <div class="ikun-topbar-actions">
         <OfficialVendorStatusButton v-if="user" notice />

@@ -21,25 +21,14 @@
 .workspace-wide {
   max-width: none;
 }
-.native-workspace.workspace-discovery {
-  background: #f3f6f8;
-}
-.dark .native-workspace.workspace-discovery {
-  background: #071425;
-}
-.workspace-discovery .workspace {
-  --ws-surface: #ffffff;
-  --ws-soft: #edf2f6;
-  --ws-line: #dfe7ee;
-  --ws-primary: #337799;
-}
-.dark .workspace-discovery .workspace {
-  --ws-surface: #0d1e32;
-  --ws-soft: #152b43;
-  --ws-line: #23394e;
-  --ws-text: #eaf0f6;
-  --ws-muted: #9babbd;
-  --ws-primary: #83bdda;
+.workspace-discovery .workspace,
+.model-square-drawer {
+  --ws-surface: var(--ikun-panel);
+  --ws-soft: color-mix(in srgb, var(--ikun-text) 6%, var(--ikun-panel));
+  --ws-line: var(--ikun-line);
+  --ws-text: var(--ikun-text);
+  --ws-muted: var(--ikun-muted);
+  --ws-primary: var(--ikun-accent);
 }
 .ws-toolbar {
   display: flex;

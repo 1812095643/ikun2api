@@ -65,7 +65,7 @@ async function handleAccountAction({ key }: { key: string | number }) {
 
 <template>
   <div :class="mobile ? 'ikun-mobile-utilities' : 'ikun-masthead-tools'">
-    <AnnouncementBell v-if="user && menuVisible('/announcements')" :dialog-z-index="dialogZIndex" />
+    <AnnouncementBell v-if="user && menuVisible('/announcements')" />
     <LocaleSwitcher show-name class="ikun-language-control" :active="!mobile || appStore.mobileOpen" />
     <AntButton
       type="text" class="ikun-topbar-control ikun-theme-control" :title="themeAction" :aria-label="themeAction"

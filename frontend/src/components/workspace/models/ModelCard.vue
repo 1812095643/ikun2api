@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
+import { ArrowRightOutlined, CheckOutlined, CopyOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntCard from 'ant-design-vue/es/card'
 import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
 import ModelCapabilities from '@/components/modelPlaza/ModelCapabilities.vue'
 import { modelPrice, modelOfficialPrice, mediaPriceRows, type ModelEntry } from '@/composables/workspace/useModelSquare'
@@ -49,11 +51,13 @@ async function copy() {
 </script>
 
 <template>
-  <article class="model-card" :data-platform="entry.platform">
+  <AntCard class="model-card" role="article" :bordered="false" :data-platform="entry.platform">
     <header class="model-card-heading">
       <div class="model-icon"><ProviderIcon :provider="entry.platform" :size="29" /></div>
       <div class="model-identity"><span>{{ platformLabel(entry.platform) }}</span><button class="model-name" @click="emit('detail')">{{ entry.name }}</button></div>
-      <button class="copy-model" :aria-label="'复制模型名 ' + entry.name" @click="copy"><Icon :name="copied ? 'check' : 'copy'" size="sm" /></button>
+      <AntButton class="copy-model" type="text" size="small" :aria-label="'复制模型名 ' + entry.name" @click="copy">
+        <template #icon><CheckOutlined v-if="copied" /><CopyOutlined v-else /></template>
+      </AntButton>
     </header>
     <ModelCapabilities class="mt-3" :metadata="metadata" />
     <div v-if="rules.length" class="mt-3 flex flex-wrap gap-2 text-[10px] text-amber-600 dark:text-amber-400">
@@ -76,26 +80,41 @@ async function copy() {
       <span v-if="copied" class="copy-feedback" role="status">模型名已复制</span>
       <span v-else-if="copyError" class="copy-feedback" role="alert">请手动复制模型名</span>
       <span v-else class="model-offers">{{ entry.offers.length }} 个分组<span class="price-caption"> · {{ rules.length ? '基础报价' : '最低实付价' }}</span></span>
-      <button @click="emit('detail')">计价详情<Icon name="arrowRight" size="xs" /></button>
+      <AntButton class="model-detail-button" type="text" size="small" @click="emit('detail')">
+        <span>计价详情</span><ArrowRightOutlined aria-hidden="true" />
+      </AntButton>
     </footer>
-  </article>
+  </AntCard>
 </template>
 
 <style scoped>
-.model-card { --model-accent: #438aa1; display: flex; flex-direction: column; padding: 21px; border-radius: 17px; background: var(--ws-surface); box-shadow: 0 0 0 1px var(--ws-line), 0 5px 15px #00132b04; transition: box-shadow .2s, transform .2s; }
+.model-card.ant-card {
+  --model-accent: var(--ws-primary);
+  min-width: 0;
+  border-radius: 17px;
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  box-shadow: 0 0 0 1px var(--ws-line), var(--ikun-card-shadow);
+  transition: box-shadow .2s, transform .2s;
+}
+.model-card > :deep(.ant-card-body) { display: flex; flex-direction: column; height: 100%; padding: 21px; }
 .model-card[data-platform='anthropic'] { --model-accent: #d18a6c; }
 .model-card[data-platform='openai'], .model-card[data-platform='openai_bps'] { --model-accent: #4cab8c; }
 .model-card[data-platform='gemini'] { --model-accent: #6b9cde; }
-.model-card:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--model-accent) 45%, var(--ws-line)), 0 9px 25px #00132b0a; }
+.model-card.ant-card:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--model-accent) 45%, var(--ws-line)), var(--ikun-card-hover-shadow); }
+.model-card :deep(:is(.capability-description, .capability-specs, .capability-chip)) { color: var(--ws-muted); }
+.model-card :deep(.capability-vendor) { color: var(--ws-text); }
+.model-card :deep(.capability-chip) { background: var(--ws-soft); }
+.model-card :deep(.capability-tag) { background: color-mix(in srgb, var(--ws-soft) 55%, var(--ws-surface)); }
 .model-card-heading { display: flex; align-items: center; gap: 13px; min-width: 0; }
 .model-icon { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; background: color-mix(in srgb, var(--model-accent) 10%, var(--ws-surface)); color: var(--model-accent); border-radius: 13px; }
 .model-identity { min-width: 0; flex: 1; }
 .model-identity > span { display: block; color: var(--ws-muted); font-size: 10px; margin-bottom: 4px; }
 .model-name { text-align: left; font-size: 17px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
-.model-name:hover { color: var(--model-accent); }
-.copy-model { display: grid; place-items: center; flex-shrink: 0; align-self: flex-start; width: 28px; height: 28px; color: var(--ws-muted); border-radius: 7px; }
-.copy-model:hover { background: var(--ws-soft); color: var(--ws-text); }
-.copy-model:focus-visible, .model-name:focus-visible, .model-footer button:focus-visible { outline: 2px solid var(--ws-primary); outline-offset: 3px; }
+.model-name:hover { color: var(--ws-primary); }
+.copy-model.ant-btn { display: inline-grid; place-items: center; flex-shrink: 0; align-self: flex-start; width: 28px; height: 28px; color: var(--ws-muted); }
+.copy-model :deep(.anticon) { display: flex; }
+.model-name:focus-visible { outline: 2px solid var(--ws-primary); outline-offset: 3px; }
 .model-prices { display: grid; gap: 9px; margin: 21px 0 20px; }
 .model-prices > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(65px, auto) minmax(65px, auto); align-items: baseline; gap: 9px; font-size: 12px; }
 .model-prices span { color: var(--ws-muted); }
@@ -110,9 +129,9 @@ async function copy() {
 .model-image-tier > span { color: var(--ws-muted); font-size: 11px; }
 .model-image-tier > strong { font-size: 17px; }
 .model-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--ws-line); }
-.model-offers { color: var(--model-accent); font-size: 11px; white-space: nowrap; }
+.model-offers { color: var(--ws-primary); font-size: 11px; white-space: nowrap; }
 .price-caption, .copy-feedback { color: var(--ws-muted); font-size: 10px; }
-.model-footer button { display: inline-flex; align-items: center; gap: 4px; color: var(--ws-muted); font-size: 11px; white-space: nowrap; }
-.model-footer button:hover { color: var(--ws-primary); }
-@media (max-width: 600px) { .model-card { padding: 19px; } }
+.model-detail-button.ant-btn { display: inline-flex; align-items: center; gap: 4px; color: var(--ws-muted); font-size: 11px; height: auto; padding-inline: 4px; }
+.model-detail-button.ant-btn:hover { color: var(--ws-primary); }
+@media (max-width: 600px) { .model-card > :deep(.ant-card-body) { padding: 19px; } }
 </style>

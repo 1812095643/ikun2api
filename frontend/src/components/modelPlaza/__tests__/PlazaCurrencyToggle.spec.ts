@@ -9,18 +9,18 @@ beforeEach(() => localStorage.clear())
 describe('模型广场币种选择', () => {
   it('有充值比例时可切换，事件只更新所选币种', async () => {
     const wrapper = mount(PlazaCurrencyToggle, { props: { modelValue: 'usd', creditsPerCny: 10 } })
-    const buttons = wrapper.findAll('button')
-    expect(buttons[1].attributes('title')).toBe('1 元 = 10 额度')
-    await buttons[1].trigger('click')
+    const radios = wrapper.findAll<HTMLInputElement>('input[type="radio"]')
+    expect(wrapper.findAll('.ant-segmented-item-label')[1].attributes('title')).toBe('1 元 = 10 额度')
+    await radios[1].setValue()
     expect(wrapper.emitted('update:modelValue')).toEqual([['cny']])
     await wrapper.setProps({ modelValue: 'cny' })
-    expect(buttons[1].attributes('aria-pressed')).toBe('true')
+    expect(radios[1].element.checked).toBe(true)
     wrapper.unmount()
   })
 
   it('未设置比例时禁用人民币，延迟加载比例后恢复已保存的选择', () => {
     const wrapper = mount(PlazaCurrencyToggle, { props: { modelValue: 'usd', creditsPerCny: 0 } })
-    expect(wrapper.findAll('button')[1].element.disabled).toBe(true)
+    expect(wrapper.findAll<HTMLInputElement>('input[type="radio"]')[1].element.disabled).toBe(true)
     localStorage.setItem('model-plaza-currency', 'cny')
     const ratio = ref(0)
     const { currency } = useModelPlazaCurrency(() => ratio.value)

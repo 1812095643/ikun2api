@@ -8,9 +8,12 @@ import antZh from 'ant-design-vue/es/locale/zh_CN'
 import antEn from 'ant-design-vue/es/locale/en_US'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
+import AnnouncementCenter from '@/components/common/AnnouncementCenter.vue'
+import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
 import ConsolePageHeading from './ConsolePageHeading.vue'
 import HeaderUtilities from './HeaderUtilities.vue'
 import { useAppStore, useAuthStore } from '@/stores'
+import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { OFFICIAL_VENDOR_STATUS, useOfficialVendorStatus } from '@/composables/useOfficialVendorStatus'
 import '@/styles/console-frame.css'
 import { useI18n } from 'vue-i18n'
@@ -27,6 +30,9 @@ const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const { menuVisible } = useMenuVisibility()
+const showAnnouncementCenter = computed(() => props.active && authStore.isAuthenticated
+  && !!authStore.user && menuVisible('/announcements'))
 const officialStatus = useOfficialVendorStatus(computed(() => props.active && authStore.isAuthenticated))
 provide(OFFICIAL_VENDOR_STATUS, officialStatus)
 const { snapshot, vendors, unconfirmed, incidents, refreshing } = officialStatus
@@ -98,6 +104,10 @@ function toggleTheme() {
     <AntConfigProvider :theme="theme" :locale="locale.startsWith('zh') ? antZh : antEn" :auto-insert-space-in-button="false">
       <AppHeader v-if="active" :desktop="desktop" :mobile-nav-id="mobileNavId" :dark="dark" @toggle-theme="toggleTheme">
         <template #breadcrumb><ConsolePageHeading :group="navGroup" /></template>
+        <template #announcements>
+          <AnnouncementCenter v-if="showAnnouncementCenter && authStore.user" :key="authStore.user.id"
+            :user-id="authStore.user.id" :mobile="!desktop" />
+        </template>
       </AppHeader>
       <AppSidebar v-if="active" :desktop="desktop" :mobile-nav-id="mobileNavId" @group-change="navGroup = $event">
         <template #mobile-utilities><HeaderUtilities mobile :dark="dark" @toggle-theme="toggleTheme" /></template>
@@ -112,6 +122,7 @@ function toggleTheme() {
           <slot />
         </component>
       </div>
+      <AnnouncementPopup v-if="!showAnnouncementCenter" />
       <OfficialVendorStatusDrawer v-if="drawerLoaded" :open="drawerOpen"
         :snapshot="snapshot" :vendors="vendors" :incidents="incidents" :unconfirmed="unconfirmed"
         :refreshing="refreshing" @refresh="officialStatus.refresh(true)" @close="closeOfficialStatus"

@@ -15,6 +15,9 @@
 .usage-date-popup,
 .usage-details-popup,
 .official-vendor-drawer,
+.model-square-drawer,
+.ikun-announcement-drawer,
+.ikun-announcement-modal,
 .keys-overlay,
 .keys-group-select-popup {
   --ikun-canvas: #f5f5f5;
@@ -46,7 +49,7 @@
   --ikun-nav-font-size: 14px;
 }
 
-html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .keys-overlay, .keys-group-select-popup) {
+html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .model-square-drawer, .ikun-announcement-drawer, .ikun-announcement-modal, .keys-overlay, .keys-group-select-popup) {
   --ikun-canvas: #141414;
   --ikun-panel: #1f1f1f;
   --ikun-line: #303030;
@@ -203,6 +206,21 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-d
   justify-content: space-between;
   gap: 12px;
   padding-inline: 16px 24px;
+}
+
+.ikun-topbar-center {
+  --ikun-ticker-width: min(428px, 56%);
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  container: ikun-topbar-center / inline-size;
+}
+
+.ikun-topbar-center:has(> .announcement-ticker) > .ikun-page-breadcrumb {
+  margin-inline-end: calc(var(--ikun-ticker-width) + 8px);
 }
 
 .ikun-masthead-brand, .ikun-masthead-identity, .ikun-masthead-logo, .ikun-topbar-actions, .ikun-masthead-tools {
@@ -633,6 +651,7 @@ html.dark :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar { backgr
     grid-template: "masthead" var(--ikun-masthead-height) "body" 1fr / minmax(0, 1fr);
   }
   .ikun-topbar-inner { gap: 12px; padding-inline: 10px 12px; }
+  .ikun-topbar-center { --ikun-ticker-width: min(280px, 64%); }
   .ikun-topbar .ikun-mobile-menu-trigger {
     position: relative;
     width: 44px;

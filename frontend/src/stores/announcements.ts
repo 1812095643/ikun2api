@@ -5,6 +5,14 @@ import type { UserAnnouncement } from '@/types'
 import { refreshNavigation } from '@/utils/navigationEvents'
 
 const THROTTLE_MS = 20 * 60 * 1000 // 20 minutes
+const HISTORY_LIMIT = 20
+export const ANNOUNCEMENT_TICKER_LIMIT = 3
+
+function byPublicationDate(items: UserAnnouncement[]) {
+  return [...items].sort((a, b) =>
+    (Date.parse(b.starts_at || b.created_at) || 0) - (Date.parse(a.starts_at || a.created_at) || 0) || b.id - a.id,
+  )
+}
 
 export const useAnnouncementStore = defineStore('announcements', () => {
   // State
@@ -22,6 +30,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   const unreadCount = computed(() =>
     announcements.value.filter((a) => !a.read_at).length
   )
+  const timeline = computed(() => byPublicationDate(announcements.value))
 
   // Actions
   async function fetchAnnouncements(force = false) {
@@ -38,7 +47,11 @@ export const useAnnouncementStore = defineStore('announcements', () => {
       loading.value = true
       const all = await announcementsAPI.list(false)
       if (generation !== fetchGeneration) return
-      announcements.value = all.slice(0, 20)
+      const history = all.slice(0, HISTORY_LIMIT)
+      const historyIds = new Set(history.map(a => a.id))
+      // 接口把未读排在前面，跑马灯仍需收录最近发布的公告。
+      const recent = byPublicationDate(all).slice(0, ANNOUNCEMENT_TICKER_LIMIT)
+      announcements.value = [...history, ...recent.filter(a => !historyIds.has(a.id))]
       enqueueNewPopups()
     } catch (err: any) {
       if (generation !== fetchGeneration) return
@@ -51,7 +64,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   }
 
   function enqueueNewPopups() {
-    const newPopups = announcements.value.filter(
+    const newPopups = announcements.value.slice(0, HISTORY_LIMIT).filter(
       (a) => a.notify_mode === 'popup' && !a.read_at && !shownPopupIds.has(a.id)
     )
     if (newPopups.length === 0) return
@@ -141,6 +154,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     currentPopup,
     // Getters
     unreadCount,
+    timeline,
     // Actions
     fetchAnnouncements,
     dismissPopup,

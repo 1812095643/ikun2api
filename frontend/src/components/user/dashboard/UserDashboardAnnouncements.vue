@@ -8,10 +8,8 @@ import { formatDate } from '@/utils/format'
 
 const { t, locale } = useI18n()
 const store = useAnnouncementStore()
-const latestAnnouncements = computed(() => store.announcements
-  .map(item => ({ item, date: item.starts_at || item.created_at }))
-  .sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0) || b.item.id - a.item.id)
-  .slice(0, 6))
+const latestAnnouncements = computed(() => store.timeline.slice(0, 6)
+  .map(item => ({ item, date: item.starts_at || item.created_at })))
 
 function openAnnouncements(id?: number) {
   window.dispatchEvent(new CustomEvent('ikun-open-announcements', { detail: id }))

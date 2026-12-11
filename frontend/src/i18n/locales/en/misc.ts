@@ -93,6 +93,9 @@ export default {
   // Announcements Page
   announcements: {
     timeline: { all: 'All notices', back: 'Back to timeline', filter: 'Filter announcements' },
+    detail: 'Announcement details',
+    ticker: { next: 'Next announcement', dismiss: 'Dismiss announcement banner' },
+    markAllRetry: 'Some announcements could not be marked as read. Please try again.',
     title: 'Announcements',
     description: 'View system announcements',
     unreadOnly: 'Show unread only',

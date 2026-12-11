@@ -103,4 +103,22 @@ describe('announcement fetch ownership', () => {
     await request
     expect(store.loading).toBe(false)
   })
+
+  it('keeps the latest published announcements when unread history fills the list', async () => {
+    const store = useAnnouncementStore()
+    const unread = Array.from({ length: 20 }, (_, index) => ({ ...notice(index + 10), notify_mode: 'silent' as const }))
+    const readAt = '2026-09-24T00:00:00Z'
+    const recent = [
+      { ...notice(5), starts_at: '2026-09-22T00:00:00Z', read_at: readAt },
+      { ...notice(4), starts_at: '2026-09-21T00:00:00Z', read_at: readAt },
+      { ...notice(3), starts_at: '2026-09-23T00:00:00Z', read_at: readAt },
+    ]
+    list.mockResolvedValueOnce([...unread, ...recent])
+
+    await store.fetchAnnouncements()
+
+    expect(store.timeline.slice(0, 3).map(item => item.id)).toEqual([3, 5, 4])
+    expect(store.unreadCount).toBe(20)
+    expect(store.currentPopup).toBeNull()
+  })
 })

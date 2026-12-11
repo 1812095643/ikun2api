@@ -250,7 +250,7 @@
 
     <AnnouncementPopup
       :announcement="previewAnnouncement"
-      preview
+      mode="preview"
       @close="previewAnnouncement = null"
     />
   </AppLayout>

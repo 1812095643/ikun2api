@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntButton from 'ant-design-vue/es/button'
 import Icon from '@/components/icons/Icon.vue'
 import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
@@ -95,9 +96,9 @@ const list = computed(() => props.groups.map(group => ({
                 <template v-else><span v-if="line.from" class="unit-prefix">{{ t('modelPlaza.workspace.from') }}</span>{{ amount }}</template>
               </td>
               <td v-if="index === 0" :rowspan="amounts.length" class="action-cell">
-                <button type="button" class="detail-button" :aria-label="t('modelPlaza.workspace.detailsFor', { model: model.name })" @click="emit('detail', group, model)">
-                  <span>{{ t('modelPlaza.workspace.details') }}</span><Icon name="chevronRight" size="xs" />
-                </button>
+                <AntButton type="text" size="small" class="detail-button" :aria-label="t('modelPlaza.workspace.detailsFor', { model: model.name })" @click="emit('detail', group, model)">
+                  <span>{{ t('modelPlaza.workspace.details') }}</span><Icon name="chevronRight" size="xs" aria-hidden="true" />
+                </AntButton>
               </td>
             </tr>
           </tbody>
@@ -135,9 +136,9 @@ const list = computed(() => props.groups.map(group => ({
 .compact-table tbody:hover { background: var(--ws-soft); }
 .compact-table .action-cell { width: 60px; padding-right: 12px; }
 .name-button { text-align: left; overflow-wrap: anywhere; }
-.name-button:hover, .detail-button:hover { color: var(--ws-primary); }
-.name-button:focus-visible, .detail-button:focus-visible { outline: 2px solid var(--ws-primary); outline-offset: 3px; border-radius: 3px; }
-.detail-button { display: inline-flex; gap: 2px; align-items: center; color: var(--ws-muted); font: 12px/1.5 system-ui, sans-serif; min-height: 28px; text-align: right; }
+.name-button:hover, .detail-button.ant-btn:hover { color: var(--ws-primary); }
+.name-button:focus-visible { outline: 2px solid var(--ws-primary); outline-offset: 3px; border-radius: 3px; }
+.detail-button.ant-btn { display: inline-flex; gap: 2px; align-items: center; color: var(--ws-muted); font-size: 12px; min-height: 28px; padding-inline: 0; }
 .unit-prefix { color: var(--ws-muted); font-family: system-ui, sans-serif; }
 .unit-tiers { display: inline-grid; max-width: 100%; gap: 2px; padding-block: 2px; }
 .unit-tiers > div { display: flex; justify-content: flex-end; align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
@@ -145,7 +146,7 @@ const list = computed(() => props.groups.map(group => ({
 @container (max-width: 510px) {
   .compact-table .cache-cell { display: none; }
   .compact-table .action-cell { width: 49px; padding-right: 8px; }
-  .detail-button svg { display: none; }
+  .detail-button :deep(svg) { display: none; }
 }
 @container (max-width: 390px) {
   .compact-table th, .compact-table td { padding-inline: 5px; }
