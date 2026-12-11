@@ -142,6 +142,17 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 	// Antigravity 上游只支持流式请求，统一使用 streamGenerateContent
 	// 如果客户端请求非流式，在响应处理阶段会收集完整流式响应后返回
 	upstreamAction := "streamGenerateContent"
+	stopHeartbeat := func() {}
+	if action == "streamGenerateContent" && stream && account.Platform == PlatformAntigravity && account.Type == AccountTypeOAuth &&
+		s.settingService != nil && s.settingService.cfg != nil && !downstreamRejectsSSEComments(c) {
+		if seconds := s.settingService.cfg.Gateway.StreamKeepaliveInterval; seconds > 0 {
+			var cancelRequest context.CancelFunc
+			ctx, cancelRequest = context.WithCancel(ctx)
+			defer cancelRequest()
+			stopHeartbeat = startAntigravityGeminiHeaderWait(ctx, c, time.Duration(seconds)*time.Second, cancelRequest)
+			defer stopHeartbeat()
+		}
+	}
 
 	// 执行带重试的请求
 	result, err := s.antigravityRetryLoop(antigravityRetryLoopParams{
@@ -163,6 +174,10 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 		sessionHash:     forwardOpts.sessionHash,
 	})
 	if err != nil {
+		stopHeartbeat()
+		if GeminiHeaderKeepaliveSent(c) && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		// 检查是否是账号切换信号，转换为 UpstreamFailoverError 让 Handler 切换账号
 		if switchErr, ok := IsAntigravityAccountSwitchError(err); ok {
 			return nil, &UpstreamFailoverError{
@@ -199,6 +214,7 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 
 				fallbackBody, fallbackTools, err := buildAntigravityNativeBody(account, fallbackModel, body)
 				if err != nil {
+					stopHeartbeat()
 					return nil, s.writeGoogleError(c, http.StatusBadRequest, err.Error())
 				}
 				fallbackWrapped, err := s.wrapV1InternalRequest(projectID, fallbackModel, fallbackBody)
@@ -338,8 +354,9 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 			goto handleSuccess
 		}
 
+		stopHeartbeat()
 		requestID := resp.Header.Get("x-request-id")
-		if requestID != "" {
+		if requestID != "" && !GeminiHeaderKeepaliveSent(c) {
 			c.Header("x-request-id", requestID)
 		}
 
@@ -404,15 +421,16 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 		logger.LegacyPrintf("service.antigravity_gateway", "[antigravity-Forward] upstream error status=%d body=%s", resp.StatusCode, truncateForLog(unwrappedForOps, 500))
 		MarkResponseCommitted(c)
 		// 原始上游错误体仅保留在 ops 日志中；返回客户端的错误体需脱敏，避免泄露账号池身份（项目号/服务账号等）
-		c.Data(resp.StatusCode, "application/json", buildAntigravityClientErrorBody(resp.StatusCode, unwrappedForOps))
+		writeAntigravityNativeUpstreamError(c, resp.StatusCode, unwrappedForOps)
 		return nil, fmt.Errorf("antigravity upstream error: %d", resp.StatusCode)
 	}
 
 handleSuccess:
+	stopHeartbeat()
 	c.Set(antigravityGeminiToolsKey, clientTools)
 	defer c.Set(antigravityGeminiToolsKey, (*antigravityClientTools)(nil))
 	requestID := resp.Header.Get("x-request-id")
-	if requestID != "" {
+	if requestID != "" && !GeminiHeaderKeepaliveSent(c) {
 		c.Header("x-request-id", requestID)
 	}
 

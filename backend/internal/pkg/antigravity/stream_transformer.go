@@ -40,11 +40,8 @@ type StreamingProcessor struct {
 	dropTextSignatures bool
 
 	// 累计 usage
-	inputTokens       int
-	outputTokens      int
-	cacheReadTokens   int
-	imageOutputTokens int
-	hasContent        bool
+	usage      GeminiUsageMetadata
+	hasContent bool
 
 	promptBlocked bool
 	// visibleContent 表示已开始过 text 或 tool_use 块（思考块不算）。
@@ -95,6 +92,24 @@ func usageToMap(u ClaudeUsage) map[string]any {
 	return m
 }
 
+func (p *StreamingProcessor) wireUsage() any {
+	u := p.usage.ClaudeUsage()
+	if p.usageMapHook == nil && p.usage.CachedContentTokenCount == nil && p.usage.CandidatesTokensDetails == nil {
+		return u
+	}
+	values := usageToMap(u)
+	if p.usage.CachedContentTokenCount != nil {
+		values["cache_read_input_tokens"] = u.CacheReadInputTokens
+	}
+	if p.usage.CandidatesTokensDetails != nil {
+		values["image_output_tokens"] = u.ImageOutputTokens
+	}
+	if p.usageMapHook != nil {
+		p.usageMapHook(values)
+	}
+	return values
+}
+
 // ProcessLine 处理 SSE 行，返回 Claude SSE 事件
 func (p *StreamingProcessor) ProcessLine(line string) []byte {
 	line = strings.TrimSpace(line)
@@ -130,24 +145,17 @@ func (p *StreamingProcessor) ProcessLine(line string) []byte {
 	}
 
 	geminiResp := &v1Resp.Response
+	p.usage.Merge(geminiResp.UsageMetadata)
+	// 终态之后只收用量尾帧，不再向客户端输出内容或第二个终态。
+	if p.messageStopSent {
+		return nil
+	}
 
 	var result bytes.Buffer
 
 	// 发送 message_start
 	if !p.messageStartSent {
 		_, _ = result.Write(p.emitMessageStart(&v1Resp))
-	}
-
-	// 更新 usage
-	// 注意：Gemini 的 promptTokenCount 包含 cachedContentTokenCount，
-	// 但 Claude 的 input_tokens 不包含 cache_read_input_tokens，需要减去。
-	// prompt 被拦截时上游可能只报 cachedContentTokenCount，差值下限为 0。
-	if geminiResp.UsageMetadata != nil {
-		cached := geminiResp.UsageMetadata.CachedContentTokenCount
-		p.inputTokens = max(geminiResp.UsageMetadata.PromptTokenCount-cached, 0)
-		p.outputTokens = geminiResp.UsageMetadata.CandidatesTokenCount + geminiResp.UsageMetadata.ThoughtsTokenCount
-		p.cacheReadTokens = cached
-		p.imageOutputTokens = geminiResp.UsageMetadata.ImageOutputTokens()
 	}
 
 	if p.streamFailed {
@@ -176,7 +184,7 @@ func (p *StreamingProcessor) ProcessLine(line string) []byte {
 				}
 			}
 		}
-		if finishReason != "" {
+		if finishReason != "" && finishReason != "FINISH_REASON_UNSPECIFIED" {
 			_, _ = result.Write(p.emitFinish(finishReason))
 		}
 	}
@@ -192,15 +200,10 @@ func (p *StreamingProcessor) ProcessLine(line string) []byte {
 // 若整个流未收到任何可解析的上游数据（messageStartSent == false），
 // 则不补发任何结束事件，防止客户端收到没有 message_start 的残缺流。
 func (p *StreamingProcessor) Finish() ([]byte, *ClaudeUsage) {
-	usage := &ClaudeUsage{
-		InputTokens:          p.inputTokens,
-		OutputTokens:         p.outputTokens,
-		CacheReadInputTokens: p.cacheReadTokens,
-		ImageOutputTokens:    p.imageOutputTokens,
-	}
+	usage := p.usage.ClaudeUsage()
 
 	if !p.messageStartSent {
-		return nil, usage
+		return nil, &usage
 	}
 
 	var result bytes.Buffer
@@ -208,7 +211,7 @@ func (p *StreamingProcessor) Finish() ([]byte, *ClaudeUsage) {
 		_, _ = result.Write(p.emitFinish(""))
 	}
 
-	return result.Bytes(), usage
+	return result.Bytes(), &usage
 }
 
 // MessageStartSent 报告流中是否已发出过 message_start 事件（即是否收到过有效的上游数据）
@@ -227,28 +230,12 @@ func (p *StreamingProcessor) emitMessageStart(v1Resp *V1InternalResponse) []byte
 		return nil
 	}
 
-	usage := ClaudeUsage{}
-	if v1Resp.Response.UsageMetadata != nil {
-		cached := v1Resp.Response.UsageMetadata.CachedContentTokenCount
-		usage.InputTokens = max(v1Resp.Response.UsageMetadata.PromptTokenCount-cached, 0)
-		usage.OutputTokens = v1Resp.Response.UsageMetadata.CandidatesTokenCount + v1Resp.Response.UsageMetadata.ThoughtsTokenCount
-		usage.CacheReadInputTokens = cached
-		usage.ImageOutputTokens = v1Resp.Response.UsageMetadata.ImageOutputTokens()
-	}
-
 	responseID := v1Resp.ResponseID
 	if responseID == "" {
 		responseID = v1Resp.Response.ResponseID
 	}
 	if responseID == "" {
 		responseID = generateAnthropicMsgID()
-	}
-
-	var usageValue any = usage
-	if p.usageMapHook != nil {
-		usageMap := usageToMap(usage)
-		p.usageMapHook(usageMap)
-		usageValue = usageMap
 	}
 
 	message := map[string]any{
@@ -259,7 +246,7 @@ func (p *StreamingProcessor) emitMessageStart(v1Resp *V1InternalResponse) []byte
 		"model":         p.originalModel,
 		"stop_reason":   nil,
 		"stop_sequence": nil,
-		"usage":         usageValue,
+		"usage":         p.wireUsage(),
 	}
 
 	event := map[string]any{
@@ -590,27 +577,13 @@ func (p *StreamingProcessor) emitFinish(finishReason string) []byte {
 		stopReason = "refusal"
 	}
 
-	usage := ClaudeUsage{
-		InputTokens:          p.inputTokens,
-		OutputTokens:         p.outputTokens,
-		CacheReadInputTokens: p.cacheReadTokens,
-		ImageOutputTokens:    p.imageOutputTokens,
-	}
-
-	var usageValue any = usage
-	if p.usageMapHook != nil {
-		usageMap := usageToMap(usage)
-		p.usageMapHook(usageMap)
-		usageValue = usageMap
-	}
-
 	deltaEvent := map[string]any{
 		"type": "message_delta",
 		"delta": map[string]any{
 			"stop_reason":   stopReason,
 			"stop_sequence": nil,
 		},
-		"usage": usageValue,
+		"usage": p.wireUsage(),
 	}
 
 	_, _ = result.Write(p.formatSSE("message_delta", deltaEvent))

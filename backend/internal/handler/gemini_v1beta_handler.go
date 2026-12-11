@@ -774,6 +774,17 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
+				// 原生 SSE 已发保活，换到其他类型账号可能会在流中混入 JSON。
+				if service.GeminiHeaderKeepaliveSent(c) {
+					if !failoverClientGone(c) {
+						if cachedContentBinding != nil {
+							h.handleGeminiCachedContentFailoverExhausted(c, failoverErr)
+						} else {
+							h.handleGeminiFailoverExhausted(c, failoverErr)
+						}
+					}
+					return
+				}
 				failoverAction := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 				switch failoverAction {
 				case FailoverContinue:
@@ -1101,13 +1112,7 @@ func isAntigravityGeminiModel(model string) bool {
 // 与 Claude / OpenAI 格式错误同口径分类；errType 为空时不登记。
 func googleErrorWithType(c *gin.Context, status int, errType, code, message string) {
 	service.SetOpsLocalErrorType(c, errType, code)
-	c.JSON(status, gin.H{
-		"error": gin.H{
-			"code":    status,
-			"message": message,
-			"status":  googleapi.HTTPStatusToGoogleStatus(status),
-		},
-	})
+	service.WriteGeminiGatewayError(c, status, googleapi.HTTPStatusToGoogleStatus(status), message)
 }
 
 // googlePlatformError 以 Google 错误格式回写由平台侧原因（如管理员未完成配置）导致的错误，ops 按平台错误统计。

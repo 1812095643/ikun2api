@@ -393,6 +393,10 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamWithTiming(
 				return preContentTimeout()
 			}
 			if !open {
+				if err := clientTools.endOfStream(); err != nil {
+					writeAntigravityCompatStreamError(c, adapter, writer, "incomplete_upstream_tool_call")
+					return nil, err
+				}
 				if !session.hasMeaningfulData() && !writer.Disconnected() {
 					return handleAntigravityCompatEmptyStream(c, session)
 				}

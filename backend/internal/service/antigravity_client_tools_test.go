@@ -46,7 +46,8 @@ func TestAntigravityClientToolsAcrossProtocols(t *testing.T) {
 					requests <- body
 					name := gjson.GetBytes(body, "request.tools.0.functionDeclarations.0.name").Str
 					w.Header().Set("Content-Type", "text/event-stream")
-					fmt.Fprintf(w, "data: "+`{"response":{"candidates":[{"content":{"role":"model","parts":[{"thoughtSignature":"reply_signature","functionCall":{"id":"call_new","name":%q,"args":{"number":9007199254740993}}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3}}}`+"\n\n", name)
+					fmt.Fprint(w, "data: "+`{"response":{"usageMetadata":{"promptTokenCount":9,"cachedContentTokenCount":2,"thoughtsTokenCount":1}}}`+"\n\n")
+					fmt.Fprintf(w, "data: "+`{"response":{"candidates":[{"content":{"role":"model","parts":[{"thoughtSignature":"reply_signature","functionCall":{"id":"call_new","name":%q,"args":{"number":9007199254740993}}}]},"finishReason":"STOP"}],"usageMetadata":{"candidatesTokenCount":2}}}`+"\n\n", name)
 				}))
 				defer upstream.Close()
 				target, err := url.Parse(upstream.URL)
@@ -104,6 +105,13 @@ func TestAntigravityClientToolsAcrossProtocols(t *testing.T) {
 				require.NotContains(t, writer.Body.String(), alias)
 				require.Equal(t, 7, result.Usage.InputTokens)
 				require.Equal(t, 3, result.Usage.OutputTokens)
+				require.Equal(t, 2, result.Usage.CacheReadInputTokens)
+				if protocol == "gemini" && !stream {
+					usage := gjson.Get(writer.Body.String(), "usageMetadata")
+					require.EqualValues(t, 9, usage.Get("promptTokenCount").Int())
+					require.EqualValues(t, 2, usage.Get("cachedContentTokenCount").Int())
+					require.EqualValues(t, 2, usage.Get("candidatesTokenCount").Int())
+				}
 				require.Nil(t, antigravityToolsForResponse(c))
 			})
 		}
@@ -214,4 +222,18 @@ func TestAntigravityRefusedToolTerminatesStreamOnce(t *testing.T) {
 	require.NotContains(t, w.Body.String(), "private argument")
 	require.NotContains(t, w.Body.String(), "response.completed")
 	require.Len(t, upstream.requestBodies, 1)
+}
+
+func TestAntigravityToolStreamEOFIsNotCompletion(t *testing.T) {
+	const prompt = `{"model":"gemini-3.1-pro-high","stream":true,"input":"use tool","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]}`
+	frame := fmt.Sprintf(`data: {"response":{"candidates":[{"content":{"parts":[{"functionCall":{"name":%q,"args":{}}}]}}]}}`, antigravityWireToolName("lookup"))
+	upstream := &queuedHTTPUpstreamStub{responses: []*http.Response{{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(frame + "\n\n"))}}}
+	svc := newAntigravityCompatService(config.GatewayConfig{}, upstream)
+	account := newAntigravityCompatAccount(AccountTypeOAuth)
+	account.Extra = map[string]any{antigravityGeminiToolsKey: true}
+	c, w := newAntigravityCompatContext(http.MethodPost, "/v1/responses", []byte(prompt))
+	_, err := svc.ForwardAsResponses(context.Background(), c, account, []byte(prompt), nil)
+	require.ErrorContains(t, err, "before the Gemini tool call finished")
+	require.Equal(t, 1, strings.Count(w.Body.String(), "event: error\n"))
+	require.NotContains(t, w.Body.String(), "response.completed")
 }

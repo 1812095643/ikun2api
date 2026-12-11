@@ -20,6 +20,7 @@ const antigravityGeminiToolsKey = "antigravity_gemini_client_tools"
 type antigravityClientTools struct {
 	permitted       map[string]string
 	streamArguments bool
+	awaitingFinish  map[int]bool
 }
 
 func newAntigravityClientTools(account *Account, model string) *antigravityClientTools {
@@ -349,7 +350,15 @@ func (m *antigravityClientTools) restore(data []byte, nativeStream bool) ([]byte
 		return nil, errAntigravityClientTool
 	}
 	changed := false
-	for _, candidate := range candidates {
+	for pos, candidate := range candidates {
+		index := pos
+		if rawIndex, ok := candidate["index"].(json.Number); ok {
+			n, err := rawIndex.Int64()
+			if err != nil || n < 0 {
+				return nil, errAntigravityClientTool
+			}
+			index = int(n)
+		}
 		if err := normalizeAntigravityField(candidate, "content", ""); err != nil {
 			return nil, errAntigravityClientTool
 		}
@@ -393,12 +402,27 @@ func (m *antigravityClientTools) restore(data []byte, nativeStream bool) ([]byte
 				}
 			}
 			fn["name"], changed = original, true
+			if m.awaitingFinish == nil {
+				m.awaitingFinish = make(map[int]bool)
+			}
+			m.awaitingFinish[index] = true
+		}
+		reason, _ := candidate["finishReason"].(string)
+		if reason != "" && reason != "FINISH_REASON_UNSPECIFIED" {
+			delete(m.awaitingFinish, index)
 		}
 	}
 	if !changed {
 		return data, nil
 	}
 	return json.Marshal(root)
+}
+
+func (m *antigravityClientTools) endOfStream() error {
+	if m != nil && len(m.awaitingFinish) > 0 {
+		return errors.New("upstream ended before the Gemini tool call finished")
+	}
+	return nil
 }
 
 func (m *antigravityClientTools) restoreLine(line string) (string, error) {

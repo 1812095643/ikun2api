@@ -39,6 +39,20 @@ func TestGeminiUsageMapping_NoCacheCreationTokens(t *testing.T) {
 	})
 }
 
+func TestStreamingPartialUsageAndExplicitZero(t *testing.T) {
+	p := NewStreamingProcessor("gemini")
+	p.ProcessLine(`data: {"candidates":[{"content":{"parts":[{"text":"hello"}]}}],"usageMetadata":{"promptTokenCount":100,"cachedContentTokenCount":30,"thoughtsTokenCount":2}}`)
+	end := p.ProcessLine(`data: {"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"candidatesTokenCount":9,"candidatesTokensDetails":[{"modality":"IMAGE","tokenCount":4}]}}`)
+	require.Contains(t, string(end), `"input_tokens":70`)
+	require.Contains(t, string(end), `"output_tokens":11`)
+	after := p.ProcessLine(`data: {"usageMetadata":{"thoughtsTokenCount":0,"candidatesTokensDetails":[]}}`)
+	require.Empty(t, after)
+	require.Empty(t, p.ProcessLine(`data: {"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"cachedContentTokenCount":0}}`))
+	events, usage := p.Finish()
+	require.Empty(t, events)
+	require.Equal(t, ClaudeUsage{InputTokens: 100, OutputTokens: 9}, *usage)
+}
+
 // usageMetadata 缺 promptTokenCount、只有 cachedContentTokenCount 时，input_tokens 下限为 0，
 // 缓存命中仍计入 cache_read_input_tokens。
 func TestGeminiUsageMapping_MissingPromptTokenCountKeepsInputNonNegative(t *testing.T) {
