@@ -361,22 +361,23 @@ export function formatTokensK(tokens: number): string {
 }
 
 /**
- * 格式化大数字（K/M/B，保留 1 位小数）
+ * 格式化大数字（K/M/B，默认保留 1 位小数）
  * @param num 数字
- * @param options allowBillions=false 时最高只显示到 M
+ * @param options allowBillions=false 时最高只显示到 M，fractionDigits 控制缩写的小数位数
  */
 export function formatCompactNumber(
   num: number | null | undefined,
-  options?: { allowBillions?: boolean }
+  options?: { allowBillions?: boolean; fractionDigits?: number }
 ): string {
   if (num === null || num === undefined) return '0'
 
   const abs = Math.abs(num)
   const allowBillions = options?.allowBillions !== false
+  const fractionDigits = options?.fractionDigits ?? 1
 
-  if (allowBillions && abs >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(1)}B`
-  if (abs >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`
-  if (abs >= 1_000) return `${(num / 1_000).toFixed(1)}K`
+  if (allowBillions && abs >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(fractionDigits)}B`
+  if (abs >= 1_000_000) return `${(num / 1_000_000).toFixed(fractionDigits)}M`
+  if (abs >= 1_000) return `${(num / 1_000).toFixed(fractionDigits)}K`
   return num.toString()
 }
 

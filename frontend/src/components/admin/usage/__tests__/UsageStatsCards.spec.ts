@@ -13,6 +13,7 @@ const messages: Record<string, string> = {
   'usage.cacheBreakdown': 'Cache Token Breakdown',
   'usage.cacheCreationTokensLabel': 'Cache Creation',
   'usage.cacheReadTokensLabel': 'Cache Read',
+  'usage.averageCacheHitRate': 'Average Cache Hit Rate',
   'usage.totalCost': 'Total Cost',
   'usage.accountCost': 'Cost',
   'usage.standardCost': 'Standard',
@@ -44,26 +45,33 @@ const stats = {
 }
 
 describe('UsageStatsCards', () => {
-  it('shows cache token breakdown values', () => {
+  it('shows cache token breakdown values when opened', async () => {
     const wrapper = mount(UsageStatsCards, {
       props: {
-        stats,
-      },
-      global: {
-        stubs: {
-          Icon: true,
-          Teleport: true,
+        stats: {
+          ...stats,
+          total_tokens: 12_345,
+          total_cache_tokens: 12_195,
+          total_cache_creation_tokens: 12_173,
         },
       },
+      attachTo: document.body,
     })
 
-    const text = wrapper.text()
-    expect(text).toContain('Cache: 34')
+    const trigger = wrapper.get('button[aria-label="Cache Token Breakdown"]')
+    expect(wrapper.text()).toContain('12.35K')
+    expect(wrapper.find('[title="12,345"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Average Cache Hit Rate 0.2%')
+    expect(trigger.text()).toContain('Cache: 12.20K')
+    await trigger.trigger('click')
+    await vi.waitFor(() => expect(document.querySelector('.usage-cache-breakdown')).not.toBeNull())
+    const text = document.querySelector('.ant-popover')?.textContent
     expect(text).toContain('Cache Token Breakdown')
     expect(text).toContain('Cache Creation')
-    expect(text).toContain('12')
+    expect(text).toContain('12.17K')
     expect(text).toContain('Cache Read')
     expect(text).toContain('22')
+    wrapper.unmount()
   })
 
   it('keeps the cache tooltip out of the layout while it is hidden', () => {
@@ -79,8 +87,7 @@ describe('UsageStatsCards', () => {
       },
     })
 
-    // 浮层挂到 body 且默认 display: none，固定宽度不会撑宽窄屏页面
-    const tooltip = wrapper.get('[role="tooltip"]')
-    expect(tooltip.isVisible()).toBe(false)
+    expect(wrapper.find('.usage-cache-breakdown').exists()).toBe(false)
+    wrapper.unmount()
   })
 })

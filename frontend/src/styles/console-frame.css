@@ -12,6 +12,8 @@
 .team-drawer,
 .reset-context-drawer,
 .channel-history-tooltip,
+.usage-date-popup,
+.usage-details-popup,
 .official-vendor-drawer,
 .keys-overlay,
 .keys-group-select-popup {
@@ -44,7 +46,7 @@
   --ikun-nav-font-size: 14px;
 }
 
-html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .official-vendor-drawer, .keys-overlay, .keys-group-select-popup) {
+html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .keys-overlay, .keys-group-select-popup) {
   --ikun-canvas: #141414;
   --ikun-panel: #1f1f1f;
   --ikun-line: #303030;
@@ -79,6 +81,7 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-d
 .ikun-console .ikun-metric-card--accent {
   --ikun-metric-ink: var(--ikun-accent);
   --ikun-metric-icon-bg: color-mix(in srgb, var(--ikun-accent) 9%, var(--ikun-panel));
+  --ikun-metric-accent-surface: linear-gradient(135deg, color-mix(in srgb, var(--ikun-accent) 7%, var(--ikun-panel)), var(--ikun-panel) 75%);
 }
 
 .ikun-console .ikun-metric-card--balance {
@@ -583,22 +586,22 @@ html.dark :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar { backgr
 }
 .ikun-sidebar [role="menuitem"]:focus-visible { outline-offset: -2px; }
 
-:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page) .ant-btn:has(> :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon)) {
+:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page, .usage-records-head, .usage-range-trigger) .ant-btn:has(> :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
 }
-:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page) .ant-btn > :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon) {
+:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page, .usage-records-head, .usage-range-trigger) .ant-btn > :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon) {
   display: inline-flex;
   flex: none;
   align-items: center;
   line-height: 1;
 }
-:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page) .ant-btn > :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon) + span {
+:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page, .usage-records-head, .usage-range-trigger) .ant-btn > :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon) + span {
   margin-inline-start: 0;
 }
-:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page) .ant-btn .anticon > svg { display: block; }
+:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page, .usage-records-head, .usage-range-trigger) .ant-btn .anticon > svg { display: block; }
 
 @media (min-width: 1024px) {
   .ikun-topbar::after {

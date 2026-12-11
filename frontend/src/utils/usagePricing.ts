@@ -1,5 +1,14 @@
 export const TOKENS_PER_MILLION = 1_000_000
 
+export function getAccountBilledCost(row: {
+  total_cost?: number | null
+  account_stats_cost?: number | null
+  account_rate_multiplier?: number | null
+}): number {
+  const result = (row.account_stats_cost ?? row.total_cost ?? 0) * (row.account_rate_multiplier ?? 1)
+  return Number.isNaN(result) ? 0 : result
+}
+
 interface TokenPriceFormatOptions {
   fractionDigits?: number
   withCurrencySymbol?: boolean

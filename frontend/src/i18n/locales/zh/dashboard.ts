@@ -524,7 +524,13 @@ export default {
 
   // Usage
   usage: {
+    modelDistributionTab: '模型分布',
+    groupDistributionTab: '分组分布',
+    endpointDistributionTab: '端点分布',
+    distributionMetric: '分布统计口径',
     filterSettings: '筛选设置',
+    recordCount: '共 {count} 条',
+    pageRecordCount: '本页 {count} 条',
     restoreFilters: '恢复默认筛选项',
     title: '使用记录',
     description: '查看和分析您的 API 使用历史',
@@ -616,6 +622,7 @@ export default {
     cacheHit: '缓存命中',
     cacheCreate: '缓存创建',
     cacheHitRate: '缓存命中率',
+    averageCacheHitRate: '平均缓存率',
     inputTokenPrice: '输入单价',
     outputTokenPrice: '输出单价',
     perMillionTokens: '/ 1M Token',
@@ -1342,6 +1349,9 @@ export default {
     custom: '自定义',
     startDate: '开始日期',
     endDate: '结束日期',
+    startTime: '开始时间',
+    endTime: '结束时间',
+    selectSecondDate: '再选一天，也可选同一天',
     apply: '应用',
     selectDateRange: '选择日期范围'
   },

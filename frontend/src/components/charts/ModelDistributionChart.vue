@@ -1,5 +1,15 @@
 <template>
-  <div :class="dashboard ? 'dash-panel dash-distribution' : 'card p-4'">
+  <UsageDistributionBody v-if="usageLayout" :rows="usageRows" :name-label="t('usage.model')"
+    :chart-data="chartData" :chart-options="doughnutOptions" :loading="loading" :failed="distributionError"
+    :show-account-cost="showAccountCost" :expanded-id="expandedKey?.slice(6)"
+    @expand="toggleBreakdown('model', String($event))"
+  >
+    <template v-if="showSourceToggle" #controls>
+      <AntSelect size="small" :value="source" :options="usageSources" :aria-label="t('usage.model')" @change="setUsageSource" />
+    </template>
+    <template #breakdown><UserBreakdownSubTable :items="breakdownItems" :loading="breakdownLoading" :show-account-cost="showAccountCost" /></template>
+  </UsageDistributionBody>
+  <div v-else :class="dashboard ? 'dash-panel dash-distribution' : 'card p-4'">
     <div :class="dashboard ? 'dash-panel-head dash-distribution-head' : 'mb-4 flex items-center justify-between gap-3'">
       <h3 :class="dashboard ? '' : 'text-sm font-semibold text-gray-900 dark:text-white'">
         {{ dashboard === 'admin' && enableRankingView
@@ -254,6 +264,8 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
+import AntSelect from 'ant-design-vue/es/select'
+import UsageDistributionBody, { type DistributionRow } from '@/components/usage/UsageDistributionBody.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import DashboardSegmented from '@/components/dashboard/DashboardSegmented.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -271,6 +283,7 @@ type ModelSource = 'requested' | 'upstream' | 'mapping'
 type RankingDisplayItem = UserSpendingRankingItem & { isOther?: boolean }
 const props = withDefaults(defineProps<{
   modelStats: ModelStat[]
+  usageLayout?: boolean
   dashboard?: 'admin' | 'personal'
   distributionError?: boolean
   upstreamModelStats?: ModelStat[]
@@ -387,6 +400,26 @@ const displayModelStats = computed(() => {
   return [...sourceStats].sort((a, b) => toFiniteNumber(b[metricKey]) - toFiniteNumber(a[metricKey]))
 })
 
+const usageRows = computed<DistributionRow[]>(() => displayModelStats.value.map((model, index) => ({
+  id: model.model,
+  name: model.model,
+  color: chartSeriesColor(index),
+  requests: formatNumber(model.requests),
+  tokens: formatTokens(model.total_tokens),
+  actual: `$${formatCost(model.actual_cost)}`,
+  account: `$${formatCost(model.account_cost)}`,
+  standard: `$${formatCost(model.cost)}`,
+  expandable: props.enableBreakdown,
+})))
+const usageSources = computed(() => [
+  { value: 'requested', label: t('usage.requestedModel') },
+  { value: 'upstream', label: t('usage.upstreamModel') },
+  { value: 'mapping', label: t('usage.mapping') },
+])
+function setUsageSource(value: unknown) {
+  if (value === 'requested' || value === 'upstream' || value === 'mapping') emit('update:source', value)
+}
+
 const chartData = computed(() => {
   if (!displayModelStats.value.length) return null
 
@@ -395,7 +428,7 @@ const chartData = computed(() => {
     datasets: [
       {
         data: displayModelStats.value.map((m) => toFiniteNumber(props.metric === 'actual_cost' ? m.actual_cost : m.total_tokens)),
-        backgroundColor: props.dashboard ? displayModelStats.value.map((_, index) => chartSeriesColor(index)) : chartColors.slice(0, displayModelStats.value.length),
+        backgroundColor: props.dashboard || props.usageLayout ? displayModelStats.value.map((_, index) => chartSeriesColor(index)) : chartColors.slice(0, displayModelStats.value.length),
         borderWidth: 0,
       }
     ]
@@ -463,7 +496,7 @@ const rankingDisplayItems = computed<RankingDisplayItem[]>(() => {
 const doughnutOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
-  ...(props.dashboard ? { font: { family: getConsoleFontFamily() } } : {}),
+  ...(props.dashboard || props.usageLayout ? { font: { family: getConsoleFontFamily() } } : {}),
   ...(props.dashboard === 'personal' ? { animation: false as const } : {}),
   plugins: {
     legend: {

@@ -69,13 +69,7 @@ import AntButton from 'ant-design-vue/es/button'
 import antTheme from 'ant-design-vue/es/theme'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { formatDateLocalInput } from '@/utils/dateInput'
-
-interface DatePreset {
-  labelKey: string
-  value: string
-  getRange: () => { start: string; end: string }
-}
+import { formatDateLocalInput, getDateRangePresets, shiftCalendarDate } from '@/utils/dateInput'
 
 interface Props {
   startDate: string
@@ -122,89 +116,10 @@ const localStartDate = ref(props.startDate)
 const localEndDate = ref(props.endDate)
 const activePreset = ref<string | null>('last24Hours')
 
-const dateInZone = (date: Date) => formatDateLocalInput(date, props.timeZone)
-const today = () => dateInZone(new Date())
-
-// Tomorrow's date - used for max date to handle timezone differences
-// When user is in a timezone behind the server, "today" on server might be "tomorrow" locally
-function shiftCalendarDate(value: string, days: number): string {
-  const date = new Date(value + 'T00:00:00Z')
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString().slice(0, 10)
-}
-const tomorrow = () => shiftCalendarDate(today(), 1)
-
-const presets: DatePreset[] = [
-  {
-    labelKey: 'dates.today',
-    value: 'today',
-    getRange: () => {
-      const t = today()
-      return { start: t, end: t }
-    }
-  },
-  {
-    labelKey: 'dates.yesterday',
-    value: 'yesterday',
-    getRange: () => {
-      const yesterday = shiftCalendarDate(today(), -1)
-      return { start: yesterday, end: yesterday }
-    }
-  },
-  {
-    labelKey: 'dates.last24Hours',
-    value: 'last24Hours',
-    getRange: () => {
-      const end = new Date()
-      const start = new Date(end.getTime() - 24 * 60 * 60 * 1000)
-      return {
-        start: dateInZone(start),
-        end: dateInZone(end)
-      }
-    }
-  },
-  {
-    labelKey: 'dates.last7Days',
-    value: '7days',
-    getRange: () => {
-      const end = today()
-      return { start: shiftCalendarDate(end, -6), end }
-    }
-  },
-  {
-    labelKey: 'dates.last14Days',
-    value: '14days',
-    getRange: () => {
-      const end = today()
-      return { start: shiftCalendarDate(end, -13), end }
-    }
-  },
-  {
-    labelKey: 'dates.last30Days',
-    value: '30days',
-    getRange: () => {
-      const end = today()
-      return { start: shiftCalendarDate(end, -29), end }
-    }
-  },
-  {
-    labelKey: 'dates.thisMonth',
-    value: 'thisMonth',
-    getRange: () => {
-      const end = today()
-      return { start: end.slice(0, 7) + '-01', end }
-    }
-  },
-  {
-    labelKey: 'dates.lastMonth',
-    value: 'lastMonth',
-    getRange: () => {
-      const end = shiftCalendarDate(today().slice(0, 7) + '-01', -1)
-      return { start: end.slice(0, 7) + '-01', end }
-    }
-  }
-]
-const availablePresets = computed(() => props.dateOnly ? presets.filter(preset => preset.value !== 'last24Hours') : presets)
+const tomorrow = () => shiftCalendarDate(formatDateLocalInput(new Date(), props.timeZone), 1)
+const availablePresets = computed(() => getDateRangePresets(props.timeZone)
+  .filter(preset => !props.dateOnly || preset.value !== 'last24Hours'))
+type DatePreset = ReturnType<typeof getDateRangePresets>[number]
 
 const displayValue = computed(() => {
   if (activePreset.value) {

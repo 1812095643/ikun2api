@@ -22,6 +22,7 @@ interface Props {
   rowKey?: string | ((row: any) => string | number)
   defaultSortKey?: string
   defaultSortOrder?: 'asc' | 'desc'
+  sortDirections?: ('ascend' | 'descend')[]
   sortStorageKey?: string
   serverSideSort?: boolean
   clickableRows?: boolean
@@ -32,6 +33,7 @@ interface Props {
   selectedKeys?: Array<string | number>
   selectionLabel?: string | ((row: any) => string)
   fluid?: boolean
+  fixedWidth?: number
 }
 
 type SortState = { key: string; order: 'asc' | 'desc' }
@@ -41,6 +43,7 @@ const props = withDefaults(defineProps<Props>(), {
   stickyFirstColumn: true,
   stickyActionsColumn: true,
   defaultSortOrder: 'asc',
+  sortDirections: () => ['ascend', 'descend', 'ascend'],
   estimateRowHeight: 56,
   overscan: 5,
   virtualizeThreshold: 100,
@@ -340,7 +343,11 @@ defineExpose({ virtualizer, shouldVirtualize, sortedData: computed(() => [...sor
 </script>
 
 <template>
-  <div ref="wrapper" class="ikun-data-table" :class="{ 'table-wrapper': desktop, 'data-table-fluid': fluid }">
+  <div
+    ref="wrapper"
+    class="ikun-data-table"
+    :class="{ 'table-wrapper': desktop, 'data-table-fluid': fluid, 'data-table-fixed-width': fixedWidth != null }"
+  >
     <AntTable
       v-if="desktop"
       :columns="columns"
@@ -349,10 +356,10 @@ defineExpose({ virtualizer, shouldVirtualize, sortedData: computed(() => [...sor
       :components="components"
       :pagination="false"
       :loading="loading"
-      :scroll="{ x: fluid ? '100%' : 'max-content', scrollToFirstRowOnChange: false }"
-      :table-layout="fluid ? 'fixed' : 'auto'"
+      :scroll="{ x: fixedWidth ?? (fluid ? '100%' : 'max-content'), scrollToFirstRowOnChange: false }"
+      :table-layout="fluid || fixedWidth != null ? 'fixed' : 'auto'"
       :show-sorter-tooltip="false"
-      :sort-directions="['ascend', 'descend', 'ascend']"
+      :sort-directions="sortDirections"
       row-key="key"
       size="middle"
       @change="handleSort"
@@ -425,6 +432,8 @@ defineExpose({ virtualizer, shouldVirtualize, sortedData: computed(() => [...sor
 }
 .ikun-data-table :deep(.ant-table-content > table) { flex: none; }
 .data-table-fluid :deep(.ant-table-content > table) { min-width: 100%; }
+/* 覆盖 Ant 的内联最小宽度，避免宽屏或隐藏列后剩余列被拉伸。 */
+.data-table-fixed-width :deep(.ant-table-content > table) { min-width: 0 !important; }
 .ikun-data-table :deep(.ant-table-thead) { position: sticky; inset-block-start: 0; z-index: 4; }
 .ikun-data-table :deep(.ant-table-thead > tr > th) {
   background: color-mix(in srgb, var(--ikun-panel, #fff) 95%, var(--ikun-text, #1f1f1f));
@@ -433,9 +442,11 @@ defineExpose({ virtualizer, shouldVirtualize, sortedData: computed(() => [...sor
   font-weight: 500;
 }
 .ikun-data-table :deep(.ant-table-tbody > tr > td) { border-color: var(--ikun-line, #e8e8e8); }
-.ikun-data-table:not(.data-table-fluid) :deep(th),
-.ikun-data-table:not(.data-table-fluid) :deep(td) { white-space: nowrap; }
+.ikun-data-table:not(.data-table-fluid, .data-table-fixed-width) :deep(th),
+.ikun-data-table:not(.data-table-fluid, .data-table-fixed-width) :deep(td) { white-space: nowrap; }
 .data-table-fluid :deep(.ant-table-tbody > tr > td) { overflow-wrap: anywhere; }
+.data-table-fixed-width :deep(th),
+.data-table-fixed-width :deep(td) { white-space: normal; overflow-wrap: anywhere; }
 .ikun-data-table :deep(.data-table-clickable) { cursor: pointer; }
 .ikun-data-table :deep(.data-table-clickable:focus-visible) { outline: 2px solid var(--ikun-accent, #0958d9); outline-offset: -2px; }
 .data-table-mobile { display: grid; gap: 8px; }

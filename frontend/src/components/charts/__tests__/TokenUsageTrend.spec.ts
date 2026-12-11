@@ -119,7 +119,7 @@ describe('TokenUsageTrend', () => {
     const wrapper = mount(TokenUsageTrend, {
       props: {
         trendData: [{
-          date: '2026-12-07',
+          date: '2026-12-07 11:00:00',
           requests: 1,
           input_tokens: 100,
           output_tokens: 50,
@@ -132,18 +132,18 @@ describe('TokenUsageTrend', () => {
       global: { plugins: [i18n] },
     })
     const series = () => JSON.parse(wrapper.get('.chart-data').text()).datasets
-    const tooltip = () => wrapper.getComponent({ name: 'Line' }).props('options')
-      .plugins.tooltip.callbacks.footer([{ dataIndex: 0 }])
+    const tooltip = () => wrapper.getComponent({ name: 'Line' }).props('options').plugins.tooltip.callbacks
 
-    expect(wrapper.get('h3').text()).toBe('Token 使用趋势')
+    expect(wrapper.get('h3').text()).toBe('使用趋势')
     expect(series().map((dataset: { label: string }) => dataset.label))
       .toEqual(['输入', '输出', '缓存创建', '缓存读取', '缓存命中率'])
-    expect(tooltip()).toContain('实际:')
+    expect(tooltip().title([{ dataIndex: 0 }])).toBe('2026-12-07 11:00:00')
+    expect(tooltip().footer([{ dataIndex: 0 }])).toContain('实际:')
 
     i18n.global.locale.value = 'en'
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('h3').text()).toBe('Token Usage Trend')
+    expect(wrapper.get('h3').text()).toBe('Usage trend')
     expect(series()[0].label).toBe('Input')
-    expect(tooltip()).toContain('Actual:')
+    expect(tooltip().footer([{ dataIndex: 0 }])).toContain('Actual:')
   })
 })

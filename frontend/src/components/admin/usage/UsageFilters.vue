@@ -1,605 +1,254 @@
-<template>
-  <div :class="flat ? 'p-4 sm:p-6' : 'card p-6'">
-    <UsageFilterLayout>
-      <template #default>
-        <!-- User Search -->
-        <div v-if="isFilterVisible('user_id')" ref="userSearchRef" class="usage-filter-field usage-filter-dropdown relative min-w-0" data-testid="usage-filter-field-user_id">
-          <label class="input-label">{{ t('admin.usage.userFilter') }}</label>
-          <input
-            v-model="userKeyword"
-            type="text"
-            class="input pr-8"
-            :placeholder="t('admin.usage.searchUserPlaceholder')"
-            @input="debounceUserSearch"
-            @focus="showUserDropdown = true"
-          />
-          <button
-            v-if="filters.user_id"
-            type="button"
-            @click="clearUser"
-            class="absolute right-2 top-9 text-gray-400"
-            aria-label="Clear user filter"
-          >
-            ✕
-          </button>
-          <div
-            v-if="showUserDropdown && (userResults.length > 0 || userKeyword)"
-            class="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:bg-dark-800"
-          >
-            <button
-              v-for="u in userResults"
-              :key="u.id"
-              type="button"
-              @click="selectUser(u)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
-            >
-              <span>{{ u.email }}<span v-if="u.deleted" class="ml-1 text-xs text-gray-400">（{{ t('admin.usage.userDeletedBadge') }}）</span></span>
-              <span class="ml-2 text-xs text-gray-400">#{{ u.id }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- API Key Search -->
-        <div v-if="isFilterVisible('api_key_id')" ref="apiKeySearchRef" class="usage-filter-field usage-filter-dropdown relative min-w-0" data-testid="usage-filter-field-api_key_id">
-          <label class="input-label">{{ t('usage.apiKeyFilter') }}</label>
-          <input
-            v-model="apiKeyKeyword"
-            type="text"
-            class="input pr-8"
-            :placeholder="t('admin.usage.searchApiKeyPlaceholder')"
-            @input="debounceApiKeySearch"
-            @focus="onApiKeyFocus"
-          />
-          <button
-            v-if="filters.api_key_id"
-            type="button"
-            @click="onClearApiKey"
-            class="absolute right-2 top-9 text-gray-400"
-            aria-label="Clear API key filter"
-          >
-            ✕
-          </button>
-          <div
-            v-if="showApiKeyDropdown && apiKeyResults.length > 0"
-            class="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:bg-dark-800"
-          >
-            <button
-              v-for="k in apiKeyResults"
-              :key="k.id"
-              type="button"
-              @click="selectApiKey(k)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
-            >
-              <span class="truncate">{{ k.name || `#${k.id}` }}</span>
-              <span class="ml-2 text-xs text-gray-400">#{{ k.id }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Model Filter -->
-        <div v-if="isFilterVisible('model')" class="usage-filter-field min-w-0" data-testid="usage-filter-field-model">
-          <label class="input-label">{{ t('usage.model') }}</label>
-          <Select v-model="filters.model" :options="modelOptions" searchable @change="emitChange" />
-        </div>
-
-        <!-- Account Filter -->
-        <div v-if="isFilterVisible('account_id')" ref="accountSearchRef" class="usage-filter-field usage-filter-dropdown relative min-w-0" data-testid="usage-filter-field-account_id">
-          <label class="input-label">{{ t('admin.usage.account') }}</label>
-          <input
-            v-model="accountKeyword"
-            type="text"
-            class="input pr-8"
-            :placeholder="t('admin.usage.searchAccountPlaceholder')"
-            @input="debounceAccountSearch"
-            @focus="showAccountDropdown = true"
-          />
-          <button
-            v-if="filters.account_id"
-            type="button"
-            @click="clearAccount"
-            class="absolute right-2 top-9 text-gray-400"
-            aria-label="Clear account filter"
-          >
-            ✕
-          </button>
-          <div
-            v-if="showAccountDropdown && (accountResults.length > 0 || accountKeyword)"
-            class="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:bg-dark-800"
-          >
-            <button
-              v-for="a in accountResults"
-              :key="a.id"
-              type="button"
-              @click="selectAccount(a)"
-              class="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-dark-700"
-            >
-              <span class="truncate">{{ a.name }}</span>
-              <span class="ml-2 text-xs text-gray-400">#{{ a.id }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Request Type Filter (usage only) -->
-        <div v-if="mode !== 'errors' && isFilterVisible('request_type')" class="usage-filter-field min-w-0" data-testid="usage-filter-field-request_type">
-          <label class="input-label">{{ t('usage.type') }}</label>
-          <Select v-model="filters.request_type" :options="requestTypeOptions" @change="emitChange" />
-        </div>
-
-        <!-- Native compaction is independent of the transport request type. -->
-        <div v-if="mode !== 'errors' && isFilterVisible('native_compaction_v2')" class="usage-filter-field min-w-0" data-testid="usage-filter-field-native_compaction_v2">
-          <label class="input-label">{{ t('usage.compactionFilter') }}</label>
-          <Select v-model="filters.native_compaction_v2" :options="compactionOptions" @change="emitChange" />
-        </div>
-
-        <!-- Billing Type Filter (usage only) -->
-        <div v-if="mode !== 'errors' && isFilterVisible('billing_type')" class="usage-filter-field min-w-0" data-testid="usage-filter-field-billing_type">
-          <label class="input-label">{{ t('admin.usage.billingType') }}</label>
-          <Select v-model="filters.billing_type" :options="billingTypeOptions" @change="emitChange" />
-        </div>
-
-        <!-- Billing Mode Filter (usage only；用户排行的 user-breakdown 接口不支持该维度) -->
-        <div v-if="mode === 'usage' && isFilterVisible('billing_mode')" class="usage-filter-field min-w-0" data-testid="usage-filter-field-billing_mode">
-          <label class="input-label">{{ t('admin.usage.billingMode') }}</label>
-          <Select v-model="filters.billing_mode" :options="billingModeOptions" @change="emitChange" />
-        </div>
-
-        <div v-if="mode === 'usage' && isFilterVisible('upstream_model_mismatch')" class="usage-filter-field min-w-0" data-testid="usage-filter-field-upstream_model_mismatch">
-          <label class="input-label">{{ t('admin.usage.upstreamModelAudit') }}</label>
-          <Select v-model="filters.upstream_model_mismatch" :options="upstreamModelMismatchOptions" @change="emitChange" />
-        </div>
-
-        <!-- Error Phase Filter (errors only) -->
-        <div v-if="mode === 'errors' && isFilterVisible('error_phase')" class="usage-filter-field min-w-0" data-testid="usage-filter-field-error_phase">
-          <label class="input-label">{{ t('admin.ops.errorLog.type') }}</label>
-          <Select v-model="filters.error_phase" :options="errorPhaseOptions" @change="emitChange" />
-        </div>
-
-        <!-- Error Category Filter (errors only) -->
-        <div v-if="mode === 'errors' && isFilterVisible('error_category')" class="usage-filter-field min-w-0" data-testid="usage-filter-field-error_category">
-          <label class="input-label">{{ t('usage.errors.category') }}</label>
-          <Select v-model="filters.error_category" :options="errorCategoryOptions" @change="emitChange" />
-        </div>
-
-        <!-- Status Code Filter (errors only) -->
-        <div v-if="mode === 'errors' && isFilterVisible('status_code')" class="usage-filter-field min-w-0" data-testid="usage-filter-field-status_code">
-          <label class="input-label">{{ t('admin.ops.errorLog.status') }}</label>
-          <Select v-model="filters.status_code" :options="statusCodeOptions" @change="emitChange" />
-        </div>
-
-        <!-- Group Filter -->
-        <div v-if="isFilterVisible('group_id')" class="usage-filter-field min-w-0" data-testid="usage-filter-field-group_id">
-          <label class="input-label">{{ t('admin.usage.group') }}</label>
-          <Select v-model="filters.group_id" :options="groupOptions" searchable @change="emitChange" />
-        </div>
-
-      </template>
-
-      <template v-if="showActions" #actions>
-        <button type="button" @click="$emit('refresh')" class="btn btn-secondary">
-          {{ t('common.refresh') }}
-        </button>
-        <button type="button" @click="$emit('reset')" class="btn btn-secondary">
-          {{ t('common.reset') }}
-        </button>
-        <FilterSettingsDropdown :options="filterOptions" :hidden="hiddenFilters" @toggle="toggleFilter" @reset="resetFilterVisibility" />
-        <slot name="after-reset" />
-        <template v-if="mode === 'usage'">
-          <button type="button" @click="$emit('cleanup')" class="btn btn-danger">
-            {{ t('admin.usage.cleanup.button') }}
-          </button>
-          <button type="button" @click="$emit('export')" :disabled="exporting" class="btn btn-primary">
-            {{ t('usage.exportExcel') }}
-          </button>
-        </template>
-      </template>
-    </UsageFilterLayout>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, toRef, watch, computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntSelect from 'ant-design-vue/es/select'
+import AntSpin from 'ant-design-vue/es/spin'
+import { SearchOutlined } from '@ant-design/icons-vue'
 import { adminAPI } from '@/api/admin'
-import Select, { type SelectOption } from '@/components/common/Select.vue'
-import FilterSettingsDropdown from '@/components/common/FilterSettingsDropdown.vue'
+import type { AdminUsageQueryParams } from '@/api/admin/usage'
+import type { SelectOption } from '@/components/common/Select.vue'
 import UsageFilterLayout from '@/components/usage/UsageFilterLayout.vue'
+import UsageSelect from '@/components/usage/UsageSelect.vue'
 import { useUsageFilterVisibility } from '@/composables/useUsageFilterVisibility'
 import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
-import type { SimpleApiKey, SimpleUser } from '@/api/admin/usage'
 
-type ModelValue = Record<string, any>
-
-interface Props {
-  modelValue: ModelValue
-  exporting: boolean
-  startDate: string
-  endDate: string
-  showActions?: boolean
+type Mode = 'usage' | 'errors' | 'ranking' | 'cleanup'
+type RemoteKey = 'user_id' | 'api_key_id' | 'account_id'
+type Option = { value: number; label: string; name: string }
+type Field = { key: keyof AdminUsageQueryParams; label: string; options: SelectOption[]; searchable?: boolean }
+const props = withDefaults(defineProps<{
+  modelValue: AdminUsageQueryParams
+  mode?: Mode
   modelOptions?: string[]
-  /**
-   * errors 模式:隐藏用量专属字段/按钮,显示错误类型+状态码(错误请求 tab 用)
-   * ranking 模式:同 usage 但隐藏计费模式筛选与清理/导出按钮(用户排行 tab 用)
-   */
-  mode?: 'usage' | 'errors' | 'ranking'
-  /** 嵌入统一卡片内使用：去掉自身卡片外观 */
-  flat?: boolean
-}
-
-const props = withDefaults(defineProps<Props>(), {
-  showActions: true,
-  mode: 'usage',
-  flat: false
-})
-const emit = defineEmits([
-  'update:modelValue',
-  'change',
-  'refresh',
-  'reset',
-  'export',
-  'cleanup'
-])
-
+}>(), { mode: 'usage' })
+const emit = defineEmits<{
+  'update:modelValue': [filters: AdminUsageQueryParams]
+  change: []
+}>()
 const { t } = useI18n()
-const filters = toRef(props, 'modelValue')
+const groups = ref<SelectOption[]>([])
+const labels = ref<Partial<Record<RemoteKey, { id: number; name: string }>>>({})
+let userInputRevision = 0
+const { isVisible, toggle, reveal, reset: resetFilterVisibility } = useUsageFilterVisibility('admin', () => props.mode)
 
-const userSearchRef = ref<HTMLElement | null>(null)
-const apiKeySearchRef = ref<HTMLElement | null>(null)
-const accountSearchRef = ref<HTMLElement | null>(null)
+// 输入、清空和切换用户都会让旧搜索失效，避免较慢的返回覆盖当前候选。
+function createSearch(load: (query: string) => Promise<Option[]>, allowEmpty = false) {
+  const options = ref<Option[]>([])
+  const loading = ref(false)
+  let sequence = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
 
-const userKeyword = ref('')
-const userResults = ref<SimpleUser[]>([])
-const showUserDropdown = ref(false)
-let userSearchTimeout: ReturnType<typeof setTimeout> | null = null
-let userSearchSequence = 0
-
-const apiKeyKeyword = ref('')
-const apiKeyResults = ref<SimpleApiKey[]>([])
-const showApiKeyDropdown = ref(false)
-let apiKeySearchTimeout: ReturnType<typeof setTimeout> | null = null
-
-interface SimpleAccount {
-  id: number
-  name: string
-}
-const accountKeyword = ref('')
-const accountResults = ref<SimpleAccount[]>([])
-const showAccountDropdown = ref(false)
-let accountSearchTimeout: ReturnType<typeof setTimeout> | null = null
-
-const modelOptions = computed<SelectOption[]>(() => [
-  { value: null, label: t('admin.usage.allModels') },
-  ...(props.modelOptions ?? []).map((m) => ({ value: m, label: m })),
-])
-const groupOptions = ref<SelectOption[]>([{ value: null, label: t('admin.usage.allGroups') }])
-
-const requestTypeOptions = ref<SelectOption[]>([
-  { value: null, label: t('admin.usage.allTypes') },
-  { value: 'ws_v2', label: t('usage.ws') },
-  { value: 'live', label: t('usage.live') },
-  { value: 'stream', label: t('usage.stream') },
-  { value: 'sync', label: t('usage.sync') },
-  { value: 'cyber', label: t('usage.cyber') }
-])
-
-const compactionOptions = ref<SelectOption[]>([
-  { value: null, label: t('usage.allCompactionTypes') },
-  { value: true, label: t('usage.compactionOnly') }
-])
-
-const billingTypeOptions = ref<SelectOption[]>([
-  { value: null, label: t('admin.usage.allBillingTypes') },
-  { value: 0, label: t('admin.usage.billingTypeBalance') },
-  { value: 1, label: t('admin.usage.billingTypeSubscription') }
-])
-
-// 错误类型对应后端 phase 参数(与错误表"类型"徽章同语义)
-const errorPhaseOptions = computed<SelectOption[]>(() => [
-  { value: null, label: t('admin.usage.allTypes') },
-  { value: 'upstream', label: t('admin.ops.errorLog.typeUpstream') },
-  { value: 'account_auth', label: t('admin.ops.errorLog.typeAccountAuth') },
-  { value: 'request', label: t('admin.ops.errorLog.typeRequest') },
-  { value: 'auth', label: t('admin.ops.errorLog.typeAuth') },
-  { value: 'routing', label: t('admin.ops.errorLog.typeRouting') },
-  { value: 'internal', label: t('admin.ops.errorLog.typeInternal') },
-])
-
-// 分类码同用户端 /usage 错误筛选;"other" 无法反查为过滤条件,刻意不列
-const errorCategoryCodes = ['auth', 'rate_limit', 'quota', 'invalid_request', 'service_unavailable', 'upstream', 'internal', 'cyber']
-
-const errorCategoryOptions = computed<SelectOption[]>(() => [
-  { value: null, label: t('usage.errors.allCategories') },
-  ...errorCategoryCodes.map((c) => ({ value: c, label: t('usage.errors.categories.' + c) })),
-])
-
-const statusCodeOptions = computed<SelectOption[]>(() => [
-  { value: null, label: t('usage.errors.allStatuses') },
-  ...COMMON_ERROR_STATUS_CODES.map((c) => ({ value: c, label: String(c) })),
-])
-
-const billingModeOptions = ref<SelectOption[]>([
-  { value: null, label: t('admin.usage.allBillingModes') },
-  { value: 'token', label: t('admin.usage.billingModeToken') },
-  { value: 'per_request', label: t('admin.usage.billingModePerRequest') },
-  { value: 'image', label: t('admin.usage.billingModeImage') },
-  { value: 'video', label: t('admin.usage.billingModeVideo') }
-])
-
-const upstreamModelMismatchOptions = ref<SelectOption[]>([
-  { value: null, label: t('admin.usage.allUpstreamModelAudit') },
-  { value: true, label: t('admin.usage.upstreamModelMismatchOnly') },
-  { value: false, label: t('admin.usage.upstreamModelMatchedOnly') }
-])
-
-const emitChange = () => emit('change')
-
-const clearPendingUserSearch = () => {
-  if (userSearchTimeout) {
-    clearTimeout(userSearchTimeout)
-    userSearchTimeout = null
-  }
-  userSearchSequence += 1
-}
-
-const debounceUserSearch = () => {
-  clearPendingUserSearch()
-  const query = userKeyword.value.trim()
-  if (!query) {
-    userResults.value = []
-    return
+  function clear() {
+    ++sequence
+    clearTimeout(timer)
+    timer = undefined
+    loading.value = false
+    options.value = []
   }
 
-  const sequence = userSearchSequence
-  userSearchTimeout = setTimeout(async () => {
-    userSearchTimeout = null
-    try {
-      const results = await adminAPI.usage.searchUsers(query)
-      if (sequence === userSearchSequence) {
-        userResults.value = results.sort((a, b) => Number(a.deleted) - Number(b.deleted))
+  function search(value: string) {
+    clear()
+    const query = value.trim()
+    if (!query && !allowEmpty) return
+    const revision = sequence
+    loading.value = true
+    timer = setTimeout(async () => {
+      try {
+        const results = await load(query)
+        if (sequence === revision) options.value = results
+      } catch {
+        if (sequence === revision) options.value = []
+      } finally {
+        if (sequence === revision) loading.value = false
       }
-    } catch {
-      if (sequence === userSearchSequence) {
-        userResults.value = []
-      }
-    }
-  }, 300)
-}
-
-const debounceApiKeySearch = () => {
-  if (apiKeySearchTimeout) clearTimeout(apiKeySearchTimeout)
-  apiKeySearchTimeout = setTimeout(async () => {
-    try {
-      apiKeyResults.value = await adminAPI.usage.searchApiKeys(
-        filters.value.user_id,
-        apiKeyKeyword.value || ''
-      )
-    } catch {
-      apiKeyResults.value = []
-    }
-  }, 300)
-}
-
-const selectUser = async (u: SimpleUser) => {
-  clearPendingUserSearch()
-  userKeyword.value = u.email
-  showUserDropdown.value = false
-  filters.value.user_id = u.id
-  clearApiKey()
-
-  // Auto-load API keys for this user
-  try {
-    apiKeyResults.value = await adminAPI.usage.searchApiKeys(u.id, '')
-  } catch {
-    apiKeyResults.value = []
+    }, 300)
   }
 
-  emitChange()
+  return { options, loading, search, clear }
 }
 
-const clearUser = () => {
-  clearPendingUserSearch()
-  userKeyword.value = ''
-  userResults.value = []
-  showUserDropdown.value = false
-  filters.value.user_id = undefined
-  clearApiKey()
-  emitChange()
+const searches = {
+  user_id: createSearch(async query => (await adminAPI.usage.searchUsers(query))
+    .sort((a, b) => Number(a.deleted) - Number(b.deleted))
+    .map(user => ({
+      value: user.id,
+      name: user.email,
+      label: `${user.email}${user.deleted ? ` (${t('admin.usage.userDeletedBadge')})` : ''} · #${user.id}`,
+    }))),
+  api_key_id: createSearch(async query => (await adminAPI.usage.searchApiKeys(props.modelValue.user_id, query))
+    .map(key => ({ value: key.id, name: key.name || String(key.id), label: key.name ? `${key.name} · #${key.id}` : `#${key.id}` })), true),
+  account_id: createSearch(async query => (await adminAPI.accounts.list(1, 20, { search: query })).items
+    .map(account => ({ value: account.id, name: account.name, label: `${account.name} · #${account.id}` }))),
 }
-
-const selectApiKey = (k: SimpleApiKey) => {
-  apiKeyKeyword.value = k.name || String(k.id)
-  showApiKeyDropdown.value = false
-  filters.value.api_key_id = k.id
-  emitChange()
-}
-
-const clearApiKey = () => {
-  apiKeyKeyword.value = ''
-  apiKeyResults.value = []
-  showApiKeyDropdown.value = false
-  filters.value.api_key_id = undefined
-}
-
-const onClearApiKey = () => {
-  clearApiKey()
-  emitChange()
-}
-
-const debounceAccountSearch = () => {
-  if (accountSearchTimeout) clearTimeout(accountSearchTimeout)
-  accountSearchTimeout = setTimeout(async () => {
-    if (!accountKeyword.value) {
-      accountResults.value = []
-      return
-    }
-    try {
-      const res = await adminAPI.accounts.list(1, 20, { search: accountKeyword.value })
-      accountResults.value = res.items.map((a) => ({ id: a.id, name: a.name }))
-    } catch {
-      accountResults.value = []
-    }
-  }, 300)
-}
-
-const selectAccount = (a: SimpleAccount) => {
-  accountKeyword.value = a.name
-  showAccountDropdown.value = false
-  filters.value.account_id = a.id
-  emitChange()
-}
-
-const clearAccount = () => {
-  accountKeyword.value = ''
-  accountResults.value = []
-  showAccountDropdown.value = false
-  filters.value.account_id = undefined
-  emitChange()
-}
-
-const onApiKeyFocus = () => {
-  showApiKeyDropdown.value = true
-  // Trigger search if no results yet
-  if (apiKeyResults.value.length === 0) {
-    debounceApiKeySearch()
+const remoteFields = computed(() => [
+  { key: 'user_id' as const, label: t('admin.usage.userFilter'), placeholder: t('admin.usage.searchUserPlaceholder') },
+  { key: 'api_key_id' as const, label: t('usage.apiKeyFilter'), placeholder: t('admin.usage.searchApiKeyPlaceholder') },
+  { key: 'account_id' as const, label: t('admin.usage.account'), placeholder: t('admin.usage.searchAccountPlaceholder') },
+])
+const option = (value: SelectOption['value'], label: string): SelectOption => ({ value, label: t(label) })
+const fields = computed<Field[]>(() => {
+  const modelOptions = (props.modelOptions ?? []).map(model => ({ value: model, label: model }))
+  const currentModel = props.modelValue.model
+  if (currentModel && !modelOptions.some(option => option.value === currentModel)) modelOptions.unshift({ value: currentModel, label: currentModel })
+  const common = [
+    { key: 'model', label: t('usage.model'), searchable: true,
+      options: [option(null, 'admin.usage.allModels'), ...modelOptions] },
+    { key: 'group_id', label: t('admin.usage.group'), searchable: true,
+      options: [option(null, 'admin.usage.allGroups'), ...groups.value] },
+  ] satisfies Field[]
+  if (props.mode === 'errors') {
+    return [...common,
+      { key: 'error_phase', label: t('admin.ops.errorLog.type'), options: [
+        option(null, 'admin.usage.allTypes'), option('upstream', 'admin.ops.errorLog.typeUpstream'),
+        option('account_auth', 'admin.ops.errorLog.typeAccountAuth'), option('request', 'admin.ops.errorLog.typeRequest'),
+        option('auth', 'admin.ops.errorLog.typeAuth'), option('routing', 'admin.ops.errorLog.typeRouting'),
+        option('internal', 'admin.ops.errorLog.typeInternal'),
+      ] },
+      { key: 'error_category', label: t('usage.errors.category'), options: [
+        option(null, 'usage.errors.allCategories'),
+        ...['auth', 'rate_limit', 'quota', 'invalid_request', 'service_unavailable', 'upstream', 'internal', 'cyber']
+          .map(category => option(category, `usage.errors.categories.${category}`)),
+      ] },
+      { key: 'status_code', label: t('admin.ops.errorLog.status'), options: [
+        option(null, 'usage.errors.allStatuses'),
+        ...COMMON_ERROR_STATUS_CODES.map(code => ({ value: code, label: String(code) })),
+      ] },
+    ]
   }
-}
-
-const onDocumentClick = (e: MouseEvent) => {
-  const target = e.target as Node | null
-  if (!target) return
-
-  const clickedInsideUser = userSearchRef.value?.contains(target) ?? false
-  const clickedInsideApiKey = apiKeySearchRef.value?.contains(target) ?? false
-  const clickedInsideAccount = accountSearchRef.value?.contains(target) ?? false
-
-  if (!clickedInsideUser) showUserDropdown.value = false
-  if (!clickedInsideApiKey) showApiKeyDropdown.value = false
-  if (!clickedInsideAccount) showAccountDropdown.value = false
-}
-
-watch(
-  () => props.startDate,
-  (value) => {
-    filters.value.start_date = value
-  },
-  { immediate: true }
-)
-
-watch(
-  () => props.endDate,
-  (value) => {
-    filters.value.end_date = value
-  },
-  { immediate: true }
-)
-
-watch(
-  () => filters.value.user_id,
-  (userId) => {
-    if (!userId) {
-      clearPendingUserSearch()
-      userKeyword.value = ''
-      userResults.value = []
-    }
-  }
-)
-
-watch(
-  () => filters.value.api_key_id,
-  (apiKeyId) => {
-    if (!apiKeyId) {
-      apiKeyKeyword.value = ''
-      apiKeyResults.value = []
-    }
-  }
-)
-
-watch(
-  () => filters.value.account_id,
-  (accountId) => {
-    if (!accountId) {
-      accountKeyword.value = ''
-      accountResults.value = []
-    }
-  }
-)
-
-onMounted(async () => {
-  document.addEventListener('click', onDocumentClick)
-  try {
-    const gs = await adminAPI.groups.list(1, 1000)
-    groupOptions.value.push(...gs.items.map((g: any) => ({ value: g.id, label: g.name })))
-  } catch {
-    // Ignore filter option loading errors (page still usable)
-  }
-})
-
-onUnmounted(() => {
-  if (apiKeySearchTimeout) clearTimeout(apiKeySearchTimeout)
-  if (accountSearchTimeout) clearTimeout(accountSearchTimeout)
-  clearPendingUserSearch()
-  document.removeEventListener('click', onDocumentClick)
-})
-
-// 供外部(如用户排行下钻)在程序化设置 user_id 后回显选中的用户邮箱
-const setUserKeyword = (email: string) => {
-  clearPendingUserSearch()
-  userKeyword.value = email
-  userResults.value = []
-  showUserDropdown.value = false
-}
-
-const getUserSearchRevision = () => userSearchSequence
-
-defineExpose({ getUserSearchRevision, setUserKeyword })
-
-const { hidden: hiddenFilters, isVisible: isFilterVisible, toggle: toggleFilterVisibility, reveal: revealFilter, reset: resetFilterVisibility } = useUsageFilterVisibility('admin', () => props.mode)
-const filterOptions = computed(() => {
-  const options = [
-    { key: 'user_id', label: t('admin.usage.userFilter') },
-    { key: 'api_key_id', label: t('usage.apiKeyFilter') },
-    { key: 'model', label: t('usage.model') },
-    { key: 'account_id', label: t('admin.usage.account') },
-    { key: 'group_id', label: t('admin.usage.group') },
+  const result: Field[] = [...common,
+    { key: 'request_type', label: t('usage.type'), options: [
+      option(null, 'admin.usage.allTypes'), option('ws_v2', 'usage.ws'), option('live', 'usage.live'),
+      option('stream', 'usage.stream'), option('sync', 'usage.sync'), option('cyber', 'usage.cyber'),
+    ] },
+    { key: 'billing_type', label: t('admin.usage.billingType'), options: [
+      option(null, 'admin.usage.allBillingTypes'), option(0, 'admin.usage.billingTypeBalance'), option(1, 'admin.usage.billingTypeSubscription'),
+    ] },
   ]
-  if (props.mode === 'errors') return [...options,
-    { key: 'error_phase', label: t('admin.ops.errorLog.type') },
-    { key: 'error_category', label: t('usage.errors.category') },
-    { key: 'status_code', label: t('admin.ops.errorLog.status') },
-  ]
-  options.push(
-    { key: 'request_type', label: t('usage.type') },
-    { key: 'native_compaction_v2', label: t('usage.compactionFilter') },
-    { key: 'billing_type', label: t('admin.usage.billingType') },
+  if (props.mode !== 'cleanup') result.push({
+    key: 'native_compaction_v2', label: t('usage.compactionFilter'),
+    options: [option(null, 'usage.allCompactionTypes'), option(true, 'usage.compactionOnly')],
+  })
+  if (props.mode === 'usage') result.push(
+    { key: 'billing_mode', label: t('admin.usage.billingMode'), options: [
+      option(null, 'admin.usage.allBillingModes'), option('token', 'admin.usage.billingModeToken'),
+      option('per_request', 'admin.usage.billingModePerRequest'), option('image', 'admin.usage.billingModeImage'),
+      option('video', 'admin.usage.billingModeVideo'),
+    ] },
+    { key: 'upstream_model_mismatch', label: t('admin.usage.upstreamModelAudit'), options: [
+      option(null, 'admin.usage.allUpstreamModelAudit'), option(true, 'admin.usage.upstreamModelMismatchOnly'),
+      option(false, 'admin.usage.upstreamModelMatchedOnly'),
+    ] },
   )
-  if (props.mode === 'usage') options.push(
-    { key: 'billing_mode', label: t('admin.usage.billingMode') },
-    { key: 'upstream_model_mismatch', label: t('admin.usage.upstreamModelAudit') },
-  )
-  return options
+  return result
 })
-const hasFilterValue = (value: unknown) => value !== null && value !== undefined && value !== ''
-function toggleFilter(key: string) {
-  if (toggleFilterVisibility(key)) return
-  let changed = hasFilterValue(filters.value[key])
+const filterSettings = computed(() => [...remoteFields.value, ...fields.value]
+  .map(({ key, label }) => ({ key, label, checked: isVisible(key) })))
+const visibleFields = computed(() => fields.value.filter(field => props.mode === 'cleanup' || isVisible(field.key)))
+const visibleRemoteFields = computed(() => remoteFields.value.filter(field => props.mode === 'cleanup' || isVisible(field.key)))
+const isSet = (value: unknown) => value != null && value !== ''
+
+function update(values: Partial<AdminUsageQueryParams>) {
+  emit('update:modelValue', { ...props.modelValue, ...values })
+  emit('change')
+}
+
+function selectRemote(key: RemoteKey, value: unknown, selected: unknown) {
+  const id = typeof value === 'number' ? value : undefined
+  if (id != null) {
+    const choice = selected as Option | undefined
+    labels.value[key] = { id, name: choice?.name ?? `#${id}` }
+  } else {
+    delete labels.value[key]
+  }
+  searches[key].clear()
   if (key === 'user_id') {
-    clearPendingUserSearch()
-    userKeyword.value = ''; userResults.value = []; showUserDropdown.value = false
-    changed ||= hasFilterValue(filters.value.api_key_id)
-    clearApiKey()
-  } else if (key === 'api_key_id') {
-    if (apiKeySearchTimeout) clearTimeout(apiKeySearchTimeout)
-    clearApiKey()
-  } else if (key === 'account_id') {
-    if (accountSearchTimeout) clearTimeout(accountSearchTimeout)
-    accountKeyword.value = ''; accountResults.value = []; showAccountDropdown.value = false
+    userInputRevision++
+    searches.api_key_id.clear()
+    delete labels.value.api_key_id
+    update({ user_id: id, api_key_id: undefined })
+  } else {
+    update({ [key]: id })
   }
-  filters.value[key] = null
-  if (changed) emitChange()
 }
-// Deep links and chart/ranking drill-downs reveal an applied filter instead of
-// leaving an active condition invisible behind a saved display preference.
-watch(() => filterOptions.value.map(option => [option.key, filters.value[option.key]] as const), values => {
-  for (const [key, value] of values) if (hasFilterValue(value)) revealFilter(key)
+
+function searchRemote(key: RemoteKey, query: string) {
+  if (key === 'user_id') userInputRevision++
+  searches[key].search(query)
+}
+
+function remoteOptions(key: RemoteKey): Option[] {
+  const options = searches[key].options.value
+  const id = props.modelValue[key]
+  if (id == null || options.some(option => option.value === id)) return options
+  const selection = labels.value[key]
+  const name = selection?.id === id ? selection.name : `#${id}`
+  return [...options, { value: id, label: name, name }]
+}
+
+function openRemote(key: RemoteKey, open: boolean) {
+  if (key === 'api_key_id' && open && !searches[key].options.value.length && !searches[key].loading.value) searches[key].search('')
+}
+
+function toggleFilter(value: string) {
+  const key = filterSettings.value.find(field => field.key === value)?.key
+  if (!key) return
+  if (toggle(key)) return
+  if (key === 'user_id' || key === 'api_key_id' || key === 'account_id') {
+    if (isSet(props.modelValue[key]) || (key === 'user_id' && isSet(props.modelValue.api_key_id))) selectRemote(key, undefined, undefined)
+    else searches[key].clear()
+  } else if (isSet(props.modelValue[key])) {
+    update({ [key]: undefined })
+  }
+}
+
+function setUserKeyword(email: string, id = props.modelValue.user_id) {
+  userInputRevision++
+  searches.user_id.clear()
+  if (id) labels.value.user_id = { id, name: email || `#${id}` }
+}
+defineExpose({ setUserKeyword, getUserSearchRevision: () => userInputRevision, filterSettings, toggleFilter, resetFilterVisibility })
+
+watch(() => props.modelValue.user_id, () => searches.api_key_id.clear(), { flush: 'sync' })
+watch(() => [props.modelValue.user_id, props.modelValue.api_key_id, props.modelValue.account_id], (ids, previous) => {
+  const keys = ['user_id', 'api_key_id', 'account_id'] as const
+  keys.forEach((key, index) => {
+    if (ids[index] === previous[index]) return
+    searches[key].clear()
+    if (labels.value[key]?.id !== ids[index]) delete labels.value[key]
+  })
+})
+// 深链接与排行下钻需要显示已生效的筛选。
+watch(() => [props.mode, ...filterSettings.value.map(({ key }) => props.modelValue[key])] as const, () => {
+  if (props.mode === 'cleanup') return
+  filterSettings.value.forEach(({ key }) => { if (isSet(props.modelValue[key])) reveal(key) })
 }, { immediate: true })
 
+onMounted(async () => {
+  try {
+    const response = await adminAPI.groups.list(1, 1000)
+    groups.value = response.items.map(group => ({ value: group.id, label: group.name }))
+  } catch {
+    groups.value = []
+  }
+})
+onUnmounted(() => Object.values(searches).forEach(search => search.clear()))
 </script>
+
+<template>
+  <UsageFilterLayout>
+    <div v-for="field in visibleRemoteFields" :key="field.key" class="usage-filter-field" :data-testid="`usage-filter-field-${field.key}`">
+      <span class="usage-filter-label">{{ field.label }}</span>
+      <AntSelect :value="modelValue[field.key]" :options="remoteOptions(field.key)" :placeholder="field.placeholder"
+        :aria-label="field.label" show-search allow-clear :filter-option="false" :default-active-first-option="false"
+        :loading="searches[field.key].loading.value" @search="searchRemote(field.key, $event)"
+        @change="(value, option) => selectRemote(field.key, value, option)" @dropdown-visible-change="openRemote(field.key, $event)">
+        <template #suffixIcon><SearchOutlined v-if="!searches[field.key].loading.value" aria-hidden="true" /><AntSpin v-else size="small" /></template>
+      </AntSelect>
+    </div>
+    <div v-for="field in visibleFields" :key="field.key" class="usage-filter-field" :data-testid="`usage-filter-field-${field.key}`">
+      <span class="usage-filter-label">{{ field.label }}</span>
+      <UsageSelect :model-value="modelValue[field.key]" :label="field.label" :options="field.options" :searchable="field.searchable"
+        @update:model-value="update({ [field.key]: $event ?? undefined })" />
+    </div>
+  </UsageFilterLayout>
+</template>

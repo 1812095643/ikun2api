@@ -1,5 +1,13 @@
 <template>
-  <div class="card p-4">
+  <UsageDistributionBody v-if="usageLayout" :rows="usageRows" :name-label="t('admin.dashboard.group')"
+    :chart-data="chartData" :chart-options="doughnutOptions" :loading="loading"
+    :show-account-cost="showAccountCost"
+    :expanded-id="expandedKey == null ? undefined : Number(expandedKey.slice(6))"
+    @expand="toggleBreakdown('group', $event)"
+  >
+    <template #breakdown><UserBreakdownSubTable :items="breakdownItems" :loading="breakdownLoading" :show-account-cost="showAccountCost" /></template>
+  </UsageDistributionBody>
+  <div v-else class="card p-4">
     <div class="mb-4 flex items-center justify-between gap-3">
       <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
         {{ t('admin.dashboard.groupDistribution') }}
@@ -112,6 +120,8 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
+import UsageDistributionBody, { type DistributionRow } from '@/components/usage/UsageDistributionBody.vue'
+import { getConsoleFontFamily } from '@/utils/consoleTypography'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import UserBreakdownSubTable from './UserBreakdownSubTable.vue'
 import type { GroupStat, UserBreakdownItem } from '@/types'
@@ -125,6 +135,7 @@ type DistributionMetric = 'tokens' | 'actual_cost'
 
 const props = withDefaults(defineProps<{
   groupStats: GroupStat[]
+  usageLayout?: boolean
   loading?: boolean
   metric?: DistributionMetric
   showMetricToggle?: boolean
@@ -195,6 +206,18 @@ const displayGroupStats = computed(() => {
   return [...props.groupStats].sort((a, b) => toFiniteNumber(b[metricKey]) - toFiniteNumber(a[metricKey]))
 })
 
+const usageRows = computed<DistributionRow[]>(() => displayGroupStats.value.map((group, index) => ({
+  id: group.group_id,
+  name: group.group_name || t('admin.dashboard.noGroup'),
+  color: chartColors[index % chartColors.length],
+  requests: formatNumber(group.requests),
+  tokens: formatTokens(group.total_tokens),
+  actual: `$${formatCost(group.actual_cost)}`,
+  account: `$${formatCost(group.account_cost)}`,
+  standard: `$${formatCost(group.cost)}`,
+  expandable: props.enableBreakdown && group.group_id > 0,
+})))
+
 const chartData = computed(() => {
   if (!props.groupStats?.length) return null
 
@@ -203,7 +226,7 @@ const chartData = computed(() => {
     datasets: [
       {
         data: displayGroupStats.value.map((g) => toFiniteNumber(props.metric === 'actual_cost' ? g.actual_cost : g.total_tokens)),
-        backgroundColor: chartColors.slice(0, displayGroupStats.value.length),
+        backgroundColor: props.usageLayout ? usageRows.value.map(row => row.color) : chartColors.slice(0, displayGroupStats.value.length),
         borderWidth: 0
       }
     ]
@@ -213,6 +236,7 @@ const chartData = computed(() => {
 const doughnutOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
+  ...(props.usageLayout ? { font: { family: getConsoleFontFamily() } } : {}),
   plugins: {
     legend: {
       display: false

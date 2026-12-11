@@ -13,6 +13,7 @@ import DashboardSegmented from './DashboardSegmented.vue'
 import { formatTrendBucket } from './formatTrendBucket'
 import type { TrendDataPoint } from '@/types'
 import { formatCompactNumber, formatCostFixed, formatNumberLocaleString } from '@/utils/format'
+import { getUsageCacheHitRate } from '@/utils/formatters'
 import { getConsoleFontFamily } from '@/utils/consoleTypography'
 
 ChartJS.register(BarController, BarElement, LineController, CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend, Filler)
@@ -47,11 +48,6 @@ const series = computed(() => {
     ? props.points
     : []
 })
-
-function cacheRate(point: TrendDataPoint): number | null {
-  const promptTokens = point.input_tokens + point.cache_creation_tokens + point.cache_read_tokens
-  return promptTokens > 0 ? point.cache_read_tokens / promptTokens * 100 : null
-}
 
 const values = computed(() => series.value.map(point => point[metric.value]))
 const chartType = computed<TrendChart>(() => metric.value === 'requests' ? 'bar' : 'line')
@@ -122,7 +118,7 @@ const chartData = computed<ChartData<TrendChart, (number | null)[], string>>(() 
         {
           ...base,
           label: t('usage.cacheHitRate'),
-          data: series.value.map(cacheRate),
+          data: series.value.map(getUsageCacheHitRate),
           borderColor: theme.cacheRate,
           backgroundColor: theme.cacheRate,
           borderDash: [5, 4],

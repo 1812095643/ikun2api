@@ -1,10 +1,12 @@
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div class="card flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div class="flex min-h-0 flex-1 flex-col">
       <IpGeoBatchToolbar :ips="rows.map((r) => r.client_ip)" @failed="emit('ipGeoBatchFailed')" />
 
       <DataTable
+        class="usage-record-table"
         :columns="columns"
+        :fixed-width="tableWidth"
         :data="rows"
         :loading="loading"
         clickable-rows
@@ -51,7 +53,7 @@
         <template #cell-message="{ row }">
           <span
             v-if="row.message"
-            class="block max-w-[280px] truncate text-sm text-gray-600 dark:text-gray-400"
+            class="block text-sm text-gray-600 dark:text-gray-400"
             :title="row.message"
           >{{ row.message }}</span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
@@ -95,19 +97,19 @@
         <template #cell-user_agent="{ row }">
           <span
             v-if="row.user_agent"
-            class="block max-w-[320px] truncate text-sm text-gray-600 dark:text-gray-400"
+            class="block text-xs text-gray-600 dark:text-gray-400"
             :title="row.user_agent"
           >{{ row.user_agent }}</span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
-        <template #empty><EmptyState :message="t('usage.errors.empty')" /></template>
+        <template #empty><AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('usage.errors.empty')" /></template>
       </DataTable>
     </div>
 
     <div class="flex-shrink-0">
-      <Pagination
-        v-if="total > 0"
+      <UsagePagination
+        :loading="loading"
         :page="page"
         :page-size="pageSize"
         :total="total"
@@ -123,9 +125,9 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntEmpty from 'ant-design-vue/es/empty'
 import DataTable from '@/components/common/DataTable.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
-import Pagination from '@/components/common/Pagination.vue'
+import UsagePagination from '@/components/usage/UsagePagination.vue'
 import UserErrorDetailModal from '@/components/user/UserErrorDetailModal.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar.vue'
@@ -166,18 +168,18 @@ const { t } = useI18n()
 // 列序对齐用户端用量明细:Key → 模型 → 端点 → IP → 分组 → 类型 → 平台 → 分类
 // → 结果(状态→消息)→ 时间 → UA(用量明细 UA 同在时间之后的尾部)
 const allColumns = computed<Column[]>(() => [
-  { key: 'key_name', label: t('usage.errors.keyName') },
-  { key: 'model', label: t('usage.errors.model'), sortable: true },
-  { key: 'endpoint', label: t('usage.errors.endpoint') },
-  { key: 'client_ip', label: 'IP' },
-  { key: 'group', label: t('admin.usage.group') },
-  { key: 'type', label: t('usage.type') },
-  { key: 'platform', label: t('usage.errors.platform') },
-  { key: 'category', label: t('usage.errors.category') },
-  { key: 'status', label: t('usage.errors.status'), sortable: true },
-  { key: 'message', label: t('usage.errors.message') },
-  { key: 'created_at', label: t('usage.errors.time'), sortable: true },
-  { key: 'user_agent', label: t('usage.userAgent') },
+  { key: 'key_name', label: t('usage.errors.keyName'), width: 118 },
+  { key: 'model', label: t('usage.errors.model'), sortable: true, width: 136 },
+  { key: 'endpoint', label: t('usage.errors.endpoint'), width: 106 },
+  { key: 'client_ip', label: 'IP', width: 112 },
+  { key: 'group', label: t('admin.usage.group'), width: 88 },
+  { key: 'type', label: t('usage.type'), width: 72 },
+  { key: 'platform', label: t('usage.errors.platform'), width: 84 },
+  { key: 'category', label: t('usage.errors.category'), width: 94 },
+  { key: 'status', label: t('usage.errors.status'), sortable: true, width: 78 },
+  { key: 'message', label: t('usage.errors.message'), width: 276 },
+  { key: 'created_at', label: t('usage.errors.time'), sortable: true, width: 120 },
+  { key: 'user_agent', label: t('usage.userAgent'), width: 240 },
 ])
 
 const columns = computed<Column[]>(() =>
@@ -185,6 +187,7 @@ const columns = computed<Column[]>(() =>
     ? allColumns.value.filter((c) => props.visibleColumnKeys!.includes(c.key))
     : allColumns.value
 )
+const tableWidth = computed(() => columns.value.reduce((width, column) => width + Number(column.width), 0))
 
 function requestTypeBadge(row: UserErrorRequest): { label: string; className: string } | null {
   const kind = numericRequestTypeKind(row.request_type, row.stream)

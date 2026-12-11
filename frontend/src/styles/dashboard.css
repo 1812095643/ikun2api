@@ -55,7 +55,7 @@ html.dark .dash-page {
   padding: 14px 16px;
 }
 .ikun-console .dash-metric.ikun-metric-card--accent {
-  background: linear-gradient(135deg, var(--dash-accent-fill), var(--dash-panel) 75%);
+  background: var(--ikun-metric-accent-surface);
 }
 .dash-metric-value { margin: 4px 0 0; }
 .dash-metric-detail { margin: 4px 0 0; color: var(--dash-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }

@@ -519,7 +519,13 @@ export default {
 
   // Usage
   usage: {
+    modelDistributionTab: 'Models',
+    groupDistributionTab: 'Groups',
+    endpointDistributionTab: 'Endpoints',
+    distributionMetric: 'Distribution metric',
     filterSettings: 'Filter settings',
+    recordCount: '{count} records',
+    pageRecordCount: '{count} on this page',
     restoreFilters: 'Restore default filters',
     title: 'Usage Records',
     description: 'View and analyze your API usage history',
@@ -611,6 +617,7 @@ export default {
     cacheHit: 'Cache hit',
     cacheCreate: 'Cache create',
     cacheHitRate: 'Cache hit rate',
+    averageCacheHitRate: 'Avg. cache hit rate',
     inputTokenPrice: 'Input price',
     outputTokenPrice: 'Output price',
     perMillionTokens: '/ 1M tokens',
@@ -1338,6 +1345,9 @@ export default {
     custom: 'Custom',
     startDate: 'Start Date',
     endDate: 'End Date',
+    startTime: 'Start time',
+    endTime: 'End time',
+    selectSecondDate: 'Select the other date',
     apply: 'Apply',
     selectDateRange: 'Select date range'
   },

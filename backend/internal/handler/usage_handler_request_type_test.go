@@ -109,6 +109,23 @@ func TestUserUsageListRequestTypePriority(t *testing.T) {
 	require.Nil(t, repo.listFilters.Stream)
 }
 
+func TestUserUsagePreciseRangeAppliesToListAndStats(t *testing.T) {
+	repo := &userUsageRepoCapture{}
+	router := newUserUsageRequestTypeTestRouter(repo)
+	const query = "?start_date=2026-12-10T01:20:00Z&end_date=2026-12-10T02:06:00Z&timezone=Asia%2FShanghai"
+	for _, route := range []string{"/usage", "/usage/stats"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route+query, nil))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	}
+	for _, filters := range []usagestats.UsageLogFilters{repo.listFilters, repo.statsFilters} {
+		require.NotNil(t, filters.StartTime)
+		require.NotNil(t, filters.EndTime)
+		require.Equal(t, "2026-12-10T01:20:00Z", filters.StartTime.UTC().Format(time.RFC3339))
+		require.Equal(t, "2026-12-10T02:06:00Z", filters.EndTime.UTC().Format(time.RFC3339))
+	}
+}
+
 func TestUserUsageListInvalidRequestType(t *testing.T) {
 	repo := &userUsageRepoCapture{}
 	router := newUserUsageRequestTypeTestRouter(repo)

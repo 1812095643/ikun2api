@@ -192,29 +192,11 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 
 	userTZ := c.Query("timezone")
 	now := timezone.NowInUserLocation(userTZ)
+	startPtr, endPtr, ok := parseUsageRequestRange(c, userTZ)
+	if !ok {
+		return nil, false
+	}
 	var startTime, endTime time.Time
-	var startPtr, endPtr *time.Time
-	startDateStr := strings.TrimSpace(c.Query("start_date"))
-	endDateStr := strings.TrimSpace(c.Query("end_date"))
-
-	if startDateStr != "" {
-		t, err := timezone.ParseInUserLocation("2006-01-02", startDateStr, userTZ)
-		if err != nil {
-			response.BadRequest(c, "Invalid start_date format, use YYYY-MM-DD")
-			return nil, false
-		}
-		startTime = t
-		startPtr = &startTime
-	}
-	if endDateStr != "" {
-		t, err := timezone.ParseInUserLocation("2006-01-02", endDateStr, userTZ)
-		if err != nil {
-			response.BadRequest(c, "Invalid end_date format, use YYYY-MM-DD")
-			return nil, false
-		}
-		endTime = t.AddDate(0, 0, 1)
-		endPtr = &endTime
-	}
 
 	if requireRange {
 		if startPtr == nil {
@@ -258,6 +240,20 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 		StartTime: derefTime(startPtr),
 		EndTime:   derefTime(endPtr),
 	}, true
+}
+
+func parseUsageRequestRange(c *gin.Context, userTZ string) (*time.Time, *time.Time, bool) {
+	start, err := usagestats.ParseRangeBoundary(c.Query("start_date"), userTZ, false)
+	if err != nil {
+		response.BadRequest(c, "Invalid start_date: "+err.Error())
+		return nil, nil, false
+	}
+	end, err := usagestats.ParseRangeBoundary(c.Query("end_date"), userTZ, true)
+	if err != nil {
+		response.BadRequest(c, "Invalid end_date: "+err.Error())
+		return nil, nil, false
+	}
+	return start, end, true
 }
 
 func derefTime(value *time.Time) time.Time {
@@ -319,24 +315,11 @@ func (h *UsageHandler) ListErrors(c *gin.Context) {
 	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize}
 
 	// Date range (half-open [start, end)), reuse usage-list semantics.
-	userTZ := c.Query("timezone")
-	if startDateStr := c.Query("start_date"); startDateStr != "" {
-		t, err := timezone.ParseInUserLocation("2006-01-02", startDateStr, userTZ)
-		if err != nil {
-			response.BadRequest(c, "Invalid start_date format, use YYYY-MM-DD")
-			return
-		}
-		filter.StartTime = &t
+	start, end, ok := parseUsageRequestRange(c, c.Query("timezone"))
+	if !ok {
+		return
 	}
-	if endDateStr := c.Query("end_date"); endDateStr != "" {
-		t, err := timezone.ParseInUserLocation("2006-01-02", endDateStr, userTZ)
-		if err != nil {
-			response.BadRequest(c, "Invalid end_date format, use YYYY-MM-DD")
-			return
-		}
-		t = t.AddDate(0, 0, 1)
-		filter.EndTime = &t
-	}
+	filter.StartTime, filter.EndTime = start, end
 
 	filter.Model = strings.TrimSpace(c.Query("model"))
 
@@ -518,7 +501,7 @@ func (h *UsageHandler) DashboardTrend(c *gin.Context) {
 	response.Success(c, gin.H{
 		"trend":       trend,
 		"start_date":  parsed.StartTime.Format("2006-01-02"),
-		"end_date":    parsed.EndTime.Add(-24 * time.Hour).Format("2006-01-02"),
+		"end_date":    usagestats.RangeEndDate(parsed.EndTime),
 		"granularity": granularity,
 	})
 }
@@ -546,7 +529,7 @@ func (h *UsageHandler) DashboardModels(c *gin.Context) {
 	response.Success(c, gin.H{
 		"models":     userModelStatsFromUsageStats(stats),
 		"start_date": parsed.StartTime.Format("2006-01-02"),
-		"end_date":   parsed.EndTime.Add(-24 * time.Hour).Format("2006-01-02"),
+		"end_date":   usagestats.RangeEndDate(parsed.EndTime),
 	})
 }
 
@@ -578,7 +561,7 @@ func (h *UsageHandler) DashboardSnapshotV2(c *gin.Context) {
 	resp := gin.H{
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
 		"start_date":   parsed.StartTime.Format("2006-01-02"),
-		"end_date":     parsed.EndTime.Add(-24 * time.Hour).Format("2006-01-02"),
+		"end_date":     usagestats.RangeEndDate(parsed.EndTime),
 		"granularity":  granularity,
 	}
 

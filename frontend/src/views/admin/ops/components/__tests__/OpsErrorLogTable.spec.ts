@@ -86,7 +86,7 @@ describe('OpsErrorLogTable column order', () => {
       'admin.ops.errorLog.message',
       'admin.ops.errorLog.user',
     ])
-    expect(wrapper.findAll('tbody td')[1].text()).toBe('boom')
+    expect(wrapper.get('tbody tr.ant-table-row').findAll('td')[1].text()).toBe('boom')
 
     await headers[0].trigger('click')
     expect(wrapper.emitted('sort')).toEqual([['created_at', 'asc']])

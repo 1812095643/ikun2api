@@ -1,0 +1,47 @@
+.usage-page {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.usage-overview { display: grid; gap: 12px; min-width: 0; }
+.usage-heading { margin: 0; font-size: 16px; font-weight: 550; line-height: 24px; }
+.usage-chart-heading { margin: 0; font-size: 14px; font-weight: 550; line-height: 22px; }
+.usage-page .usage-chart-switch .ant-segmented-item-label { min-height: 24px; line-height: 24px; padding-inline: 8px; font-size: 12px; }
+.usage-chart-empty { display: grid; align-items: center; justify-content: center; min-height: 180px; }
+.usage-page .usage-surface {
+  min-width: 0;
+  background: var(--ikun-panel);
+  border-color: var(--ikun-line);
+  border-radius: var(--ikun-radius, 8px);
+}
+.usage-chart-card .ant-card-head { padding-inline: 14px; }
+.usage-chart-card .ant-card-head-wrapper { flex-wrap: wrap; gap: 5px 8px; padding-block: 8px; }
+.usage-chart-card .ant-card-head-title { padding: 0; white-space: normal; }
+.usage-chart-card .ant-card-extra { margin-inline-start: 0; }
+.usage-details-popup.ant-tooltip {
+  max-width: min(320px, calc(100vw - 24px));
+}
+.usage-details-popup .ant-tooltip-inner {
+  padding: 10px 12px;
+  border: 1px solid var(--ikun-line);
+  color: var(--ikun-text);
+  font-family: var(--ikun-font-ui);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.usage-details-popup .usage-detail-label { color: var(--ikun-muted); }
+.usage-details-popup :is(.usage-detail-heading, .usage-detail-value) { color: var(--ikun-text); }
+.usage-record-filters {
+  padding: 10px 14px;
+  border-block-end: 1px solid var(--ikun-line);
+}
+.usage-record-filters:has(.usage-filter-fields:empty) { display: none; }
+.usage-records :is(.usage-log-table, .usage-record-table) .ant-table-container table > thead > tr:first-child > :is(th:first-child, th:last-child) {
+  border-radius: 0;
+}
+.usage-record-table .ant-table-thead > tr > th { padding: 10px 8px; line-height: 18px; }
+.usage-record-table .ant-table-tbody > tr.ant-table-row > td { padding: 8px; vertical-align: middle; }

@@ -60,7 +60,7 @@ describe('UserTokenRanking', () => {
       limit: 50,
     }))
 
-    const rows = wrapper.findAll('tbody tr')
+    const rows = wrapper.findAll('tbody tr.ant-table-row')
     expect(rows).toHaveLength(2)
 
     await rows[0].trigger('click')

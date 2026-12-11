@@ -6,20 +6,20 @@
     <span v-if="pendingCount > 0" class="text-xs text-gray-500 dark:text-gray-400">
       {{ t('usage.ipGeo.pending', { count: pendingCount }) }}
     </span>
-    <button
-      type="button"
-      class="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary-600 transition-colors hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-primary-400 dark:hover:bg-primary-900/30"
+    <AntButton
+      type="link" size="small" :loading="loading"
       :disabled="loading || pendingCount === 0"
       @click="run"
     >
       {{ loading ? t('usage.ipGeo.batchFetching') : t('usage.ipGeo.batchFetch') }}
-    </button>
+    </AntButton>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntButton from 'ant-design-vue/es/button'
 import { fetchBatch, getEntry } from '@/utils/ipGeoLookup'
 
 // 当前页 IP 批量地理查询工具条:传入原始 IP 列表(可含空值),内部去重;
