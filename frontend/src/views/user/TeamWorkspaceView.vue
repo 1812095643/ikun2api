@@ -180,12 +180,15 @@ function invite() {
     },
   }
 }
-const parseList = (s: string) => s.split(/[,\n]+/).map(v => v.trim()).filter(Boolean)
+const parseList = (s: string) => s.split(/[,，\n]+/).map(v => v.trim()).filter(Boolean)
 async function editKey(row?: TeamAPIKey) {
   const target = id.value
   try {
     const groups = await userGroupsAPI.getAvailable()
     if (id.value !== target) return
+    // 折叠的文本框仍可能被密码管理器当作用户名填写，只有启用 IP 限制时才挂载和读取名单。
+    const ipEnabled = !!(row?.ip_whitelist?.length || row?.ip_blacklist?.length)
+    const ipField = { advanced: true, type: 'textarea', when: { field: 'restrictIp', value: true } } as const
     action.value = { title: row ? tr('editKey') : tr('newKey'), verify: !row, submitLabel: row ? t('common.save') : tr('newKey'), fields: [
       { id: 'name', label: t('common.name'), required: true, initial: row?.name, maxLength: 100 },
       { id: 'group', label: tr('availableGroup'), type: 'select', required: true, initial: row?.group_id ?? '',
@@ -194,11 +197,13 @@ async function editKey(row?: TeamAPIKey) {
       { ...amountField('rate5h', tr('limit5h'), row?.rate_limit_5h || undefined), advanced: true, placeholder: t('teams.common.unlimited') },
       { ...amountField('rate1d', tr('limit1d'), row?.rate_limit_1d || undefined), advanced: true, placeholder: t('teams.common.unlimited') },
       { ...amountField('rate7d', tr('limit7d'), row?.rate_limit_7d || undefined), advanced: true, placeholder: t('teams.common.unlimited') },
-      { id: 'allow', advanced: true, wide: true, label: tr('keyAddress'), initial: row?.ip_whitelist?.join(', ') },
-      { id: 'deny', advanced: true, wide: true, label: tr('keyDenied'), initial: row?.ip_blacklist?.join(', ') },
+      { id: 'restrictIp', advanced: true, type: 'checkbox', label: t('keys.ipRestriction'), initial: ipEnabled },
+      { ...ipField, id: 'allow', label: tr('keyAddress'), initial: row?.ip_whitelist?.join('\n'), placeholder: t('keys.ipWhitelistPlaceholder') },
+      { ...ipField, id: 'deny', label: tr('keyDenied'), initial: row?.ip_blacklist?.join('\n'), placeholder: t('keys.ipBlacklistPlaceholder') },
     ], submit: async form => {
       const payload: CreateApiKeyRequest = { name: str(form, 'name'), group_id: num(form, 'group'), quota: num(form, 'quota'),
-        ip_whitelist: parseList(str(form, 'allow')), ip_blacklist: parseList(str(form, 'deny')),
+        ip_whitelist: form.restrictIp ? parseList(str(form, 'allow')) : [],
+        ip_blacklist: form.restrictIp ? parseList(str(form, 'deny')) : [],
         rate_limit_5h: num(form, 'rate5h'), rate_limit_1d: num(form, 'rate1d'), rate_limit_7d: num(form, 'rate7d') }
       if (row) await teamsAPI.updateTeamAPIKey(target, row.id, payload)
       else {

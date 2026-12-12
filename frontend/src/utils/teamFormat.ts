@@ -76,5 +76,6 @@ export function teamErrorText(error: unknown, t: (key: string) => string): strin
   const detail = error as { reason?: string; message?: string } | null
   if (detail?.reason === 'TEAM_VERIFICATION_REQUIRED') return t('teams.ui.password') + ' / ' + t('teams.ui.authenticator')
   if (detail?.reason === 'TEAM_INVALID_MEMBER_NICKNAME') return t('teams.ui.invalidMemberNickname')
+  if (detail?.reason === 'INVALID_IP_PATTERN') return t('teams.ui.invalidKeyAddress')
   return detail?.message || t('teams.states.loadFailed')
 }
