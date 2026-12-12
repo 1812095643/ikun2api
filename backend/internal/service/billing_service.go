@@ -640,7 +640,23 @@ func (s *BillingService) initFallbackPricing() {
 		LongContextInputMultiplier:         2,
 		LongContextOutputMultiplier:        1.5,
 	}
-	// GPT-6 Sol/Luna official rates, 2026-09-22.
+	// GPT-6.3 Astra 的内置价与模型目录使用同一套兜底规格。
+	astra63 := openAIGPT63AstraFallbackPricing
+	s.fallbackPrices[openai.GPT63AstraModelID] = &ModelPricing{
+		InputPricePerToken:                 astra63.InputCostPerToken,
+		InputPricePerTokenPriority:         astra63.InputCostPerTokenPriority,
+		OutputPricePerToken:                astra63.OutputCostPerToken,
+		OutputPricePerTokenPriority:        astra63.OutputCostPerTokenPriority,
+		CacheCreationPricePerToken:         astra63.CacheCreationInputTokenCost,
+		CacheCreationPricePerTokenPriority: astra63.CacheCreationInputTokenCostPriority,
+		CacheCreation12hPricePerToken:      astra63.CacheCreationInputTokenCostAbove12hr,
+		CacheReadPricePerToken:             astra63.CacheReadInputTokenCost,
+		CacheReadPricePerTokenPriority:     astra63.CacheReadInputTokenCostPriority,
+		CacheCreationPriceExplicit:         true,
+		LongContextInputThreshold:          astra63.LongContextInputTokenThreshold,
+		LongContextInputMultiplier:         astra63.LongContextInputCostMultiplier,
+		LongContextOutputMultiplier:        astra63.LongContextOutputCostMultiplier,
+	}
 	s.fallbackPrices["gpt-6.2-astra"] = &ModelPricing{
 		InputPricePerToken:                 8e-6,
 		InputPricePerTokenPriority:         16e-6,
@@ -1543,7 +1559,7 @@ func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 	// OpenAI（GPT-5 / Codex 族）：仅匹配已知型号，避免未知 OpenAI 型号误计价。
 	if normalized := normalizeKnownOpenAICodexModel(modelLower); normalized != "" {
 		switch normalized {
-		case "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna":
+		case openai.GPT63AstraModelID, "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna":
 			return s.fallbackPrices[normalized]
 		case "gpt-6-astra":
 			return s.fallbackPrices["gpt-6-astra"]
@@ -1772,19 +1788,26 @@ func (s *BillingService) getModelPricingAtOnce(model string, pricingAt time.Time
 			price5m := litellmPricing.CacheCreationInputTokenCost
 			price1h := litellmPricing.CacheCreationInputTokenCostAbove1hr
 			enableBreakdown := price1h > 0 && price1h > price5m
+			price12h := litellmPricing.CacheCreationInputTokenCostAbove12hr
+			isAstra63 := openai.IsGPT63AstraModelSpelling(model)
+			// 远程价表还没有 12 小时项时，沿用 GPT-6.3 Astra 的内置参考价。
+			if isAstra63 && price12h == nil {
+				price12h = openAIGPT63AstraFallbackPricing.CacheCreationInputTokenCostAbove12hr
+			}
 			return s.applyModelSpecificPricingPolicyEx(model, &ModelPricing{
 				priceOverrides:                     litellmPricing.priceOverrides,
 				InputPricePerToken:                 litellmPricing.InputCostPerToken,
 				InputPricePerTokenPriority:         litellmPricing.InputCostPerTokenPriority,
 				OutputPricePerToken:                litellmPricing.OutputCostPerToken,
 				OutputPricePerTokenPriority:        litellmPricing.OutputCostPerTokenPriority,
-				CacheCreationPriceExplicit:         (openai.IsGPT6SolOrLunaModelSpelling(model) || openai.IsGPT61SolModelSpelling(model) || openai.IsGPT61TerraModelSpelling(model) || openai.GPT62ModelID(model) != "") && litellmPricing.CacheCreationInputTokenCostExplicit,
+				CacheCreationPriceExplicit:         (isAstra63 || openai.IsGPT6SolOrLunaModelSpelling(model) || openai.IsGPT61SolModelSpelling(model) || openai.IsGPT61TerraModelSpelling(model) || openai.GPT62ModelID(model) != "") && litellmPricing.CacheCreationInputTokenCostExplicit,
 				CacheCreationPricePerToken:         litellmPricing.CacheCreationInputTokenCost,
 				CacheCreationPricePerTokenPriority: litellmPricing.CacheCreationInputTokenCostPriority,
 				CacheReadPricePerToken:             litellmPricing.CacheReadInputTokenCost,
 				CacheReadPricePerTokenPriority:     litellmPricing.CacheReadInputTokenCostPriority,
 				CacheCreation5mPrice:               price5m,
 				CacheCreation1hPrice:               price1h,
+				CacheCreation12hPricePerToken:      price12h,
 				SupportsCacheBreakdown:             enableBreakdown,
 				LongContextInputThreshold:          litellmPricing.LongContextInputTokenThreshold,
 				// xAI 的长上下文阈值语义为"达到即进高档"（LiteLLM 同口径），其余提供商为严格大于。
@@ -2353,7 +2376,7 @@ func (s *BillingService) applyModelSpecificPricingPolicyEx(model string, pricing
 		return &cloned
 	}
 	normalized := normalizeKnownOpenAICodexModel(model)
-	usesCacheWritePremium := isOpenAIGPT56Model(normalized) || isOpenAIGPT6AstraModel(normalized) || (openai.IsGPT6SolOrLunaModelSpelling(normalized) || openai.IsGPT61SolModelSpelling(normalized) || openai.IsGPT61TerraModelSpelling(normalized) || openai.GPT62ModelID(normalized) != "")
+	usesCacheWritePremium := isOpenAIGPT56Model(normalized) || isOpenAIGPT6Model(normalized)
 	needsCacheCreationPolicy := usesCacheWritePremium && !pricing.CacheCreationPriceExplicit && (pricing.CacheCreationPricePerToken <= 0 ||
 		(pricing.InputPricePerTokenPriority > 0 && pricing.CacheCreationPricePerTokenPriority <= 0))
 	fastRatio := openAIModelFastPricingRatio(normalized)
@@ -2395,7 +2418,7 @@ func (s *BillingService) applyModelSpecificPricingPolicyEx(model string, pricing
 // gpt-5.5 为 2.5x。未定义 Fast 档的模型（如 gpt-5.5-pro、gpt-5.4-mini/nano）返回 0。
 func openAIModelFastPricingRatio(normalized string) float64 {
 	switch normalized {
-	case "gpt-5.4", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna":
+	case openai.GPT63AstraModelID, "gpt-5.4", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna":
 		return 2.0
 	case "gpt-5.5":
 		return 2.5

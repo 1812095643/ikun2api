@@ -92,6 +92,33 @@ var (
 		Mode:                                "chat",
 		SupportsPromptCaching:               true,
 	}
+	openAIGPT63AstraFallbackPricing = &LiteLLMModelPricing{
+		ContextWindow:                        1_050_000,
+		MaxInputTokens:                       922_000,
+		MaxOutputTokens:                      128_000,
+		SupportsVision:                       new(true),
+		SupportsFunctionCalling:              new(true),
+		SupportsReasoning:                    new(true),
+		SupportsAudioInput:                   new(true),
+		SupportsResponseSchema:               new(true),
+		InputCostPerToken:                    8e-6,
+		InputCostPerTokenPriority:            16e-6,
+		OutputCostPerToken:                   40e-6,
+		OutputCostPerTokenPriority:           80e-6,
+		CacheCreationInputTokenCost:          10e-6,
+		CacheCreationInputTokenCostPriority:  20e-6,
+		CacheCreationInputTokenCostAbove12hr: new(20e-6),
+		CacheCreationInputTokenCostExplicit:  true,
+		CacheReadInputTokenCost:              0.4e-6,
+		CacheReadInputTokenCostPriority:      0.8e-6,
+		LongContextInputTokenThreshold:       272_000,
+		LongContextInputCostMultiplier:       2,
+		LongContextOutputCostMultiplier:      1.5,
+		SupportsServiceTier:                  true,
+		LiteLLMProvider:                      "openai",
+		Mode:                                 "chat",
+		SupportsPromptCaching:                true,
+	}
 	openAIGPT62AstraFallbackPricing = &LiteLLMModelPricing{
 		InputCostPerToken:                   8e-6,
 		InputCostPerTokenPriority:           16e-6,
@@ -259,38 +286,40 @@ type tokenPriceOverrides struct {
 // LiteLLMModelPricing LiteLLM价格数据结构
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
-	channelReferenceFields              channelReferenceFields
-	MaxInputTokens                      int64 `json:"max_input_tokens,omitempty"`
-	MaxOutputTokens                     int64 `json:"max_output_tokens,omitempty"`
-	SupportsVision                      *bool `json:"supports_vision,omitempty"`
-	SupportsFunctionCalling             *bool `json:"supports_function_calling,omitempty"`
-	SupportsReasoning                   *bool `json:"supports_reasoning,omitempty"`
-	SupportsAudioInput                  *bool `json:"supports_audio_input,omitempty"`
-	SupportsAudioOutput                 *bool `json:"supports_audio_output,omitempty"`
-	SupportsResponseSchema              *bool `json:"supports_response_schema,omitempty"`
-	CacheCreationInputTokenCostExplicit bool  `json:"-"`
-	priceOverrides                      tokenPriceOverrides
-	InputCostPerToken                   float64 `json:"input_cost_per_token"`
-	InputCostPerTokenPriority           float64 `json:"input_cost_per_token_priority"`
-	OutputCostPerToken                  float64 `json:"output_cost_per_token"`
-	OutputCostPerTokenPriority          float64 `json:"output_cost_per_token_priority"`
-	CacheCreationInputTokenCost         float64 `json:"cache_creation_input_token_cost"`
-	CacheCreationInputTokenCostPriority float64 `json:"cache_creation_input_token_cost_priority"`
-	CacheCreationInputTokenCostAbove1hr float64 `json:"cache_creation_input_token_cost_above_1hr"`
-	CacheReadInputTokenCost             float64 `json:"cache_read_input_token_cost"`
-	CacheReadInputTokenCostPriority     float64 `json:"cache_read_input_token_cost_priority"`
-	LongContextInputTokenThreshold      int     `json:"long_context_input_token_threshold,omitempty"`
-	LongContextInputCostMultiplier      float64 `json:"long_context_input_cost_multiplier,omitempty"`
-	LongContextOutputCostMultiplier     float64 `json:"long_context_output_cost_multiplier,omitempty"`
-	SupportsServiceTier                 bool    `json:"supports_service_tier"`
-	LiteLLMProvider                     string  `json:"litellm_provider"`
-	Mode                                string  `json:"mode"`
-	SupportsPromptCaching               bool    `json:"supports_prompt_caching"`
-	OutputCostPerImage                  float64 `json:"output_cost_per_image"`       // 图片生成模型每张图片价格
-	OutputCostPerImageToken             float64 `json:"output_cost_per_image_token"` // 图片输出 token 价格
-	InputCostPerImageToken              float64 `json:"input_cost_per_image_token"`  // 图片输入 token 价格（如 gpt-image-2 图片编辑）
-	CacheReadInputImageTokenCost        float64 `json:"cache_read_input_image_token_cost"`
-	CacheStorageCostPerTokenPerHour     float64 `json:"cache_storage_cost_per_token_per_hour"`
+	channelReferenceFields               channelReferenceFields
+	ContextWindow                        int64 `json:"context_window,omitempty"`
+	MaxInputTokens                       int64 `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens                      int64 `json:"max_output_tokens,omitempty"`
+	SupportsVision                       *bool `json:"supports_vision,omitempty"`
+	SupportsFunctionCalling              *bool `json:"supports_function_calling,omitempty"`
+	SupportsReasoning                    *bool `json:"supports_reasoning,omitempty"`
+	SupportsAudioInput                   *bool `json:"supports_audio_input,omitempty"`
+	SupportsAudioOutput                  *bool `json:"supports_audio_output,omitempty"`
+	SupportsResponseSchema               *bool `json:"supports_response_schema,omitempty"`
+	CacheCreationInputTokenCostExplicit  bool  `json:"-"`
+	priceOverrides                       tokenPriceOverrides
+	InputCostPerToken                    float64  `json:"input_cost_per_token"`
+	InputCostPerTokenPriority            float64  `json:"input_cost_per_token_priority"`
+	OutputCostPerToken                   float64  `json:"output_cost_per_token"`
+	OutputCostPerTokenPriority           float64  `json:"output_cost_per_token_priority"`
+	CacheCreationInputTokenCost          float64  `json:"cache_creation_input_token_cost"`
+	CacheCreationInputTokenCostPriority  float64  `json:"cache_creation_input_token_cost_priority"`
+	CacheCreationInputTokenCostAbove1hr  float64  `json:"cache_creation_input_token_cost_above_1hr"`
+	CacheCreationInputTokenCostAbove12hr *float64 `json:"cache_creation_input_token_cost_above_12hr,omitempty"`
+	CacheReadInputTokenCost              float64  `json:"cache_read_input_token_cost"`
+	CacheReadInputTokenCostPriority      float64  `json:"cache_read_input_token_cost_priority"`
+	LongContextInputTokenThreshold       int      `json:"long_context_input_token_threshold,omitempty"`
+	LongContextInputCostMultiplier       float64  `json:"long_context_input_cost_multiplier,omitempty"`
+	LongContextOutputCostMultiplier      float64  `json:"long_context_output_cost_multiplier,omitempty"`
+	SupportsServiceTier                  bool     `json:"supports_service_tier"`
+	LiteLLMProvider                      string   `json:"litellm_provider"`
+	Mode                                 string   `json:"mode"`
+	SupportsPromptCaching                bool     `json:"supports_prompt_caching"`
+	OutputCostPerImage                   float64  `json:"output_cost_per_image"`       // 图片生成模型每张图片价格
+	OutputCostPerImageToken              float64  `json:"output_cost_per_image_token"` // 图片输出 token 价格
+	InputCostPerImageToken               float64  `json:"input_cost_per_image_token"`  // 图片输入 token 价格（如 gpt-image-2 图片编辑）
+	CacheReadInputImageTokenCost         float64  `json:"cache_read_input_image_token_cost"`
+	CacheStorageCostPerTokenPerHour      float64  `json:"cache_storage_cost_per_token_per_hour"`
 
 	// TokenPricingAbsent 表示源数据中 input/output token 价格均缺失（仅有图片价）。
 	// 此类条目只可用于图片计费，token 计费必须回退到 fallback 或 fail-closed，
@@ -306,35 +335,37 @@ type PricingRemoteClient interface {
 
 // LiteLLMRawEntry 用于解析原始JSON数据
 type LiteLLMRawEntry struct {
-	MaxInputTokens                      int64    `json:"max_input_tokens"`
-	MaxOutputTokens                     int64    `json:"max_output_tokens"`
-	SupportsVision                      *bool    `json:"supports_vision"`
-	SupportsFunctionCalling             *bool    `json:"supports_function_calling"`
-	SupportsReasoning                   *bool    `json:"supports_reasoning"`
-	SupportsAudioInput                  *bool    `json:"supports_audio_input"`
-	SupportsAudioOutput                 *bool    `json:"supports_audio_output"`
-	SupportsResponseSchema              *bool    `json:"supports_response_schema"`
-	InputCostPerToken                   *float64 `json:"input_cost_per_token"`
-	InputCostPerTokenPriority           *float64 `json:"input_cost_per_token_priority"`
-	OutputCostPerToken                  *float64 `json:"output_cost_per_token"`
-	OutputCostPerTokenPriority          *float64 `json:"output_cost_per_token_priority"`
-	CacheCreationInputTokenCost         *float64 `json:"cache_creation_input_token_cost"`
-	CacheCreationInputTokenCostPriority *float64 `json:"cache_creation_input_token_cost_priority"`
-	CacheCreationInputTokenCostAbove1hr *float64 `json:"cache_creation_input_token_cost_above_1hr"`
-	CacheReadInputTokenCost             *float64 `json:"cache_read_input_token_cost"`
-	CacheReadInputTokenCostPriority     *float64 `json:"cache_read_input_token_cost_priority"`
-	LongContextInputTokenThreshold      *int     `json:"long_context_input_token_threshold"`
-	LongContextInputCostMultiplier      *float64 `json:"long_context_input_cost_multiplier"`
-	LongContextOutputCostMultiplier     *float64 `json:"long_context_output_cost_multiplier"`
-	SupportsServiceTier                 bool     `json:"supports_service_tier"`
-	LiteLLMProvider                     string   `json:"litellm_provider"`
-	Mode                                string   `json:"mode"`
-	SupportsPromptCaching               bool     `json:"supports_prompt_caching"`
-	OutputCostPerImage                  *float64 `json:"output_cost_per_image"`
-	OutputCostPerImageToken             *float64 `json:"output_cost_per_image_token"`
-	InputCostPerImageToken              *float64 `json:"input_cost_per_image_token"`
-	CacheReadInputImageTokenCost        *float64 `json:"cache_read_input_image_token_cost"`
-	CacheStorageCostPerTokenPerHour     *float64 `json:"cache_storage_cost_per_token_per_hour"`
+	ContextWindow                        int64    `json:"context_window"`
+	MaxInputTokens                       int64    `json:"max_input_tokens"`
+	MaxOutputTokens                      int64    `json:"max_output_tokens"`
+	SupportsVision                       *bool    `json:"supports_vision"`
+	SupportsFunctionCalling              *bool    `json:"supports_function_calling"`
+	SupportsReasoning                    *bool    `json:"supports_reasoning"`
+	SupportsAudioInput                   *bool    `json:"supports_audio_input"`
+	SupportsAudioOutput                  *bool    `json:"supports_audio_output"`
+	SupportsResponseSchema               *bool    `json:"supports_response_schema"`
+	InputCostPerToken                    *float64 `json:"input_cost_per_token"`
+	InputCostPerTokenPriority            *float64 `json:"input_cost_per_token_priority"`
+	OutputCostPerToken                   *float64 `json:"output_cost_per_token"`
+	OutputCostPerTokenPriority           *float64 `json:"output_cost_per_token_priority"`
+	CacheCreationInputTokenCost          *float64 `json:"cache_creation_input_token_cost"`
+	CacheCreationInputTokenCostPriority  *float64 `json:"cache_creation_input_token_cost_priority"`
+	CacheCreationInputTokenCostAbove1hr  *float64 `json:"cache_creation_input_token_cost_above_1hr"`
+	CacheCreationInputTokenCostAbove12hr *float64 `json:"cache_creation_input_token_cost_above_12hr"`
+	CacheReadInputTokenCost              *float64 `json:"cache_read_input_token_cost"`
+	CacheReadInputTokenCostPriority      *float64 `json:"cache_read_input_token_cost_priority"`
+	LongContextInputTokenThreshold       *int     `json:"long_context_input_token_threshold"`
+	LongContextInputCostMultiplier       *float64 `json:"long_context_input_cost_multiplier"`
+	LongContextOutputCostMultiplier      *float64 `json:"long_context_output_cost_multiplier"`
+	SupportsServiceTier                  bool     `json:"supports_service_tier"`
+	LiteLLMProvider                      string   `json:"litellm_provider"`
+	Mode                                 string   `json:"mode"`
+	SupportsPromptCaching                bool     `json:"supports_prompt_caching"`
+	OutputCostPerImage                   *float64 `json:"output_cost_per_image"`
+	OutputCostPerImageToken              *float64 `json:"output_cost_per_image_token"`
+	InputCostPerImageToken               *float64 `json:"input_cost_per_image_token"`
+	CacheReadInputImageTokenCost         *float64 `json:"cache_read_input_image_token_cost"`
+	CacheStorageCostPerTokenPerHour      *float64 `json:"cache_storage_cost_per_token_per_hour"`
 }
 
 // PricingService 动态价格服务
@@ -762,8 +793,9 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 
 		pricing := &LiteLLMModelPricing{
 			channelReferenceFields: flatChannelReferenceFields(rawEntry, &entry),
-			MaxInputTokens:         entry.MaxInputTokens, MaxOutputTokens: entry.MaxOutputTokens,
-			SupportsVision: entry.SupportsVision, SupportsFunctionCalling: entry.SupportsFunctionCalling,
+			ContextWindow:          entry.ContextWindow, MaxInputTokens: entry.MaxInputTokens, MaxOutputTokens: entry.MaxOutputTokens,
+			CacheCreationInputTokenCostAbove12hr: entry.CacheCreationInputTokenCostAbove12hr,
+			SupportsVision:                       entry.SupportsVision, SupportsFunctionCalling: entry.SupportsFunctionCalling,
 			SupportsReasoning: entry.SupportsReasoning, SupportsAudioInput: entry.SupportsAudioInput,
 			SupportsAudioOutput: entry.SupportsAudioOutput, SupportsResponseSchema: entry.SupportsResponseSchema,
 			priceOverrides:        priceOverrides[modelName],
@@ -1465,6 +1497,9 @@ func normalizeModelNameForPricing(model string) string {
 
 	model = strings.TrimLeft(model, "/")
 	if canonical := canonicalizeOpenAIModelAliasSpelling(model); canonical != "" {
+		if openai.IsGPT63AstraModelSpelling(canonical) {
+			return openai.GPT63AstraModelID
+		}
 		if canonical == "gpt-6" {
 			return "gpt-6-astra"
 		}
@@ -1721,6 +1756,9 @@ func (s *PricingService) matchByModelFamily(model string) *LiteLLMModelPricing {
 // 5. gpt-5.4* -> 业务静态兜底价
 // 6. 最终回退到 DefaultTestModel (gpt-5.1-codex)
 func (s *PricingService) matchOpenAIModel(model string) *LiteLLMModelPricing {
+	if openai.IsGPT63AstraModelSpelling(model) {
+		return openAIGPT63AstraFallbackPricing
+	}
 	if strings.HasPrefix(model, "gpt-5.3-codex-spark") {
 		if pricing, ok := s.pricingData["gpt-5.1-codex"]; ok {
 			logger.LegacyPrintf("service.pricing", "[Pricing][SparkBilling] %s -> %s billing", model, "gpt-5.1-codex")

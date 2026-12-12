@@ -302,7 +302,7 @@ jobs:
       - name: 失效重登与新模型目录计价回归
         run: |
           cd backend
-          go test -tags unit ./internal/service ./internal/pkg/gemini ./internal/pkg/geminicli ./internal/pkg/antigravity ./internal/domain -run 'Test(OpenAIOAuth|CurrentGemini|NanoBanana21|GeminiCarbon|GeminiPromotionExpiry|DefaultPricingIncludesGemini|GeminiThinking|ResolveGeminiThinkingVariant|NewGeminiVariants|BuiltinGeminiCacheStoragePrice|ApplyGeminiCompatThinkingConfig|DefaultModels|DefaultAntigravityModelMapping|CurrentModelFallback|NeonHydrogen|CarbonGeneration|CarbonTier|CarbonTransform)' -count=1 -timeout=180s
+          go test -tags unit ./internal/service ./internal/pkg/gemini ./internal/pkg/geminicli ./internal/pkg/antigravity ./internal/domain -run 'Test(GPT63Astra|OpenAIOAuth|CurrentGemini|NanoBanana21|GeminiCarbon|GeminiPromotionExpiry|DefaultPricingIncludesGemini|GeminiThinking|ResolveGeminiThinkingVariant|NewGeminiVariants|BuiltinGeminiCacheStoragePrice|ApplyGeminiCompatThinkingConfig|DefaultModels|DefaultAntigravityModelMapping|CurrentModelFallback|NeonHydrogen|CarbonGeneration|CarbonTier|CarbonTransform)' -count=1 -timeout=180s
           cd ../frontend
           pnpm exec vitest run src/composables/__tests__/useModelWhitelist.spec.ts
 

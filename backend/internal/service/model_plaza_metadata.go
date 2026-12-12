@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/MACOS-DO/sub4api/internal/pkg/openai"
 )
 
 type PlazaModelMetadata struct {
@@ -32,6 +34,9 @@ func (s *ModelPlazaService) plazaModelMetadata(model string) *PlazaModelMetadata
 	if s.pricingService != nil {
 		if p := s.pricingService.GetIdentifiedModelPricing(model); p != nil {
 			result.ContextWindow, result.MaxOutputTokens = p.MaxInputTokens, p.MaxOutputTokens
+			if p.ContextWindow > 0 {
+				result.ContextWindow = p.ContextWindow
+			}
 			for _, capability := range []struct {
 				name    string
 				enabled *bool
@@ -51,7 +56,7 @@ func (s *ModelPlazaService) plazaModelMetadata(model string) *PlazaModelMetadata
 	}
 	if isOpenAIGPT6Model(model) || isOpenAIGPT56Model(model) {
 		descriptor := newConfiguredCodexModelDescriptor(model)
-		if result.ContextWindow == 0 {
+		if result.ContextWindow == 0 && !openai.IsGPT63AstraModelSpelling(model) {
 			result.ContextWindow = int64(descriptor.ContextWindow)
 		}
 		if len(descriptor.SupportedReasoningLevels) > 0 {
@@ -63,6 +68,9 @@ func (s *ModelPlazaService) plazaModelMetadata(model string) *PlazaModelMetadata
 		if descriptor.MultiAgentReasoningEffort != nil {
 			result.UltraEffort = *descriptor.MultiAgentReasoningEffort
 		}
+	}
+	if openai.IsGPT63AstraModelSpelling(model) {
+		model = openai.GPT63AstraModelID
 	}
 	if entry := findPlazaMetadata(model); entry != nil {
 		result.Vendor = entry.Vendor

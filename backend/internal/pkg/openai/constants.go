@@ -18,6 +18,9 @@ type Model struct {
 	DisplayName string `json:"display_name"`
 }
 
+// GPT63AstraModelID 是 OpenAI 公布的 API 模型标识。
+const GPT63AstraModelID = "gpt-6.3-astra"
+
 // DefaultModels OpenAI models list
 var DefaultModels = []Model{
 	{ID: "gpt-5.6-sol", Object: "model", Created: 1780876800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-5.6 Sol"},
@@ -25,6 +28,7 @@ var DefaultModels = []Model{
 	{ID: "gpt-5.6", Object: "model", Created: 1780876800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-5.6 (Sol)"},
 	{ID: "gpt-5.6-terra", Object: "model", Created: 1780876800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-5.6 Terra"},
 	{ID: "gpt-5.6-luna", Object: "model", Created: 1780876800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-5.6 Luna"},
+	{ID: GPT63AstraModelID, Object: "model", Created: 1796947200, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.3 Astra"},
 	{ID: "gpt-6.2-sol", Object: "model", Created: 1794873600, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.2 Sol"},
 	{ID: "gpt-6.2-astra", Object: "model", Created: 1794873600, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.2 Astra"},
 	{ID: "gpt-6.1-terra", Object: "model", Created: 1792972800, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.1 Terra"},
@@ -268,6 +272,24 @@ func IsGPT6SolOrLunaModelSpelling(model string) bool {
 	return false
 }
 
+// IsGPT63AstraModelSpelling 识别官方模型名和网关本地的推理档位后缀。
+func IsGPT63AstraModelSpelling(model string) bool {
+	canonical := CanonicalizeOpenAIModelAliasSpelling(model)
+	if canonical == GPT63AstraModelID {
+		return true
+	}
+	suffix, ok := strings.CutPrefix(canonical, GPT63AstraModelID+"-")
+	if !ok {
+		return false
+	}
+	switch suffix {
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max", "openai-compact":
+		return true
+	default:
+		return false
+	}
+}
+
 // GPT62ModelID returns the published model ID for local effort and compact
 // spellings. Keep disabled effort suffixes identifiable for request validation.
 func GPT62ModelID(model string) string {
@@ -361,6 +383,12 @@ func ValidateGPT61TerraReasoningEffort(model, effort string) error {
 // ValidateGPT61ReasoningEffort applies the published effort scale of each
 // GPT-6.1 and GPT-6.2 model.
 func ValidateGPT61ReasoningEffort(model, effort string) error {
+	if IsGPT63AstraModelSpelling(model) {
+		switch strings.ToLower(strings.TrimSpace(effort)) {
+		case "none", "minimal":
+			return fmt.Errorf("%s does not support reasoning effort %q; use low, medium, high, xhigh or max", GPT63AstraModelID, effort)
+		}
+	}
 	if err := ValidateGPT62ReasoningEffort(model, effort); err != nil {
 		return err
 	}

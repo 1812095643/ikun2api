@@ -585,6 +585,19 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 		}
 	}
 
+	if openai.IsGPT63AstraModelSpelling(modelID) {
+		// Codex 的默认会话窗口与 API 的完整上下文规格独立。
+		// 来源：openai/codex 219674a394f68f29af6b2a10225c5bd176c9b74c。
+		descriptor.DisplayName = "GPT-6.3 Astra"
+		descriptor.Description = "OpenAI reasoning model for coding, visual design, and research."
+		descriptor.DefaultReasoningLevel = new("low")
+		descriptor.ContextWindow = 272_000
+		descriptor.MaxContextWindow = 872_000
+		descriptor.InputModalities = []string{"text", "image", "audio"}
+		descriptor.SupportsImageDetailOriginal = true
+		descriptor.DefaultReasoningSummary = "none"
+	}
+
 	var metadata json.RawMessage
 	switch openai.GPT62ModelID(modelID) {
 	case "gpt-6.2-sol":
@@ -2251,14 +2264,15 @@ func CodexModelsManifestETag(body []byte) string {
 }
 
 var apiKeyCodexModelsWithoutResponsesLite = map[string]struct{}{
-	"gpt-6.2-sol":   {},
-	"gpt-6.2-astra": {},
-	"gpt-6.1-terra": {},
-	"gpt-6.1-sol":   {},
-	"gpt-6-astra":   {},
-	"gpt-5.6-sol":   {},
-	"gpt-5.6-terra": {},
-	"gpt-5.6-luna":  {},
+	openai.GPT63AstraModelID: {},
+	"gpt-6.2-sol":            {},
+	"gpt-6.2-astra":          {},
+	"gpt-6.1-terra":          {},
+	"gpt-6.1-sol":            {},
+	"gpt-6-astra":            {},
+	"gpt-5.6-sol":            {},
+	"gpt-5.6-terra":          {},
+	"gpt-5.6-luna":           {},
 }
 
 // adjustAPIKeyCodexModelsManifest prevents Codex from selecting Responses
@@ -2641,7 +2655,11 @@ func completeAPIKeyCodexModelsManifestMetadata(body []byte, completeAll bool, ac
 			modelChanged = merged || modelChanged
 		}
 		if forceOfficialImage {
-			modalities, err := json.Marshal([]string{"text", "image"})
+			inputs := []string{"text", "image"}
+			if openai.IsGPT63AstraModelSpelling(capabilityModel) && accountCodexModelSupportsAudioInput(account, capabilityModel, nil) {
+				inputs = append(inputs, "audio")
+			}
+			modalities, err := json.Marshal(inputs)
 			if err != nil {
 				return nil, fmt.Errorf("encode input modalities for model %q: %w", slug, err)
 			}

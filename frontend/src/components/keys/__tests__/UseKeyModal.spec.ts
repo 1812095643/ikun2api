@@ -736,7 +736,7 @@ describe('UseKeyModal', () => {
       expect(models[model].variants).toHaveProperty('xhigh')
     }
     expect(models['gpt-5.6'].name).toBe('GPT-5.6 (Sol)')
-    for (const model of ['gpt-6.2-sol', 'gpt-6.2-astra']) {
+    for (const model of ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra']) {
       expect(models[model].variants).not.toHaveProperty('none')
       expect(models[model].variants).not.toHaveProperty('minimal')
       expect(models[model].limit).toEqual({ context: 1050000, output: 128000 })
