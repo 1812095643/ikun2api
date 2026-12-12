@@ -41,6 +41,19 @@ describe("canvas clipboard compatibility", () => {
         expect(video.metadata?.videoTaskId).toBe("upstream-task");
     });
 
+    it("重复粘贴已有素材时不恢复原任务，也不把副本挂在未复制的组下", () => {
+        const node = makeNode("video", { type: CanvasNodeType.Video, metadata: {
+            status: "loading", storageKey: "video:stored", videoTaskId: "pending", groupId: "original-group",
+        } });
+        const clipboard = createCanvasClipboard("project-a", [node], []);
+        const [first, second] = [cloneCanvasClipboardForPaste(clipboard), cloneCanvasClipboardForPaste(clipboard)];
+        expect(first.nodes[0].id).not.toBe(second.nodes[0].id);
+        expect(first.nodes[0].metadata).toMatchObject({ status: "success", storageKey: "video:stored" });
+        expect(second.nodes[0].metadata?.groupId).toBeUndefined();
+        expect(second.nodes[0].metadata?.videoTaskId).toBeUndefined();
+        expect(node.metadata).toMatchObject({ status: "loading", videoTaskId: "pending", groupId: "original-group" });
+    });
+
     it("remaps copied group membership, connections, and internal prompt references only", () => {
         const group = makeNode("group-1", { type: CanvasNodeType.Group });
         const source = makeNode("image-1", { type: CanvasNodeType.Image, metadata: { groupId: "group-1" } });

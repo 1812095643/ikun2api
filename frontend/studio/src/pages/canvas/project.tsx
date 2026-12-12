@@ -991,33 +991,23 @@ function InfiniteCanvasPage() {
         const source = nodesRef.current.find((node) => node.id === nodeId);
         if (!source) return;
 
-        const id = `${source.type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        const next: CanvasNodeData = {
-            ...source,
-            id,
-            title: `${source.title} Copy`,
-            position: { x: source.position.x + 36, y: source.position.y + 36 },
-        };
-        const referenceConnections = connectionsRef.current.filter((connection) => connection.toNodeId === nodeId).map((connection) => ({ ...connection, id: nanoid(), toNodeId: id }));
+        const clipboard = createCanvasClipboard(projectId, [source], connectionsRef.current);
+        const { nodes: [next], connections: referenceConnections } = cloneCanvasClipboardForPaste(clipboard);
+        next.position = { x: source.position.x + 36, y: source.position.y + 36 };
+        if (next.metadata && source.metadata?.groupId) next.metadata.groupId = source.metadata.groupId;
 
         setNodes((prev) => [...prev, next]);
         setConnections((prev) => [...prev, ...referenceConnections]);
-        setSelectedNodeIds(new Set([id]));
+        setSelectedNodeIds(new Set([next.id]));
         setSelectedConnectionId(null);
-        if (next.type !== CanvasNodeType.Group) setDialogNodeId(id);
-    }, []);
+        if (next.type !== CanvasNodeType.Group) setDialogNodeId(next.id);
+    }, [projectId]);
 
     const copySelectedNodes = useCallback(() => {
         const selectedIds = selectedNodeIdsRef.current;
         if (!selectedIds.size) return;
 
-        const copiedNodes = nodesRef.current
-            .filter((node) => selectedIds.has(node.id))
-            .map((node) => ({
-                ...node,
-                position: { ...node.position },
-                metadata: node.metadata ? { ...node.metadata } : undefined,
-            }));
+        const copiedNodes = nodesRef.current.filter((node) => selectedIds.has(node.id));
 
         if (!copiedNodes.length) return;
 
