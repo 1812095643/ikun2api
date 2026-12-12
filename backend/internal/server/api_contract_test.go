@@ -32,6 +32,69 @@ func TestAPIContracts(t *testing.T) {
 	defaultCodexProbeTemplateJSON, err := json.Marshal(service.DefaultCodexProbeTemplate())
 	require.NoError(t, err)
 
+	const identityBindingsJSON = `{
+		"email": {
+			"provider": "email",
+			"provider_key": "email",
+			"bound": true,
+			"bound_count": 1,
+			"can_bind": false,
+			"can_unbind": false,
+			"display_name": "alice@example.com",
+			"subject_hint": "a***e@example.com",
+			"note_key": "profile.authBindings.notes.emailManagedFromProfile",
+			"note": "Primary account email is managed from the profile form."
+		},
+		"github": {
+			"provider": "github",
+			"bound": false,
+			"bound_count": 0,
+			"can_bind": true,
+			"can_unbind": false,
+			"bind_start_path": "/api/v1/auth/oauth/github/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
+		},
+		"google": {
+			"provider": "google",
+			"bound": false,
+			"bound_count": 0,
+			"can_bind": true,
+			"can_unbind": false,
+			"bind_start_path": "/api/v1/auth/oauth/google/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
+		},
+		"linuxdo": {
+			"provider": "linuxdo",
+			"bound": false,
+			"bound_count": 0,
+			"can_bind": true,
+			"can_unbind": false,
+			"bind_start_path": "/api/v1/auth/oauth/linuxdo/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
+		},
+		"oidc": {
+			"provider": "oidc",
+			"bound": false,
+			"bound_count": 0,
+			"can_bind": true,
+			"can_unbind": false,
+			"bind_start_path": "/api/v1/auth/oauth/oidc/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
+		},
+		"wechat": {
+			"provider": "wechat",
+			"bound": false,
+			"bound_count": 0,
+			"can_bind": true,
+			"can_unbind": false,
+			"bind_start_path": "/api/v1/auth/oauth/wechat/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
+		},
+		"dingtalk": {
+			"provider": "dingtalk",
+			"bound": false,
+			"bound_count": 0,
+			"can_bind": true,
+			"can_unbind": false,
+			"bind_start_path": "/api/v1/auth/oauth/dingtalk/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
+		}
+	}`
+
 	tests := []struct {
 		name       string
 		setup      func(t *testing.T, deps *contractDeps)
@@ -73,144 +136,9 @@ func TestAPIContracts(t *testing.T) {
 					"oidc_bound": false,
 					"wechat_bound": false,
 					"dingtalk_bound": false,
-					"identities": {
-						"email": {
-							"provider": "email",
-							"provider_key": "email",
-							"bound": true,
-							"bound_count": 1,
-							"can_bind": false,
-							"can_unbind": false,
-							"display_name": "alice@example.com",
-							"subject_hint": "a***e@example.com",
-							"note_key": "profile.authBindings.notes.emailManagedFromProfile",
-							"note": "Primary account email is managed from the profile form."
-						},
-						"linuxdo": {
-							"provider": "linuxdo",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/linuxdo/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						},
-						"oidc": {
-							"provider": "oidc",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/oidc/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						},
-						"wechat": {
-							"provider": "wechat",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/wechat/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						},
-						"dingtalk": {
-							"provider": "dingtalk",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/dingtalk/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						}
-					},
-					"identity_bindings": {
-						"email": {
-							"provider": "email",
-							"provider_key": "email",
-							"bound": true,
-							"bound_count": 1,
-							"can_bind": false,
-							"can_unbind": false,
-							"display_name": "alice@example.com",
-							"subject_hint": "a***e@example.com",
-							"note_key": "profile.authBindings.notes.emailManagedFromProfile",
-							"note": "Primary account email is managed from the profile form."
-						},
-						"linuxdo": {
-							"provider": "linuxdo",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/linuxdo/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						},
-						"oidc": {
-							"provider": "oidc",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/oidc/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						},
-						"wechat": {
-							"provider": "wechat",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/wechat/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						},
-						"dingtalk": {
-							"provider": "dingtalk",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/dingtalk/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						}
-					},
-					"auth_bindings": {
-						"email": {
-							"provider": "email",
-							"provider_key": "email",
-							"bound": true,
-							"bound_count": 1,
-							"can_bind": false,
-							"can_unbind": false,
-							"display_name": "alice@example.com",
-							"subject_hint": "a***e@example.com",
-							"note_key": "profile.authBindings.notes.emailManagedFromProfile",
-							"note": "Primary account email is managed from the profile form."
-						},
-						"linuxdo": {
-							"provider": "linuxdo",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/linuxdo/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						},
-						"oidc": {
-							"provider": "oidc",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/oidc/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						},
-						"wechat": {
-							"provider": "wechat",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/wechat/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						},
-						"dingtalk": {
-							"provider": "dingtalk",
-							"bound": false,
-							"bound_count": 0,
-							"can_bind": true,
-							"can_unbind": false,
-							"bind_start_path": "/api/v1/auth/oauth/dingtalk/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile"
-						}
-					},
+					"identities": ` + identityBindingsJSON + `,
+					"identity_bindings": ` + identityBindingsJSON + `,
+					"auth_bindings": ` + identityBindingsJSON + `,
 					"run_mode": "standard"
 				}
 			}`,
