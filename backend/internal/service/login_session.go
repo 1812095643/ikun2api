@@ -90,7 +90,8 @@ func (s *AuthService) ListLoginSessions(ctx context.Context, userID int64) ([]Lo
 		return nil, ErrServiceUnavailable.WithCause(err)
 	}
 	return slices.DeleteFunc(sessions, func(session LoginSession) bool {
-		return session.TokenVersion != resolvedTokenVersion(user)
+		return session.TokenVersion != resolvedTokenVersion(user) ||
+			(s.cfg.JWT.InvalidateBefore > 0 && session.LastActiveAt < s.cfg.JWT.InvalidateBefore)
 	}), nil
 }
 

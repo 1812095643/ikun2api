@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/service"
@@ -43,6 +44,41 @@ func (s *barrierRefreshTokenCacheStub) GetRefreshToken(ctx context.Context, toke
 	s.mu.Unlock()
 	<-s.barrier
 	return data, err
+}
+
+func TestAuthServiceLoginCutoff(t *testing.T) {
+	ctx := context.Background()
+	user := &service.User{ID: 41, Email: "cutoff@example.test", Role: service.RoleUser, Status: service.StatusActive}
+	repo := newEmailBindUserRepoStub(user)
+	cache := newEmailBindRefreshTokenCacheStub()
+	cfg := &config.Config{JWT: config.JWTConfig{Secret: "test-login-cutoff", ExpireHour: 1, RefreshTokenExpireDays: 7}}
+	start := func() *service.AuthService {
+		return service.NewAuthService(nil, repo, nil, cache, cfg, nil, nil, nil, nil, nil, nil, nil, nil)
+	}
+	svc := start()
+	pair, err := svc.GenerateTokenPair(ctx, user, "")
+	require.NoError(t, err)
+	claims, err := svc.ValidateToken(pair.AccessToken)
+	require.NoError(t, err)
+	cfg.JWT.InvalidateBefore = time.Now().Unix() + 1
+	_, err = svc.ValidateToken(pair.AccessToken)
+	require.ErrorIs(t, err, service.ErrTokenRevoked)
+	_, err = svc.RefreshToken(ctx, pair.AccessToken)
+	require.ErrorIs(t, err, service.ErrTokenRevoked)
+	_, err = svc.RefreshTokenPair(ctx, pair.RefreshToken)
+	require.ErrorIs(t, err, service.ErrTokenRevoked)
+
+	// 固定截止时间不随进程重启变化，同一秒及其后签发的新登录仍可续期。
+	cfg.JWT.InvalidateBefore = claims.IssuedAt.Unix()
+	_, err = svc.ValidateToken(pair.AccessToken)
+	require.NoError(t, err)
+	fresh, err := svc.GenerateTokenPair(ctx, user, "")
+	require.NoError(t, err)
+	restarted := start()
+	_, err = restarted.ValidateToken(fresh.AccessToken)
+	require.NoError(t, err)
+	_, err = restarted.RefreshTokenPair(ctx, fresh.RefreshToken)
+	require.NoError(t, err)
 }
 
 // 同一个 refresh token 并发刷新时，只能有一个请求成功兑换，其余必须失败。

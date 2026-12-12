@@ -93,7 +93,7 @@ jobs:
       - name: 用户工作台、团队权限与活动分享回归
         run: |
           cd backend
-          go test -tags unit ./internal/service ./internal/handler -run 'Test(SupportContacts|TeamKeyList|TeamUsageSummaryMemberFilterScope|SettingHandler_HidesBuildVersion)' -count=1 -timeout=180s
+          go test -tags unit ./internal/service ./internal/handler ./internal/config -run 'Test(SupportContacts|TeamKeyList|TeamUsageSummaryMemberFilterScope|SettingHandler_HidesBuildVersion|AuthServiceLoginCutoff|AuthService_ValidateToken_ExpiredReturnsClaimsWithError|LoadJWTInvalidateBefore)' -count=1 -timeout=180s
           go test -tags integration ./internal/repository -run '^TestAPIKeyRepoSuite$/^TestOwnedTeamKeySecretScope$' -count=1 -timeout=240s
           cd ../frontend
           pnpm exec vitest run src/composables/__tests__/useOnboardingTour.spec.ts src/views/admin/settings/__tests__/MenuManagementSettings.spec.ts src/views/admin/settings/__tests__/SupportContactsSettings.spec.ts src/utils/__tests__/tutorial.spec.ts src/stores/__tests__/navigation.spec.ts src/stores/__tests__/announcements.fetch.spec.ts src/composables/workspace/useCheckin.spec.ts src/composables/workspace/useBlindbox.spec.ts src/composables/workspace/useLottery.spec.ts src/components/lottery/__tests__/LotteryRegistrationShareDialog.spec.ts

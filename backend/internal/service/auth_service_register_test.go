@@ -676,6 +676,9 @@ func TestAuthService_ValidateToken_ExpiredReturnsClaimsWithError(t *testing.T) {
 	require.NotNil(t, claims, "claims should not be nil when token is expired")
 	require.Equal(t, int64(1), claims.UserID)
 	require.Equal(t, "test@test.com", claims.Email)
+	service.cfg.JWT.InvalidateBefore = claims.IssuedAt.Unix() + 1
+	_, err = service.RefreshToken(context.Background(), expiredToken)
+	require.ErrorIs(t, err, ErrTokenRevoked)
 }
 
 func TestAuthService_RefreshToken_ExpiredTokenNoPanic(t *testing.T) {

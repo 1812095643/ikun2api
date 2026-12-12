@@ -1389,7 +1389,8 @@ func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
 	}))
 
 	// 保留默认 claims 校验（exp/nbf），避免放行过期或未生效的 token。
-	token, err := parser.ParseWithClaims(tokenString, &JWTClaims{}, func(token *jwt.Token) (any, error) {
+	claims := &JWTClaims{}
+	token, err := parser.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (any, error) {
 		// 验证签名方法
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
@@ -1397,23 +1398,20 @@ func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
 		return []byte(s.cfg.JWT.Secret), nil
 	})
 
-	if err != nil {
-		if errors.Is(err, jwt.ErrTokenExpired) {
-			// token 过期但仍返回 claims（用于 RefreshToken 等场景）
-			// jwt-go 在解析时即使遇到过期错误，token.Claims 仍会被填充
-			if claims, ok := token.Claims.(*JWTClaims); ok {
-				return claims, ErrTokenExpired
-			}
-			return nil, ErrTokenExpired
-		}
+	if err != nil && !errors.Is(err, jwt.ErrTokenExpired) {
 		return nil, ErrInvalidToken
 	}
-
-	if claims, ok := token.Claims.(*JWTClaims); ok && token.Valid {
-		return claims, nil
+	// 旧版允许用过期的访问令牌续期，站点撤销必须先于该兼容分支生效。
+	if cutoff := s.cfg.JWT.InvalidateBefore; cutoff > 0 && (claims.IssuedAt == nil || claims.IssuedAt.Unix() < cutoff) {
+		return nil, ErrTokenRevoked
 	}
-
-	return nil, ErrInvalidToken
+	if err != nil {
+		return claims, ErrTokenExpired
+	}
+	if token == nil || !token.Valid {
+		return nil, ErrInvalidToken
+	}
+	return claims, nil
 }
 
 func randomHexString(byteLength int) (string, error) {
@@ -1704,6 +1702,9 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
 		return nil, ErrServiceUnavailable
 	}
 
+	if cutoff := s.cfg.JWT.InvalidateBefore; cutoff > 0 && data.CreatedAt.Unix() < cutoff {
+		return nil, ErrTokenRevoked
+	}
 	// 检查Token是否过期
 	if time.Now().After(data.ExpiresAt) {
 		// 删除过期Token

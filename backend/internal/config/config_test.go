@@ -1077,6 +1077,14 @@ func TestLoadJWTAccessTokenExpireMinutesFromEnv(t *testing.T) {
 	}
 }
 
+func TestLoadJWTInvalidateBefore(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	t.Setenv("JWT_INVALIDATE_BEFORE", "1700000000")
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, int64(1700000000), cfg.JWT.InvalidateBefore)
+}
+
 func TestLoadDefaultDatabaseSSLMode(t *testing.T) {
 	resetViperWithJWTSecret(t)
 
@@ -1858,6 +1866,11 @@ func TestValidateConfigErrors(t *testing.T) {
 			name:    "jwt expire hour max",
 			mutate:  func(c *Config) { c.JWT.ExpireHour = 200 },
 			wantErr: "jwt.expire_hour must be <= 168",
+		},
+		{
+			name:    "jwt invalidate before future",
+			mutate:  func(c *Config) { c.JWT.InvalidateBefore = time.Now().Add(time.Hour).Unix() },
+			wantErr: "jwt.invalidate_before",
 		},
 		{
 			name:    "jwt access token expire minutes non-negative",
