@@ -127,18 +127,23 @@ describe('feature route guard', () => {
     appStore.fetchPublicSettings.mockReset()
   })
 
-  it.each([false, true])('已登录访问首页直接进入对应仪表盘，管理员：%s', async (admin) => {
+  it.each([false, true])('已登录可留在首页，登录和注册入口仍跳转到对应仪表盘，管理员：%s', async (admin) => {
     authStore.isAdmin = admin
     const { navigation, next } = runGuard({ requiresAuth: false }, '/home')
     await navigation
-    expect(next).toHaveBeenCalledWith(admin ? '/admin/dashboard' : '/dashboard')
+    expect(next).toHaveBeenCalledWith()
+    for (const path of ['/login', '/register']) {
+      const auth = runGuard({ requiresAuth: false }, path)
+      await auth.navigation
+      expect(auth.next).toHaveBeenCalledWith(admin ? '/admin/dashboard' : '/dashboard')
+    }
   })
 
   it('后台模式不将普通用户送入受限仪表盘或造成重定向循环', async () => {
     appStore.backendModeEnabled = true
     const home = runGuard({ requiresAuth: false }, '/home')
     await home.navigation
-    expect(home.next).toHaveBeenCalledWith('/login')
+    expect(home.next).toHaveBeenCalledWith()
     const login = runGuard({ requiresAuth: false }, '/login')
     await login.navigation
     expect(login.next).toHaveBeenCalledWith()

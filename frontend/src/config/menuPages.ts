@@ -13,7 +13,7 @@ export const menuPageGroups = [
     ['/dashboard', '仪表盘', 'Dashboard'], ['/keys', 'API 密钥', 'API keys'],
     ['/usage', '用量记录', 'Usage'], ['/teams', '团队空间', 'Team workspace'], ['/pool', '实时号池', 'Live account pool'],
     ['/model-square', '模型广场', 'Model square'],
-    ['/image-studio', '生图工作室', 'Image studio'], ['/batch-image', '批量生图', 'Batch images'],
+    ['/image-studio', '无限画布', 'Infinite Canvas'], ['/batch-image', '批量生图', 'Batch images'],
     ['/news', '时事新闻', 'News'], ['/reset-monitor', 'FUCK TIBO', 'FUCK TIBO'],
     ['/tickets', '我的工单', 'My tickets'], ['/lottery', '幸运抽奖', 'Lottery'],
     ['/available-channels', '可用渠道', 'Available channels'], ['/monitor', '渠道状态', 'Channel status'],

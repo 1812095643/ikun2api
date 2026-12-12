@@ -110,10 +110,6 @@
   gap: 14px;
 }
 
-.profile-notifications--webhook-only {
-  grid-template-columns: minmax(0, 680px);
-}
-
 .profile-webhook-content {
   padding: 0 var(--profile-pad) var(--profile-pad);
 }

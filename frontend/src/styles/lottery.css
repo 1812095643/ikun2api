@@ -690,25 +690,6 @@ body:has(.lottery-editor-dialog) .select-dropdown-portal .text-primary-500 {
   font-size: 11px;
   color: var(--lottery-muted);
 }
-.lottery-poster-preview {
-  display: flex;
-  justify-content: center;
-  min-height: 180px;
-  padding: 12px;
-  background: var(--lottery-soft);
-  border-radius: 8px;
-}
-.lottery-poster-preview img {
-  width: 300px;
-  height: auto;
-  max-width: 100%;
-  object-fit: contain;
-}
-.lottery-share-notice {
-  margin-top: 10px;
-  text-align: center;
-  font-size: 12px;
-}
 .lottery-history {
   margin-top: 20px;
 }

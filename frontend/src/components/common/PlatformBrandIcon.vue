@@ -17,7 +17,7 @@ import opencodeDark from '@/assets/icons/providers/opencode-dark.svg'
 import typesafe from '@/assets/icons/providers/typesafe.png'
 import zhipu from '@/assets/icons/providers/zhipu.png'
 
-const props = defineProps<{ platform: string }>()
+const props = withDefaults(defineProps<{ platform: string; size?: number }>(), { size: 18 })
 
 // 使用厂商官网或品牌包原图，不套用站内的平台分类色。
 const logos = new Map<string, { src: string; darkSrc?: string }>([
@@ -41,15 +41,15 @@ const logo = computed(() => logos.get(props.platform))
 
 <template>
   <span v-if="logo" class="platform-brand-icon" :class="{ 'has-dark-asset': logo.darkSrc }" :data-brand="platform" aria-hidden="true">
-    <img class="platform-brand-default" :src="logo.src" alt="" width="18" height="18" />
-    <img v-if="logo.darkSrc" class="platform-brand-dark" :src="logo.darkSrc" alt="" width="18" height="18" />
+    <img class="platform-brand-default" :src="logo.src" alt="" :width="size" :height="size" />
+    <img v-if="logo.darkSrc" class="platform-brand-dark" :src="logo.darkSrc" alt="" :width="size" :height="size" />
   </span>
   <PlatformIcon v-else :platform="platform" size="md" aria-hidden="true" />
 </template>
 
 <style scoped>
 .platform-brand-icon { display: grid; flex: none; place-items: center; }
-.platform-brand-icon img { width: 18px; height: 18px; object-fit: contain; }
+.platform-brand-icon img { width: v-bind('size + "px"'); height: v-bind('size + "px"'); object-fit: contain; }
 .platform-brand-icon .platform-brand-dark { display: none; }
 html.dark .platform-brand-icon.has-dark-asset .platform-brand-default { display: none; }
 html.dark .platform-brand-icon .platform-brand-dark { display: block; }

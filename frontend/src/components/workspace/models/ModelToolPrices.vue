@@ -2,7 +2,7 @@
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import type { ModelPlazaGroup } from '@/api/modelPlaza'
 import { modelPlazaPaidPrice, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
 
@@ -32,7 +32,7 @@ const rows = computed(() => {
   <section class="tool-prices" :class="{ 'tool-prices-embedded': embedded }" :aria-labelledby="titleId">
     <header class="tool-price-head">
       <div class="tool-price-title">
-        <span class="provider-mark"><ProviderIcon provider="deepseek" :size="20" /></span>
+        <span class="provider-mark"><PlatformBrandIcon platform="deepseek" :size="20" /></span>
         <component :is="embedded ? 'h4' : 'h3'" :id="titleId" class="tool-heading">{{ t('modelPlaza.toolPrices.title') }}</component>
       </div>
       <div v-if="!embedded" class="tool-group">

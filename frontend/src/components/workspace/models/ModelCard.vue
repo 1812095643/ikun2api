@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ArrowRightOutlined, CheckOutlined, CopyOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
 import AntCard from 'ant-design-vue/es/card'
-import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import ModelCapabilities from '@/components/modelPlaza/ModelCapabilities.vue'
 import { modelPrice, modelOfficialPrice, mediaPriceRows, type ModelEntry } from '@/composables/workspace/useModelSquare'
 import { modelPlazaBillingUnit, modelPlazaImageLevelLabel, modelPlazaUnitLevelKey, type ModelPlazaCurrency, type ModelPlazaTokenPriceKey } from '@/utils/modelPlazaPricing'
@@ -53,7 +53,7 @@ async function copy() {
 <template>
   <AntCard class="model-card" role="article" :bordered="false" :data-platform="entry.platform">
     <header class="model-card-heading">
-      <div class="model-icon"><ProviderIcon :provider="entry.platform" :size="29" /></div>
+      <div class="model-icon"><PlatformBrandIcon :platform="entry.platform" :size="29" /></div>
       <div class="model-identity"><span>{{ platformLabel(entry.platform) }}</span><button class="model-name" @click="emit('detail')">{{ entry.name }}</button></div>
       <AntButton class="copy-model" type="text" size="small" :aria-label="'复制模型名 ' + entry.name" @click="copy">
         <template #icon><CheckOutlined v-if="copied" /><CopyOutlined v-else /></template>

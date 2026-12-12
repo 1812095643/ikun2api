@@ -1,150 +1,254 @@
-import { DEFAULT_SITE_NAME } from '@/utils/branding'
+import { resolveSiteName } from '@/utils/branding'
+import { paperPlane } from '@/utils/paperPlane'
+import { sanitizeUrl } from '@/utils/url'
 import { lotteryMoney, lotteryTime, prizeNames, type LotteryWin } from '@/api/lottery'
 
-function lines(ctx: CanvasRenderingContext2D, value: string, width: number) {
-  const result: string[] = []
+type Context = CanvasRenderingContext2D
+const width = 1080
+const skyHeight = 916
+const ink = '#102c3c'
+const paper = '#fffcf3'
+const muted = '#576a71'
+const gold = '#ffda85'
+const sans = '"Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
+const serif = '"Noto Serif SC Console", "Songti SC", "SimSun", serif'
+
+function wrap(ctx: Context, text: string, maxWidth: number) {
+  const lines: string[] = []
   let line = ''
-  for (const letter of value) {
-    if (ctx.measureText(line + letter).width > width && line) {
-      result.push(line)
-      line = letter
-    } else line += letter
+  for (const character of text) {
+    if (line && ctx.measureText(line + character).width > maxWidth) {
+      lines.push(line)
+      line = ''
+    }
+    line += character
   }
-  if (line) result.push(line)
-  return result
+  if (line) lines.push(line)
+  return lines
 }
 
-export async function createLotteryPoster(win: LotteryWin, siteName = DEFAULT_SITE_NAME): Promise<Blob> {
-  await document.fonts.ready
-  const canvas = document.createElement('canvas')
-  canvas.width = 1080
-  canvas.height = 1580
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('当前浏览器无法生成海报，请换一个浏览器试试。')
-  ctx.font = '30px sans-serif'
-  const emailLines = lines(ctx, win.user_email || '未设置邮箱', 820)
-  const nameLines = lines(ctx, win.user_name || '幸运用户', 820)
-  canvas.height = Math.max(1580, 1370 + (emailLines.length + nameLines.length) * 38)
-  const height = canvas.height
-  ctx.fillStyle = '#e8e3d9'
-  ctx.fillRect(0, 0, 1080, height)
-  ctx.fillStyle = '#f8f5ee'
-  ctx.beginPath()
-  ctx.roundRect(52, 52, 976, height - 104, 28)
-  ctx.fill()
-  ctx.fillStyle = '#292922'
-  ctx.fillRect(52, 52, 976, 108)
-  ctx.font = '600 27px sans-serif'
-  ctx.fillStyle = '#f8f5ee'
-  ctx.fillText(siteName, 104, 119, 590)
-  ctx.textAlign = 'right'
-  ctx.font = '22px monospace'
-  ctx.fillText(`LUCKY NO. ${String(win.id).padStart(6, '0')}`, 976, 117)
-  ctx.textAlign = 'left'
-  ctx.fillStyle = '#a96e2c'
-  ctx.font = '42px Georgia, serif'
-  ctx.fillText('A little luck, a lovely day.', 104, 248)
-  ctx.fillStyle = '#292922'
-  ctx.font = '600 74px "Noto Serif SC", "Songti SC", serif'
-  ctx.fillText('这次，好运是我。', 104, 360)
+function sparkle(ctx: Context, x: number, y: number, radius: number) {
   ctx.save()
-  ctx.translate(925, 370)
-  ctx.rotate(-0.15)
-  ctx.strokeStyle = '#a96e2c'
-  ctx.lineWidth = 3
+  ctx.translate(x, y)
   ctx.beginPath()
-  ctx.arc(0, 0, 58, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.textAlign = 'center'
-  ctx.font = '48px Georgia, serif'
-  ctx.fillStyle = '#a96e2c'
-  ctx.fillText('✳', 0, 18)
-  ctx.restore()
-  ctx.fillStyle = '#7c7569'
-  ctx.font = '27px sans-serif'
-  ctx.fillText(`${prizeNames[win.prize_key]} · 本次中奖`, 104, 466)
-  ctx.fillStyle = '#292922'
-  const amount = `$${lotteryMoney(win.amount)}`
-  let size = 174
-  ctx.font = `${size}px Georgia, serif`
-  while (ctx.measureText(amount).width > 840 && size > 60) {
-    size -= 4
-    ctx.font = `${size}px Georgia, serif`
+  ctx.moveTo(0, -radius)
+  for (let i = 0; i < 4; i++) {
+    ctx.quadraticCurveTo(radius * .08, -radius * .08, radius, 0)
+    ctx.rotate(Math.PI / 2)
   }
-  ctx.fillText(amount, 98, 653)
-  ctx.fillStyle = '#7c7569'
-  ctx.font = '26px sans-serif'
-  ctx.fillText(win.claimed_at ? '奖金已存入本站余额' : '本站余额奖励 · 待领取', 108, 718)
-  ctx.strokeStyle = '#c7bfae'
-  ctx.setLineDash([8, 10])
-  ctx.lineWidth = 2
+  ctx.fill()
+  ctx.restore()
+}
+
+function drawSky(ctx: Context) {
+  const sky = ctx.createLinearGradient(0, 0, 0, skyHeight)
+  sky.addColorStop(0, '#0a1e31')
+  sky.addColorStop(.46, '#0c3d53')
+  sky.addColorStop(.77, '#23918e')
+  sky.addColorStop(1, '#a6d9bc')
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, width, skyHeight)
+  const dawn = ctx.createRadialGradient(645, 914, 34, 645, 914, 385)
+  dawn.addColorStop(0, '#ffdc85')
+  dawn.addColorStop(.55, '#ffd98866')
+  dawn.addColorStop(1, '#ffd98800')
+  ctx.fillStyle = dawn
+  ctx.fillRect(0, 510, width, skyHeight - 510)
+
+  // 固定星群的位置，切换邮箱显示时保持同一张插画。
+  ctx.fillStyle = '#fff4c9'
+  for (let i = 1; i <= 124; i++) {
+    const x = (i * 613) % width
+    const y = 120 + (i * i * 17 + i * 131) % 690
+    if (x > 220 && x < 860 && y < 540) continue
+    ctx.globalAlpha = .25 + (i % 6) * .11
+    if (i % 7 === 0) sparkle(ctx, x, y, 8 + i % 10)
+    else ctx.fillRect(x, y, 2 + i % 3, 2 + i % 3)
+  }
+  ctx.globalAlpha = 1
+  for (const [x, y, radius] of [[112, 274, 146], [981, 472, 162], [846, 198, 62]]) {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.lineCap = 'round'
+    for (let i = 0; i < 32; i++) {
+      ctx.rotate(Math.PI / 16)
+      ctx.strokeStyle = i % 2 ? '#ffe2a5a6' : '#9defdf80'
+      ctx.lineWidth = i % 2 ? 3 : 2
+      ctx.beginPath()
+      ctx.moveTo(0, radius * .24)
+      ctx.lineTo(0, radius * (i % 2 ? .82 : .57))
+      ctx.stroke()
+      if (i % 2) ctx.fillRect(-1.5, radius, 3, 6)
+    }
+    sparkle(ctx, 0, 0, 17)
+    ctx.restore()
+  }
+
+  // 远山、日出与近景分层，给航迹和纸飞机留出天空。
+  ctx.fillStyle = '#ffedb4'
   ctx.beginPath()
-  ctx.moveTo(52, 790)
-  ctx.lineTo(1028, 790)
-  ctx.stroke()
-  ctx.setLineDash([])
-  ctx.fillStyle = '#e8e3d9'
-  for (const x of [52, 1028]) {
+  ctx.arc(645, 872, 69, 0, Math.PI * 2)
+  ctx.fill()
+  const ridges = [
+    ['#48988f', 'M0 791 Q114 740 251 814 T520 845 Q598 834 676 860 Q771 830 857 815 T1080 750'],
+    ['#216879', 'M0 752 Q116 807 205 811 T432 864 Q516 854 589 877 Q714 900 831 840 T1080 795'],
+    ['#114356', 'M0 803 Q80 764 237 840 T489 892 Q688 919 836 866 T1080 856'],
+    ['#092b3e', 'M0 850 Q158 813 287 877 T590 904 Q711 912 891 878 T1080 832'],
+  ]
+  for (const [color, path] of ridges) {
+    ctx.fillStyle = color
+    ctx.fill(new Path2D(`${path} L1080 ${skyHeight} H0 Z`))
+  }
+
+  ctx.save()
+  ctx.setLineDash([10, 14])
+  ctx.lineCap = 'round'
+  ctx.lineWidth = 4
+  ctx.strokeStyle = '#ffefbf'
+  ctx.stroke(new Path2D('M-10 732 C135 584 258 797 356 703 C463 597 272 555 288 675 C304 792 430 764 546 678'))
+  ctx.restore()
+  ctx.save()
+  ctx.translate(621, 668)
+  ctx.rotate(.18)
+  ctx.scale(1.16, 1.16)
+  ctx.translate(-612, -154)
+  const folds = ['#fff5c5', '#ffbe4d', '#d5662e', '#ffda76', '#fffbed', '#ffe099', '#e78c36', '#a74722']
+  paperPlane.forEach(([a, b, c], index) => {
+    ctx.fillStyle = folds[index]
     ctx.beginPath()
-    ctx.arc(x, 790, 20, 0, Math.PI * 2)
+    ctx.moveTo(...a)
+    ctx.lineTo(...b)
+    ctx.lineTo(...c)
+    ctx.fill()
+  })
+  ctx.restore()
+}
+
+async function getLogo(src?: string) {
+  const logo = new Image()
+  logo.crossOrigin = 'anonymous'
+  logo.src = sanitizeUrl(src || '', { allowRelative: true, allowDataUrl: true }) || '/logo.svg'
+  try {
+    await logo.decode()
+    return logo
+  } catch {
+    return null
+  }
+}
+
+function drawPrize(ctx: Context, win: LotteryWin, site: string, logo: HTMLImageElement | null) {
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(66, 58, 64, 64, 16)
+  ctx.clip()
+  ctx.fillStyle = paper
+  ctx.fill()
+  if (logo) ctx.drawImage(logo, 66, 58, 64, 64)
+  else {
+    ctx.fillStyle = ink
+    sparkle(ctx, 98, 90, 24)
+  }
+  ctx.restore()
+  ctx.fillStyle = paper
+  ctx.font = `600 34px ${sans}`
+  ctx.fillText(site, 148, 103, 570)
+  ctx.textAlign = 'right'
+  ctx.font = '26px Consolas, monospace'
+  ctx.fillStyle = '#b9d8d9'
+  ctx.fillText(`NO. ${String(win.id).padStart(6, '0')}`, 1014, 100, 265)
+
+  ctx.textAlign = 'center'
+  ctx.fillStyle = gold
+  ctx.font = `700 64px ${serif}`
+  ctx.fillText(prizeNames[win.prize_key], 540, 247)
+  for (const x of [397, 683]) sparkle(ctx, x, 223, 17)
+  const amount = `$${lotteryMoney(win.amount)}`
+  ctx.font = 'bold 200px Georgia, serif'
+  const size = Math.min(200, Math.floor(200 * 920 / ctx.measureText(amount).width))
+  ctx.font = `bold ${size}px Georgia, serif`
+  const metrics = ctx.measureText(amount)
+  const foil = ctx.createLinearGradient(0, 298, 0, 468)
+  foil.addColorStop(0, '#fffce5')
+  foil.addColorStop(.58, '#ffe49c')
+  foil.addColorStop(1, '#ffc05b')
+  ctx.fillStyle = foil
+  ctx.fillText(amount, 540, 375 + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2, 920)
+  ctx.fillStyle = '#e0f5ed'
+  ctx.font = `500 34px ${sans}`
+  ctx.fillText(win.claimed_at ? '奖金已存入账户余额' : '账户余额奖励 · 待领取', 540, 534)
+}
+
+function drawTicket(ctx: Context, win: LotteryWin, fullEmail: boolean) {
+  const email = win.user_email?.trim() ?? ''
+  const mask = (text: string) => fullEmail ? text : text.replace(/[^\s@]+@[^\s@]+/g, value => `${value[0]}***@${value.split('@')[1]}`)
+  const username = mask(win.user_name?.trim() || '幸运用户')
+  ctx.textAlign = 'left'
+  ctx.fillStyle = ink
+  ctx.font = `700 46px ${serif}`
+  const title = wrap(ctx, win.title, 936)
+  const drawTitle = title.slice(0, 2)
+  if (title.length > 2) drawTitle[1] = drawTitle[1].slice(0, -1) + '…'
+  drawTitle.forEach((line, i) => ctx.fillText(line, 72, 1013 + i * 59, 936))
+  const split = drawTitle.length > 1 ? 1124 : 1086
+  ctx.save()
+  ctx.strokeStyle = '#c3c9bd'
+  ctx.lineWidth = 3
+  ctx.setLineDash([12, 12])
+  ctx.beginPath()
+  ctx.moveTo(0, split)
+  ctx.lineTo(width, split)
+  ctx.stroke()
+  ctx.restore()
+  for (const x of [0, width]) {
+    ctx.fillStyle = ink
+    ctx.beginPath()
+    ctx.arc(x, split, 21, 0, Math.PI * 2)
     ctx.fill()
   }
-  let y = 872
-  ctx.fillStyle = '#7c7569'
-  ctx.font = '24px sans-serif'
-  ctx.fillText('获奖用户', 104, y)
-  y += 55
-  ctx.fillStyle = '#292922'
-  ctx.font = '600 34px sans-serif'
-  for (const line of nameLines) {
-    ctx.fillText(line, 104, y)
-    y += 42
-  }
-  ctx.fillStyle = '#7c7569'
-  ctx.font = '30px sans-serif'
-  y += 5
-  for (const line of emailLines) {
-    ctx.fillText(line, 104, y)
-    y += 38
-  }
-  y += 42
-  ctx.font = '24px sans-serif'
-  ctx.fillText('来自这场好运', 104, y)
-  y += 46
-  ctx.fillStyle = '#292922'
-  ctx.font = '30px sans-serif'
-  for (const line of lines(ctx, win.title, 820).slice(0, 2)) {
-    ctx.fillText(line, 104, y)
-    y += 40
-  }
-  const base = height - 290
-  ctx.fillStyle = '#eae3d5'
-  ctx.beginPath()
-  ctx.roundRect(104, base, 872, 135, 12)
-  ctx.fill()
-  ctx.fillStyle = '#7c7569'
-  ctx.font = '26px sans-serif'
-  ctx.fillText('我的累计中奖', 136, base + 48)
-  ctx.fillStyle = '#292922'
-  ctx.font = '48px Georgia, serif'
-  ctx.fillText(`${win.win_count || 1}`, 136, base + 105)
-  ctx.font = '24px sans-serif'
-  ctx.fillText('次', 210 + String(win.win_count || 1).length * 20, base + 104)
+  ctx.fillStyle = muted
+  ctx.font = `30px ${sans}`
+  ctx.fillText('获奖用户', 72, split + 76)
   ctx.textAlign = 'right'
-  ctx.font = '25px sans-serif'
-  ctx.fillStyle = '#7c7569'
-  ctx.fillText(lotteryTime(win.created_at), 944, base + 85)
+  ctx.fillText('累计中奖', 1008, split + 76)
+  ctx.fillStyle = ink
+  ctx.font = `600 43px ${sans}`
+  ctx.fillText(`${win.win_count || 1} 次`, 1008, split + 140, 230)
   ctx.textAlign = 'left'
-  ctx.font = '21px sans-serif'
-  ctx.fillStyle = '#8c8477'
-  ctx.fillText('好运有记录，快乐值得分享。', 104, height - 93)
+  const names = wrap(ctx, username, 675)
+  names.forEach((name, i) => ctx.fillText(name, 72, split + 140 + i * 53))
+  ctx.font = `31px ${sans}`
+  ctx.fillStyle = muted
+  const emails = wrap(ctx, mask(email), 936)
+  emails.forEach((text, i) => ctx.fillText(text, 72, split + 147 + names.length * 53 + i * 41))
+  const bottom = ctx.canvas.height
+  ctx.fillStyle = '#d8ded5'
+  ctx.fillRect(72, bottom - 114, 936, 2)
+  ctx.fillStyle = muted
+  ctx.font = `30px ${sans}`
+  ctx.fillText('中奖时间', 72, bottom - 48)
   ctx.textAlign = 'right'
-  ctx.font = '21px monospace'
-  ctx.fillText(`${siteName} / LUCKY CLUB`, 976, height - 93)
-  return new Promise((resolve, reject) =>
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('海报生成未完成，请重试。'))),
-      'image/png'
-    )
-  )
+  ctx.fillStyle = ink
+  ctx.font = `600 32px ${sans}`
+  ctx.fillText(lotteryTime(win.created_at), 1008, bottom - 48)
+}
+
+export async function createLotteryPoster(win: LotteryWin, siteName?: string, options: { logo?: string; fullEmail?: boolean } = {}): Promise<Blob> {
+  const [logo] = await Promise.all([getLogo(options.logo), document.fonts.ready])
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('当前浏览器无法生成海报，请换一个浏览器试试。')
+  ctx.font = `600 43px ${sans}`
+  const nameLines = wrap(ctx, win.user_name || '幸运用户', 675).length
+  ctx.font = `31px ${sans}`
+  const emailLines = wrap(ctx, win.user_email || '', 936).length
+  canvas.height = 1440 + Math.max(0, nameLines - 1) * 53 + Math.max(0, emailLines - 1) * 41
+  ctx.fillStyle = paper
+  ctx.fillRect(0, 0, width, canvas.height)
+  drawSky(ctx)
+  drawPrize(ctx, win, resolveSiteName(siteName), logo)
+  drawTicket(ctx, win, !!options.fullEmail)
+  return new Promise((resolve, reject) => canvas.toBlob(
+    blob => blob ? resolve(blob) : reject(new Error('海报生成未完成，请重试。')), 'image/png'
+  ))
 }

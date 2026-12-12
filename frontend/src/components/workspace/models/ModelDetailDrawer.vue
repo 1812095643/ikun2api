@@ -7,7 +7,7 @@ import { CloseOutlined, CopyOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
 import AntDrawer from 'ant-design-vue/es/drawer'
 import AntSelect from 'ant-design-vue/es/select'
-import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import type { ModelEntry } from '@/composables/workspace/useModelSquare'
 import type { ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
@@ -92,7 +92,7 @@ const formatTokens = (value: number) => new Intl.NumberFormat(locale.value).form
       </header>
       <div class="detail-body">
         <header class="identity">
-          <div class="identity-marker"><ProviderIcon :provider="entry.platform" :size="21" /></div>
+          <div class="identity-marker"><PlatformBrandIcon :platform="entry.platform" :size="21" /></div>
           <div class="min-w-0 flex-1">
             <div class="identity-provider">
               {{ metadata?.vendor || platformLabel(entry.platform) }}

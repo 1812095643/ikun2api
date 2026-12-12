@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ApiOutlined, DownOutlined, LineChartOutlined, TeamOutlined, UpOutlined } from '@ant-design/icons-vue'
 import AuthMasthead from '@/components/auth/AuthMasthead.vue'
 import AuthSiteFooter from '@/components/auth/AuthSiteFooter.vue'
+import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 import GatewayActions from './GatewayActions.vue'
 import GatewayFlight from './GatewayFlight.vue'
 import { withAuthPreviewSettings } from '@/components/auth/authPreview'
@@ -12,7 +13,7 @@ import { useAppStore } from '@/stores/app'
 import ClientMarquee from './ClientMarquee.vue'
 import '@/styles/auth-page.css'
 
-defineProps<{ siteName: string; isDark: boolean }>()
+defineProps<{ siteName: string; isDark: boolean; dashboardPath?: string }>()
 defineEmits<{ theme: [] }>()
 
 const { t } = useI18n()
@@ -75,7 +76,9 @@ function returnHome(event: MouseEvent) {
 
 <template>
   <div class="ikun-auth-page gateway-home">
-    <AuthMasthead :dark="isDark" @toggle-theme="$emit('theme')" @click="returnHome" />
+    <AuthMasthead :dark="isDark" @toggle-theme="$emit('theme')" @click="returnHome">
+      <template #links><InfiniteCanvasLink /></template>
+    </AuthMasthead>
     <nav class="gateway-chapters" :aria-label="t('home.gateway.chapters')">
       <button v-for="(label, index) in chapters" :key="index" type="button" :aria-label="label" :title="label"
         :aria-current="index === current ? 'step' : undefined" @click="goTo(index)" />
@@ -86,7 +89,7 @@ function returnHome(event: MouseEvent) {
           <h1>{{ siteName }}</h1>
           <p class="gateway-subtitle">{{ t('auth.page.apiAccess') }}</p>
 
-          <GatewayActions :can-register="canRegister" />
+          <GatewayActions :can-register="canRegister" :dashboard-path="dashboardPath" />
 
           <ClientMarquee v-if="menuVisible('/tutorial')" />
         </div>
@@ -118,7 +121,7 @@ function returnHome(event: MouseEvent) {
               <p>{{ t('home.gateway.' + item.key + 'Text') }}</p>
             </article>
           </div>
-          <GatewayActions :can-register="canRegister" />
+          <GatewayActions :can-register="canRegister" :dashboard-path="dashboardPath" />
           <button type="button" class="gateway-top" @click="goTo(0)">
             <UpOutlined aria-hidden="true" /> {{ t('home.gateway.start') }}
           </button>

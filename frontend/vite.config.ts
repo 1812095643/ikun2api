@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv, Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import checker from 'vite-plugin-checker'
+import { existsSync } from 'node:fs'
 import { resolve } from 'path'
 import { navigationVersions } from './config/navigationVersions'
 import { seoBundle } from './config/seoBundle'
@@ -89,6 +90,27 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
+      {
+        name: 'standalone-studio-entry',
+        apply: 'serve',
+        configureServer(server) {
+          // 开发环境也由画布自己的入口处理页面路由，避免主站的 SPA 回退反复跳转。
+          server.middlewares.use((req, res, next) => {
+            const path = req.url?.split('?', 1)[0] ?? ''
+            if ((req.method === 'GET' || req.method === 'HEAD') &&
+              (path === '/image-studio' || path.startsWith('/image-studio/')) &&
+              !path.startsWith('/image-studio/static/') && !/\/[^/]+\.[^/]+$/.test(path)) {
+              if (!existsSync(resolve(server.config.publicDir, 'image-studio/index.html'))) {
+                res.statusCode = 503
+                res.end('Build the studio with node scripts/build-studio.mjs first.')
+                return
+              }
+              req.url = '/image-studio/index.html'
+            }
+            next()
+          })
+        },
+      },
       navigationVersions(navigationBuild),
       checker({
         vueTsc: true

@@ -116,8 +116,8 @@ function next(automatic: boolean) {
   border-color: transparent;
   box-shadow: none;
   color: var(--ikun-text);
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: var(--ikun-nav-font-size, 14px);
+  font-weight: 400;
   text-align: start;
 }
 .ticker-title.ant-btn:hover { color: var(--ikun-text); background: var(--ikun-nav-hover); }

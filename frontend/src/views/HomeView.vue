@@ -4,6 +4,7 @@ import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import TutorialLink from '@/components/common/TutorialLink.vue'
+import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 import CompactHome from '@/components/landing/CompactHome.vue'
 import LegacyHome from '@/components/landing/LegacyHome.vue'
 import PrismLanding from '@/components/landing/PrismLanding.vue'
@@ -46,7 +47,8 @@ onMounted(() => {
 
 <template>
   <div v-if="homeMode === 'custom'" class="min-h-screen">
-    <nav aria-label="欢迎页文档" class="flex justify-end border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-dark-800 dark:bg-dark-950">
+    <nav v-if="homeContent.trim()" :aria-label="t('nav.navigationMenu')" class="flex justify-end gap-3 border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-dark-800 dark:bg-dark-950">
+      <InfiniteCanvasLink class="btn btn-secondary" />
       <TutorialLink class="btn btn-secondary" />
     </nav>
     <iframe v-if="isHomeContentUrl" :src="homeContent.trim()" class="h-screen w-full border-0" allowfullscreen></iframe>
@@ -68,5 +70,7 @@ onMounted(() => {
     :is-dark="isDark" :user-initial="userInitial" @theme="toggleTheme"
   />
 
-  <GatewayHome v-else :site-name="siteName" :is-dark="isDark" @theme="toggleTheme" />
+  <GatewayHome v-else :site-name="siteName" :is-dark="isDark"
+    :dashboard-path="isAuthenticated && (!appStore.backendModeEnabled || authStore.isAdmin) ? dashboardPath : undefined"
+    @theme="toggleTheme" />
 </template>

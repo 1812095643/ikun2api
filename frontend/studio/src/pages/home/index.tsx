@@ -6,6 +6,7 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { fetchPrompts, type Prompt } from "@/services/api/prompts";
 import { navigationTools } from "@/constant/navigation-tools";
+import { siteName, studioLabel } from "@/site-runtime";
 import i18n from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -44,7 +45,10 @@ export default function IndexPage() {
                 <div className="pointer-events-none absolute right-[23%] top-[48%] size-20 rounded-full border border-dashed border-stone-200 dark:border-stone-800" />
 
                 <div className="relative flex min-h-[620px] flex-col items-center justify-center pt-10 text-center">
-                    <h1 className="ai-title-aurora max-w-5xl text-balance text-5xl font-semibold tracking-normal sm:text-7xl lg:text-8xl">{t("meta.title")}</h1>
+                    <h1 className="ai-title-aurora flex w-full max-w-5xl flex-col items-center gap-3 font-semibold tracking-normal [overflow-wrap:anywhere] sm:gap-5">
+                        <span className="max-w-full text-balance text-3xl leading-tight font-medium sm:text-5xl lg:text-6xl">{siteName()}</span>
+                        <span className="max-w-full text-balance text-5xl leading-[1.15] sm:text-7xl lg:text-8xl">{studioLabel(i18n.resolvedLanguage)}</span>
+                    </h1>
                     <p className="mt-8 max-w-3xl text-balance text-lg leading-8 text-stone-500 dark:text-stone-400">
                         <Trans i18nKey="home.description" components={{ canvas: <Highlighter action="underline" color="#FF9800" />, content: <Highlighter action="highlight" color="#87CEFA" /> }} />
                     </p>

@@ -28,9 +28,9 @@ describe('menu management', () => {
 
   it('searches canonical pages and preserves unrelated visibility when toggling', async () => {
     const wrapper = mount(MenuManagementSettings, { props: { visibility: { '/news': false }, customItems: [] } })
-    await wrapper.get('input[type="search"]').setValue('生图工作室')
+    await wrapper.get('input[type="search"]').setValue('无限画布')
     expect(wrapper.findAllComponents(Toggle)).toHaveLength(1)
-    expect(wrapper.text()).toContain('生图工作室')
+    expect(wrapper.text()).toContain('无限画布')
     await wrapper.getComponent(Toggle).trigger('click')
     expect(wrapper.emitted('update:visibility')?.slice(-1)[0]).toEqual([{ '/news': false, '/image-studio': false }])
     expect(wrapper.props('visibility')).toEqual({ '/news': false })
@@ -70,7 +70,7 @@ describe('menu management', () => {
     expect(menuPaths('workspace')).toEqual(['/keys', '/usage', '/teams', '/settings/mcp'])
     expect(menuPaths('tools')).toEqual(['/image-studio', '/batch-image', '/news'])
     expect(menuPaths('status')).toEqual(['/available-channels', '/monitor', '/pool', '/reset-monitor'])
-    expect(menuPaths('account')).toEqual(['/purchase', '/orders', '/tickets', '/affiliate', '/lottery'])
+    expect(menuPaths('account')).toEqual(['/purchase', '/orders', '/tickets', '/affiliate', '/lottery', '/profile'])
     wrapper.unmount()
   })
 

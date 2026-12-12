@@ -111,7 +111,7 @@ describe('ProfileView', () => {
     await shell.findAll('[role="tab"]')[2].trigger('click')
     await flushPromises()
     expect(shell.find('[data-testid="profile-webhook-card"]').isVisible()).toBe(true)
-    expect(shell.find('[data-testid="profile-balance-notify-card"]').exists()).toBe(false)
+    expect(shell.get('[data-testid="profile-balance-notify-card"]').isVisible()).toBe(true)
     wrapper.unmount()
   })
 })

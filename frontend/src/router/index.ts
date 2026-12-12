@@ -941,13 +941,11 @@ router.beforeEach(async (to, _from, next) => {
 
   // If route doesn't require auth, allow access
   if (!requiresAuth) {
-    // 进入首页前完成分流，避免已登录用户先看到访客首页或播放登录转场。
-    if (authStore.isAuthenticated && (to.path === '/home' || to.path === '/login' || to.path === '/register')) {
+    if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/register')) {
       // In backend mode, non-admin users should NOT be redirected away from login
       // (they are blocked from all protected routes, so redirecting would cause a loop)
       if (appStore.backendModeEnabled && !authStore.isAdmin) {
-        if (to.path === '/home') next('/login')
-        else next()
+        next()
         return
       }
       // Admin users go to admin dashboard, regular users go to user dashboard

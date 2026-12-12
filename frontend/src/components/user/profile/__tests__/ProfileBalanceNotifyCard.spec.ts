@@ -25,11 +25,8 @@ const deferred = () => {
   return { promise, resolve }
 }
 
-const pendingRows = (wrapper: VueWrapper) => wrapper.findAll('.bg-yellow-50')
-const pendingEmails = (wrapper: VueWrapper) => pendingRows(wrapper).map(row => row.get('span').text())
-
-const button = (wrapper: VueWrapper, text: string) =>
-  wrapper.findAll('button').find(item => item.text() === text)!
+const pendingRows = (wrapper: VueWrapper) => wrapper.findAll('.balance-recipient.is-pending')
+const pendingEmails = (wrapper: VueWrapper) => pendingRows(wrapper).map(row => row.get('.balance-address').text())
 
 describe('ProfileBalanceNotifyCard', () => {
   beforeEach(() => {
@@ -44,22 +41,34 @@ describe('ProfileBalanceNotifyCard', () => {
     vi.useRealTimers()
   })
 
+  it('站点和个人自动提醒关闭时仍可管理邮箱，验证码发送失败保留输入', async () => {
+    const wrapper = mount(ProfileBalanceNotifyCard, {
+      props: { siteEnabled: false, enabled: false, threshold: null, extraEmails: [], systemDefaultThreshold: 5, userEmail: 'primary@example.com' }
+    })
+    expect(wrapper.text()).toContain('profile.balanceNotify.siteDisabled')
+    sendNotifyEmailCode.mockRejectedValueOnce(new Error('SMTP unavailable'))
+    await wrapper.get('.balance-add button').trigger('click')
+    await flushPromises()
+    expect(sendNotifyEmailCode).toHaveBeenCalledWith('primary@example.com')
+    expect((wrapper.get('input[type="email"]').element as HTMLInputElement).value).toBe('primary@example.com')
+    expect(pendingRows(wrapper)).toHaveLength(0)
+  })
+
   it.each([0, 1])('removes only verified emails when request %i finishes first', async (first) => {
     const emails = ['first@example.com', 'second@example.com', 'third@example.com']
     const requests = [deferred(), deferred()]
     verifyNotifyEmail.mockImplementation((email: string) => requests[emails.indexOf(email)]!.promise)
     const wrapper = mount(ProfileBalanceNotifyCard, {
-      props: { enabled: true, threshold: null, extraEmails: [], systemDefaultThreshold: 5, userEmail: '' }
+      props: { siteEnabled: true, enabled: true, threshold: null, extraEmails: [], systemDefaultThreshold: 5, userEmail: '' }
     })
 
     for (const email of emails) {
       await wrapper.get('input[type="email"]').setValue(email)
-      await button(wrapper, 'common.add').trigger('click')
+      await wrapper.get('.balance-add button').trigger('click')
+      await flushPromises()
     }
-    for (const row of pendingRows(wrapper)) {
-      await row.findAll('button').find(item => item.text() === 'profile.balanceNotify.sendCode')!.trigger('click')
-    }
-    await flushPromises()
+    expect(sendNotifyEmailCode.mock.calls).toEqual(emails.map(email => [email]))
+    expect(wrapper.find('input[type="email"]').exists()).toBe(false)
     for (const row of pendingRows(wrapper)) {
       await row.get('input').setValue('123456')
     }

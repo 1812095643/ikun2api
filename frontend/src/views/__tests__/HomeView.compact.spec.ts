@@ -163,6 +163,31 @@ describe('HomeView compact mode', () => {
     wrapper.unmount()
   })
 
+  it.each([false, true])('已登录时首尾两屏直接提供控制台入口，管理员：%s', (admin) => {
+    authStore.isAuthenticated = true
+    authStore.isAdmin = admin
+    const wrapper = mountHome({ registration_enabled: true })
+    const target = admin ? '/admin/dashboard' : '/dashboard'
+    expect(wrapper.findAll('.gateway-actions a').map(link => link.attributes('href'))).toEqual([target, target])
+    wrapper.unmount()
+  })
+
+  it.each([{}, { home_mode: 'legacy' }, { home_mode: 'compact' }, { home_mode: 'custom' }, { home_content: '<p>首页</p>' }])('各版首页均提供独立的无限画布入口：%s', settings => {
+    const wrapper = mountHome({ ...settings, menu_labels: { '/image-studio': '绘画空间' } })
+    const link = wrapper.get('nav a[href="/image-studio/"]')
+    expect(link.text()).toContain('绘画空间')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    wrapper.unmount()
+  })
+
+  it('管理员隐藏无限画布时首页同步隐藏入口', () => {
+    authStore.isAuthenticated = true
+    const wrapper = mountHome({ menu_visibility: { '/image-studio': false } })
+    expect(wrapper.find('a[href="/image-studio/"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('links unauthenticated visitors to login', () => {
     expect(compactDestination(mountHome({ compact_home_enabled: true }))).toBe('/login')
   })

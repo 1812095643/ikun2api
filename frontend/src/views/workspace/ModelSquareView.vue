@@ -9,7 +9,7 @@ import AntInput from 'ant-design-vue/es/input'
 import AntSegmented from 'ant-design-vue/es/segmented'
 import AntSpin from 'ant-design-vue/es/spin'
 import Icon from '@/components/icons/Icon.vue'
-import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import WorkspaceShell from '@/components/workspace/WorkspaceShell.vue'
 import ModelFilters from '@/components/workspace/models/ModelFilters.vue'
 import PlazaCurrencyToggle from '@/components/modelPlaza/PlazaCurrencyToggle.vue'
@@ -104,7 +104,7 @@ function resetFilters() {
         <div v-if="mode === 'cards'" class="catalog-cover" :style="{ '--catalog-cover-image': 'url(' + coverImage + ')' }">
           <div><h2>{{ platform ? platformLabel(platform) : '全部模型' }}</h2><span class="cover-count">{{ t("modelPlaza.workspace.counts", { models: entries.length, groups: visibleGroups.length }) }}</span></div>
           <div class="cover-mark" aria-hidden="true">
-            <ProviderIcon v-if="platform" :provider="platform" :size="35" />
+            <PlatformBrandIcon v-if="platform" :platform="platform" :size="35" />
             <Icon v-else name="sparkles" size="xl" />
           </div>
         </div>

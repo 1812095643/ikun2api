@@ -5,23 +5,30 @@ import AntButton from 'ant-design-vue/es/button'
 import { ArrowRightOutlined } from '@ant-design/icons-vue'
 import { openAuthGateway } from './openAuthGateway'
 
-defineProps<{ canRegister: boolean }>()
+defineProps<{ canRegister: boolean; dashboardPath?: string }>()
 const route = useRoute()
 const { t } = useI18n()
 </script>
 
 <template>
   <div class="gateway-actions">
-    <RouterLink v-if="canRegister" v-slot="{ href, navigate }" :to="{ path: '/register', query: route.query }" custom>
-      <AntButton type="primary" :href="href" @click="openAuthGateway($event, navigate)">
-        {{ t('auth.page.registerAction') }} <ArrowRightOutlined />
+    <RouterLink v-if="dashboardPath" v-slot="{ href, navigate }" :to="dashboardPath" custom>
+      <AntButton type="primary" :href="href" @click="navigate">
+        {{ t('home.goToDashboard') }} <ArrowRightOutlined />
       </AntButton>
     </RouterLink>
-    <RouterLink v-slot="{ href, navigate }" :to="{ path: '/login', query: route.query }" custom>
-      <AntButton :type="canRegister ? 'default' : 'primary'" :href="href" @click="openAuthGateway($event, navigate)">
-        {{ t('home.login') }} <ArrowRightOutlined v-if="!canRegister" />
-      </AntButton>
-    </RouterLink>
+    <template v-else>
+      <RouterLink v-if="canRegister" v-slot="{ href, navigate }" :to="{ path: '/register', query: route.query }" custom>
+        <AntButton type="primary" :href="href" @click="openAuthGateway($event, navigate)">
+          {{ t('auth.page.registerAction') }} <ArrowRightOutlined />
+        </AntButton>
+      </RouterLink>
+      <RouterLink v-slot="{ href, navigate }" :to="{ path: '/login', query: route.query }" custom>
+        <AntButton :type="canRegister ? 'default' : 'primary'" :href="href" @click="openAuthGateway($event, navigate)">
+          {{ t('home.login') }} <ArrowRightOutlined v-if="!canRegister" />
+        </AntButton>
+      </RouterLink>
+    </template>
   </div>
 </template>
 

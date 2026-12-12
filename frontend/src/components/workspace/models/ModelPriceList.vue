@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AntButton from 'ant-design-vue/es/button'
 import Icon from '@/components/icons/Icon.vue'
-import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import type { BillingMode } from '@/constants/channel'
 import { modelPlazaBillingUnit, modelPlazaUnitLevels, modelPlazaImageLevelLabel, modelPlazaUnitLevelKey, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
@@ -58,7 +58,7 @@ const list = computed(() => props.groups.map(group => ({
   <div class="price-list">
     <section v-for="{ group, rate, sections } in list" :key="group.id" class="price-group" :aria-label="group.name">
       <header class="price-group-head">
-        <ProviderIcon :provider="group.platform" :size="18" />
+        <PlatformBrandIcon :platform="group.platform" />
         <h3>{{ group.name }}</h3>
         <span class="rate-pill">{{ rate }}×</span>
       </header>

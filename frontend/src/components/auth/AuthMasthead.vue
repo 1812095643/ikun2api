@@ -29,6 +29,7 @@ const brandPath = computed(() => app.backendModeEnabled ? '/login' : '/home')
       </RouterLink>
       <nav v-if="!app.backendModeEnabled" class="auth-masthead-links" :aria-label="t('nav.navigationMenu')">
         <RouterLink to="/home">{{ t('auth.page.homeLink') }}</RouterLink>
+        <slot name="links" />
         <TutorialLink><template #icon></template></TutorialLink>
       </nav>
       <div class="auth-masthead-actions">

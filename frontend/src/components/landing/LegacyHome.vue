@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
+import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 defineProps<{
@@ -55,9 +56,10 @@ const currentYear = new Date().getFullYear()
         </div>
 
         <!-- Nav Actions -->
-        <div class="flex items-center gap-3">
+        <div class="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
           <!-- Language Switcher -->
           <LocaleSwitcher />
+          <InfiniteCanvasLink class="min-h-10 rounded-lg p-2 text-sm text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-800" />
 
           <!-- Doc Link -->
           <a

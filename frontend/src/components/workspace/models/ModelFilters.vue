@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AntButton from 'ant-design-vue/es/button'
-import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import { platformLabel } from '@/utils/platformColors'
 import type { ModelPlazaGroup } from '@/api/modelPlaza'
 defineProps<{ platforms: string[]; counts: Record<string, number>; total: number; groups: ModelPlazaGroup[]; platform: string; group: string }>()
@@ -17,7 +17,7 @@ const emit = defineEmits<{ platform: [value: string]; group: [value: string]; re
           <span class="filter-option-label">全部供应商</span><small>{{ total }}</small>
         </AntButton>
         <AntButton v-for="item in platforms" :key="item" class="filter-option" :aria-pressed="platform === item" @click="emit('platform', item)">
-          <ProviderIcon :provider="item" :size="17" /><span class="filter-option-label">{{ platformLabel(item) }}</span><small>{{ counts[item] }}</small>
+          <PlatformBrandIcon :platform="item" :size="17" /><span class="filter-option-label">{{ platformLabel(item) }}</span><small>{{ counts[item] }}</small>
         </AntButton>
       </div>
     </section>

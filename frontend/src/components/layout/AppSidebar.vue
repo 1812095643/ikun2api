@@ -234,7 +234,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/teams', label: t('teams.title'), icon: TeamOutlined, hideInSimpleMode: true },
     { path: '/pool', label: t('admin.pool.title'), icon: DatabaseOutlined, hideInSimpleMode: true },
     { path: FIXED_USER_MENU.modelSquare, label: '模型广场', icon: AppstoreOutlined },
-    { path: imageStudioUrl, label: resolveMenuLabel('/image-studio', '生图工作室', menuLabels.value), icon: PictureOutlined, external: true },
+    { path: imageStudioUrl, label: t('nav.infiniteCanvas'), icon: PictureOutlined, external: true },
     { path: '/news', label: '时事新闻', icon: ReadOutlined },
     { path: '/reset-monitor', label: 'FUCK TIBO', icon: ClockCircleOutlined },
     { path: '/tickets', label: '我的工单', icon: CustomerServiceOutlined },

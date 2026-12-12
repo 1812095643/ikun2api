@@ -91,10 +91,10 @@ onMounted(() => {
 
         <AntTabPane v-if="user" key="notifications">
           <template #tab><BellOutlined />{{ t('profile.tabs.notifications') }}</template>
-          <div class="profile-notifications" :class="{ 'profile-notifications--webhook-only': !notifyEnabled }">
+          <div class="profile-notifications">
             <ProfileBalanceNotifyCard
-              v-if="notifyEnabled"
-              class="profile-surface"
+              :key="`email-${user.id}`"
+              :site-enabled="notifyEnabled"
               :enabled="user.balance_notify_enabled ?? true"
               :threshold="user.balance_notify_threshold"
               :extra-emails="user.balance_notify_extra_emails ?? []"

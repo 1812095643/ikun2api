@@ -4,43 +4,51 @@ import AntModal from 'ant-design-vue/es/modal'
 import AntButton from 'ant-design-vue/es/button'
 import AntImage from 'ant-design-vue/es/image'
 import AntSpin from 'ant-design-vue/es/spin'
-import { CopyOutlined, DownloadOutlined } from '@ant-design/icons-vue'
+import AntSwitch from 'ant-design-vue/es/switch'
+import { CopyOutlined, DownloadOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { createLotteryPoster } from '@/utils/lotteryPoster'
 import { useAppStore } from '@/stores/app'
 import type { LotteryWin } from '@/api/lottery'
 const props = defineProps<{ win: LotteryWin | null }>()
 const emit = defineEmits<{ close: [] }>()
 const appStore = useAppStore()
-const url = ref(''),
-  busy = ref(false)
-let blob: Blob | null = null,
-  generation = 0
+const url = ref('')
+const busy = ref(false)
+const fullEmail = ref(false)
+const errorMessage = ref('')
+let blob: Blob | null = null
+let generation = 0
 function revoke() {
   if (url.value) URL.revokeObjectURL(url.value)
   url.value = ''
   blob = null
 }
-watch(
-  () => props.win,
-  async (win) => {
-    const current = ++generation
-    revoke()
-    if (!win) return
-    busy.value = true
-    try {
-      const image = await createLotteryPoster(win, appStore.siteName)
-      if (current !== generation) return
-      blob = image
-      url.value = URL.createObjectURL(image)
-    } catch (e) {
-      if (current === generation)
-        appStore.showError(e instanceof Error ? e.message : '海报暂时无法生成。')
-    } finally {
-      if (current === generation) busy.value = false
-    }
-  },
-  { immediate: true }
-)
+async function renderPoster() {
+  const current = ++generation
+  revoke()
+  errorMessage.value = ''
+  const win = props.win
+  if (!win) return
+  busy.value = true
+  try {
+    const image = await createLotteryPoster(win, appStore.siteName, {
+      logo: appStore.siteLogo,
+      fullEmail: fullEmail.value,
+    })
+    if (current !== generation) return
+    blob = image
+    url.value = URL.createObjectURL(image)
+  } catch (error) {
+    if (current === generation) errorMessage.value = error instanceof Error ? error.message : '海报暂时无法生成。'
+  } finally {
+    if (current === generation) busy.value = false
+  }
+}
+
+watch(() => props.win, () => {
+  fullEmail.value = false
+  void renderPoster()
+}, { immediate: true })
 async function copy() {
   if (!blob) return
   try {
@@ -68,22 +76,28 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <AntModal :open="!!win" title="中奖海报" :width="460" class="lottery-share-modal" @cancel="emit('close')">
-    <div class="lottery-poster-preview">
-      <AntSpin v-if="busy" tip="正在生成海报" />
-      <AntImage v-if="url" :src="url" alt="包含邮箱、用户名、中奖金额和累计中奖次数的中奖海报" />
+  <AntModal :open="!!win" title="中奖海报" :width="420" centered class="lottery-share-modal" @cancel="emit('close')">
+    <div class="lottery-poster-preview" :aria-busy="busy">
+      <AntSpin v-if="busy" aria-label="正在生成海报" />
+      <AntImage v-else-if="url" :src="url" :alt="`${win?.title} 中奖纪念票`" />
+      <div v-else-if="errorMessage" role="alert">
+        <p>{{ errorMessage }}</p>
+        <AntButton @click="renderPoster"><template #icon><ReloadOutlined /></template>重新生成</AntButton>
+      </div>
     </div>
-    <p class="lottery-muted lottery-share-notice">海报会展示完整邮箱和用户名，分享前请确认。</p>
-    <template #footer
-      ><AntButton :disabled="!url" @click="save">
-        <template #icon><DownloadOutlined aria-hidden="true" /></template>保存海报</AntButton
-      ><AntButton
-        type="primary"
-        :disabled="!url"
-        @click="copy"
-      >
-        <template #icon><CopyOutlined aria-hidden="true" /></template>复制图片
-      </AntButton></template
-    >
+    <div v-if="win?.user_email" class="lottery-share-privacy">
+      <label for="lottery-full-email">显示完整邮箱</label>
+      <AntSwitch id="lottery-full-email" v-model:checked="fullEmail" size="small" :disabled="busy" @change="renderPoster" />
+    </div>
+    <template #footer>
+      <div class="lottery-share-actions">
+        <AntButton :disabled="!url" @click="save">
+          <template #icon><DownloadOutlined aria-hidden="true" /></template>保存海报
+        </AntButton>
+        <AntButton type="primary" :disabled="!url" @click="copy">
+          <template #icon><CopyOutlined aria-hidden="true" /></template>复制图片
+        </AntButton>
+      </div>
+    </template>
   </AntModal>
 </template>
