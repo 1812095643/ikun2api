@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, RouterLinkStub } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter, RouterLink } from 'vue-router'
 
 import HomeView from '../HomeView.vue'
 
@@ -45,6 +46,11 @@ vi.mock('vue-i18n', async (importOriginal) => {
   }
 })
 
+const router = createRouter({
+  history: createMemoryHistory(),
+  routes: [{ path: '/:pathMatch(.*)*', component: HomeView }],
+})
+
 function mountHome(settings: Record<string, unknown> = {}) {
   appStore.cachedPublicSettings = {
     site_name: 'Test site',
@@ -54,8 +60,8 @@ function mountHome(settings: Record<string, unknown> = {}) {
 
   return mount(HomeView, {
     global: {
+      plugins: [router],
       stubs: {
-        RouterLink: RouterLinkStub,
         LocaleSwitcher: { template: '<div data-testid="locale-switcher" />' },
         Icon: { template: '<span data-testid="icon" />' },
         PrismScene: { template: '<div data-testid="scene" />' },
@@ -65,18 +71,19 @@ function mountHome(settings: Record<string, unknown> = {}) {
 }
 
 function compactDestination(wrapper: ReturnType<typeof mountHome>) {
-  return wrapper.findAllComponents(RouterLinkStub).find(link => link.attributes('data-testid') === 'compact-entry')?.props('to')
+  return wrapper.findAllComponents(RouterLink).find(link => link.attributes('data-testid') === 'compact-entry')?.props('to')
 }
 
 function modelPlazaDestination(wrapper: ReturnType<typeof mountHome>) {
   return wrapper
-    .findAllComponents(RouterLinkStub)
+    .findAllComponents(RouterLink)
     .find((link) => link.props('to') === '/model-square')
     ?.props('to')
 }
 
 describe('HomeView compact mode', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await router.replace('/home?aff=invite')
     authStore.isAuthenticated = false
     authStore.isAdmin = false
     authStore.user = null
@@ -125,12 +132,60 @@ describe('HomeView compact mode', () => {
     wrapper.unmount()
   })
 
-  it.each([undefined, false])('selects the default home when compact mode is %s', (enabled) => {
+  it.each([undefined, false])('默认首页在关闭注册时仅提供登录入口：%s', async (enabled) => {
     const settings = enabled === undefined ? {} : { compact_home_enabled: enabled }
     const wrapper = mountHome(settings)
+    await flushPromises()
 
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="prism-landing"]').exists()).toBe(true)
+    const targets = wrapper.findAllComponents(RouterLink).map(link => link.props('to'))
+    expect(wrapper.get('h1').text()).toBe('Test site')
+    expect(targets).toContainEqual({ path: '/login', query: { aff: 'invite' } })
+    expect(targets).not.toContainEqual(expect.objectContaining({ path: '/register' }))
+    wrapper.unmount()
+  })
+
+  it('允许注册时保留邀请参数，教程关闭时不展示客户端入口', () => {
+    const wrapper = mountHome({ registration_enabled: true, menu_visibility: { '/tutorial': false } })
+    expect(wrapper.get('.gateway-actions a').attributes('href')).toBe('/register?aff=invite')
+    expect(wrapper.find('a[href^="/tutorial"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('访客可从首页选择登录、注册以及对应的客户端教程', () => {
+    const wrapper = mountHome({ registration_enabled: true })
+    for (const section of ['.gateway-main', '.gateway-benefits']) {
+      expect(wrapper.get(section).findAll('.gateway-actions a').map(link => link.attributes('href'))).toEqual([
+        '/register?aff=invite', '/login?aff=invite',
+      ])
+    }
+    expect(wrapper.get('a[href="/tutorial/codex"]').attributes('target')).toBe('_blank')
+    wrapper.unmount()
+  })
+
+  it.each([false, true])('已登录时首尾两屏直接提供控制台入口，管理员：%s', (admin) => {
+    authStore.isAuthenticated = true
+    authStore.isAdmin = admin
+    const wrapper = mountHome({ registration_enabled: true })
+    const target = admin ? '/admin/dashboard' : '/dashboard'
+    expect(wrapper.findAll('.gateway-actions a').map(link => link.attributes('href'))).toEqual([target, target])
+    wrapper.unmount()
+  })
+
+  it.each([{}, { home_mode: 'legacy' }, { home_mode: 'compact' }, { home_mode: 'custom' }, { home_content: '<p>首页</p>' }])('各版首页均提供独立的无限画布入口：%s', settings => {
+    const wrapper = mountHome({ ...settings, menu_labels: { '/image-studio': '绘画空间' } })
+    const link = wrapper.get('nav a[href="/image-studio/"]')
+    expect(link.text()).toContain('绘画空间')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    wrapper.unmount()
+  })
+
+  it('管理员隐藏无限画布时首页同步隐藏入口', () => {
+    authStore.isAuthenticated = true
+    const wrapper = mountHome({ menu_visibility: { '/image-studio': false } })
+    expect(wrapper.find('a[href="/image-studio/"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('links unauthenticated visitors to login', () => {
@@ -153,24 +208,10 @@ describe('HomeView compact mode', () => {
     expect(appStore.fetchPublicSettings).not.toHaveBeenCalled()
   })
 
-  it('shows the native model square link to anonymous visitors', () => {
-    const wrapper = mountHome({
-      compact_home_enabled: true,
-      model_plaza_enabled: false,
-      model_plaza_require_auth: false,
-    })
-
-    expect(modelPlazaDestination(wrapper)).toBe('/model-square')
-  })
-
-  it('keeps the native model square link independent of the retired official plaza switch', () => {
-    const wrapper = mountHome({
-      compact_home_enabled: true,
-      model_plaza_enabled: false,
-      model_plaza_require_auth: true,
-    })
-
-    expect(modelPlazaDestination(wrapper)).toBe('/model-square')
+  it.each(['prism', 'compact', 'legacy', 'custom'])('访客首页不展示模型广场：%s', (home_mode) => {
+    const wrapper = mountHome({ home_mode, model_plaza_enabled: true, model_plaza_require_auth: false })
+    expect(modelPlazaDestination(wrapper)).toBeUndefined()
+    wrapper.unmount()
   })
 
   it('keeps the native model square link for authenticated visitors', () => {
@@ -185,54 +226,42 @@ describe('HomeView compact mode', () => {
     expect(modelPlazaDestination(wrapper)).toBe('/model-square')
   })
 
-  it('shows the native model square link in the default home header', () => {
-    const wrapper = mountHome({
-      model_plaza_enabled: false,
-      model_plaza_require_auth: false,
-    })
-
-    expect(modelPlazaDestination(wrapper)).toBe('/model-square')
-  })
-
-  it('hides the model square link when menu visibility is off', () => {
-    const wrapper = mountHome({
-      compact_home_enabled: true,
-      model_plaza_enabled: false,
-      model_plaza_require_auth: false,
-      menu_visibility: { '/model-square': false },
-    })
-
+  it('登录后仍遵循模型广场菜单开关', () => {
+    authStore.isAuthenticated = true
+    const wrapper = mountHome({ compact_home_enabled: true, menu_visibility: { '/model-square': false } })
     expect(modelPlazaDestination(wrapper)).toBeUndefined()
-  })
-
-  it('keeps a working native model entry when the optional official plaza is disabled', () => {
-    const wrapper = mountHome({ model_plaza_enabled: false })
-    const targets = wrapper.findAllComponents(RouterLinkStub).map((link) => link.props('to'))
-    expect(targets).toContain('/model-square')
-    expect(targets).not.toContain('/model-plaza')
     wrapper.unmount()
   })
 
-  it('uses the configured site name and logo in the landing header', () => {
+  it('uses the configured site name and logo in the landing header', async () => {
     const wrapper = mountHome({ site_name: '示例站点', site_logo: '/custom-brand.png' })
-    expect(wrapper.get('.landing-brand').text()).toBe('示例站点')
-    expect(wrapper.get('.brand-logo').attributes('src')).toBe('/custom-brand.png')
-    expect(wrapper.find('.theme-switch').exists()).toBe(false)
+    await flushPromises()
+    expect(wrapper.get('.auth-brand').text()).toBe('示例站点')
+    expect(wrapper.get('.auth-brand img').attributes('src')).toBe('/custom-brand.png')
     wrapper.unmount()
   })
 
-  it.each(['dark', 'light'])('preserves the %s theme without showing a landing theme control', (theme) => {
+  it('uses the configured ICP number for the footer link', async () => {
+    const wrapper = mountHome({ site_icp_number: '测试ICP备12345678号-1' })
+    await flushPromises()
+
+    expect(wrapper.get('.auth-site-footer a[href="https://beian.miit.gov.cn/"]').text()).toBe('测试ICP备12345678号-1')
+    expect(wrapper.find('.auth-site-footer-example').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each(['dark', 'light'])('preserves the %s theme on the branded homepage', async (theme) => {
     localStorage.setItem('theme', theme)
     const wrapper = mountHome()
+    await flushPromises()
     expect(document.documentElement.classList.contains('dark')).toBe(theme === 'dark')
-    expect(wrapper.find('button[aria-label="home.switchToDark"]').exists()).toBe(false)
-    expect(wrapper.find('button[aria-label="home.switchToLight"]').exists()).toBe(false)
-    expect(wrapper.get('.brand-logo').attributes('src')).toBe('/logo.svg')
+    expect(wrapper.get('.auth-theme-toggle').attributes('aria-label')).toBe(theme === 'dark' ? 'nav.lightMode' : 'nav.darkMode')
+    expect(wrapper.get('.auth-brand img').attributes('src')).toBe('/logo.svg')
     wrapper.unmount()
   })
 
-  it('opens the mobile navigation and closes it with Escape', async () => {
-    const wrapper = mountHome()
+  it('opens the glass homepage mobile navigation and closes it with Escape', async () => {
+    const wrapper = mountHome({ home_mode: 'custom' })
     const button = wrapper.get('button[aria-controls="landing-mobile-links"]')
     expect(button.attributes('aria-expanded')).toBe('false')
     await button.trigger('click')
@@ -249,8 +278,10 @@ describe('HomeView compact mode', () => {
     { compact_home_enabled: true },
     { home_content: '<section>欢迎使用</section>' },
     { home_content: 'https://example.com/home' },
-  ])('不同欢迎页模式均提供独立教程入口：%s', (settings) => {
-    const links = mountHome(settings).findAll('a[href="/tutorial"]')
+  ])('不同欢迎页模式均提供独立教程入口：%s', async (settings) => {
+    const wrapper = mountHome(settings)
+    await flushPromises()
+    const links = wrapper.findAll('a[href="/tutorial"]')
     expect(links.length).toBeGreaterThan(0)
     for (const link of links) {
       expect(link.text()).toContain('新手教程')

@@ -160,6 +160,7 @@ type SystemSettings struct {
 
 	SiteName                    string
 	SiteLogo                    string
+	SiteICPNumber               string
 	SiteSubtitle                string
 	APIBaseURL                  string
 	ContactInfo                 string
@@ -185,6 +186,7 @@ type SystemSettings struct {
 	CyberPolicyUserAllowlist     string
 	CyberSessionBlockTTLSeconds  int
 	AffiliateEnabled             bool
+	AffiliatePromoTemplate       string
 	AffiliateRebateRate          float64
 	AffiliateRebateFreezeHours   int
 	AffiliateRebateDurationDays  int
@@ -376,6 +378,7 @@ type PublicSettings struct {
 	AliyunCaptchaRegion                 string
 	SiteName                            string
 	SiteLogo                            string
+	SiteICPNumber                       string
 	SiteSubtitle                        string
 	APIBaseURL                          string
 	ContactInfo                         string
@@ -442,7 +445,8 @@ type PublicSettings struct {
 	PluginManagementEnabled bool `json:"plugin_management_enabled"`
 
 	// Affiliate (邀请返利) feature toggle
-	AffiliateEnabled bool `json:"affiliate_enabled"`
+	AffiliateEnabled       bool   `json:"affiliate_enabled"`
+	AffiliatePromoTemplate string `json:"affiliate_promo_template"`
 
 	// 风控中心功能开关
 	RiskControlEnabled bool `json:"risk_control_enabled"`

@@ -248,6 +248,7 @@ const (
 	SettingKeyFrontendURL                         = "frontend_url"                      // 前端基础URL，用于生成邮件中的重置密码链接
 	SettingKeyInvitationCodeEnabled               = "invitation_code_enabled"           // 是否启用邀请码注册
 	SettingKeyAffiliateEnabled                    = "affiliate_enabled"                 // 邀请返利功能总开关
+	SettingKeyAffiliatePromoTemplate              = "affiliate_promo_template"          // 邀请推广文案模板
 	SettingKeyAffiliateRebateRate                 = "affiliate_rebate_rate"             // 邀请返利比例（百分比，0-100）
 	SettingKeyAffiliateRebateFreezeHours          = "affiliate_rebate_freeze_hours"     // 返利冻结期（小时，0=不冻结）
 	SettingKeyAffiliateRebateDurationDays         = "affiliate_rebate_duration_days"    // 返利有效期（天，0=永久）
@@ -408,6 +409,7 @@ const (
 	// OEM设置
 	SettingKeySiteName                    = "site_name"                     // 网站名称
 	SettingKeySiteLogo                    = "site_logo"                     // 网站Logo (base64)
+	SettingKeySiteICPNumber               = "site_icp_number"               // 网站 ICP 备案号
 	SettingKeySiteSubtitle                = "site_subtitle"                 // 网站副标题
 	SettingKeyAPIBaseURL                  = "api_base_url"                  // API端点地址（用于客户端配置和导入）
 	SettingKeyContactInfo                 = "contact_info"                  // 客服联系方式
@@ -524,7 +526,7 @@ const (
 	SettingKeyChannelMonitorEnabled = "channel_monitor_enabled"
 
 	// SettingKeyChannelMonitorMode selects exclusive implementation:
-	// "v1" active probes, "v2" passive aggregation. Default "v1" (opt-in to v2).
+	// V1 主动探测，V2 根据网关实际请求聚合，默认 V2。
 	SettingKeyChannelMonitorMode = "channel_monitor_mode"
 
 	// ChannelMonitorModeV1/V2 are the only accepted mode values.

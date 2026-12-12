@@ -12,7 +12,9 @@ import { useNavigationLoadingState } from '@/composables/useNavigationLoading'
 import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
-import { resolveRouteDocumentTitle } from './title'
+import { PURCHASE_ROUTE_NAME, resolveRouteDocumentTitle } from './title'
+import { MY_SUBSCRIPTIONS_TAB, REDEEM_CODE_TAB, mySubscriptionsLocation, redeemCodeLocation } from '@/utils/siteBillingMode'
+import { invoiceID } from '@/types/invoices'
 import { workspaceRoutes } from './workspace'
 
 /**
@@ -43,9 +45,16 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/join',
+    name: 'Join',
+    component: () => import('@/views/public/JoinView.vue'),
+    meta: { requiresAuth: false, title: '开通分站', titleKey: 'home.gateway.joinTitle' }
+  },
+  {
     path: '/login',
     name: 'Login',
-    component: () => import('@/views/auth/LoginView.vue'),
+    component: () => import('@/views/auth/AuthEntryView.vue'),
+    props: { initialMode: 'login' },
     meta: {
       requiresAuth: false,
       title: 'Login',
@@ -55,7 +64,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/register',
     name: 'Register',
-    component: () => import('@/views/auth/RegisterView.vue'),
+    component: () => import('@/views/auth/AuthEntryView.vue'),
+    props: { initialMode: 'register' },
     meta: {
       requiresAuth: false,
       title: 'Register',
@@ -65,7 +75,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/email-verify',
     name: 'EmailVerify',
-    component: () => import('@/views/auth/EmailVerifyView.vue'),
+    component: () => import('@/views/auth/AuthEntryView.vue'),
+    props: { initialMode: 'verify' },
     meta: {
       requiresAuth: false,
       title: 'Verify Email'
@@ -144,7 +155,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/forgot-password',
     name: 'ForgotPassword',
-    component: () => import('@/views/auth/ForgotPasswordView.vue'),
+    component: () => import('@/views/auth/AuthEntryView.vue'),
+    props: { initialMode: 'recovery' },
     meta: {
       requiresAuth: false,
       title: 'Forgot Password',
@@ -154,7 +166,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/reset-password',
     name: 'ResetPassword',
-    component: () => import('@/views/auth/ResetPasswordView.vue'),
+    component: () => import('@/views/auth/AuthEntryView.vue'),
+    props: { initialMode: 'reset' },
     meta: {
       requiresAuth: false,
       title: 'Reset Password'
@@ -268,14 +281,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/redeem',
     name: 'Redeem',
-    component: () => import('@/views/user/RedeemView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'Redeem Code',
-      titleKey: 'redeem.title',
-      descriptionKey: 'redeem.description'
-    }
+    redirect: redeemCodeLocation,
   },
   {
     path: '/affiliate',
@@ -339,20 +345,14 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/subscriptions',
     name: 'Subscriptions',
-    component: () => import('@/views/user/SubscriptionsView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'My Subscriptions',
-      titleKey: 'userSubscriptions.title',
-      descriptionKey: 'userSubscriptions.description',
-      requiresSubscription: true
-    }
+    redirect: mySubscriptionsLocation,
   },
   {
     path: '/purchase',
-    name: 'PurchaseSubscription',
+    name: PURCHASE_ROUTE_NAME,
     component: () => import('@/views/user/PaymentView.vue'),
+    // 普通页签复用当前表单，进入或离开发票支付时各自恢复对应的订单状态。
+    props: route => ({ key: invoiceID(route.query.invoice_id) || PURCHASE_ROUTE_NAME }),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -369,16 +369,22 @@ const routes: RouteRecordRaw[] = [
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
-      title: 'My Orders',
-      titleKey: 'nav.myOrders',
-      requiresPayment: true
+      title: 'Billing',
+      titleKey: 'nav.billingManagement'
     }
   },
   {
     path: '/invoices',
     name: 'Invoices',
-    component: () => import('@/views/user/InvoicesView.vue'),
-    meta: { requiresAuth: true, title: 'My invoices', titleKey: 'invoices.title' }
+    redirect: to => ({
+      path: '/orders',
+      query: {
+        ...to.query,
+        tab: to.query.merge === '1' || to.query.source_order ? undefined : 'invoices',
+        merge: undefined,
+      },
+      hash: to.hash,
+    })
   },
   {
     path: '/payment/qrcode',
@@ -935,7 +941,6 @@ router.beforeEach(async (to, _from, next) => {
 
   // If route doesn't require auth, allow access
   if (!requiresAuth) {
-    // If already authenticated and trying to access login/register, redirect to appropriate dashboard
     if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/register')) {
       // In backend mode, non-admin users should NOT be redirected away from login
       // (they are blocked from all protected routes, so redirecting would cause a loop)
@@ -994,7 +999,7 @@ router.beforeEach(async (to, _from, next) => {
   // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
   // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
-  if ((to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription) && !appStore.publicSettingsLoaded) {
+  if ((to.meta.requiresPayment || to.meta.requiresRiskControl) && !appStore.publicSettingsLoaded) {
     try {
       await appStore.fetchPublicSettings()
     } catch (error) {
@@ -1002,10 +1007,18 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
+  const purchasePage = to.name === PURCHASE_ROUTE_NAME
+  const subscriptionDetails = purchasePage && to.query?.tab === MY_SUBSCRIPTIONS_TAB
+  const redeemTab = purchasePage && to.query?.tab === REDEEM_CODE_TAB
+  // 账户页签独立于在线支付开关。发票支付和支付回跳继续受支付开关约束。
+  const accountPortal = purchasePage && !authStore.isSimpleMode && !to.query?.invoice_id &&
+    !to.query?.wechat_resume && !to.query?.wechat_resume_token && !to.query?.resume_token && !to.query?.openid
+
   // Only an explicit value from successfully loaded settings can disable a route.
   // A transient settings failure is unknown state, not a confirmed feature toggle.
   if (
     to.meta.requiresPayment &&
+    !accountPortal &&
     appStore.publicSettingsLoaded &&
     appStore.cachedPublicSettings?.payment_enabled === false
   ) {
@@ -1022,11 +1035,10 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
-  // 订阅功能是 opt-out 开关：只有显式 false 才拦截「我的订阅」页直达。
+  // 合并页的订阅详情沿用原页面的开关和简易模式限制。
   if (
-    to.meta.requiresSubscription &&
-    appStore.publicSettingsLoaded &&
-    appStore.cachedPublicSettings?.subscription_enabled === false
+    ((subscriptionDetails || redeemTab) && authStore.isSimpleMode) ||
+    (subscriptionDetails && appStore.publicSettingsLoaded && appStore.cachedPublicSettings?.subscription_enabled === false)
   ) {
     next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
     return
@@ -1036,9 +1048,7 @@ router.beforeEach(async (to, _from, next) => {
   if (authStore.isSimpleMode) {
     const restrictedPaths = [
       '/admin/subscriptions',
-      '/admin/redeem',
-      '/subscriptions',
-      '/redeem'
+      '/admin/redeem'
     ]
 
     if (restrictedPaths.some((path) => to.path.startsWith(path))) {

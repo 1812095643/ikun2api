@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, reactive, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntRadio from 'ant-design-vue/es/radio'
 import InvoiceHeaderFields from './InvoiceHeaderFields.vue'
 import type { InvoiceApproval, InvoiceRequest, InvoiceTemplate } from '@/types/invoices'
 import { invoiceAmount } from '@/types/invoices'
@@ -8,6 +9,7 @@ import { invoiceAmount } from '@/types/invoices'
 const props = defineProps<{ invoice: InvoiceRequest; template: InvoiceTemplate; busy: boolean }>()
 const emit = defineEmits<{ submit: [value: InvoiceApproval]; close: [] }>()
 const { t } = useI18n()
+const payerId = useId()
 const source = props.invoice
 const previous = source.preview
 const form = reactive<InvoiceApproval>({
@@ -32,6 +34,10 @@ const subtotal = computed(() => {
   const value = Number(source.requested_amount) - Number(form.preview.tax)
   return Number.isFinite(value) && value >= 0 ? value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 3 }) : '—'
 })
+function selectPayer(platformPays: boolean) {
+  form.platform_pays = platformPays
+  if (platformPays && !form.fee) form.fee = '0'
+}
 </script>
 
 <template>
@@ -58,7 +64,17 @@ const subtotal = computed(() => {
     </section>
     <section class="grid gap-3 border-t border-gray-200 pt-4 dark:border-dark-700 sm:grid-cols-2">
       <label><span class="input-label">{{ t('invoices.feeAmount') }}</span><input v-model.trim="form.fee" class="input font-mono" inputmode="decimal" maxlength="15" required /></label>
-      <label class="flex items-end gap-2 pb-2 text-sm"><input v-model="form.platform_pays" type="checkbox" @change="form.platform_pays && !form.fee && (form.fee = '0')" /> {{ t('invoices.platform') }}</label>
+      <div>
+        <span :id="payerId" class="input-label">{{ t('invoices.feePayer') }}</span>
+        <AntRadio.Group :value="form.platform_pays" :aria-labelledby="payerId" :name="payerId" :disabled="busy"
+          @update:value="selectPayer($event === true)">
+          <AntRadio :value="false">{{ t('invoices.customer') }}</AntRadio>
+          <AntRadio :value="true">{{ t('invoices.platform') }}</AntRadio>
+        </AntRadio.Group>
+      </div>
+      <p v-if="!form.platform_pays && template.policy.balance_pay_enabled" class="text-xs text-gray-500 dark:text-gray-400 sm:col-span-2">
+        {{ t('invoices.payerChoiceHint') }}
+      </p>
       <label class="sm:col-span-2"><span class="input-label">{{ t('invoices.reviewNote') }}</span><textarea v-model.trim="form.note" class="input" rows="2" maxlength="1000" /></label>
     </section>
     <div class="flex justify-end gap-2">

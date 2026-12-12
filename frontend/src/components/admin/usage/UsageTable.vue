@@ -1,25 +1,29 @@
 <template>
-  <div :class="flat ? '' : 'card overflow-hidden'">
+  <div class="min-w-0" :class="flat ? '' : 'card overflow-hidden'">
     <div
-      v-if="showIpGeoToolbar"
-      class="flex flex-wrap items-center justify-end gap-2 border-b border-gray-200 px-4 py-2 dark:border-dark-700"
+      v-if="showIpGeoToolbar && currentPageIps.length"
+      class="usage-ip-toolbar"
     >
-      <span v-if="showIpGeoToolbar && pendingIpCount > 0" class="text-xs text-gray-500 dark:text-gray-400">
+      <span v-if="pendingIpCount > 0" class="text-xs text-gray-500 dark:text-gray-400">
         {{ t('usage.ipGeo.pending', { count: pendingIpCount }) }}
       </span>
-      <button
-        v-if="showIpGeoToolbar"
-        type="button"
-        class="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary-600 transition-colors hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-primary-400 dark:hover:bg-primary-900/30"
+      <AntButton
+        size="small" type="link" :loading="ipGeoBatchLoading"
         :disabled="ipGeoBatchLoading || pendingIpCount === 0"
         @click="handleBatchFetchIpGeo"
       >
         {{ ipGeoBatchLoading ? t('usage.ipGeo.batchFetching') : t('usage.ipGeo.batchFetch') }}
-      </button>
+      </AntButton>
     </div>
-    <div class="overflow-auto">
+    <div class="min-w-0">
       <DataTable
-        :columns="columns"
+        ref="usageTable"
+        class="usage-log-table"
+        :class="{ 'usage-log-table-fit': !columnLayout.overflowing }"
+        :columns="columnLayout.columns"
+        :fixed-width="columnLayout.width || undefined"
+        :sticky-first-column="columnLayout.overflowing && columns.length > 1"
+        :estimate-row-height="67"
         :data="data"
         :loading="loading"
         :server-side-sort="serverSideSort"
@@ -28,72 +32,57 @@
         @sort="(key, order) => $emit('sort', key, order)"
       >
         <template #cell-user="{ row }">
-          <div class="text-sm">
+          <div class="usage-user-cell text-sm" :title="row.user?.email">
             <UsageUserMenu
               v-if="row.user?.email"
               :email="row.user.email"
               @select="action => action === 'balance' ? $emit('userClick', row.user_id, row.user.email) : $emit('userAction', action, row.user_id, row.user.email)"
             />
             <span v-else class="font-medium text-gray-900 dark:text-white">-</span>
-            <span v-if="row.user?.deleted_at" class="ml-1 inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-rose-100 text-rose-600 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:ring-rose-500/30">
-              {{ t('admin.usage.userDeletedBadge') }}
-            </span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">#{{ row.user_id }}</span>
+            <div class="usage-log-user-meta flex items-center gap-1 text-xs">
+              <span class="usage-log-one-line text-gray-500 dark:text-gray-400">#{{ row.user_id }}</span>
+              <span v-if="row.user?.deleted_at" class="usage-log-one-line rounded px-1 py-px text-[10px] font-medium leading-tight bg-rose-100 text-rose-600 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:ring-rose-500/30">
+                {{ t('admin.usage.userDeletedBadge') }}
+              </span>
+            </div>
           </div>
         </template>
 
         <template #cell-username="{ row }">
-          <span v-if="row.user?.username?.trim()" class="text-sm text-gray-900 dark:text-white">{{ row.user.username.trim() }}</span>
+          <span v-if="row.user?.username?.trim()" class="usage-log-text text-sm text-gray-900 dark:text-white"
+            :title="row.user.username.trim()">{{ row.user.username.trim() }}</span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
         <template #cell-api_key="{ row }">
-          <span class="text-sm text-gray-900 dark:text-white">{{ row.api_key?.name || '-' }}</span>
+          <span class="usage-log-text text-sm text-gray-900 dark:text-white" :title="row.api_key?.name">{{ row.api_key?.name || '-' }}</span>
         </template>
 
         <template #cell-account="{ row }">
-          <span class="text-sm text-gray-900 dark:text-white">{{ row.account?.name || '-' }}</span>
+          <span class="usage-log-text text-sm text-gray-900 dark:text-white" :title="row.account?.name">{{ row.account?.name || '-' }}</span>
         </template>
 
         <template #cell-model="{ row }">
-          <div class="space-y-0.5 text-xs">
-            <div v-if="row.model_mapping_chain && row.model_mapping_chain.includes('→')" class="space-y-0.5">
-              <div v-for="(step, i) in row.model_mapping_chain.split('→')" :key="i"
-                   class="break-all"
-                   :class="i === 0 ? 'font-medium text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
-                   :style="i > 0 ? `padding-left: ${i * 0.75}rem` : ''">
-                <span v-if="i > 0" class="mr-0.5">↳</span>{{ step }}
-              </div>
+          <div class="usage-log-model text-xs" :title="modelTitle(row)">
+            <div class="usage-log-text font-medium text-gray-900 dark:text-white"
+              :class="{'usage-log-two-lines': mappedModel(row) || hasModelAudit(row), 'usage-log-one-line': mappedModel(row) && hasModelAudit(row)}">
+              {{ row.model_mapping_chain?.includes('→') ? row.model_mapping_chain.split('→', 1)[0] : row.model }}
             </div>
-            <div v-else-if="row.upstream_model && row.upstream_model !== row.model" class="space-y-0.5">
-              <div class="break-all font-medium text-gray-900 dark:text-white">
-                {{ row.model }}
-              </div>
-              <div class="break-all text-gray-500 dark:text-gray-400">
-                <span class="mr-0.5">↳</span>{{ row.upstream_model }}
-              </div>
+            <div v-if="mappedModel(row)" class="usage-log-one-line text-gray-500 dark:text-gray-400">
+              <span class="mr-0.5">↳</span>{{ mappedModel(row) }}
             </div>
-            <div v-else-if="row.response_model && row.response_model !== row.model" class="space-y-0.5">
-              <div class="break-all font-medium text-gray-900 dark:text-white">
-                {{ row.model }}
-              </div>
-              <div class="break-all text-gray-500 dark:text-gray-400" :title="t('usage.responseModel')">
-                <span class="mr-0.5">↳</span>{{ row.response_model }}
-              </div>
-            </div>
-            <span v-else class="font-medium text-gray-900 dark:text-white">{{ row.model }}</span>
             <div
-              v-if="row.upstream_model_mismatch === true && row.upstream_response_model"
-              class="break-all pl-3 text-[11px]"
+              v-if="hasModelAudit(row)"
+              class="usage-log-model-audit text-[11px]"
               :class="isLikelyModelVariant(row) ? 'text-amber-600 dark:text-amber-400' : 'text-orange-600 dark:text-orange-400'"
-              :title="modelAuditTitle(row)"
             >
-              <span class="mr-1">↳ {{ t('usage.upstreamResponseModel') }}:</span>{{ row.upstream_response_model }}
+              <span class="usage-log-one-line">↳ {{ row.upstream_response_model }}</span>
               <span
-                class="ml-1 inline-flex rounded px-1 py-px text-[10px] font-medium ring-1 ring-inset"
+                class="usage-log-one-line rounded px-1 py-px text-[10px] font-medium ring-1 ring-inset"
                 :class="isLikelyModelVariant(row)
                   ? 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30'
                   : 'bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-500/10 dark:text-orange-300 dark:ring-orange-500/30'"
+                :title="t(isLikelyModelVariant(row) ? 'usage.modelVariant' : 'usage.modelMismatch')"
               >
                 {{ isLikelyModelVariant(row) ? t('usage.modelVariant') : t('usage.modelMismatch') }}
               </span>
@@ -102,35 +91,38 @@
         </template>
 
         <template #cell-reasoning_effort="{ row }">
-          <div v-if="hasReasoningEffortMapping(row)" data-testid="reasoning-effort-cell" class="space-y-0.5 text-xs"
-            :title="usesCodexUltraEffort(row.upstream_model || row.model, row.upstream_reasoning_effort) ? t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' }) : undefined">
-            <div class="font-medium text-gray-900 dark:text-white">
+          <div class="usage-log-reasoning">
+            <div v-if="hasReasoningEffortMapping(row)" data-testid="reasoning-effort-cell" class="min-w-0 text-xs"
+              :title="usesCodexUltraEffort(row.upstream_model || row.model, row.upstream_reasoning_effort) ? t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' }) : undefined">
+              <div class="usage-log-one-line font-medium text-gray-900 dark:text-white">
+                {{ formatReasoningEffort(row.reasoning_effort) }}
+              </div>
+              <div class="usage-log-one-line text-gray-500 dark:text-gray-400">
+                <span class="mr-0.5">↳</span>{{ formatReasoningEffort(row.upstream_reasoning_effort) }}
+              </div>
+            </div>
+            <span v-else data-testid="reasoning-effort-cell" class="usage-log-text text-sm text-gray-900 dark:text-white"
+              :title="usesCodexUltraEffort(row.upstream_model || row.model, row.reasoning_effort) ? t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' }) : undefined">
               {{ formatReasoningEffort(row.reasoning_effort) }}
-            </div>
-            <div class="text-gray-500 dark:text-gray-400">
-              <span class="mr-0.5">↳</span>{{ formatReasoningEffort(row.upstream_reasoning_effort) }}
-            </div>
+            </span>
+            <HelpTooltip v-if="usesCodexUltraEffort(row.upstream_model || row.model, row.upstream_reasoning_effort || row.reasoning_effort)"
+              trigger="click" :content="t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' })">
+              <template #trigger>
+                <button type="button" class="inline-flex size-4 shrink-0 items-center justify-center rounded text-gray-400 hover:text-primary-600 focus-visible:ring-2 focus-visible:ring-primary-500"
+                  :aria-label="t('openaiServiceTiers.ultraHelp')"><Icon name="infoCircle" size="sm" /></button>
+              </template>
+            </HelpTooltip>
           </div>
-          <span v-else data-testid="reasoning-effort-cell" class="text-sm text-gray-900 dark:text-white"
-            :title="usesCodexUltraEffort(row.upstream_model || row.model, row.reasoning_effort) ? t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' }) : undefined">
-            {{ formatReasoningEffort(row.reasoning_effort) }}
-          </span>
-          <HelpTooltip v-if="usesCodexUltraEffort(row.upstream_model || row.model, row.upstream_reasoning_effort || row.reasoning_effort)"
-            trigger="click" :content="t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' })">
-            <template #trigger>
-              <button type="button" class="inline-flex h-6 w-6 items-center justify-center rounded text-gray-400 hover:text-primary-600 focus-visible:ring-2 focus-visible:ring-primary-500"
-                :aria-label="t('openaiServiceTiers.ultraHelp')"><Icon name="infoCircle" size="sm" /></button>
-            </template>
-          </HelpTooltip>
         </template>
 
         <template #cell-endpoint="{ row }">
-          <div class="max-w-[320px] space-y-1 text-xs">
-            <div class="break-all text-gray-700 dark:text-gray-300">
+          <div class="text-xs">
+            <div class="usage-log-text text-gray-700 dark:text-gray-300" :class="{ 'usage-log-two-lines': showUpstreamEndpoint }"
+              :title="row.inbound_endpoint?.trim()">
               <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.inbound') }}:</span>
               <span class="ml-1">{{ row.inbound_endpoint?.trim() || '-' }}</span>
             </div>
-            <div v-if="showUpstreamEndpoint" class="break-all text-gray-700 dark:text-gray-300">
+            <div v-if="showUpstreamEndpoint" class="usage-log-one-line text-gray-700 dark:text-gray-300" :title="row.upstream_endpoint?.trim()">
               <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.upstream') }}:</span>
               <span class="ml-1">{{ row.upstream_endpoint?.trim() || '-' }}</span>
             </div>
@@ -138,21 +130,23 @@
         </template>
 
         <template #cell-group="{ row }">
-          <span v-if="row.group" class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200">
-            {{ row.group.name }}
+          <span v-if="row.group" class="usage-log-group items-center rounded px-2 py-px text-xs font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200">
+            <span class="usage-log-text" :title="row.group.name">{{ row.group.name }}</span>
           </span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
         <template #cell-stream="{ row }">
-          <div class="flex flex-wrap items-center gap-1">
-            <span data-testid="request-type-badge" class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getRequestTypeBadgeClass(row)">
+          <div class="usage-log-request-type">
+            <span data-testid="request-type-badge" class="usage-log-badge rounded px-2 py-0.5 text-xs font-medium"
+              :class="getRequestTypeBadgeClass(row)" :title="getRequestTypeLabel(row)">
               {{ getRequestTypeLabel(row) }}
             </span>
             <span
               v-if="row.native_compaction_v2"
               data-testid="native-compaction-badge"
-              class="inline-flex items-center rounded bg-teal-100 px-2 py-0.5 text-xs font-medium text-teal-800 dark:bg-teal-900 dark:text-teal-200"
+              class="usage-log-badge rounded bg-teal-100 px-2 py-0.5 text-xs font-medium text-teal-800 dark:bg-teal-900 dark:text-teal-200"
+              :title="t('usage.nativeCompactionV2')"
             >
               {{ t('usage.nativeCompactionV2') }}
             </span>
@@ -160,74 +154,66 @@
         </template>
 
         <template #cell-billing_mode="{ row }">
-          <span class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getBillingModeBadgeClass(getDisplayBillingMode(row))">
+          <span class="usage-log-badge rounded px-2 py-0.5 text-xs font-medium" :class="getBillingModeBadgeClass(getDisplayBillingMode(row))"
+            :title="getBillingModeLabel(getDisplayBillingMode(row), t)">
             {{ getBillingModeLabel(getDisplayBillingMode(row), t) }}
           </span>
         </template>
 
         <template #cell-tokens="{ row }">
           <!-- 图片生成请求（仅按次计费时显示图片格式） -->
-          <div v-if="isImageUsage(row)" class="flex items-center gap-1.5">
-            <svg class="h-4 w-4 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div v-if="isImageUsage(row)" class="usage-log-image-count flex items-center gap-1.5">
+            <svg class="size-4 shrink-0 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
             <span class="font-medium text-gray-900 dark:text-white">{{ row.image_count }}{{ t('usage.imageUnit') }}</span>
             <span class="text-gray-400">({{ formatImageBillingSize(row, t) }})</span>
           </div>
           <!-- Token 请求 -->
-          <div v-else class="flex items-center gap-1.5">
-            <UsageTokenCounts :row="row" />
-            <!-- Token Detail Tooltip -->
-            <div
-              class="group relative"
-              @mouseenter="showTokenTooltip($event, row)"
-              @mouseleave="hideTokenTooltip"
-            >
-              <div class="flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-gray-100 transition-colors group-hover:bg-blue-100 dark:bg-gray-700 dark:group-hover:bg-blue-900/50">
-                <Icon name="infoCircle" size="xs" class="text-gray-400 group-hover:text-blue-500 dark:text-gray-500 dark:group-hover:text-blue-400" />
-              </div>
-            </div>
-          </div>
+          <UsageTokenCounts v-else :row="row" show-cache-rate>
+            <template #details>
+              <UsageDetailsTooltip :label="t('usage.tokenDetails')"
+                :open="activeDetail?.kind === 'token' && activeDetail.id === row.id"
+                @open-change="setActiveDetail(row.id, 'token', $event)">
+                <UsageTokenDetails :row="row" />
+              </UsageDetailsTooltip>
+            </template>
+          </UsageTokenCounts>
         </template>
 
         <template #cell-cost="{ row }">
-          <div class="inline-flex flex-col items-start gap-0.5 text-sm leading-tight" data-testid="usage-cost-cell">
-            <div class="flex items-center gap-1 leading-4">
-              <span class="font-medium text-green-600 dark:text-green-400">${{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
+          <div class="usage-log-cost flex flex-col items-start gap-0.5 text-sm leading-tight" data-testid="usage-cost-cell">
+            <div class="usage-log-cost-main flex items-center gap-1 leading-4">
+              <span class="shrink-0 font-medium text-green-600 dark:text-green-400">{{ usageCostText(row.actual_cost) }}</span>
               <span
                 v-if="row.long_context_billing_applied"
                 data-testid="long-context-billing-marker"
-                class="inline-flex items-center rounded px-1 py-px text-[10px] font-semibold leading-tight bg-amber-100 text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-500/30"
+                class="inline-flex shrink-0 items-center rounded px-1 py-px text-[10px] font-semibold leading-tight bg-amber-100 text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-500/30"
               >x2</span>
-              <!-- Cost Detail Tooltip -->
-              <div
-                class="group relative"
-                @mouseenter="showTooltip($event, row)"
-                @mouseleave="hideTooltip"
-              >
-                <div class="flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-gray-100 transition-colors group-hover:bg-blue-100 dark:bg-gray-700 dark:group-hover:bg-blue-900/50">
-                  <Icon name="infoCircle" size="xs" class="text-gray-400 group-hover:text-blue-500 dark:text-gray-500 dark:group-hover:text-blue-400" />
-                </div>
-              </div>
+              <UsageDetailsTooltip :label="t('usage.costDetails')"
+                :open="activeDetail?.kind === 'cost' && activeDetail.id === row.id"
+                @open-change="setActiveDetail(row.id, 'cost', $event)">
+                <UsageCostDetails :row="row" :show-account-billing="showAccountBilling" />
+              </UsageDetailsTooltip>
             </div>
-            <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="whitespace-nowrap text-[11px] leading-3 text-orange-500 dark:text-orange-400">
-              A ${{ accountBilled(row).toFixed(6) }}
+            <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="text-[11px] leading-3 text-orange-500 dark:text-orange-400">
+              A {{ usageCostText(getAccountBilledCost(row)) }}
             </div>
             <UsageServiceTierBadge :row="row" />
           </div>
         </template>
 
         <template #cell-latency="{ row }">
-          <UsageLatencyCell :row="row" />
+          <UsageLatencyCell :row="row" compact />
         </template>
 
         <template #cell-created_at="{ value }">
-          <span class="text-sm text-gray-600 dark:text-gray-400">{{ formatDateTime(value) }}</span>
+          <time :datetime="value" :title="formatDateTime(value)" class="usage-log-text text-xs tabular-nums text-gray-600 dark:text-gray-400">{{ formatDateTime(value) }}</time>
         </template>
 
         <template #cell-request_id="{ row }">
-          <div v-if="row.request_id" class="flex max-w-[160px] items-center gap-1.5">
-            <span class="truncate font-mono text-xs text-gray-500 dark:text-gray-400" :title="row.request_id">
+          <div v-if="row.request_id" class="flex min-w-0 items-center gap-1.5">
+            <span class="usage-log-text font-mono text-xs text-gray-500 dark:text-gray-400" :title="row.request_id">
               {{ row.request_id }}
             </span>
             <button
@@ -244,8 +230,8 @@
         </template>
 
         <template #cell-upstream_request_id="{ row }">
-          <div v-if="row.upstream_request_id" class="flex max-w-[160px] items-center gap-1.5">
-            <span class="truncate font-mono text-xs text-gray-500 dark:text-gray-400" :title="row.upstream_request_id">
+          <div v-if="row.upstream_request_id" class="flex min-w-0 items-center gap-1.5">
+            <span class="usage-log-text font-mono text-xs text-gray-500 dark:text-gray-400" :title="row.upstream_request_id">
               {{ row.upstream_request_id }}
             </span>
             <button
@@ -262,304 +248,57 @@
         </template>
 
         <template #cell-user_agent="{ row }">
-          <span v-if="row.user_agent" class="text-sm text-gray-600 dark:text-gray-400 block max-w-[320px] truncate" :title="row.user_agent">{{ formatUserAgent(row.user_agent) }}</span>
+          <span v-if="row.user_agent" class="usage-log-text text-xs text-gray-600 dark:text-gray-400" :title="row.user_agent">{{ row.user_agent }}</span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
         <template #cell-ip_address="{ row }">
           <div v-if="row.ip_address">
-            <span class="text-sm font-mono text-gray-600 dark:text-gray-400">{{ row.ip_address }}</span>
-            <IpGeoCell :ip="row.ip_address" />
+            <span class="usage-log-ip-address font-mono text-xs text-gray-600 dark:text-gray-400" :title="row.ip_address">
+              <span v-for="(part, index) in usageIpParts(row.ip_address)" :key="index" class="usage-log-ip-part">{{ part }}</span>
+            </span>
+            <IpGeoCell class="usage-ip-geo" :ip="row.ip_address" />
           </div>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
-        <template #empty><EmptyState :message="t('usage.noRecords')" /></template>
+        <template #empty><AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('usage.noRecords')" /></template>
       </DataTable>
     </div>
   </div>
 
-  <!-- Token Tooltip Portal -->
-  <Teleport to="body">
-    <div
-      v-if="tokenTooltipVisible"
-      ref="tokenTooltipEl"
-      class="fixed z-[9999] pointer-events-none"
-      :style="{
-        left: tokenTooltipPosition.x + 'px',
-        top: tokenTooltipPosition.y + 'px'
-      }"
-    >
-      <div class="whitespace-nowrap rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-xs text-white shadow-xl dark:border-gray-600 dark:bg-gray-800">
-        <div class="space-y-1.5">
-          <div>
-            <div class="text-xs font-semibold text-gray-300 mb-1">{{ t('usage.tokenDetails') }}</div>
-            <div v-if="tokenTooltipData && tokenTooltipData.input_tokens > 0 && !hasImageInputTokens(tokenTooltipData)" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('admin.usage.inputTokens') }}</span>
-              <span class="font-medium text-white">{{ tokenTooltipData.input_tokens.toLocaleString() }}</span>
-            </div>
-            <div v-if="tokenTooltipData && hasImageInputTokens(tokenTooltipData) && textInputTokens(tokenTooltipData) > 0" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('admin.usage.inputTokens') }}</span>
-              <span class="font-medium text-white">{{ textInputTokens(tokenTooltipData).toLocaleString() }}</span>
-            </div>
-            <div v-if="tokenTooltipData && hasImageInputTokens(tokenTooltipData)" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('usage.imageInputTokens') }}</span>
-              <span class="font-medium text-fuchsia-300">{{ tokenTooltipData.image_input_tokens.toLocaleString() }}</span>
-            </div>
-            <div v-if="tokenTooltipData && tokenTooltipData.output_tokens > 0 && !hasImageOutputTokens(tokenTooltipData)" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('admin.usage.outputTokens') }}</span>
-              <span class="font-medium text-white">{{ tokenTooltipData.output_tokens.toLocaleString() }}</span>
-            </div>
-            <div v-if="tokenTooltipData && hasImageOutputTokens(tokenTooltipData) && textOutputTokens(tokenTooltipData) > 0" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('admin.usage.outputTokens') }}</span>
-              <span class="font-medium text-white">{{ textOutputTokens(tokenTooltipData).toLocaleString() }}</span>
-            </div>
-            <div v-if="tokenTooltipData && hasImageOutputTokens(tokenTooltipData)" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('usage.imageOutputTokens') }}</span>
-              <span class="font-medium text-pink-300">{{ tokenTooltipData.image_output_tokens.toLocaleString() }}</span>
-            </div>
-            <div v-if="tokenTooltipData && tokenTooltipData.cache_creation_tokens > 0">
-              <!-- Expand only the lifetimes reported by the upstream. -->
-              <template v-if="tokenTooltipData.cache_creation_5m_tokens > 0 || tokenTooltipData.cache_creation_1h_tokens > 0 || (tokenTooltipData.cache_creation_30m_tokens ?? 0) > 0 || (tokenTooltipData.cache_creation_12h_tokens ?? 0) > 0">
-                <div v-if="tokenTooltipData.cache_creation_5m_tokens > 0" class="flex items-center justify-between gap-4">
-                  <span class="text-gray-400 flex items-center gap-1.5">
-                    {{ t('admin.usage.cacheCreation5mTokens') }}
-                    <span class="inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-amber-500/20 text-amber-400 ring-1 ring-inset ring-amber-500/30">5m</span>
-                  </span>
-                  <span class="font-medium text-white">{{ tokenTooltipData.cache_creation_5m_tokens.toLocaleString() }}</span>
-                </div>
-                <div v-if="tokenTooltipData.cache_creation_1h_tokens > 0" class="flex items-center justify-between gap-4">
-                  <span class="text-gray-400 flex items-center gap-1.5">
-                    {{ t('admin.usage.cacheCreation1hTokens') }}
-                    <span class="inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-orange-500/20 text-orange-400 ring-1 ring-inset ring-orange-500/30">1h</span>
-                  </span>
-                  <span class="font-medium text-white">{{ tokenTooltipData.cache_creation_1h_tokens.toLocaleString() }}</span>
-                </div>
-                <template v-for="bucket in [{ ttl: '30m', tokens: tokenTooltipData.cache_creation_30m_tokens ?? 0 }, { ttl: '12h', tokens: tokenTooltipData.cache_creation_12h_tokens ?? 0 }]" :key="bucket.ttl">
-                  <div v-if="bucket.tokens > 0" class="flex items-center justify-between gap-4">
-                    <span class="text-gray-400 flex items-center gap-1.5">
-                      {{ t('admin.usage.cacheCreationTokens') }}
-                      <span class="inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-amber-500/20 text-amber-400 ring-1 ring-inset ring-amber-500/30">{{ bucket.ttl }}</span>
-                    </span>
-                    <span class="font-medium text-white">{{ bucket.tokens.toLocaleString() }}</span>
-                  </div>
-                </template>
-              </template>
-              <!-- 无明细时，只显示聚合值 -->
-              <div v-else class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('admin.usage.cacheCreationTokens') }}</span>
-                <span class="font-medium text-white">{{ tokenTooltipData.cache_creation_tokens.toLocaleString() }}</span>
-              </div>
-            </div>
-            <div v-if="tokenTooltipData && tokenTooltipData.cache_ttl_overridden" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400 flex items-center gap-1.5">
-                {{ t('usage.cacheTtlOverriddenLabel') }}
-                <span class="inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-rose-500/20 text-rose-400 ring-1 ring-inset ring-rose-500/30">R-{{ tokenTooltipData.cache_creation_1h_tokens > 0 ? '5m' : '1H' }}</span>
-              </span>
-              <span class="font-medium text-rose-400">{{ tokenTooltipData.cache_creation_1h_tokens > 0 ? t('usage.cacheTtlOverridden1h') : t('usage.cacheTtlOverridden5m') }}</span>
-            </div>
-            <div v-if="tokenTooltipData && tokenTooltipData.cache_read_tokens > 0" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('admin.usage.cacheReadTokens') }}</span>
-              <span class="font-medium text-white">{{ tokenTooltipData.cache_read_tokens.toLocaleString() }}</span>
-            </div>
-          </div>
-          <div class="flex items-center justify-between gap-6 border-t border-gray-700 pt-1.5">
-            <span class="text-gray-400">{{ t('usage.totalTokens') }}</span>
-            <span class="font-semibold text-blue-400">{{ ((tokenTooltipData?.input_tokens || 0) + (tokenTooltipData?.output_tokens || 0) + (tokenTooltipData?.cache_creation_tokens || 0) + (tokenTooltipData?.cache_read_tokens || 0)).toLocaleString() }}</span>
-          </div>
-        </div>
-        <div class="absolute right-full top-1/2 h-0 w-0 -translate-y-1/2 border-b-[6px] border-r-[6px] border-t-[6px] border-b-transparent border-r-gray-900 border-t-transparent dark:border-r-gray-800"></div>
-      </div>
-    </div>
-  </Teleport>
-
-  <!-- Cost Tooltip Portal -->
-  <Teleport to="body">
-    <div
-      v-if="tooltipVisible"
-      ref="tooltipEl"
-      class="fixed z-[9999] pointer-events-none"
-      :style="{
-        left: tooltipPosition.x + 'px',
-        top: tooltipPosition.y + 'px'
-      }"
-    >
-      <div class="whitespace-nowrap rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-xs text-white shadow-xl dark:border-gray-600 dark:bg-gray-800">
-        <div class="space-y-1.5">
-          <!-- Cost Breakdown -->
-          <div class="mb-2 border-b border-gray-700 pb-1.5">
-            <div class="text-xs font-semibold text-gray-300 mb-1">{{ t('usage.costDetails') }}</div>
-            <div v-if="tooltipData && tooltipData.input_cost > 0" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('admin.usage.inputCost') }}</span>
-              <span class="font-medium text-white">${{ tooltipData.input_cost.toFixed(8) }}</span>
-            </div>
-            <div v-if="tooltipData && hasImageInputCost(tooltipData)" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('usage.imageInputCost') }}</span>
-              <span class="font-medium text-fuchsia-300">${{ tooltipData.image_input_cost.toFixed(8) }}</span>
-            </div>
-            <div v-if="tooltipData && tooltipData.output_cost > 0" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('admin.usage.outputCost') }}</span>
-              <span class="font-medium text-white">${{ tooltipData.output_cost.toFixed(8) }}</span>
-            </div>
-            <div v-if="tooltipData && hasImageOutputCost(tooltipData)" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('usage.imageOutputCost') }}</span>
-              <span class="font-medium text-pink-300">${{ tooltipData.image_output_cost.toFixed(8) }}</span>
-            </div>
-            <!-- Token billing: show unit prices per 1M tokens -->
-            <template v-if="tooltipData && !isImageUsage(tooltipData) && (!tooltipData.billing_mode || tooltipData.billing_mode === BILLING_MODE_TOKEN)">
-              <div v-if="tooltipData && textInputTokens(tooltipData) > 0" class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.inputTokenPrice') }}</span>
-                <span class="font-medium text-sky-300">{{ formatTokenPricePerMillion(tooltipData.input_cost, textInputTokens(tooltipData)) }} {{ t('usage.perMillionTokens') }}</span>
-              </div>
-              <div v-if="tooltipData && hasImageInputTokens(tooltipData)" class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.imageInputTokenPrice') }}</span>
-                <span class="font-medium text-fuchsia-300">{{ formatTokenPricePerMillion(tooltipData.image_input_cost ?? 0, tooltipData.image_input_tokens) }} {{ t('usage.perMillionTokens') }}</span>
-              </div>
-              <div v-if="tooltipData && tooltipData.output_cost > 0 && textOutputTokens(tooltipData) > 0" class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.outputTokenPrice') }}</span>
-                <span class="font-medium text-violet-300">{{ formatTokenPricePerMillion(tooltipData.output_cost, textOutputTokens(tooltipData)) }} {{ t('usage.perMillionTokens') }}</span>
-              </div>
-              <div v-if="tooltipData && hasImageOutputTokens(tooltipData)" class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.imageOutputTokenPrice') }}</span>
-                <span class="font-medium text-pink-300">{{ formatTokenPricePerMillion(tooltipData.image_output_cost ?? 0, tooltipData.image_output_tokens) }} {{ t('usage.perMillionTokens') }}</span>
-              </div>
-            </template>
-            <template v-else-if="tooltipData && isImageUsage(tooltipData)">
-              <div class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.imageCount') }}</span>
-                <span class="font-medium text-white">{{ tooltipData.image_count }}{{ t('usage.imageUnit') }}</span>
-              </div>
-              <div class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.imageBillingSize') }}</span>
-                <span class="font-medium text-white">{{ formatImageBillingSize(tooltipData, t) }}</span>
-              </div>
-              <div class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.imageSizeSource') }}</span>
-                <span class="font-medium text-white">{{ formatImageSizeSource(tooltipData, t) }}</span>
-              </div>
-              <div class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.imageInputSize') }}</span>
-                <span class="font-medium text-white">{{ formatImageInputSize(tooltipData, t) }}</span>
-              </div>
-              <div class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.imageOutputSize') }}</span>
-                <span class="font-medium text-white">{{ formatImageOutputSize(tooltipData, t) }}</span>
-              </div>
-              <div v-if="formatImageSizeBreakdown(tooltipData)" class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.imageSizeBreakdown') }}</span>
-                <span class="font-medium text-white">{{ formatImageSizeBreakdown(tooltipData) }}</span>
-              </div>
-              <div class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.imageUnitPrice') }}</span>
-                <span class="font-medium text-sky-300">${{ imageUnitPrice(tooltipData).toFixed(8) }}</span>
-              </div>
-              <div class="flex items-center justify-between gap-4">
-                <span class="text-gray-400">{{ t('usage.imageTotalPrice') }}</span>
-                <span class="font-medium text-white">${{ tooltipData.total_cost?.toFixed(8) || '0.00000000' }}</span>
-              </div>
-            </template>
-            <div v-else class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('usage.unitPrice') }}</span>
-              <span class="font-medium text-sky-300">${{ tooltipData?.total_cost?.toFixed(8) || '0.00000000' }}</span>
-            </div>
-            <div v-if="tooltipData && tooltipData.cache_creation_cost > 0" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('admin.usage.cacheCreationCost') }}</span>
-              <span class="font-medium text-white">${{ tooltipData.cache_creation_cost.toFixed(8) }}</span>
-            </div>
-            <div v-if="tooltipData && tooltipData.cache_read_cost > 0" class="flex items-center justify-between gap-4">
-              <span class="text-gray-400">{{ t('admin.usage.cacheReadCost') }}</span>
-              <span class="font-medium text-white">${{ tooltipData.cache_read_cost.toFixed(8) }}</span>
-            </div>
-          </div>
-          <!-- Rate and Summary -->
-          <div class="flex items-center justify-between gap-6">
-            <span class="text-gray-400">{{ t('usage.serviceTier') }}</span>
-            <span class="font-semibold text-cyan-300">{{ getUsageServiceTierLabel(tooltipData?.service_tier, t) }}</span>
-          </div>
-          <div class="flex items-center justify-between gap-6">
-            <span class="text-gray-400">{{ t('usage.rate') }}</span>
-            <span class="font-semibold text-blue-400">{{ formatMultiplier(tooltipData?.rate_multiplier ?? 1) }}x</span>
-          </div>
-          <div class="flex items-center justify-between gap-6">
-            <span class="text-gray-400">{{ t('usage.original') }}</span>
-            <span class="font-medium text-white">${{ tooltipData?.total_cost?.toFixed(8) || '0.00000000' }}</span>
-          </div>
-          <div class="flex items-center justify-between gap-6">
-            <span class="text-gray-400">{{ t('usage.userBilled') }}</span>
-            <span class="font-semibold text-green-400">${{ tooltipData?.actual_cost?.toFixed(8) || '0.00000000' }}</span>
-          </div>
-          <!-- Account billing (separated from user billing) -->
-          <template v-if="showAccountBilling">
-            <div class="flex items-center justify-between gap-6 border-t border-gray-700 pt-1.5">
-              <span class="text-gray-400">{{ t('usage.accountMultiplier') }}</span>
-              <span class="font-semibold text-blue-400">{{ formatMultiplier(tooltipData?.account_rate_multiplier ?? 1) }}x</span>
-            </div>
-            <div class="flex items-center justify-between gap-6">
-              <span class="text-gray-400">{{ t('usage.accountBilled') }}</span>
-              <span class="font-semibold text-green-400">
-                ${{ accountBilled({
-                  total_cost: tooltipData?.total_cost,
-                  account_stats_cost: tooltipData?.account_stats_cost,
-                  account_rate_multiplier: tooltipData?.account_rate_multiplier,
-                }).toFixed(8) }}
-              </span>
-            </div>
-          </template>
-        </div>
-        <div class="absolute right-full top-1/2 h-0 w-0 -translate-y-1/2 border-b-[6px] border-r-[6px] border-t-[6px] border-b-transparent border-r-gray-900 border-t-transparent dark:border-r-gray-800"></div>
-      </div>
-    </div>
-  </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, type Ref } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useElementSize, useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
 import { useAppStore } from '@/stores/app'
 import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
 import { usesCodexUltraEffort } from '@/utils/ultraWorkflow'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
-import { getTooltipPosition } from '@/utils/floatingPanel'
-import { formatMultiplier } from '@/utils/formatters'
-import { formatTokenPricePerMillion } from '@/utils/usagePricing'
-import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
+import { getAccountBilledCost } from '@/utils/usagePricing'
 import { resolveUsageRequestType } from '@/utils/usageRequestType'
 import UsageTokenCounts from '@/components/usage/UsageTokenCounts.vue'
+import UsageTokenDetails from '@/components/usage/UsageTokenDetails.vue'
+import UsageCostDetails from '@/components/usage/UsageCostDetails.vue'
+import UsageDetailsTooltip from '@/components/usage/UsageDetailsTooltip.vue'
 import UsageLatencyCell from '@/components/usage/UsageLatencyCell.vue'
 import UsageServiceTierBadge from '@/components/usage/UsageServiceTierBadge.vue'
 import UsageUserMenu from './UsageUserMenu.vue'
+import { createUsageTextMeasurer, fitUsageColumns, measureUsageValueColumns, usageCostText, usageIpParts } from './usageColumnLayout'
 import {
-  BILLING_MODE_TOKEN,
   getBillingModeLabel,
   getBillingModeBadgeClass,
   isImageUsage,
   getDisplayBillingMode,
-  imageUnitPrice,
 } from '@/utils/billingMode'
-import {
-  formatImageBillingSize,
-  formatImageInputSize,
-  formatImageOutputSize,
-  formatImageSizeBreakdown,
-  formatImageSizeSource,
-  hasImageOutputTokens,
-  textOutputTokens,
-  hasImageOutputCost,
-  hasImageInputTokens,
-  textInputTokens,
-  hasImageInputCost,
-} from '@/utils/imageUsage'
-
-/** Compute the account-billed cost for display: (account_stats_cost ?? total_cost) * rate_multiplier */
-function accountBilled(row: { total_cost?: number | null; account_stats_cost?: number | null; account_rate_multiplier?: number | null }): number {
-  const base = row.account_stats_cost != null ? row.account_stats_cost : (row.total_cost ?? 0)
-  const result = base * (row.account_rate_multiplier ?? 1)
-  return Number.isNaN(result) ? 0 : result
-}
+import { formatImageBillingSize } from '@/utils/imageUsage'
 
 
 import DataTable from '@/components/common/DataTable.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { fetchBatch, getEntry } from '@/utils/ipGeoLookup'
@@ -597,9 +336,34 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const appStore = useAppStore()
 const copiedRequestId = ref<string | null>(null)
-const showAccountBilling = props.showAccountBilling
-const showUpstreamEndpoint = props.showUpstreamEndpoint
 const ipGeoBatchLoading = ref(false)
+
+const usageTable = useTemplateRef<InstanceType<typeof DataTable>>('usageTable')
+const viewport = computed(() => usageTable.value?.tableWrapperEl)
+const { width: viewportWidth } = useElementSize(viewport)
+const textMeasurer = shallowRef<ReturnType<typeof createUsageTextMeasurer>>()
+
+function refreshTextMeasurer() {
+  textMeasurer.value = viewport.value ? createUsageTextMeasurer(viewport.value) : undefined
+}
+watch(viewport, refreshTextMeasurer, { flush: 'post' })
+useEventListener(document.fonts, 'loadingdone', refreshTextMeasurer)
+
+const protectedWidths = computed(() => measureUsageValueColumns(props.data, {
+  columns: props.columns,
+  showAccountBilling: props.showAccountBilling,
+  measure: textMeasurer.value,
+  t,
+  ipRegionLabel: (ip) => {
+    const entry = getEntry(ip)
+    if (entry.status === 'success') return entry.label
+    const state = { idle: 'fetch', loading: 'fetching', error: 'failed', private: 'private' }[entry.status]
+    return t(`usage.ipGeo.${state}`)
+  },
+}))
+const columnLayout = computed(() =>
+  fitUsageColumns(props.columns, viewportWidth.value, props.showUpstreamEndpoint, protectedWidths.value)
+)
 
 const showIpGeoToolbar = computed(() => props.columns.some((col) => col.key === 'ip_address'))
 const hasReasoningEffortMapping = (row: AdminUsageLog): boolean => {
@@ -623,11 +387,24 @@ const isLikelyModelVariant = (row: AdminUsageLog): boolean => {
   return sent !== '' && response !== '' && normalizeModelVariant(sent) === normalizeModelVariant(response)
 }
 
-const modelAuditTitle = (row: AdminUsageLog): string => [
-  `${t('usage.requestedModel')}: ${row.model || '-'}`,
-  `${t('usage.sentUpstreamModel')}: ${sentUpstreamModel(row) || '-'}`,
-  `${t('usage.upstreamResponseModel')}: ${row.upstream_response_model || '-'}`,
-].join('\n')
+const hasModelAudit = (row: AdminUsageLog) => row.upstream_model_mismatch === true && !!row.upstream_response_model
+
+function mappedModel(row: AdminUsageLog) {
+  if (row.model_mapping_chain?.includes('→')) return row.model_mapping_chain.split('→').slice(1).join(' → ')
+  if (row.upstream_model && row.upstream_model !== row.model) return row.upstream_model
+  return row.response_model !== row.model ? row.response_model : undefined
+}
+
+function modelTitle(row: AdminUsageLog) {
+  if (!mappedModel(row) && !hasModelAudit(row)) return row.model
+  return [
+    `${t('usage.requestedModel')}: ${row.model || '-'}`,
+    row.model_mapping_chain?.includes('→') ? row.model_mapping_chain : null,
+    row.upstream_model || hasModelAudit(row) ? `${t('usage.sentUpstreamModel')}: ${sentUpstreamModel(row) || '-'}` : null,
+    row.response_model ? `${t('usage.responseModel')}: ${row.response_model}` : null,
+    hasModelAudit(row) ? `${t('usage.upstreamResponseModel')}: ${row.upstream_response_model}` : null,
+  ].filter(Boolean).join('\n')
+}
 
 const currentPageIps = computed(() =>
   Array.from(new Set(props.data.map((row) => row.ip_address).filter((ip): ip is string => Boolean(ip))))
@@ -668,17 +445,13 @@ const copyRequestId = (requestId: string) => copyIdentifier(requestId, t('admin.
 const copyUpstreamRequestId = (upstreamRequestId: string) =>
   copyIdentifier(upstreamRequestId, t('admin.usage.upstreamRequestIdCopied'))
 
-// Tooltip state - cost
-const tooltipVisible = ref(false)
-const tooltipPosition = ref({ x: 0, y: 0 })
-const tooltipEl = ref<HTMLElement | null>(null)
-const tooltipData = ref<AdminUsageLog | null>(null)
+type DetailKind = 'token' | 'cost'
+const activeDetail = ref<{ id: number; kind: DetailKind }>()
 
-// Tooltip state - token
-const tokenTooltipVisible = ref(false)
-const tokenTooltipPosition = ref({ x: 0, y: 0 })
-const tokenTooltipEl = ref<HTMLElement | null>(null)
-const tokenTooltipData = ref<AdminUsageLog | null>(null)
+function setActiveDetail(id: number, kind: DetailKind, open: boolean) {
+  if (open) activeDetail.value = { id, kind }
+  else if (activeDetail.value?.kind === kind && activeDetail.value.id === id) activeDetail.value = undefined
+}
 
 const getRequestTypeLabel = (row: AdminUsageLog): string => {
   const requestType = resolveUsageRequestType(row)
@@ -702,56 +475,115 @@ const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
 
 
 
-const formatUserAgent = (ua: string): string => {
-  return ua
-}
-
-// 浮层默认放在图标右侧，放不下时翻到左侧或贴视口边缘（见 getTooltipPosition）
-const placeTooltip = async (
-  rect: DOMRect,
-  tipEl: Ref<HTMLElement | null>,
-  position: Ref<{ x: number; y: number }>
-) => {
-  // 先放在左上角渲染，测量时宽度不受右侧剩余空间挤压
-  position.value = { x: 0, y: 0 }
-  await nextTick()
-  if (!tipEl.value) return
-  const { width, height } = tipEl.value.getBoundingClientRect()
-  const { left, top } = getTooltipPosition(
-    rect,
-    { width, height },
-    document.documentElement.clientWidth || window.innerWidth,
-    window.innerHeight,
-    'right'
-  )
-  position.value = { x: left, y: top }
-}
-
-// Cost tooltip functions
-const showTooltip = (event: MouseEvent, row: AdminUsageLog) => {
-  const target = event.currentTarget as HTMLElement
-  const rect = target.getBoundingClientRect()
-  tooltipData.value = row
-  tooltipVisible.value = true
-  placeTooltip(rect, tooltipEl, tooltipPosition)
-}
-
-const hideTooltip = () => {
-  tooltipVisible.value = false
-  tooltipData.value = null
-}
-
-// Token tooltip functions
-const showTokenTooltip = (event: MouseEvent, row: AdminUsageLog) => {
-  const target = event.currentTarget as HTMLElement
-  const rect = target.getBoundingClientRect()
-  tokenTooltipData.value = row
-  tokenTooltipVisible.value = true
-  placeTooltip(rect, tokenTooltipEl, tokenTooltipPosition)
-}
-
-const hideTokenTooltip = () => {
-  tokenTooltipVisible.value = false
-  tokenTooltipData.value = null
-}
 </script>
+
+<style scoped>
+.usage-log-table-fit :deep(.ant-table-content > table) {
+  width: 100% !important;
+}
+.usage-ip-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-block-end: 1px solid var(--ikun-line, #e8e8e8);
+}
+.usage-log-table :deep(.ant-table-thead > tr > th) {
+  padding: 10px 8px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.usage-log-table :deep(.ant-table-tbody > tr.ant-table-row > td) {
+  box-sizing: border-box;
+  height: 67px;
+  padding: 7px 8px;
+  vertical-align: middle;
+  line-height: 16px;
+}
+
+.usage-log-text,
+.usage-user-cell :deep(.select-value > span) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  min-width: 0;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 16px;
+}
+.usage-log-two-lines,
+.usage-user-cell :deep(.select-value > span) {
+  -webkit-line-clamp: 2;
+}
+.usage-log-one-line,
+.usage-log-badge {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage-log-badge,
+.usage-log-group { width: fit-content; max-width: 100%; }
+.usage-log-cost {
+  width: max-content;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.usage-log-image-count { white-space: nowrap; }
+.usage-log-ip-address { display: block; line-height: 16px; }
+.usage-log-ip-part { display: inline-block; white-space: nowrap; }
+.usage-log-table :deep(.data-table-mobile-field .usage-token-line) {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 16px;
+}
+.usage-log-table :deep(.data-table-mobile-field .usage-token-ttl),
+.usage-log-table :deep(.data-table-mobile-field .usage-log-image-count),
+.usage-log-table :deep(.data-table-mobile-field .usage-log-cost-main) { flex-wrap: wrap; }
+.usage-log-table :deep(.data-table-mobile-field .usage-token-write) { max-width: 100%; flex-wrap: wrap; }
+.usage-log-group { display: flex; }
+.usage-log-model { line-height: 16px; }
+.usage-log-model-audit,
+.usage-log-reasoning {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+.usage-log-model-audit > :last-child {
+  flex: 0 0 auto;
+  max-width: 55%;
+  line-height: 14px;
+}
+.usage-log-request-type {
+  display: grid;
+  gap: 2px;
+}
+.usage-log-table :deep(.usage-ip-geo) {
+  min-width: 0;
+  height: 16px;
+  margin-block-start: 0;
+  overflow: hidden;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.usage-log-table :deep(.data-table-mobile-field .usage-ip-geo) { height: auto; white-space: normal; }
+.usage-log-table :deep(.data-table-mobile-field .usage-ip-geo > .truncate) { white-space: normal; }
+
+.usage-user-cell {
+  display: grid;
+  min-width: 0;
+  line-height: 16px;
+}
+.usage-user-cell :deep(.user-email-menu),
+.usage-user-cell :deep(.select-value) {
+  min-width: 0;
+}
+.usage-user-cell :deep(.select-trigger) { border-width: 0; }
+.usage-log-user-meta { line-height: 16px; }
+</style>

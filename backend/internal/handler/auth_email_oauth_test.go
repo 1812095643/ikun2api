@@ -14,10 +14,69 @@ import (
 	"github.com/MACOS-DO/sub4api/ent/redeemcode"
 	dbuser "github.com/MACOS-DO/sub4api/ent/user"
 	"github.com/MACOS-DO/sub4api/internal/config"
+	"github.com/MACOS-DO/sub4api/internal/server/middleware"
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestEmailOAuthBindCurrentAccountWithDifferentEmail(t *testing.T) {
+	for _, provider := range []string{"github", "google"} {
+		t.Run(provider, func(t *testing.T) {
+			h, client := newOAuthPendingFlowTestHandler(t, false)
+			ctx := context.Background()
+			owner, err := client.User.Create().SetEmail("local@example.com").SetUsername("original").
+				SetPasswordHash("hash").SetRole(service.RoleUser).SetStatus(service.StatusActive).Save(ctx)
+			require.NoError(t, err)
+			other, err := client.User.Create().SetEmail("provider@example.net").SetUsername("other").
+				SetPasswordHash("hash").SetRole(service.RoleUser).SetStatus(service.StatusActive).Save(ctx)
+			require.NoError(t, err)
+
+			recorder := httptest.NewRecorder()
+			callback, _ := gin.CreateTestContext(recorder)
+			callback.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/"+provider+"/callback", nil)
+			profile := &emailOAuthProfile{
+				Subject: "provider-subject", Email: other.Email, EmailVerified: true, DisplayName: "provider-name",
+			}
+			require.NoError(t, h.createEmailOAuthBinding(callback, provider, owner.ID, "/profile", profile))
+			cookies := recorder.Result().Cookies()
+
+			complete := func(userID int64, handler gin.HandlerFunc) *httptest.ResponseRecorder {
+				result := httptest.NewRecorder()
+				request, _ := gin.CreateTestContext(result)
+				request.Request = httptest.NewRequest(http.MethodPost, "/api/v1/auth/oauth/pending/bind-current", nil)
+				for _, cookie := range cookies {
+					request.Request.AddCookie(cookie)
+				}
+				if userID > 0 {
+					request.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: userID})
+				}
+				handler(request)
+				return result
+			}
+
+			require.Equal(t, http.StatusUnauthorized, complete(0, h.ExchangePendingOAuthCompletion).Code)
+			require.Equal(t, http.StatusForbidden, complete(other.ID, h.CompleteEmailOAuthBinding).Code)
+			response := complete(owner.ID, h.CompleteEmailOAuthBinding)
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			require.NotContains(t, response.Body.String(), "access_token")
+			require.NotEqual(t, http.StatusOK, complete(owner.ID, h.CompleteEmailOAuthBinding).Code)
+			identity, err := client.AuthIdentity.Query().Where(authidentity.ProviderTypeEQ(provider)).Only(ctx)
+			require.NoError(t, err)
+			require.Equal(t, owner.ID, identity.UserID)
+
+			loginResponse := httptest.NewRecorder()
+			login, _ := gin.CreateTestContext(loginResponse)
+			login.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/"+provider+"/callback", nil)
+			h.emailOAuthCallbackWithProfile(login, provider, config.EmailOAuthProviderConfig{}, "/auth/oauth/callback", "/profile", profile)
+			require.Contains(t, loginResponse.Header().Get("Location"), "access_token=")
+			original, err := client.User.Get(ctx, owner.ID)
+			require.NoError(t, err)
+			require.Equal(t, "original", original.Username)
+			require.Equal(t, "local@example.com", original.Email)
+		})
+	}
+}
 
 func TestEmailOAuthCallbackRequiresPendingRegistrationWhenInvitationEnabled(t *testing.T) {
 	handler, client := newOAuthPendingFlowTestHandler(t, true)

@@ -1,5 +1,14 @@
 <template>
-  <div class="card p-4">
+  <UsageDistributionBody v-if="usageLayout" :rows="usageRows" :name-label="t('usage.endpoint')"
+    :chart-data="chartData" :chart-options="doughnutOptions" :loading="loading"
+    :show-account-cost="showAccountCost" :expanded-id="expandedKey" @expand="toggleBreakdown(String($event))"
+  >
+    <template v-if="showSourceToggle" #controls>
+      <AntSelect size="small" :value="source" :options="usageSources" :aria-label="t('usage.endpoint')" @change="setUsageSource" />
+    </template>
+    <template #breakdown><UserBreakdownSubTable :items="breakdownItems" :loading="breakdownLoading" :show-account-cost="showAccountCost" /></template>
+  </UsageDistributionBody>
+  <div v-else class="card p-4">
     <div class="mb-4 flex items-center justify-between gap-3">
       <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
         {{ title || t('usage.endpointDistribution') }}
@@ -142,6 +151,9 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
+import AntSelect from 'ant-design-vue/es/select'
+import UsageDistributionBody, { type DistributionRow } from '@/components/usage/UsageDistributionBody.vue'
+import { getConsoleFontFamily } from '@/utils/consoleTypography'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import UserBreakdownSubTable from './UserBreakdownSubTable.vue'
 import type { EndpointStat, UserBreakdownItem } from '@/types'
@@ -157,6 +169,7 @@ type EndpointSource = 'inbound' | 'upstream' | 'path'
 const props = withDefaults(
   defineProps<{
     endpointStats: EndpointStat[]
+    usageLayout?: boolean
     upstreamEndpointStats?: EndpointStat[]
     endpointPathStats?: EndpointStat[]
     loading?: boolean
@@ -245,6 +258,26 @@ const displayEndpointStats = computed(() => {
   return [...sourceStats].sort((a, b) => b[metricKey] - a[metricKey])
 })
 
+const usageRows = computed<DistributionRow[]>(() => displayEndpointStats.value.map((item, index) => ({
+  id: item.endpoint,
+  name: item.endpoint,
+  color: chartColors[index % chartColors.length],
+  requests: formatNumber(item.requests),
+  tokens: formatTokens(item.total_tokens),
+  actual: `$${formatCost(item.actual_cost)}`,
+  account: `$${formatCost(item.account_cost ?? 0)}`,
+  standard: `$${formatCost(item.cost)}`,
+  expandable: props.enableBreakdown,
+})))
+const usageSources = computed(() => [
+  { value: 'inbound', label: t('usage.inbound') },
+  { value: 'upstream', label: t('usage.upstream') },
+  { value: 'path', label: t('usage.path') },
+])
+function setUsageSource(value: unknown) {
+  if (value === 'inbound' || value === 'upstream' || value === 'path') emit('update:source', value)
+}
+
 const chartData = computed(() => {
   if (!displayEndpointStats.value?.length) return null
 
@@ -255,7 +288,7 @@ const chartData = computed(() => {
         data: displayEndpointStats.value.map((item) =>
           props.metric === 'actual_cost' ? item.actual_cost : item.total_tokens
         ),
-        backgroundColor: chartColors.slice(0, displayEndpointStats.value.length),
+        backgroundColor: props.usageLayout ? usageRows.value.map(row => row.color) : chartColors.slice(0, displayEndpointStats.value.length),
         borderWidth: 0
       }
     ]
@@ -265,6 +298,7 @@ const chartData = computed(() => {
 const doughnutOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
+  ...(props.usageLayout ? { font: { family: getConsoleFontFamily() } } : {}),
   plugins: {
     legend: {
       display: false

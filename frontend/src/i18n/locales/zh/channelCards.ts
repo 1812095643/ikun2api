@@ -2,7 +2,6 @@ export default { channelCards: {
   "title": "渠道状态",
   "updatedTo": "更新至 {time}",
   "timeRange": "时间范围",
-  "details": "详细统计",
   "loadFailed": "渠道状态加载失败",
   "retry": "重试",
   "historyLoading": "历史数据同步中",

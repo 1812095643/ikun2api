@@ -1,26 +1,34 @@
 <template>
-  <div class="card p-4">
-    <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">
-      {{ t('admin.dashboard.tokenUsageTrend') }}
-    </h3>
-    <div v-if="loading" class="flex h-48 items-center justify-center">
-      <LoadingSpinner />
-    </div>
-    <div v-else-if="trendData.length > 0 && chartData" class="h-48">
-      <Line :data="chartData" :options="lineOptions" />
-    </div>
-    <div
-      v-else
-      class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
-    >
-      {{ t('admin.dashboard.noDataAvailable') }}
-    </div>
-  </div>
+  <AntCard size="small" class="usage-surface usage-chart-card" :body-style="{ padding: '12px 14px 14px' }">
+    <template #title><h3 class="usage-chart-heading text-gray-900 dark:text-white">{{ t('dashboard.usageTrend') }}</h3></template>
+    <template #extra>
+      <div class="usage-trend-controls">
+        <AntSegmented size="small" class="ikun-page-switcher usage-chart-switch" :value="metric" :options="metricOptions"
+          role="group" :aria-label="t('dashboard.usageTrend')" @update:value="setMetric" />
+        <AntSegmented v-if="granularity" size="small" class="ikun-page-switcher usage-chart-switch"
+          :value="granularity" :options="granularityOptions" role="group" :aria-label="t('dashboard.granularity')"
+          @update:value="setGranularity" />
+      </div>
+    </template>
+    <AntSpin :spinning="Boolean(loading)">
+      <div v-if="chartData" class="usage-trend-plot">
+        <Line :data="chartData" :options="lineOptions" />
+      </div>
+      <div v-else class="usage-trend-plot usage-chart-empty">
+        <AntEmpty v-if="!loading" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('admin.dashboard.noDataAvailable')" />
+      </div>
+    </AntSpin>
+  </AntCard>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
+import { useMutationObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
+import AntCard from 'ant-design-vue/es/card'
+import AntSegmented from 'ant-design-vue/es/segmented'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntEmpty from 'ant-design-vue/es/empty'
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -32,9 +40,12 @@ import {
   Legend,
   Filler
 } from 'chart.js'
+import type { TooltipItem } from 'chart.js'
 import { Line } from 'vue-chartjs'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import type { TrendDataPoint } from '@/types'
+import { getUsageCacheHitRate } from '@/utils/formatters'
+import { getConsoleFontFamily } from '@/utils/consoleTypography'
+import { formatTrendBucket } from '@/components/dashboard/formatTrendBucket'
 
 ChartJS.register(
   CategoryScale,
@@ -52,11 +63,33 @@ const { t } = useI18n()
 const props = defineProps<{
   trendData: TrendDataPoint[]
   loading?: boolean
+  granularity?: 'day' | 'hour'
 }>()
+const emit = defineEmits<{ granularityChange: [value: 'day' | 'hour'] }>()
 
-const isDarkMode = computed(() => {
-  return document.documentElement.classList.contains('dark')
-})
+const root = document.documentElement
+const isDarkMode = shallowRef(root.classList.contains('dark'))
+useMutationObserver(root, () => { isDarkMode.value = root.classList.contains('dark') }, { attributes: true, attributeFilter: ['class'] })
+const fontFamily = getConsoleFontFamily()
+
+type Metric = 'tokens' | 'requests' | 'cost'
+const metric = shallowRef<Metric>('tokens')
+const metricOptions = computed(() => [
+  { value: 'tokens', label: t('usage.tokens') },
+  { value: 'requests', label: t('dashboard.requests') },
+  { value: 'cost', label: t('usage.cost') },
+])
+const granularityOptions = computed(() => [
+  { value: 'hour', label: t('dashboard.hour') },
+  { value: 'day', label: t('dashboard.day') },
+])
+function setMetric(value: unknown) {
+  if (value === 'tokens' || value === 'requests' || value === 'cost') metric.value = value
+}
+
+function setGranularity(value: unknown) {
+  if (value === 'day' || value === 'hour') emit('granularityChange', value)
+}
 
 const chartColors = computed(() => ({
   text: isDarkMode.value ? '#e5e7eb' : '#374151',
@@ -70,9 +103,25 @@ const chartColors = computed(() => ({
 
 const chartData = computed(() => {
   if (!props.trendData?.length) return null
+  const labels = props.trendData.map(point => formatTrendBucket(point.date))
+  if (metric.value !== 'tokens') {
+    const showCost = metric.value === 'cost'
+    return {
+      labels,
+      datasets: [{
+        label: t(showCost ? 'dashboard.actual' : 'dashboard.requests'),
+        data: props.trendData.map(point => showCost ? point.actual_cost : point.requests),
+        borderColor: showCost ? chartColors.value.output : chartColors.value.input,
+        backgroundColor: `${showCost ? chartColors.value.output : chartColors.value.input}20`,
+        fill: true,
+        tension: 0.3,
+        yAxisID: 'y',
+      }],
+    }
+  }
 
   return {
-    labels: props.trendData.map((d) => d.date),
+    labels,
     datasets: [
       {
         label: t('dashboard.input'),
@@ -108,10 +157,7 @@ const chartData = computed(() => {
       },
       {
         label: t('usage.cacheHitRate'),
-        data: props.trendData.map((d) => {
-          const totalPromptTokens = d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens
-          return totalPromptTokens > 0 ? (d.cache_read_tokens / totalPromptTokens) * 100 : 0
-        }),
+        data: props.trendData.map(point => getUsageCacheHitRate(point) ?? 0),
         borderColor: chartColors.value.cacheHitRate,
         backgroundColor: `${chartColors.value.cacheHitRate}20`,
         borderDash: [5, 5],
@@ -132,30 +178,51 @@ const lineOptions = computed(() => ({
   },
   plugins: {
     legend: {
+      display: metric.value === 'tokens',
       position: 'top' as const,
       labels: {
         color: chartColors.value.text,
         usePointStyle: true,
-        pointStyle: 'circle',
-        padding: 15,
+        pointStyle: 'line' as const,
+        pointStyleWidth: 25,
+        boxWidth: 25,
+        boxHeight: 10,
+        padding: 12,
+        generateLabels: (chart: ChartJS) => ChartJS.defaults.plugins.legend.labels.generateLabels(chart).map((item) => {
+          const dataset = item.datasetIndex == null ? undefined : chart.data.datasets[item.datasetIndex]
+          const dash = dataset && 'borderDash' in dataset ? dataset.borderDash : undefined
+          return {
+            ...item,
+            strokeStyle: typeof dataset?.borderColor === 'string' ? dataset.borderColor : item.strokeStyle,
+            lineWidth: typeof dataset?.borderWidth === 'number' ? dataset.borderWidth : 2,
+            lineDash: Array.isArray(dash) ? dash.filter((value): value is number => typeof value === 'number') : [],
+          }
+        }),
         font: {
-          size: 11
+          size: 11, family: fontFamily,
         }
       }
     },
     tooltip: {
       callbacks: {
+        title: (items: TooltipItem<'line'>[]) => {
+          const item = items[0]
+          return item ? props.trendData[item.dataIndex]?.date ?? '' : ''
+        },
         label: (context: any) => {
           if (context.dataset.yAxisID === 'yPercent') {
             return `${context.dataset.label}: ${context.raw.toFixed(1)}%`
           }
-          return `${context.dataset.label}: ${formatTokens(context.raw)}`
+          const value = metric.value === 'cost' ? `$${formatCost(context.raw)}` : formatTokens(context.raw)
+          return `${context.dataset.label}: ${value}`
         },
         footer: (tooltipItems: any) => {
           const dataIndex = tooltipItems[0]?.dataIndex
           if (dataIndex !== undefined && props.trendData[dataIndex]) {
             const data = props.trendData[dataIndex]
-            return `${t('dashboard.actual')}: $${formatCost(data.actual_cost)} | ${t('dashboard.standard')}: $${formatCost(data.cost)}`
+            return metric.value === 'cost'
+              ? `${t('dashboard.standard')}: $${formatCost(data.cost)}`
+              : `${t('dashboard.actual')}: $${formatCost(data.actual_cost)} | ${t('dashboard.standard')}: $${formatCost(data.cost)}`
           }
           return ''
         }
@@ -169,9 +236,9 @@ const lineOptions = computed(() => ({
       },
       ticks: {
         color: chartColors.value.text,
-        font: {
-          size: 10
-        }
+        maxTicksLimit: 7,
+        maxRotation: 0,
+        font: { size: 11, family: fontFamily }
       }
     },
     y: {
@@ -180,13 +247,12 @@ const lineOptions = computed(() => ({
       },
       ticks: {
         color: chartColors.value.text,
-        font: {
-          size: 10
-        },
-        callback: (value: string | number) => formatTokens(Number(value))
+        font: { size: 11, family: fontFamily },
+        callback: (value: string | number) => metric.value === 'cost' ? `$${formatCost(Number(value))}` : formatTokens(Number(value))
       }
     },
     yPercent: {
+      display: metric.value === 'tokens',
       position: 'right' as const,
       min: 0,
       max: 100,
@@ -195,9 +261,7 @@ const lineOptions = computed(() => ({
       },
       ticks: {
         color: chartColors.value.cacheHitRate,
-        font: {
-          size: 10
-        },
+        font: { size: 11, family: fontFamily },
         callback: (value: string | number) => `${value}%`
       }
     }
@@ -226,3 +290,8 @@ const formatCost = (value: number): string => {
   return value.toFixed(4)
 }
 </script>
+
+<style scoped>
+.usage-trend-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.usage-trend-plot { height: clamp(218px, 24cqw, 260px); min-width: 0; }
+</style>

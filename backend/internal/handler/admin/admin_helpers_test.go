@@ -18,18 +18,21 @@ import (
 
 func TestParseTimeRange(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	req := httptest.NewRequest(http.MethodGet, "/?start_date=2024-01-01&end_date=2024-01-02&timezone=UTC", nil)
-	c.Request = req
+	parse := func(query string) (time.Time, time.Time) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/?"+query, nil)
+		return parseTimeRange(c)
+	}
 
-	start, end := parseTimeRange(c)
+	start, end := parse("start_date=2024-01-01&end_date=2024-01-02&timezone=UTC")
 	require.Equal(t, time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC), start)
 	require.Equal(t, time.Date(2024, 1, 3, 0, 0, 0, 0, time.UTC), end)
 
-	req = httptest.NewRequest(http.MethodGet, "/?start_date=bad&timezone=UTC", nil)
-	c.Request = req
-	start, end = parseTimeRange(c)
+	start, end = parse("start_date=2038-01-02T02:15:00Z&end_date=2038-01-02T04:31:00Z&timezone=Asia%2FShanghai")
+	require.Equal(t, "2038-01-02 10:15", start.Format("2006-01-02 15:04"))
+	require.Equal(t, "2038-01-02 12:31", end.Format("2006-01-02 15:04"))
+
+	start, end = parse("start_date=bad&timezone=UTC")
 	require.False(t, start.IsZero())
 	require.False(t, end.IsZero())
 }

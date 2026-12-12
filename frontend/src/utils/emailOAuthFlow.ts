@@ -1,0 +1,1 @@
+export const EMAIL_OAUTH_PENDING_PROVIDER_KEY = 'email_oauth_pending_provider'

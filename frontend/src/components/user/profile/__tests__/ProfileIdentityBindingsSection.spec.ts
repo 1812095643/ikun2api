@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ProfileIdentityBindingsSection from '@/components/user/profile/ProfileIdentityBindingsSection.vue'
@@ -14,6 +14,7 @@ const locationState = vi.hoisted(() => ({
 }))
 
 let pinia: ReturnType<typeof createPinia>
+enableAutoUnmount(afterEach)
 
 const userApiMocks = vi.hoisted(() => ({
   sendEmailBindingCode: vi.fn(),
@@ -45,20 +46,20 @@ vi.mock('vue-i18n', async (importOriginal) => {
         if (key === 'profile.authBindings.description') return 'Manage bound providers'
         if (key === 'profile.authBindings.status.bound') return 'Bound'
         if (key === 'profile.authBindings.status.notBound') return 'Not bound'
+        if (key === 'profile.authBindings.status.disabled') return 'Disabled by site'
         if (key === 'profile.authBindings.providers.email') return 'Email'
         if (key === 'profile.authBindings.providers.linuxdo') return 'LinuxDo'
         if (key === 'profile.authBindings.providers.wechat') return 'WeChat'
         if (key === 'profile.authBindings.providers.oidc') return params?.providerName || 'OIDC'
         if (key === 'profile.authBindings.bindAction') return `Bind ${params?.providerName || ''}`.trim()
-        if (key === 'profile.authBindings.emailPlaceholder') return 'Email address'
-        if (key === 'profile.authBindings.codePlaceholder') return 'Verification code'
+        if (key === 'profile.authBindings.currentEmail') return 'Current email'
+        if (key === 'profile.authBindings.newEmail') return 'New email'
+        if (key === 'profile.authBindings.verificationCode') return 'Verification code'
         if (key === 'profile.authBindings.passwordPlaceholder') return 'Set password'
-        if (key === 'profile.authBindings.replaceEmailPasswordPlaceholder')
-          return 'Current password'
+        if (key === 'profile.authBindings.currentPassword') return 'Current password'
         if (key === 'profile.authBindings.sendCodeAction') return 'Send code'
         if (key === 'profile.authBindings.unbindAction') return 'Unbind'
         if (key === 'profile.authBindings.manageEmailAction') return 'Manage email'
-        if (key === 'profile.authBindings.hideEmailFormAction') return 'Hide email form'
         if (key === 'profile.authBindings.confirmEmailBindAction') return 'Bind email'
         if (key === 'profile.authBindings.confirmEmailReplaceAction') return 'Replace primary email'
         if (key === 'profile.authBindings.codeSentTo') return `Code sent to ${params?.email || ''}`.trim()
@@ -192,6 +193,7 @@ describe('ProfileIdentityBindingsSection', () => {
     })
 
     expect(wrapper.find('[data-testid="profile-binding-wechat-action"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="profile-binding-wechat-status"]').text()).toBe('Not bound')
   })
 
   it('keeps the WeChat bind action visible when only the legacy aggregate setting is present', () => {
@@ -286,7 +288,7 @@ describe('ProfileIdentityBindingsSection', () => {
     expect(wrapper.find('[data-testid="profile-binding-wechat-action"]').exists()).toBe(true)
   })
 
-  it('sends email verification code and binds email from the profile card', async () => {
+  it('sends email verification code and binds email from the dialog', async () => {
     userApiMocks.sendEmailBindingCode.mockResolvedValue(undefined)
     userApiMocks.bindEmailIdentity.mockResolvedValue(
       createUser({
@@ -310,6 +312,7 @@ describe('ProfileIdentityBindingsSection', () => {
     const showSuccessSpy = vi.spyOn(appStore, 'showSuccess')
 
     const wrapper = mount(ProfileIdentityBindingsSection, {
+      attachTo: document.body,
       global: {
         plugins: [pinia],
       },
@@ -321,15 +324,21 @@ describe('ProfileIdentityBindingsSection', () => {
       },
     })
 
-    await wrapper.get('[data-testid="profile-binding-email-input"]').setValue('bound@example.com')
-    await wrapper.get('[data-testid="profile-binding-email-send-code"]').trigger('click')
+    const body = new DOMWrapper(document.body)
+    expect(body.find('[role="dialog"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="profile-binding-email-toggle"]').trigger('click')
+    await flushPromises()
+    const dialog = body.get('[role="dialog"]')
+    await dialog.get('[data-testid="profile-binding-email-input"]').setValue('bound@example.com')
+    await dialog.get('[data-testid="profile-binding-email-send-code"]').trigger('click')
 
     expect(userApiMocks.sendEmailBindingCode).toHaveBeenCalledWith('bound@example.com')
     expect(showSuccessSpy).toHaveBeenCalledWith('Code sent to bound@example.com')
 
-    await wrapper.get('[data-testid="profile-binding-email-code-input"]').setValue('123456')
-    await wrapper.get('[data-testid="profile-binding-email-password-input"]').setValue('new-password')
-    await wrapper.get('[data-testid="profile-binding-email-submit"]').trigger('click')
+    await dialog.get('[data-testid="profile-binding-email-code-input"]').setValue('123456')
+    await dialog.get('[data-testid="profile-binding-email-password-input"]').setValue('new-password')
+    await dialog.get('[data-testid="profile-binding-email-form"]').trigger('submit')
+    await flushPromises()
 
     expect(userApiMocks.bindEmailIdentity).toHaveBeenCalledWith({
       email: 'bound@example.com',
@@ -340,7 +349,7 @@ describe('ProfileIdentityBindingsSection', () => {
     expect(authStore.user?.email).toBe('bound@example.com')
   })
 
-  it('keeps the email binding form visible when the user still lacks an email identity', () => {
+  it('offers a bind email action without expanding the sign-in list', () => {
     const wrapper = mount(ProfileIdentityBindingsSection, {
       global: {
         plugins: [pinia],
@@ -360,7 +369,8 @@ describe('ProfileIdentityBindingsSection', () => {
     })
 
     expect(wrapper.get('[data-testid="profile-binding-email-status"]').text()).toBe('Not bound')
-    expect(wrapper.get('[data-testid="profile-binding-email-input"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="profile-binding-email-toggle"]').text()).toBe('Bind email')
+    expect(wrapper.find('[data-testid="profile-binding-email-input"]').exists()).toBe(false)
   })
 
   it('does not show a synthetic oauth-only email as the bound email summary', () => {
@@ -408,7 +418,7 @@ describe('ProfileIdentityBindingsSection', () => {
     expect(wrapper.get('[data-testid="profile-binding-email-status"]').text()).toBe('Not bound')
   })
 
-  it('shows the bound email only once and localizes the email management note', () => {
+  it('shows the bound email once and omits the outdated inline form guidance', () => {
     const wrapper = mount(ProfileIdentityBindingsSection, {
       global: {
         plugins: [pinia],
@@ -435,10 +445,11 @@ describe('ProfileIdentityBindingsSection', () => {
 
     expect(wrapper.text().match(/alice@example\.com/g)).toHaveLength(1)
     expect(wrapper.text()).not.toContain('a***e@example.com')
-    expect(wrapper.text()).toContain('Primary email is managed in the profile form')
+    expect(wrapper.text()).not.toContain('Primary email is managed in the profile form')
+    expect(wrapper.text()).not.toContain('Primary account email is managed from the profile form.')
   })
 
-  it('keeps the email form available for replacing a bound primary email', async () => {
+  it('uses the current password and a new address when replacing the primary email', async () => {
     userApiMocks.sendEmailBindingCode.mockResolvedValue(undefined)
     userApiMocks.bindEmailIdentity.mockResolvedValue(
       createUser({
@@ -462,6 +473,7 @@ describe('ProfileIdentityBindingsSection', () => {
     const showSuccessSpy = vi.spyOn(appStore, 'showSuccess')
 
     const wrapper = mount(ProfileIdentityBindingsSection, {
+      attachTo: document.body,
       global: {
         plugins: [pinia],
       },
@@ -474,24 +486,27 @@ describe('ProfileIdentityBindingsSection', () => {
     })
 
     expect(wrapper.get('[data-testid="profile-binding-email-status"]').text()).toBe('Bound')
-    expect(wrapper.get('[data-testid="profile-binding-email-input"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="profile-binding-email-submit"]').text()).toBe(
+    await wrapper.get('[data-testid="profile-binding-email-toggle"]').trigger('click')
+    await flushPromises()
+    const body = new DOMWrapper(document.body)
+    const dialog = body.get('[role="dialog"]')
+    expect(dialog.text()).toContain('current@example.com')
+    expect(dialog.get<HTMLInputElement>('[data-testid="profile-binding-email-input"]').element.value).toBe('')
+    expect(dialog.get('[data-testid="profile-binding-email-submit"]').text()).toBe(
       'Replace primary email'
     )
-    expect(
-      (wrapper.get('[data-testid="profile-binding-email-password-input"]').element as HTMLInputElement)
-        .placeholder
-    ).toBe('Current password')
+    expect(dialog.get('[data-testid="profile-binding-email-password-input"]').attributes('autocomplete')).toBe('current-password')
 
-    await wrapper.get('[data-testid="profile-binding-email-input"]').setValue('new@example.com')
-    await wrapper.get('[data-testid="profile-binding-email-send-code"]').trigger('click')
+    await dialog.get('[data-testid="profile-binding-email-input"]').setValue('new@example.com')
+    await dialog.get('[data-testid="profile-binding-email-send-code"]').trigger('click')
     expect(userApiMocks.sendEmailBindingCode).toHaveBeenCalledWith('new@example.com')
 
-    await wrapper.get('[data-testid="profile-binding-email-code-input"]').setValue('123456')
-    await wrapper.get('[data-testid="profile-binding-email-password-input"]').setValue(
+    await dialog.get('[data-testid="profile-binding-email-code-input"]').setValue('123456')
+    await dialog.get('[data-testid="profile-binding-email-password-input"]').setValue(
       'current-password'
     )
-    await wrapper.get('[data-testid="profile-binding-email-submit"]').trigger('click')
+    await dialog.get('[data-testid="profile-binding-email-form"]').trigger('submit')
+    await flushPromises()
 
     expect(userApiMocks.bindEmailIdentity).toHaveBeenCalledWith({
       email: 'new@example.com',
@@ -500,22 +515,26 @@ describe('ProfileIdentityBindingsSection', () => {
     })
     expect(authStore.user?.email).toBe('new@example.com')
     expect(showSuccessSpy).toHaveBeenCalledWith('Primary email updated')
+    await vi.waitFor(() => {
+      const closed = body.find('[role="dialog"]')
+      expect(closed.exists() && closed.isVisible()).toBe(false)
+    })
   })
 
-  it('collapses the email binding form in compact mode until the user expands it', async () => {
+  it('clears unfinished verification and password fields when the dialog is reopened', async () => {
     const wrapper = mount(ProfileIdentityBindingsSection, {
+      attachTo: document.body,
       global: {
         plugins: [pinia],
       },
       props: {
         user: createUser({
           email: 'legacy@example.com',
-          email_bound: false,
+          email_bound: true,
           auth_bindings: {
-            email: { bound: false },
+            email: { bound: true },
           },
         }),
-        compact: true,
         linuxdoEnabled: false,
         oidcEnabled: false,
         wechatEnabled: false,
@@ -526,8 +545,18 @@ describe('ProfileIdentityBindingsSection', () => {
     expect(wrapper.get('[data-testid="profile-binding-email-toggle"]').text()).toBe('Manage email')
 
     await wrapper.get('[data-testid="profile-binding-email-toggle"]').trigger('click')
-
-    expect(wrapper.get('[data-testid="profile-binding-email-input"]').exists()).toBe(true)
+    await flushPromises()
+    const body = new DOMWrapper(document.body)
+    const dialog = body.get('[role="dialog"]')
+    await dialog.get('[data-testid="profile-binding-email-code-input"]').setValue('123456')
+    await dialog.get('[data-testid="profile-binding-email-password-input"]').setValue('old-password')
+    await dialog.get('.ant-modal-close').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="profile-binding-email-toggle"]').trigger('click')
+    await flushPromises()
+    const reopened = body.get('[role="dialog"]')
+    expect(reopened.get<HTMLInputElement>('[data-testid="profile-binding-email-code-input"]').element.value).toBe('')
+    expect(reopened.get<HTMLInputElement>('[data-testid="profile-binding-email-password-input"]').element.value).toBe('')
   })
 
   it('shows third-party binding details and unbinds a connected provider', async () => {
@@ -561,7 +590,6 @@ describe('ProfileIdentityBindingsSection', () => {
             },
           },
         }),
-        compact: true,
         linuxdoEnabled: true,
         oidcEnabled: false,
         wechatEnabled: false,
@@ -608,7 +636,7 @@ describe('ProfileIdentityBindingsSection', () => {
     expect(wrapper.text()).not.toContain('You can unbind this sign-in method.')
   })
 
-  it('hides bind actions when provider details say bindable but the provider is disabled', () => {
+  it('shows disabled site status for every unopened sign-in provider regardless of legacy binding details', () => {
     const wrapper = mount(ProfileIdentityBindingsSection, {
       global: {
         plugins: [pinia],
@@ -626,7 +654,9 @@ describe('ProfileIdentityBindingsSection', () => {
       },
     })
 
-    expect(wrapper.find('[data-testid="profile-binding-linuxdo-action"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="profile-binding-oidc-action"]').exists()).toBe(false)
+    for (const provider of ['github', 'google', 'linuxdo', 'dingtalk', 'oidc', 'wechat']) {
+      expect(wrapper.get(`[data-testid="profile-binding-${provider}-status"]`).text()).toBe('Disabled by site')
+      expect(wrapper.find(`[data-testid="profile-binding-${provider}-action"]`).exists()).toBe(false)
+    }
   })
 })

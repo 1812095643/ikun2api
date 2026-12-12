@@ -160,6 +160,7 @@ type SystemSettings struct {
 
 	SiteName                    string                  `json:"site_name"`
 	SiteLogo                    string                  `json:"site_logo"`
+	SiteICPNumber               string                  `json:"site_icp_number"`
 	SiteSubtitle                string                  `json:"site_subtitle"`
 	APIBaseURL                  string                  `json:"api_base_url"`
 	ContactInfo                 string                  `json:"contact_info"`
@@ -369,7 +370,8 @@ type SystemSettings struct {
 	CyberSessionBlockTTLSeconds int    `json:"cyber_session_block_ttl_seconds"`
 
 	// Affiliate (邀请返利) feature switch
-	AffiliateEnabled bool `json:"affiliate_enabled"`
+	AffiliateEnabled       bool   `json:"affiliate_enabled"`
+	AffiliatePromoTemplate string `json:"affiliate_promo_template"`
 
 	// OpenAI fast/flex policy
 	OpenAIFastPolicySettings *OpenAIFastPolicySettings `json:"openai_fast_policy_settings,omitempty"`
@@ -417,6 +419,7 @@ type PublicSettings struct {
 	AliyunCaptchaRegion                 string                   `json:"aliyun_captcha_region"`
 	SiteName                            string                   `json:"site_name"`
 	SiteLogo                            string                   `json:"site_logo"`
+	SiteICPNumber                       string                   `json:"site_icp_number"`
 	SiteSubtitle                        string                   `json:"site_subtitle"`
 	APIBaseURL                          string                   `json:"api_base_url"`
 	ContactInfo                         string                   `json:"contact_info"`
@@ -477,7 +480,8 @@ type PublicSettings struct {
 	ModelPlazaRequireAuth   bool `json:"model_plaza_require_auth"`
 	PluginManagementEnabled bool `json:"plugin_management_enabled"`
 
-	AffiliateEnabled bool `json:"affiliate_enabled"`
+	AffiliateEnabled       bool   `json:"affiliate_enabled"`
+	AffiliatePromoTemplate string `json:"affiliate_promo_template"`
 
 	RiskControlEnabled bool `json:"risk_control_enabled"`
 

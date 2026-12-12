@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
 import TutorialLink from '@/components/common/TutorialLink.vue'
+import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 defineProps<{
   siteName: string; siteLogo: string; siteSubtitle: string; isAuthenticated: boolean;
   dashboardPath: string; showModelPlazaEntry: boolean; showTutorialEntry: boolean; isDark: boolean
@@ -31,6 +32,7 @@ const currentYear = new Date().getFullYear()
         </div>
         <div class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
           <LocaleSwitcher />
+          <InfiniteCanvasLink class="min-h-10 rounded-lg px-2.5 text-sm font-medium text-gray-600 hover:bg-gray-100 dark:text-dark-300 dark:hover:bg-dark-800" />
           <TutorialLink v-if="showTutorialEntry" class="flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-gray-600 hover:bg-gray-100 dark:text-dark-300 dark:hover:bg-dark-800" />
           <router-link
             v-if="showModelPlazaEntry"

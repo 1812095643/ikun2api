@@ -1,10 +1,22 @@
 <template>
-  <div class="card p-4">
-    <div class="mb-4 flex items-center justify-between gap-3">
-      <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
-        {{ !enableRankingView || activeView === 'model_distribution'
-          ? t('admin.dashboard.modelDistribution')
-          : t('admin.dashboard.spendingRankingTitle') }}
+  <UsageDistributionBody v-if="usageLayout" :rows="usageRows" :name-label="t('usage.model')"
+    :chart-data="chartData" :chart-options="doughnutOptions" :loading="loading" :failed="distributionError"
+    :show-account-cost="showAccountCost" :expanded-id="expandedKey?.slice(6)"
+    @expand="toggleBreakdown('model', String($event))"
+  >
+    <template v-if="showSourceToggle" #controls>
+      <AntSelect size="small" :value="source" :options="usageSources" :aria-label="t('usage.model')" @change="setUsageSource" />
+    </template>
+    <template #breakdown><UserBreakdownSubTable :items="breakdownItems" :loading="breakdownLoading" :show-account-cost="showAccountCost" /></template>
+  </UsageDistributionBody>
+  <div v-else :class="dashboard ? 'dash-panel dash-distribution' : 'card p-4'">
+    <div :class="dashboard ? 'dash-panel-head dash-distribution-head' : 'mb-4 flex items-center justify-between gap-3'">
+      <h3 :class="dashboard ? '' : 'text-sm font-semibold text-gray-900 dark:text-white'">
+        {{ dashboard === 'admin' && enableRankingView
+          ? t('dashboard.usageDistribution')
+          : !enableRankingView || activeView === 'model_distribution'
+            ? t(`${distributionLabels}.modelDistribution`)
+            : t('admin.dashboard.spendingRankingTitle') }}
       </h3>
       <div class="flex flex-wrap items-center justify-end gap-2">
         <div
@@ -67,59 +79,49 @@
             {{ t('admin.dashboard.metricActualCost') }}
           </button>
         </div>
-        <div v-if="enableRankingView" class="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800">
+        <DashboardSegmented v-if="enableRankingView && dashboard"
+          v-model="activeView" :label="t('dashboard.analysis')" :options="viewOptions" />
+        <div v-else-if="enableRankingView" class="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800"
+          role="group" :aria-label="t('dashboard.analysis')">
           <button
-            type="button"
+            v-for="option in viewOptions" :key="option.value" type="button"
             class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-            :class="
-              activeView === 'model_distribution'
-                ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
-                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-            "
-            @click="activeView = 'model_distribution'"
+            :class="activeView === option.value
+              ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
+              : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
+            :aria-pressed="activeView === option.value" @click="activeView = option.value"
           >
-            {{ t('admin.dashboard.viewModelDistribution') }}
-          </button>
-          <button
-            type="button"
-            class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-            :class="
-              activeView === 'spending_ranking'
-                ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
-                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-            "
-            @click="activeView = 'spending_ranking'"
-          >
-            {{ t('admin.dashboard.viewSpendingRanking') }}
+            {{ option.label }}
           </button>
         </div>
       </div>
     </div>
 
-    <div v-if="activeView === 'model_distribution' && loading" class="flex h-48 items-center justify-center">
+    <div v-if="activeView === 'model_distribution' && loading" :class="dashboard ? 'dash-empty' : 'flex h-48 items-center justify-center'">
       <LoadingSpinner />
     </div>
     <div
-      v-else-if="activeView === 'model_distribution' && displayModelStats.length > 0 && chartData"
-      class="flex flex-col items-center gap-4 sm:flex-row sm:gap-6"
+      v-else-if="activeView === 'model_distribution' && !distributionError && displayModelStats.length > 0 && chartData"
+      :class="dashboard ? 'dash-distribution-body' : 'flex flex-col items-center gap-4 sm:flex-row sm:gap-6'"
     >
-      <div class="h-48 w-48 shrink-0">
+      <div v-if="dashboard !== 'personal' || hasModelChartValues"
+        :class="dashboard ? 'dash-distribution-ring' : 'h-48 w-48 shrink-0'">
         <Doughnut :data="chartData" :options="doughnutOptions" />
       </div>
-      <div class="max-h-48 w-full min-w-0 flex-1 overflow-auto">
+      <div :class="dashboard ? 'dash-table-scroll' : 'max-h-48 w-full min-w-0 flex-1 overflow-auto'">
         <table class="w-full text-xs">
           <thead>
             <tr class="text-gray-500 dark:text-gray-400">
-              <th class="pb-2 text-left">{{ t('admin.dashboard.model') }}</th>
-              <th class="pb-2 text-right">{{ t('admin.dashboard.requests') }}</th>
-              <th class="pb-2 text-right">{{ t('admin.dashboard.tokens') }}</th>
-              <th class="pb-2 text-right">{{ t('admin.dashboard.actual') }}</th>
+              <th class="pb-2 text-left">{{ t(`${distributionLabels}.model`) }}</th>
+              <th class="pb-2 text-right">{{ t(`${distributionLabels}.requests`) }}</th>
+              <th class="pb-2 text-right">{{ t(`${distributionLabels}.tokens`) }}</th>
+              <th class="pb-2 text-right">{{ t(`${distributionLabels}.actual`) }}</th>
               <th v-if="showAccountCost" class="pb-2 text-right">{{ t('admin.dashboard.accountCost') }}</th>
-              <th class="pb-2 text-right">{{ t('admin.dashboard.standard') }}</th>
+              <th class="pb-2 text-right">{{ t(`${distributionLabels}.standard`) }}</th>
             </tr>
           </thead>
           <tbody>
-            <template v-for="model in displayModelStats" :key="model.model">
+            <template v-for="(model, index) in displayModelStats" :key="model.model">
               <tr
                 class="border-t border-gray-100 transition-colors dark:border-dark-700"
                 :class="enableBreakdown ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-dark-700/40' : ''"
@@ -130,7 +132,18 @@
                   :class="enableBreakdown ? 'text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300' : 'text-gray-900 dark:text-white'"
                   :title="model.model"
                 >
-                  <span class="inline-flex items-center gap-1">
+                  <span v-if="dashboard === 'admin'" class="dash-series-dot" :style="{ backgroundColor: chartSeriesColor(index) }" aria-hidden="true" />
+                  <button v-if="dashboard && enableBreakdown" type="button" class="dash-model-row-button inline-flex items-center gap-1"
+                    :aria-expanded="expandedKey === `model-${model.model}`" @click.stop="toggleBreakdown('model', model.model)">
+                    <Icon :name="expandedKey === `model-${model.model}` ? 'chevronDown' : 'chevronRight'" size="xs" aria-hidden="true" />
+                    <span>{{ model.model }}</span>
+                  </button>
+                  <span v-else-if="dashboard === 'personal'" class="dash-model-key">
+                    <span v-if="hasModelChartValues" class="dash-series-dot" :style="{ backgroundColor: chartSeriesColor(index) }" aria-hidden="true" />
+                    <button v-if="selectModel" type="button" class="dash-model-name hover:underline" @click.stop="selectModel(model.model)">{{ model.model }}</button>
+                    <span v-else class="dash-model-name">{{ model.model }}</span>
+                  </span>
+                  <span v-else class="inline-flex items-center gap-1">
                     <svg v-if="enableBreakdown && expandedKey === `model-${model.model}`" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                     <svg v-else-if="enableBreakdown" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                     {{ model.model }}
@@ -168,25 +181,25 @@
     </div>
     <div
       v-else-if="activeView === 'model_distribution'"
-      class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
+      :class="dashboard ? 'dash-empty' : 'flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400'"
     >
-      {{ t('admin.dashboard.noDataAvailable') }}
+      {{ t(distributionError ? 'dashboard.dataUnavailable' : dashboard ? 'dashboard.noUsagePeriod' : 'admin.dashboard.noDataAvailable') }}
     </div>
 
-    <div v-else-if="rankingLoading" class="flex h-48 items-center justify-center">
+    <div v-else-if="rankingLoading" :class="dashboard ? 'dash-empty' : 'flex h-48 items-center justify-center'">
       <LoadingSpinner />
     </div>
     <div
       v-else-if="rankingError"
-      class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
+      :class="dashboard ? 'dash-empty' : 'flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400'"
     >
       {{ t('admin.dashboard.failedToLoad') }}
     </div>
-    <div v-else-if="rankingDisplayItems.length > 0 && rankingChartData" class="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
-      <div class="h-48 w-48 shrink-0">
+    <div v-else-if="rankingDisplayItems.length > 0 && rankingChartData" :class="dashboard ? 'dash-distribution-body' : 'flex flex-col items-center gap-4 sm:flex-row sm:gap-6'">
+      <div :class="dashboard ? 'dash-distribution-ring' : 'h-48 w-48 shrink-0'">
         <Doughnut :data="rankingChartData" :options="rankingDoughnutOptions" />
       </div>
-      <div class="max-h-48 w-full min-w-0 flex-1 overflow-auto">
+      <div :class="dashboard ? 'dash-table-scroll' : 'max-h-48 w-full min-w-0 flex-1 overflow-auto'">
         <table class="w-full text-xs">
           <thead>
             <tr class="text-gray-500 dark:text-gray-400">
@@ -208,11 +221,16 @@
             >
               <td class="py-1.5">
                 <div class="flex min-w-0 items-center gap-2">
+                  <span v-if="dashboard" class="dash-series-dot" :style="{ backgroundColor: item.isOther ? '#94a3b8' : chartSeriesColor(index) }" aria-hidden="true" />
                   <span class="shrink-0 text-[11px] font-semibold text-gray-500 dark:text-gray-400">
                     {{ item.isOther ? 'Σ' : `#${index + 1}` }}
                   </span>
+                  <button v-if="dashboard && !item.isOther" type="button" class="dash-model-row-button truncate font-medium text-blue-700 dark:text-blue-300"
+                    :title="getRankingRowLabel(item)" @click.stop="emit('ranking-click', item)">
+                    {{ getRankingRowLabel(item) }}
+                  </button>
                   <span
-                    class="block max-w-[140px] truncate font-medium text-gray-900 dark:text-white"
+                    v-else class="block max-w-[140px] truncate font-medium text-gray-900 dark:text-white"
                     :title="getRankingRowLabel(item)"
                   >
                     {{ getRankingRowLabel(item) }}
@@ -235,9 +253,9 @@
     </div>
     <div
       v-else
-      class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
+      :class="dashboard ? 'dash-empty' : 'flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400'"
     >
-      {{ t('admin.dashboard.noDataAvailable') }}
+      {{ t(dashboard ? 'dashboard.noUsagePeriod' : 'admin.dashboard.noDataAvailable') }}
     </div>
   </div>
 </template>
@@ -247,10 +265,15 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
+import AntSelect from 'ant-design-vue/es/select'
+import UsageDistributionBody, { type DistributionRow } from '@/components/usage/UsageDistributionBody.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import DashboardSegmented from '@/components/dashboard/DashboardSegmented.vue'
+import Icon from '@/components/icons/Icon.vue'
 import UserBreakdownSubTable from './UserBreakdownSubTable.vue'
 import type { ModelStat, UserSpendingRankingItem, UserBreakdownItem } from '@/types'
 import { getUserBreakdown } from '@/api/admin/dashboard'
+import { getConsoleFontFamily } from '@/utils/consoleTypography'
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 
@@ -261,6 +284,10 @@ type ModelSource = 'requested' | 'upstream' | 'mapping'
 type RankingDisplayItem = UserSpendingRankingItem & { isOther?: boolean }
 const props = withDefaults(defineProps<{
   modelStats: ModelStat[]
+  usageLayout?: boolean
+  selectModel?: (model: string) => void
+  dashboard?: 'admin' | 'personal'
+  distributionError?: boolean
   upstreamModelStats?: ModelStat[]
   mappingModelStats?: ModelStat[]
   source?: ModelSource
@@ -336,8 +363,13 @@ const emit = defineEmits<{
 
 const enableRankingView = computed(() => props.enableRankingView)
 const showAccountCost = computed(() => props.showAccountCost)
+const distributionLabels = computed(() => props.dashboard === 'personal' ? 'dashboard' : 'admin.dashboard')
 const distributionColspan = computed(() => showAccountCost.value ? 6 : 5)
 const activeView = ref<'model_distribution' | 'spending_ranking'>('model_distribution')
+const viewOptions = computed(() => [
+  { value: 'model_distribution' as const, label: t('admin.dashboard.viewModelDistribution') },
+  { value: 'spending_ranking' as const, label: t('admin.dashboard.viewSpendingRanking') },
+])
 
 const chartColors = [
   '#3b82f6',
@@ -354,6 +386,10 @@ const chartColors = [
   '#a855f7'
 ]
 
+function chartSeriesColor(index: number) {
+  return chartColors[index % chartColors.length]
+}
+
 const displayModelStats = computed(() => {
   const sourceStats = props.source === 'upstream'
     ? props.upstreamModelStats
@@ -366,6 +402,27 @@ const displayModelStats = computed(() => {
   return [...sourceStats].sort((a, b) => toFiniteNumber(b[metricKey]) - toFiniteNumber(a[metricKey]))
 })
 
+const usageRows = computed<DistributionRow[]>(() => displayModelStats.value.map((model, index) => ({
+  id: model.model,
+  name: model.model,
+  select: props.selectModel ? () => props.selectModel?.(model.model) : undefined,
+  color: chartSeriesColor(index),
+  requests: formatNumber(model.requests),
+  tokens: formatTokens(model.total_tokens),
+  actual: `$${formatCost(model.actual_cost)}`,
+  account: `$${formatCost(model.account_cost)}`,
+  standard: `$${formatCost(model.cost)}`,
+  expandable: props.enableBreakdown,
+})))
+const usageSources = computed(() => [
+  { value: 'requested', label: t('usage.requestedModel') },
+  { value: 'upstream', label: t('usage.upstreamModel') },
+  { value: 'mapping', label: t('usage.mapping') },
+])
+function setUsageSource(value: unknown) {
+  if (value === 'requested' || value === 'upstream' || value === 'mapping') emit('update:source', value)
+}
+
 const chartData = computed(() => {
   if (!displayModelStats.value.length) return null
 
@@ -374,12 +431,14 @@ const chartData = computed(() => {
     datasets: [
       {
         data: displayModelStats.value.map((m) => toFiniteNumber(props.metric === 'actual_cost' ? m.actual_cost : m.total_tokens)),
-        backgroundColor: chartColors.slice(0, displayModelStats.value.length),
-        borderWidth: 0
+        backgroundColor: props.dashboard || props.usageLayout ? displayModelStats.value.map((_, index) => chartSeriesColor(index)) : chartColors.slice(0, displayModelStats.value.length),
+        borderWidth: 0,
       }
     ]
   }
 })
+
+const hasModelChartValues = computed(() => chartData.value?.datasets[0]?.data.some(value => value > 0) ?? false)
 
 const rankingChartData = computed(() => {
   if (!props.rankingItems?.length) return null
@@ -440,6 +499,8 @@ const rankingDisplayItems = computed<RankingDisplayItem[]>(() => {
 const doughnutOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
+  ...(props.dashboard || props.usageLayout ? { font: { family: getConsoleFontFamily() } } : {}),
+  ...(props.dashboard === 'personal' ? { animation: false as const } : {}),
   plugins: {
     legend: {
       display: false
@@ -463,6 +524,7 @@ const doughnutOptions = computed(() => ({
 const rankingDoughnutOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
+  ...(props.dashboard ? { font: { family: getConsoleFontFamily() } } : {}),
   plugins: {
     legend: {
       display: false

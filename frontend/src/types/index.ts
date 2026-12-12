@@ -88,6 +88,7 @@ export interface User {
   role: 'admin' | 'user' // User role for authorization
   balance: number // User balance for API usage
   frozen_balance?: number // Balance currently held by async batch jobs
+  total_recharged?: number // 累计账户充值入账额度
   concurrency: number // Allowed concurrent requests
   rpm_limit?: number // User-level RPM cap (0 = unlimited); effective as fallback when group has no rpm_limit
   status: 'active' | 'disabled' // Account status
@@ -236,6 +237,7 @@ export interface PublicSettings {
   aliyun_captcha_region?: string
   site_name: string
   site_logo: string
+  site_icp_number?: string
   site_subtitle: string
   api_base_url: string
   contact_info: string
@@ -293,6 +295,7 @@ export interface PublicSettings {
   plugin_management_enabled: boolean
   service_quota_enabled: boolean
   affiliate_enabled: boolean
+  affiliate_promo_template?: string
   allow_user_view_error_requests?: boolean
   usage_output_rate_mode?: 'generation' | 'total'
   /** True when the deployment configures MCP_PUBLIC_URL; MCP is disabled otherwise. */

@@ -2,68 +2,65 @@
   <div :class="props.embedded ? 'space-y-4' : 'card'">
     <div
       v-if="!props.embedded"
-      class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
+      class="profile-section-head"
     >
-      <h2 class="text-lg font-medium text-gray-900 dark:text-white">
+      <h2 class="profile-section-title">
         {{ t('profile.changePassword') }}
       </h2>
     </div>
-    <div :class="props.embedded ? '' : 'px-6 py-6'">
-      <form @submit.prevent="handleChangePassword" class="space-y-4">
+    <div>
+      <form @submit.prevent="handleChangePassword" :class="props.embedded ? 'profile-password-embedded' : 'profile-form'">
         <div v-if="props.embedded">
           <p class="text-sm font-semibold text-gray-900 dark:text-white">
             {{ t('profile.changePassword') }}
           </p>
         </div>
         <div>
-          <label for="old_password" class="input-label">
+          <label for="old_password" class="profile-form-label">
             {{ t('profile.currentPassword') }}
           </label>
-          <input
+          <AntPassword
             id="old_password"
-            v-model="form.old_password"
+            v-model:value="form.old_password"
             type="password"
             required
             autocomplete="current-password"
-            class="input"
           />
         </div>
 
         <div>
-          <label for="new_password" class="input-label">
+          <label for="new_password" class="profile-form-label">
             {{ t('profile.newPassword') }}
           </label>
-          <input
+          <AntPassword
             id="new_password"
-            v-model="form.new_password"
+            v-model:value="form.new_password"
             type="password"
             required
             autocomplete="new-password"
-            class="input"
           />
-          <p class="input-hint">
+          <p class="profile-section-description">
             {{ t('profile.passwordHint') }}
           </p>
         </div>
 
         <div>
-          <label for="confirm_password" class="input-label">
+          <label for="confirm_password" class="profile-form-label">
             {{ t('profile.confirmNewPassword') }}
           </label>
-          <input
+          <AntPassword
             id="confirm_password"
-            v-model="form.confirm_password"
+            v-model:value="form.confirm_password"
             type="password"
             required
             autocomplete="new-password"
-            class="input"
           />
         </div>
 
-        <div class="flex justify-end pt-4">
-          <button type="submit" :disabled="loading" class="btn btn-primary">
-            {{ loading ? t('profile.changingPassword') : t('profile.changePasswordButton') }}
-          </button>
+        <div class="profile-form-actions">
+          <AntButton html-type="submit" type="primary" :loading="loading" class="profile-control">
+            {{ t('profile.changePasswordButton') }}
+          </AntButton>
         </div>
       </form>
     </div>
@@ -72,6 +69,8 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { InputPassword as AntPassword } from 'ant-design-vue/es/input'
+import AntButton from 'ant-design-vue/es/button'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { userAPI } from '@/api'

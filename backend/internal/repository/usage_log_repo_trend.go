@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MACOS-DO/sub4api/internal/pkg/timezone"
 	"github.com/MACOS-DO/sub4api/internal/pkg/usagestats"
 )
 
@@ -282,7 +283,8 @@ func (r *usageLogRepository) GetUsageTrendWithUsageFilters(ctx context.Context, 
 }
 
 func (r *usageLogRepository) getUsageTrendWithFilters(ctx context.Context, startTime, endTime time.Time, granularity string, userID, apiKeyID, accountID, groupID int64, model string, modelSource string, requestType *int16, stream *bool, billingType *int8, billingMode string, upstreamModelMismatch *bool, nativeCompactionV2 *bool) (results []TrendDataPoint, err error) {
-	if shouldUsePreaggregatedTrend(granularity, userID, apiKeyID, accountID, groupID, model, requestType, stream, billingType, billingMode, upstreamModelMismatch, nativeCompactionV2) {
+	if shouldUsePreaggregatedTrend(granularity, userID, apiKeyID, accountID, groupID, model, requestType, stream, billingType, billingMode, upstreamModelMismatch, nativeCompactionV2) &&
+		isTrendBucketBoundary(startTime, granularity) && isTrendBucketBoundary(endTime, granularity) {
 		aggregated, aggregatedErr := r.getUsageTrendFromAggregates(ctx, startTime, endTime, granularity)
 		if aggregatedErr == nil && len(aggregated) > 0 {
 			return aggregated, nil
@@ -354,6 +356,13 @@ func (r *usageLogRepository) getUsageTrendWithFilters(ctx context.Context, start
 		return nil, err
 	}
 	return results, nil
+}
+
+// 非整桶查询按原始记录计算，避免漏掉首桶的数据或把尾桶的范围外记录算进去。
+func isTrendBucketBoundary(value time.Time, granularity string) bool {
+	local := value.In(timezone.Location())
+	return local.Minute() == 0 && local.Second() == 0 && local.Nanosecond() == 0 &&
+		(granularity == "hour" || local.Hour() == 0)
 }
 
 func shouldUsePreaggregatedTrend(granularity string, userID, apiKeyID, accountID, groupID int64, model string, requestType *int16, stream *bool, billingType *int8, billingMode string, upstreamModelMismatch *bool, nativeCompactionV2 *bool) bool {

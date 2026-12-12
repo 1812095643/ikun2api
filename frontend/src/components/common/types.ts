@@ -7,5 +7,7 @@ export interface Column {
   label: string
   sortable?: boolean
   class?: string
+  width?: number | string
+  align?: 'left' | 'center' | 'right'
   formatter?: (value: any, row: any) => string
 }

@@ -4,6 +4,7 @@ export default {
   subscriptionProgress: {
     title: 'My Subscriptions',
     viewDetails: 'View subscription details',
+    remainingCredit: 'Remaining subscription credit',
     activeCount: '{count} active subscription(s)',
     daily: 'Daily',
     weekly: 'Weekly',
@@ -20,6 +21,7 @@ export default {
 
   // Version Badge
   version: {
+    entryTitle: 'Version and updates',
     currentVersion: 'Current Version',
     latestVersion: 'Latest Version',
     upToDate: "You're running the latest version.",
@@ -91,6 +93,9 @@ export default {
   // Announcements Page
   announcements: {
     timeline: { all: 'All notices', back: 'Back to timeline', filter: 'Filter announcements' },
+    detail: 'Announcement details',
+    ticker: { next: 'Next announcement', dismiss: 'Dismiss announcement banner' },
+    markAllRetry: 'Some announcements could not be marked as read. Please try again.',
     title: 'Announcements',
     description: 'View system announcements',
     unreadOnly: 'Show unread only',
@@ -99,7 +104,7 @@ export default {
     viewAll: 'View all announcements',
     markedAsRead: 'Marked as read',
     allMarkedAsRead: 'All announcements marked as read',
-    newCount: '{count} new announcement | {count} new announcements',
+    newCount: '{count} unread announcement | {count} unread announcements',
     readAt: 'Read at',
     read: 'Read',
     unread: 'Unread',
@@ -121,12 +126,18 @@ export default {
     noActiveSubscriptionsDesc:
       "You don't have any active subscriptions. Contact administrator to get one.",
     failedToLoad: 'Failed to load subscriptions',
+    empty: 'Your quota and expiry will appear here after you buy a plan or redeem a subscription code.',
+    resetPolicy: 'Set your API key’s billing source to Universal Subscription. Daily limits reset at midnight in the site time zone. Weekly and monthly limits roll over after 7 and 30 days. Resets do not restore total credit. Reaching a limit or expiry does not charge your balance. Renewals start after the previous plan ends.',
+    held: '{amount} pending settlement or review',
     status: {
       active: 'Active',
+      scheduled: 'Scheduled',
       expired: 'Expired',
+      suspended: 'Suspended',
       revoked: 'Revoked'
     },
     usage: 'Usage',
+    starts: 'Starts',
     expires: 'Expires',
     noExpiration: 'No expiration',
     unlimited: 'Unlimited',
@@ -136,6 +147,8 @@ export default {
     monthly: 'Monthly',
     daysRemaining: '{days} days remaining',
     expiresOn: 'Expires on {date}',
+    resetsAt: 'Resets {time}',
+    endsAt: 'Ends {time}',
     resetIn: 'Resets in {time}',
     quotaEndsIn: 'Quota ends in {time}',
     windowNotActive: 'Awaiting first use',
@@ -257,40 +270,42 @@ export default {
     },
     // User tour steps
     user: {
-      welcome: {
-        title: 'Welcome to __SITE_NAME__',
-        description: '<p>Choose a model, add balance, and create an API key to get started in your client.</p><p>This short tour introduces the main tools. Close it anytime or restart it from your profile menu.</p>',
-        nextBtn: 'Get started',
-        prevBtn: 'Skip'
-      },
+      title: 'Getting started',
+      intro: 'Use the console to set up your first API request with {site}.',
+      start: 'Start tour',
+      skip: 'Explore on my own',
+      exit: 'Exit tour',
+      tutorial: 'First API request',
+      progress: '{current} / {total}',
+      unavailable: 'This page cannot be opened right now. Restart the tour from the account menu.',
       models: {
+        label: 'Choose a model',
         title: 'Choose a model',
-        description: '<p>Open <b>Model Square</b> to see models, pricing, and service groups.</p><p>Choose the matching service group when creating your API key.</p>'
+        description: 'Find a model and check its supported APIs, pricing, and group. You will need the group when creating your key.',
+        next: 'Next',
       },
-      purchase: {
-        title: 'Add balance or subscribe',
-        description: '<p>Choose a top-up amount or subscription, review the order, and complete payment.</p><p>Check your balance in the header and payment history in <b>My Orders</b>.</p>'
+      create: {
+        label: 'Create a key',
+        title: 'Create an API key',
+        description: 'Give the key a name and select the model’s group. If you already have a key, skip to client setup.',
+        inDrawer: 'Enter a name, select a provider and group, and confirm the billing source. Then select Create at the bottom of the panel.',
+        open: 'Create key',
+        next: 'Skip to setup',
       },
-      redeem: {
-        title: 'Redeem a code',
-        description: '<p>Open <b>Redeem</b>, paste the complete code, and confirm.</p><p>After redemption, check the credited balance or subscription and your redemption history.</p>'
-      },
-      keyManage: {
-        title: 'Create and use an API key',
-        description: '<p>Open <b>API Keys</b>, select <b>Create Key</b>, enter a name, and choose the service group.</p><p>Copy the key and select <b>Use Key</b> to configure a client. The tutorial in the header provides detailed instructions. Keep your key private.</p>'
+      connect: {
+        label: 'Set up a client',
+        title: 'Connect your client',
+        description: 'Find your key and open its Connect action. Check that you have a balance or an active subscription before sending a request.',
+        inDrawer: 'Choose a client and follow the manual setup instructions. Where supported, use CC Switch or Magpie to import the settings.',
+        open: 'Open setup',
+        next: 'View usage',
+        tutorial: 'Setup tutorial',
       },
       usage: {
-        title: 'Check usage and spending',
-        description: '<p>Filter <b>Usage</b> by date, key, or model to view requests, tokens, and actual costs.</p><p>For connection problems, check the request time and error details before contacting support.</p>'
+        label: 'Verify a request',
+        title: 'Verify your first request',
+        description: 'After sending a request from your client, filter by date and key to check the model, token usage, and actual cost.',
       },
-      tickets: {
-        title: 'Contact support',
-        description: '<p>Open <b>My Tickets</b> and include the error and request time. Unread replies appear in the sidebar.</p><p>You can open one ticket each day. Reply in the same ticket for the same issue, and never include passwords or complete API keys.</p>'
-      },
-      tutorial: {
-        title: 'Find detailed instructions',
-        description: '<p>The <b>Tutorial</b> in the header covers the website, client setup, and API access. It opens in a new tab.</p><p>You are ready to begin. Restart this tour anytime from your profile menu.</p>'
-      }
     }
   },
 
@@ -393,6 +408,17 @@ export default {
       processing: 'Payment Processing',
       processingHint: 'Payment confirmation is still pending. This page will refresh automatically.',
       failed: 'Payment Failed',
+      crediting: 'Payment received, processing order',
+      creditHint: 'Please do not pay again. This page will update automatically.',
+      unknown: 'Payment not yet confirmed',
+      unknownHint: 'If you already paid, do not pay again. Check the status or view your orders.',
+      delayed: 'Confirmation is taking longer. Check again or view orders later. Do not pay again.',
+      retry: 'Check again',
+      refund: 'Refund status',
+      unavailable: 'Payment unavailable',
+      failureHint: 'If you were charged, check your order or contact support.',
+      credited: 'Balance credited',
+      continueSetup: 'Continue setup',
       backToRecharge: 'Back to Recharge',
       viewOrders: 'View Orders',
     },
@@ -402,9 +428,11 @@ export default {
     activeSubscription: 'Active Subscription',
     noActiveSubscription: 'No active subscription',
     tabTopUp: 'Top Up',
-    tabSubscribe: 'Subscribe',
+    tabSubscribe: 'Buy a subscription',
+    tabRedeem: 'Redeem a code',
     noPlans: 'No subscription plans available',
-    notAvailable: 'Top-up is currently unavailable',
+    notAvailable: 'No top-up methods are currently available',
+    checkoutUnavailable: 'Could not load payment settings. Refresh the page to try again.',
     billingUnavailable: 'Neither top-up nor subscriptions are currently available. Please contact the administrator.',
     confirmSubscription: 'Confirm Subscription',
     confirmCancel: 'Are you sure you want to cancel this order?',

@@ -133,13 +133,13 @@ describe('PaymentResultView', () => {
     const global = { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } }
     const payment = mount(PaymentResultView, { global })
     await flushPromises()
-    expect(payment.get('a').attributes('data-to')).toContain('"source_order":"42"')
+    expect(JSON.parse(payment.get('a').attributes('data-to'))).toEqual({ path: '/orders', query: { source_order: '42' } })
     payment.unmount()
 
     resolveOrderPublicByResumeToken.mockResolvedValue({ data: { ...orderFactory('COMPLETED'), order_type: 'invoice_fee' } })
     const fee = mount(PaymentResultView, { global })
     await flushPromises()
-    expect(fee.get('a').attributes('data-to')).toContain('"fee_order":"42"')
+    expect(JSON.parse(fee.get('a').attributes('data-to'))).toEqual({ path: '/orders', query: { tab: 'invoices', fee_order: '42' } })
     expect(fee.text()).toContain('invoices.issueHint')
     expect(fee.text()).not.toContain('invoices.apply')
     fee.unmount()
@@ -244,6 +244,44 @@ describe('PaymentResultView', () => {
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
   })
 
+  it.each(['PAID', 'RECHARGING'])('余额订单 %s 等待到账后再更新用户余额', async (status) => {
+    vi.useFakeTimers()
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce(orderFactory(status)).mockResolvedValue(orderFactory('COMPLETED'))
+    const wrapper = mount(PaymentResultView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('payment.result.crediting')
+    expect(refreshUser).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.text()).toContain('payment.result.success')
+    expect(refreshUser).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it.each([['FAILED', 'payment.result.failed'], ['CANCELLED', 'payment.qr.cancelled'], ['EXPIRED', 'payment.qr.expired']])('明确显示订单状态 %s', async (status, message) => {
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValue(orderFactory(status))
+    const wrapper = mount(PaymentResultView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain(message)
+    expect(wrapper.text()).not.toContain('payment.result.success')
+    expect(refreshUser).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('查询中断不是付款失败，可主动重新查询', async () => {
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce(null).mockResolvedValue(orderFactory('COMPLETED'))
+    const wrapper = mount(PaymentResultView, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('payment.result.unknown')
+    expect(wrapper.text()).not.toContain('payment.result.failed')
+    await wrapper.get('button.ant-btn-primary').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('payment.result.success')
+    wrapper.unmount()
+  })
+
   it('waits for completed fulfillment before refreshing the user balance', async () => {
     vi.useFakeTimers()
     routeState.query = {
@@ -311,6 +349,7 @@ describe('PaymentResultView', () => {
   })
 
   it('falls back to order_id polling when resume-token recovery fails', async () => {
+    vi.useFakeTimers()
     routeState.query = {
       resume_token: 'resume-fail',
       order_id: '77',
@@ -341,8 +380,15 @@ describe('PaymentResultView', () => {
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledWith('resume-fail')
     expect(pollOrderStatus).toHaveBeenCalledWith(77)
     expect(verifyOrderPublic).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('payment.result.crediting')
+    expect(wrapper.text()).not.toContain('payment.result.success')
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).not.toBeNull()
+    pollOrderStatus.mockResolvedValue(orderFactory('COMPLETED'))
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
     expect(wrapper.text()).toContain('payment.result.success')
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+    wrapper.unmount()
   })
 
   it('falls back to public out_trade_no verification when resume_token recovery fails in legacy return flows', async () => {
@@ -372,7 +418,9 @@ describe('PaymentResultView', () => {
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledWith('resume-fail')
     expect(verifyOrderPublic).toHaveBeenCalledWith('legacy-should-not-run')
     expect(pollOrderStatus).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.crediting')
+    expect(wrapper.text()).not.toContain('payment.result.success')
+    wrapper.unmount()
   })
 
   it('ignores a stale global recovery snapshot when legacy return markers do not identify the order', async () => {
@@ -397,7 +445,7 @@ describe('PaymentResultView', () => {
     expect(resolveOrderPublicByResumeToken).not.toHaveBeenCalled()
     expect(verifyOrderPublic).not.toHaveBeenCalled()
     expect(pollOrderStatus).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.result.failed')
+    expect(wrapper.text()).toContain('payment.result.unknown')
     expect(wrapper.text()).not.toContain('sub2_20260420abcd1234')
   })
 
@@ -424,7 +472,9 @@ describe('PaymentResultView', () => {
     expect(verifyOrder).toHaveBeenCalledWith('legacy-123')
     expect(verifyOrderPublic).toHaveBeenCalledWith('legacy-123')
     expect(pollOrderStatus).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.crediting')
+    expect(wrapper.text()).not.toContain('payment.result.success')
+    wrapper.unmount()
   })
 
   it('renders the minimal public out_trade_no verification result without payment_type', async () => {
@@ -453,7 +503,9 @@ describe('PaymentResultView', () => {
 
     await flushPromises()
 
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.crediting')
+    expect(wrapper.text()).not.toContain('payment.result.success')
+    wrapper.unmount()
     expect(wrapper.text()).toContain('legacy-minimal')
     expect(wrapper.text()).not.toContain('payment.orders.paymentMethod')
   })
@@ -519,7 +571,9 @@ describe('PaymentResultView', () => {
     await flushPromises()
 
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledWith('resume-77')
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.crediting')
+    expect(wrapper.text()).not.toContain('payment.result.success')
+    wrapper.unmount()
   })
 
   it('uses the currency returned by the order API when rendering amounts', async () => {

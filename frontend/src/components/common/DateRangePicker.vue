@@ -1,61 +1,50 @@
 <template>
-  <div class="relative" ref="containerRef">
-    <button
-      type="button"
+  <div ref="containerRef" class="relative" :style="pickerTheme">
+    <AntButton
+      class="date-picker-trigger"
+      :aria-expanded="isOpen"
+      :aria-controls="isOpen ? panelId : undefined"
       @click="toggle"
-      :class="['date-picker-trigger', isOpen && 'date-picker-trigger-open']"
     >
-      <span class="date-picker-icon">
-        <Icon name="calendar" size="sm" />
-      </span>
-      <span class="date-picker-value">
-        {{ displayValue }}
-      </span>
-      <span class="date-picker-chevron">
-        <Icon
-          name="chevronDown"
-          size="sm"
-          :class="['transition-transform duration-200', isOpen && 'rotate-180']"
-        />
-      </span>
-    </button>
+      <Icon name="calendar" size="sm" class="date-picker-icon" aria-hidden="true" />
+      <span>{{ displayValue }}</span>
+      <Icon name="chevronDown" size="sm" class="date-picker-chevron" aria-hidden="true" />
+    </AntButton>
 
     <Transition name="date-picker-dropdown">
-      <div v-if="isOpen" class="date-picker-dropdown">
-        <!-- Quick presets -->
+      <div v-if="isOpen" :id="panelId" class="date-picker-dropdown">
         <div class="date-picker-presets">
-          <button
-            v-for="preset in presets"
+          <AntButton
+            v-for="preset in availablePresets"
             :key="preset.value"
+            type="text"
+            class="date-picker-preset"
+            :aria-pressed="isPresetActive(preset)"
             @click="selectPreset(preset)"
-            :class="['date-picker-preset', isPresetActive(preset) && 'date-picker-preset-active']"
           >
             {{ t(preset.labelKey) }}
-          </button>
+          </AntButton>
         </div>
 
-        <div class="date-picker-divider"></div>
-
-        <!-- Custom date range inputs -->
         <div class="date-picker-custom">
           <div class="date-picker-field">
-            <label class="date-picker-label">{{ t('dates.startDate') }}</label>
+            <label :for="`${panelId}-start`" class="date-picker-label">{{ t('dates.startDate') }}</label>
             <input
-              type="date"
+              :id="`${panelId}-start`"
               v-model="localStartDate"
+              type="date"
               :max="localEndDate || tomorrow()"
               class="date-picker-input"
               @change="onDateChange"
             />
           </div>
-          <div class="date-picker-separator">
-            <Icon name="arrowRight" size="sm" class="text-gray-400" />
-          </div>
+          <Icon name="arrowRight" size="sm" class="date-picker-separator" aria-hidden="true" />
           <div class="date-picker-field">
-            <label class="date-picker-label">{{ t('dates.endDate') }}</label>
+            <label :for="`${panelId}-end`" class="date-picker-label">{{ t('dates.endDate') }}</label>
             <input
-              type="date"
+              :id="`${panelId}-end`"
               v-model="localEndDate"
+              type="date"
               :min="localStartDate"
               :max="tomorrow()"
               class="date-picker-input"
@@ -64,11 +53,10 @@
           </div>
         </div>
 
-        <!-- Apply button -->
         <div class="date-picker-actions">
-          <button @click="apply" class="date-picker-apply">
-            {{ t('dates.apply') }}
-          </button>
+          <AntButton type="primary" class="date-picker-apply" @click="apply">
+            <span>{{ t('dates.apply') }}</span>
+          </AntButton>
         </div>
       </div>
     </Transition>
@@ -76,19 +64,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, useId, watch, onMounted, onUnmounted } from 'vue'
+import AntButton from 'ant-design-vue/es/button'
+import antTheme from 'ant-design-vue/es/theme'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-
-interface DatePreset {
-  labelKey: string
-  value: string
-  getRange: () => { start: string; end: string }
-}
+import { formatDateLocalInput, getDateRangePresets, shiftCalendarDate } from '@/utils/dateInput'
 
 interface Props {
   startDate: string
   endDate: string
+  timeZone?: string
+  dateOnly?: boolean
 }
 
 interface Emits {
@@ -101,6 +88,27 @@ const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
 const { t, locale } = useI18n()
+const panelId = useId()
+const { token } = antTheme.useToken()
+const pickerTheme = computed(() => ({
+  '--picker-surface': token.value.colorBgElevated,
+  '--picker-field': token.value.colorBgContainer,
+  '--picker-text': token.value.colorText,
+  '--picker-muted': token.value.colorTextSecondary,
+  '--picker-icon': token.value.colorTextTertiary,
+  '--picker-line': token.value.colorBorderSecondary,
+  '--picker-control-border': token.value.colorBorder,
+  '--picker-primary': token.value.colorPrimary,
+  '--picker-selected': token.value.colorPrimaryBg,
+  '--picker-selected-hover': token.value.colorPrimaryBgHover,
+  '--picker-selected-text': token.value.colorPrimaryText,
+  '--picker-focus': token.value.controlOutline,
+  '--picker-shadow': token.value.boxShadowSecondary,
+  '--picker-radius': `${token.value.borderRadius}px`,
+  '--picker-panel-radius': `${token.value.borderRadiusLG}px`,
+  '--picker-control-height': `${token.value.controlHeight}px`,
+  '--picker-small-font': `${token.value.fontSizeSM}px`,
+}))
 
 const isOpen = ref(false)
 const containerRef = ref<HTMLElement | null>(null)
@@ -108,112 +116,14 @@ const localStartDate = ref(props.startDate)
 const localEndDate = ref(props.endDate)
 const activePreset = ref<string | null>('last24Hours')
 
-const today = () => formatDateToString(new Date())
-
-// Tomorrow's date - used for max date to handle timezone differences
-// When user is in a timezone behind the server, "today" on server might be "tomorrow" locally
-const tomorrow = () => {
-  const d = new Date()
-  d.setDate(d.getDate() + 1)
-  return formatDateToString(d)
-}
-
-// Helper function to format date to YYYY-MM-DD using local timezone
-const formatDateToString = (date: Date): string => {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-const presets: DatePreset[] = [
-  {
-    labelKey: 'dates.today',
-    value: 'today',
-    getRange: () => {
-      const t = today()
-      return { start: t, end: t }
-    }
-  },
-  {
-    labelKey: 'dates.yesterday',
-    value: 'yesterday',
-    getRange: () => {
-      const d = new Date()
-      d.setDate(d.getDate() - 1)
-      const yesterday = formatDateToString(d)
-      return { start: yesterday, end: yesterday }
-    }
-  },
-  {
-    labelKey: 'dates.last24Hours',
-    value: 'last24Hours',
-    getRange: () => {
-      const end = new Date()
-      const start = new Date(end.getTime() - 24 * 60 * 60 * 1000)
-      return {
-        start: formatDateToString(start),
-        end: formatDateToString(end)
-      }
-    }
-  },
-  {
-    labelKey: 'dates.last7Days',
-    value: '7days',
-    getRange: () => {
-      const end = today()
-      const d = new Date()
-      d.setDate(d.getDate() - 6)
-      const start = formatDateToString(d)
-      return { start, end }
-    }
-  },
-  {
-    labelKey: 'dates.last14Days',
-    value: '14days',
-    getRange: () => {
-      const end = today()
-      const d = new Date()
-      d.setDate(d.getDate() - 13)
-      const start = formatDateToString(d)
-      return { start, end }
-    }
-  },
-  {
-    labelKey: 'dates.last30Days',
-    value: '30days',
-    getRange: () => {
-      const end = today()
-      const d = new Date()
-      d.setDate(d.getDate() - 29)
-      const start = formatDateToString(d)
-      return { start, end }
-    }
-  },
-  {
-    labelKey: 'dates.thisMonth',
-    value: 'thisMonth',
-    getRange: () => {
-      const now = new Date()
-      const start = formatDateToString(new Date(now.getFullYear(), now.getMonth(), 1))
-      return { start, end: today() }
-    }
-  },
-  {
-    labelKey: 'dates.lastMonth',
-    value: 'lastMonth',
-    getRange: () => {
-      const now = new Date()
-      const start = formatDateToString(new Date(now.getFullYear(), now.getMonth() - 1, 1))
-      const end = formatDateToString(new Date(now.getFullYear(), now.getMonth(), 0))
-      return { start, end }
-    }
-  }
-]
+const tomorrow = () => shiftCalendarDate(formatDateLocalInput(new Date(), props.timeZone), 1)
+const availablePresets = computed(() => getDateRangePresets(props.timeZone)
+  .filter(preset => !props.dateOnly || preset.value !== 'last24Hours'))
+type DatePreset = ReturnType<typeof getDateRangePresets>[number]
 
 const displayValue = computed(() => {
   if (activePreset.value) {
-    const preset = presets.find((p) => p.value === activePreset.value)
+    const preset = availablePresets.value.find((p) => p.value === activePreset.value)
     if (preset) return t(preset.labelKey)
   }
 
@@ -247,7 +157,7 @@ const selectPreset = (preset: DatePreset) => {
 const onDateChange = () => {
   // Check if current dates match any preset
   activePreset.value = null
-  for (const preset of presets) {
+  for (const preset of availablePresets.value) {
     const range = preset.getRange()
     if (range.start === localStartDate.value && range.end === localEndDate.value) {
       activePreset.value = preset.value
@@ -323,116 +233,83 @@ onUnmounted(() => {
 
 <style scoped>
 .date-picker-trigger {
-  @apply flex items-center gap-2;
-  @apply rounded-lg px-3 py-2 text-sm;
-  @apply bg-white dark:bg-dark-800;
-  @apply border border-gray-200 dark:border-dark-600;
-  @apply text-gray-700 dark:text-gray-300;
-  @apply transition-all duration-200;
-  @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30;
-  @apply hover:border-gray-300 dark:hover:border-dark-500;
-  @apply cursor-pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-inline: 10px;
+  color: var(--picker-text);
+  font-weight: 400;
 }
-
-.date-picker-trigger-open {
-  @apply border-primary-500 ring-2 ring-primary-500/30;
+.date-picker-trigger[aria-expanded='true'] {
+  border-color: var(--picker-primary);
+  color: var(--picker-selected-text);
 }
-
-.date-picker-icon {
-  @apply text-gray-400 dark:text-dark-400;
+.date-picker-trigger > :is(.date-picker-icon, .date-picker-chevron),
+.date-picker-separator {
+  flex: none;
+  color: var(--picker-icon);
 }
-
-.date-picker-value {
-  @apply font-medium;
-}
-
-.date-picker-chevron {
-  @apply text-gray-400 dark:text-dark-400;
-}
+.date-picker-trigger[aria-expanded='true'] > :is(.date-picker-icon, .date-picker-chevron) { color: inherit; }
+.date-picker-chevron { transition: transform var(--ikun-spring-motion, 180ms ease-out); }
+.date-picker-trigger[aria-expanded='true'] > .date-picker-chevron { transform: rotate(180deg); }
 
 .date-picker-dropdown {
-  @apply absolute left-0 z-[100] mt-2;
-  @apply bg-white dark:bg-dark-800;
-  @apply rounded-xl;
-  @apply border border-gray-200 dark:border-dark-700;
-  @apply shadow-lg shadow-black/10 dark:shadow-black/30;
-  @apply overflow-hidden;
-  @apply min-w-[320px];
+  position: absolute;
+  z-index: 100;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-start: 0;
+  width: min(320px, calc(100vw - 32px));
+  padding: 8px;
+  border: 1px solid var(--picker-line);
+  border-radius: var(--picker-panel-radius);
+  background: var(--picker-surface);
+  box-shadow: var(--picker-shadow);
+  color: var(--picker-text);
 }
-
-.date-picker-presets {
-  @apply grid grid-cols-2 gap-1 p-2;
-}
-
-.date-picker-preset {
-  @apply rounded-md px-3 py-1.5 text-xs font-medium;
-  @apply text-gray-600 dark:text-gray-400;
-  @apply hover:bg-gray-100 dark:hover:bg-dark-700;
-  @apply transition-colors duration-150;
-}
-
-.date-picker-preset-active {
-  @apply bg-primary-100 dark:bg-primary-900/30;
-  @apply text-primary-700 dark:text-primary-300;
-}
-
-.date-picker-divider {
-  @apply border-t border-gray-100 dark:border-dark-700;
-}
+.date-picker-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 4px; }
+.date-picker-preset { height: 28px; padding-inline: 4px; color: var(--picker-muted); font-size: var(--picker-small-font); }
+.date-picker-preset[aria-pressed='true'] { background: var(--picker-selected); color: var(--picker-selected-text); font-weight: 500; }
+.date-picker-preset[aria-pressed='true']:not(:disabled):hover { background: var(--picker-selected-hover); color: var(--picker-selected-text); }
 
 .date-picker-custom {
-  @apply flex items-end gap-2 p-3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 7px;
+  margin-block-start: 8px;
+  padding: 9px 2px 0;
+  border-block-start: 1px solid var(--picker-line);
 }
-
-.date-picker-field {
-  @apply flex-1;
-}
-
-.date-picker-label {
-  @apply mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400;
-}
-
+.date-picker-label { display: block; margin-block-end: 4px; color: var(--picker-muted); font-size: var(--picker-small-font); }
 .date-picker-input {
-  @apply w-full rounded-md px-2 py-1.5 text-sm;
-  @apply bg-gray-50 dark:bg-dark-700;
-  @apply border border-gray-200 dark:border-dark-600;
-  @apply text-gray-900 dark:text-gray-100;
-  @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--picker-control-height);
+  padding: 0 7px;
+  border: 1px solid var(--picker-control-border);
+  border-radius: var(--picker-radius);
+  background: var(--picker-field);
+  color: var(--picker-text);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--ikun-color-duration, 150ms), box-shadow var(--ikun-color-duration, 150ms);
 }
+.date-picker-input:hover, .date-picker-input:focus { border-color: var(--picker-primary); }
+.date-picker-input:focus { outline: none; box-shadow: 0 0 0 2px var(--picker-focus); }
+.date-picker-input::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .66; }
+.date-picker-input::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+.date-picker-separator { align-self: end; margin-block-end: calc((var(--picker-control-height) - 16px) / 2); }
+.date-picker-actions { display: flex; justify-content: flex-end; margin-block-start: 10px; }
+.date-picker-apply { padding-inline: 14px; }
 
-.date-picker-input::-webkit-calendar-picker-indicator {
-  @apply cursor-pointer opacity-60 hover:opacity-100;
-  filter: invert(0.5);
+.date-picker-dropdown-enter-active, .date-picker-dropdown-leave-active {
+  transition: opacity var(--ikun-color-duration, 150ms), transform var(--ikun-spring-motion, 180ms ease-out);
 }
+.date-picker-dropdown-enter-from, .date-picker-dropdown-leave-to { opacity: 0; transform: translateY(-4px); }
 
-.dark .date-picker-input::-webkit-calendar-picker-indicator {
-  filter: none;
-}
-
-.date-picker-separator {
-  @apply flex items-center justify-center pb-1;
-}
-
-.date-picker-actions {
-  @apply flex justify-end p-2 pt-0;
-}
-
-.date-picker-apply {
-  @apply rounded-lg px-4 py-1.5 text-sm font-medium;
-  @apply bg-primary-600 text-white;
-  @apply hover:bg-primary-700;
-  @apply transition-colors duration-150;
-}
-
-/* Dropdown animation */
-.date-picker-dropdown-enter-active,
-.date-picker-dropdown-leave-active {
-  transition: all 0.2s ease;
-}
-
-.date-picker-dropdown-enter-from,
-.date-picker-dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
+@media (prefers-reduced-motion: reduce) {
+  .date-picker-chevron, .date-picker-input, .date-picker-dropdown-enter-active, .date-picker-dropdown-leave-active { transition: none; }
 }
 </style>

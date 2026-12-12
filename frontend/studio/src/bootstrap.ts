@@ -20,6 +20,7 @@ async function bootstrap() {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error("登录状态无效，请重新登录。");
     if (window.__APP_CONFIG__?.backend_mode_enabled && value.data?.role !== "admin") return signIn();
     window.__IKUN_NATIVE_STUDIO_USER__ = String(id);
+    window.__IKUN_STUDIO_DASHBOARD__ = value.data.role === "admin" ? "/admin/dashboard" : "/dashboard";
     const theme = localStorage.getItem("theme");
     if (theme === "dark" || theme === "light") document.documentElement.classList.toggle("dark", theme === "dark");
     await import("./main");

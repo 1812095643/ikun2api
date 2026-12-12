@@ -4,7 +4,9 @@
       <IpGeoBatchToolbar :ips="rows.map((r) => r.client_ip)" @failed="emit('ipGeoBatchFailed')" />
 
       <DataTable
+        :class="{ 'usage-record-table': usageLayout }"
         :columns="columns"
+        :fixed-width="tableWidth"
         :data="rows"
         :loading="loading"
         clickable-rows
@@ -104,7 +106,7 @@
         </template>
 
         <template #cell-status="{ row }">
-          <div class="flex items-center gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
             <span class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getStatusClass(row.status_code)">
               {{ row.status_code }}
             </span>
@@ -122,7 +124,7 @@
         <template #cell-message="{ row }">
           <span
             v-if="row.message"
-            class="block max-w-[280px] truncate text-sm text-gray-600 dark:text-gray-400"
+            class="block text-sm text-gray-600 dark:text-gray-400" :class="{ 'max-w-[280px] truncate': !usageLayout }"
             :title="row.message"
           >{{ formatSmartMessage(row.message) || '-' }}</span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
@@ -131,7 +133,7 @@
         <template #cell-user_agent="{ row }">
           <span
             v-if="row.user_agent"
-            class="block max-w-[320px] truncate text-sm text-gray-600 dark:text-gray-400"
+            class="block text-sm text-gray-600 dark:text-gray-400" :class="{ 'max-w-[320px] truncate': !usageLayout }"
             :title="row.user_agent"
           >{{ row.user_agent }}</span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
@@ -148,22 +150,25 @@
         </template>
 
         <template #cell-actions="{ row }">
-          <button
-            type="button"
-            class="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-600 dark:hover:text-primary-400"
+          <AntButton
+            type="text" size="small"
+            :aria-label="t('admin.ops.errorLog.details')"
             :title="t('admin.ops.errorLog.details')"
             @click.stop="emit('openErrorDetail', row.id)"
           >
-            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-          </button>
+            <template #icon><FileTextOutlined /></template>
+          </AntButton>
         </template>
 
-        <template #empty><EmptyState :message="t('admin.ops.errorLog.noErrors')" /></template>
+        <template #empty>
+          <AntEmpty v-if="usageLayout" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('admin.ops.errorLog.noErrors')" />
+          <EmptyState v-else :message="t('admin.ops.errorLog.noErrors')" />
+        </template>
       </DataTable>
     </div>
 
     <div class="flex-shrink-0">
-      <Pagination
+      <component :is="usageLayout ? UsagePagination : Pagination"
         v-if="total > 0"
         :total="total"
         :page="page"
@@ -178,10 +183,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { FileTextOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
 import DataTable from '@/components/common/DataTable.vue'
 import UsageUserMenu from '@/components/admin/usage/UsageUserMenu.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Pagination from '@/components/common/Pagination.vue'
+import UsagePagination from '@/components/usage/UsagePagination.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar.vue'
 import type { OpsErrorLog } from '@/api/admin/ops'
@@ -213,10 +222,15 @@ const allColumns = computed<Column[]>(() => [
 ])
 
 // 传入 visibleColumnKeys 时按其过滤(列设置);未传则全量(Ops 弹窗等使用方)
+const usageWidths: Record<string, number> = {
+  user: 172, api_key: 118, account: 124, platform: 88, model: 144, endpoint: 156, group: 88, type: 96,
+  category: 96, status: 110, message: 278, created_at: 128, user_agent: 240, client_ip: 124, actions: 54,
+}
 const columns = computed<Column[]>(() => {
   const visibleColumns = props.visibleColumnKeys
     ? allColumns.value.filter((c) => props.visibleColumnKeys!.includes(c.key))
     : allColumns.value
+  if (props.usageLayout) return visibleColumns.map(column => ({ ...column, width: usageWidths[column.key] }))
   if (!props.summaryFirst) return visibleColumns
 
   return [
@@ -225,6 +239,8 @@ const columns = computed<Column[]>(() => {
     ...visibleColumns.filter((c) => c.key !== 'created_at' && c.key !== 'message'),
   ]
 })
+const tableWidth = computed(() => props.usageLayout
+  ? columns.value.reduce((width, column) => width + Number(column.width), 0) : undefined)
 
 function isUpstreamRow(log: OpsErrorLog): boolean {
   const phase = String(log.phase || '').toLowerCase()
@@ -297,6 +313,7 @@ interface Props {
   summaryFirst?: boolean
   /** 嵌入统一卡片内使用：去掉自身卡片外观 */
   flat?: boolean
+  usageLayout?: boolean
 }
 
 interface Emits {

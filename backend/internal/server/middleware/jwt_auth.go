@@ -96,6 +96,9 @@ func jwtAuth(
 		if !enforceSessionBinding(c, authService, settingService, auditService, claims) {
 			return
 		}
+		if !enforceLoginSession(c, authService, claims) {
+			return
+		}
 
 		c.Set(string(ContextKeyUser), AuthSubject{
 			UserID:      user.ID,
@@ -110,6 +113,19 @@ func jwtAuth(
 
 		c.Next()
 	}
+}
+
+func enforceLoginSession(c *gin.Context, authService *service.AuthService, claims *service.JWTClaims) bool {
+	err := authService.CheckLoginSession(c.Request.Context(), claims, true)
+	if errors.Is(err, service.ErrTokenRevoked) {
+		AbortWithError(c, 401, "TOKEN_REVOKED", "Login session has been revoked")
+		return false
+	}
+	if err != nil {
+		AbortWithError(c, 503, "SERVICE_UNAVAILABLE", "Unable to validate login session")
+		return false
+	}
+	return true
 }
 
 // Deprecated: prefer GetAuthSubjectFromContext in auth_subject.go.

@@ -1,33 +1,57 @@
-import { computed, nextTick, shallowRef, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, shallowRef, watch, type ShallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { tutorialDocuments, tutorialFaqs, tutorialHref, tutorialText } from '@/utils/tutorial'
+import { useEventListener } from '@vueuse/core'
+import { tutorialDocuments, tutorialHeadingElements, tutorialHref, type TutorialHeading } from '@/utils/tutorial'
 import { useAuthStore } from '@/stores/auth'
 import { useNavigationStore } from '@/stores/navigation'
 
-export function useTutorial() {
+export function useTutorial(content: Readonly<ShallowRef<HTMLElement | null>>) {
   const route = useRoute()
   const router = useRouter()
   const authStore = useAuthStore()
   const navigationStore = useNavigationStore()
-  const query = shallowRef('')
-  const searchableDocuments = tutorialDocuments.map(item => ({
-    ...item, searchText: tutorialText(`${item.title} ${item.description} ${item.body}`).toLowerCase()
-  }))
-  const searchableFaqs = tutorialFaqs.map(item => ({
-    ...item, searchText: tutorialText(`${item.question} ${item.answer}`).toLowerCase()
-  }))
   const active = computed(() => tutorialDocuments.find(item => item.id === route.params.article) || tutorialDocuments[0])
-  const normalizedQuery = computed(() => query.value.trim().toLowerCase())
-  const documents = computed(() => searchableDocuments.filter(item => !normalizedQuery.value || item.searchText.includes(normalizedQuery.value)))
-  const questions = computed(() => normalizedQuery.value ? searchableFaqs.filter(item => item.searchText.includes(normalizedQuery.value)) : [])
-  const toc = computed(() => {
+  const toc = computed<TutorialHeading[]>(() => {
     if (active.value.help) return []
     const body = new DOMParser().parseFromString(active.value.body, 'text/html')
-    return Array.from(body.querySelectorAll<HTMLHeadingElement>('h2[id]')).map(item => ({ id: item.id, title: item.textContent || '' }))
+    return tutorialHeadingElements(body).map(item => ({
+      id: item.id, title: item.textContent?.trim() || '', level: item.tagName === 'H3' ? 3 : 2,
+    }))
   })
   const activeIndex = computed(() => tutorialDocuments.findIndex(item => item.id === active.value.id))
   const previous = computed(() => tutorialDocuments[activeIndex.value - 1])
   const next = computed(() => tutorialDocuments[activeIndex.value + 1])
+  const activeSection = shallowRef('')
+  let frame = 0
+
+  function updateActiveSection() {
+    if (frame) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      const body = content.value?.querySelector('.tutorial-main > .tutorial-body')
+      const headings = body ? tutorialHeadingElements(body) : []
+      let visible = ''
+      for (const heading of headings) {
+        if (heading.getBoundingClientRect().top > 112) break
+        visible = heading.id
+      }
+      // 短章节在滚动到底时可能到不了页首，仍让可见的锚点获得高亮。
+      const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2
+      if (atBottom && headings.length) {
+        const linked = headings.find(heading => `#${heading.id}` === route.hash)
+        const top = linked?.getBoundingClientRect().top
+        visible = linked && top !== undefined && top >= 56 && top < window.innerHeight
+          ? linked.id
+          : headings[headings.length - 1].id
+      }
+      activeSection.value = visible || headings[0]?.id || ''
+    })
+  }
+
+  watch([toc, content], updateActiveSection, { immediate: true, flush: 'post' })
+  useEventListener(window, 'scroll', updateActiveSection, { passive: true })
+  useEventListener(window, 'resize', updateActiveSection)
+  onScopeDispose(() => cancelAnimationFrame(frame))
 
   // 文档独立展示后不再挂载控制台侧栏，已登录用户仍需确认教程更新已读。
   watch(() => authStore.user?.id, userID => {
@@ -35,6 +59,7 @@ export function useTutorial() {
   }, { immediate: true })
 
   watch(() => [route.params.article, route.hash], async () => {
+    if (route.name !== 'WorkspaceTutorial') return
     let hash = route.hash.slice(1)
     try {
       hash = decodeURIComponent(hash)
@@ -55,7 +80,8 @@ export function useTutorial() {
       const element = document.getElementById(hash)
       if (element instanceof HTMLDetailsElement) element.open = true
     }
+    updateActiveSection()
   }, { immediate: true, flush: 'post' })
 
-  return { active, query, documents, questions, toc, previous, next }
+  return { active, toc, activeSection, previous, next }
 }

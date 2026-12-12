@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { ReloadOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
 import OfficialVendorStatusButton from './OfficialVendorStatusButton.vue'
 
 defineProps<{ loading?: boolean }>()
@@ -9,13 +10,11 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div class="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">
+  <div class="channel-toolbar-actions">
     <slot />
-    <button type="button" class="refresh btn btn-secondary btn-sm min-h-9 shrink-0 gap-1.5 whitespace-nowrap"
-      :disabled="loading" @click="emit('refresh')">
-      <Icon name="refresh" size="sm" :class="{ 'animate-spin motion-reduce:animate-none': loading }" aria-hidden="true" />
-      {{ t('common.refresh') }}
-    </button>
+    <AntButton :loading="loading" @click="emit('refresh')">
+      <template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}
+    </AntButton>
     <OfficialVendorStatusButton />
   </div>
 </template>

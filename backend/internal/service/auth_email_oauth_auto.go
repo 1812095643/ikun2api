@@ -85,17 +85,18 @@ func (s *AuthService) loginOrRegisterVerifiedEmailOAuth(
 	if isReservedEmail(email) {
 		return nil, nil, ErrEmailReserved
 	}
-	// 精确黑名单只拦新建账号（见 createEmailOAuthUser），已有账号能否登录由账号状态决定。
-	if err := s.validateRegistrationEmailSuffixPolicy(ctx, email); err != nil {
-		return nil, nil, err
-	}
-
 	identityUser, err := s.findEmailOAuthIdentityOwner(ctx, providerType, providerKey, providerSubject)
 	if err != nil {
 		return nil, nil, err
 	}
-	if identityUser != nil && !strings.EqualFold(strings.TrimSpace(identityUser.Email), email) {
+	// GitHub / Google 的已绑定身份按服务商的稳定 ID 登录，邮箱可以与站内邮箱不同。
+	if identityUser != nil && providerType == "oidc" && !strings.EqualFold(strings.TrimSpace(identityUser.Email), email) {
 		return nil, nil, infraerrors.Conflict("AUTH_IDENTITY_EMAIL_MISMATCH", "oauth identity belongs to a different email")
+	}
+	if identityUser == nil || providerType == "oidc" {
+		if err := s.validateRegistrationEmailSuffixPolicy(ctx, email); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	user := identityUser
@@ -148,7 +149,7 @@ func (s *AuthService) loginOrRegisterVerifiedEmailOAuth(
 	}
 	s.RecordSuccessfulLogin(ctx, user.ID)
 
-	tokenPair, err := s.GenerateTokenPair(ctx, user, "")
+	tokenPair, err := s.GenerateTokenPair(WithLoginMethod(ctx, providerType), user, "")
 	if err != nil {
 		return nil, nil, fmt.Errorf("generate token pair: %w", err)
 	}

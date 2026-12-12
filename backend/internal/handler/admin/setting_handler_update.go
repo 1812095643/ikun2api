@@ -164,6 +164,7 @@ type UpdateSettingsRequest struct {
 	// OEM设置
 	SiteName                    string                   `json:"site_name"`
 	SiteLogo                    string                   `json:"site_logo"`
+	SiteICPNumber               string                   `json:"site_icp_number"`
 	SiteSubtitle                string                   `json:"site_subtitle"`
 	APIBaseURL                  string                   `json:"api_base_url"`
 	ContactInfo                 string                   `json:"contact_info"`
@@ -385,7 +386,8 @@ type UpdateSettingsRequest struct {
 	PluginManagementEnabled *bool `json:"plugin_management_enabled"`
 
 	// Affiliate (邀请返利) feature switch
-	AffiliateEnabled *bool `json:"affiliate_enabled"`
+	AffiliateEnabled       *bool   `json:"affiliate_enabled"`
+	AffiliatePromoTemplate *string `json:"affiliate_promo_template"`
 
 	// 风控中心功能开关
 	RiskControlEnabled *bool `json:"risk_control_enabled"`
@@ -1760,6 +1762,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		GoogleOAuthFrontendRedirectURL:         req.GoogleOAuthFrontendRedirectURL,
 		SiteName:                               req.SiteName,
 		SiteLogo:                               req.SiteLogo,
+		SiteICPNumber:                          req.SiteICPNumber,
 		SiteSubtitle:                           req.SiteSubtitle,
 		APIBaseURL:                             req.APIBaseURL,
 		ContactInfo:                            req.ContactInfo,
@@ -2168,6 +2171,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.AffiliateEnabled
 		}(),
+		AffiliatePromoTemplate: func() string {
+			if req.AffiliatePromoTemplate != nil {
+				return *req.AffiliatePromoTemplate
+			}
+			return previousSettings.AffiliatePromoTemplate
+		}(),
 		RiskControlEnabled: func() bool {
 			if req.RiskControlEnabled != nil {
 				return *req.RiskControlEnabled
@@ -2470,6 +2479,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		GoogleOAuthFrontendRedirectURL:                         updatedSettings.GoogleOAuthFrontendRedirectURL,
 		SiteName:                                               updatedSettings.SiteName,
 		SiteLogo:                                               updatedSettings.SiteLogo,
+		SiteICPNumber:                                          updatedSettings.SiteICPNumber,
 		SiteSubtitle:                                           updatedSettings.SiteSubtitle,
 		APIBaseURL:                                             updatedSettings.APIBaseURL,
 		ContactInfo:                                            updatedSettings.ContactInfo,
@@ -2627,7 +2637,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		ModelPlazaCreditsPerCNY: updatedSettings.ModelPlazaCreditsPerCNY,
 		PluginManagementEnabled: updatedSettings.PluginManagementEnabled,
 
-		AffiliateEnabled: updatedSettings.AffiliateEnabled,
+		AffiliateEnabled:       updatedSettings.AffiliateEnabled,
+		AffiliatePromoTemplate: updatedSettings.AffiliatePromoTemplate,
 
 		RiskControlEnabled:          updatedSettings.RiskControlEnabled,
 		CyberSessionBlockEnabled:    updatedSettings.CyberSessionBlockEnabled,

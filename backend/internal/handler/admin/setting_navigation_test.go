@@ -25,6 +25,31 @@ func TestMenuVisibilityPartialUpdatePreservesOtherSettings(t *testing.T) {
 	require.Equal(t, map[string]bool{"/news": true, "/admin/tickets": false}, service.ParseMenuVisibility(repo.values[service.SettingKeyMenuVisibility]))
 }
 
+func TestAffiliatePromoTemplatePartialUpdateAndClear(t *testing.T) {
+	const template = "{site}\n{link}\n{code}"
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		service.SettingKeySiteName: "Preview site",
+	})
+	r := doUpdateSettings(t, h, map[string]any{"affiliate_promo_template": template}, nil)
+	require.Equal(t, http.StatusOK, r.Code, r.Body.String())
+	require.Equal(t, template, repo.values[service.SettingKeyAffiliatePromoTemplate])
+	var saved struct {
+		Data struct {
+			Template string `json:"affiliate_promo_template"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &saved))
+	require.Equal(t, template, saved.Data.Template)
+
+	r = doUpdateSettings(t, h, map[string]any{"site_name": "Updated site"}, nil)
+	require.Equal(t, http.StatusOK, r.Code, r.Body.String())
+	require.Equal(t, template, repo.values[service.SettingKeyAffiliatePromoTemplate])
+
+	r = doUpdateSettings(t, h, map[string]any{"affiliate_promo_template": ""}, nil)
+	require.Equal(t, http.StatusOK, r.Code, r.Body.String())
+	require.Empty(t, repo.values[service.SettingKeyAffiliatePromoTemplate])
+}
+
 func TestMenuVisibilityRejectsInvalidPathsAtomically(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{service.SettingKeySiteName: "Keep"})
 	for _, path := range []string{"https://other.example", "//other.example", "/../settings", "/news?token=secret"} {

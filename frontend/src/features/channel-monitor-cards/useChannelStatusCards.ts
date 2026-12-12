@@ -5,9 +5,9 @@ import userGroupsAPI from '@/api/groups'
 import type { MonitorFilter, MonitorMatrixResponse, MonitorRange, MonitorSnapshot } from '@/api/channelMonitorV2'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
-export function useChannelStatusCards() {
+export function useChannelStatusCards(initialRange: MonitorRange = '90m') {
   const { t } = useI18n()
-  const range = shallowRef<MonitorRange>('90m')
+  const range = shallowRef<MonitorRange>(initialRange)
   const snapshot = shallowRef<MonitorSnapshot | null>(null)
   const matrix = shallowRef<MonitorMatrixResponse | null>(null)
   const loading = shallowRef(false)

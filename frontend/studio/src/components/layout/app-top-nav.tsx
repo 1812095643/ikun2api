@@ -1,5 +1,5 @@
 import { siteLogo } from "@/site-runtime";
-import { Bot, Menu } from "lucide-react";
+import { ArrowLeft, Bot, Menu } from "lucide-react";
 import { Button, Tooltip } from "antd";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -39,7 +39,7 @@ export function AppTopNav() {
         <>
             {!hideHeader ? (
                 <header className="sticky top-0 z-20 h-14 shrink-0 border-b border-stone-200 bg-background/90 backdrop-blur-xl dark:border-stone-800">
-                    <div className="mx-auto flex h-full max-w-7xl items-stretch justify-between gap-5 px-6">
+                    <div className="mx-auto flex h-full max-w-7xl items-stretch justify-between gap-2 px-3 sm:gap-4 sm:px-6">
                         <div className="flex min-w-0 items-center">
                             <Link to="/" className="flex h-full min-w-0 items-center gap-2 text-sm font-semibold leading-none tracking-tight text-stone-950 transition hover:text-stone-600 dark:text-stone-100 dark:hover:text-stone-300">
                                 <img src={logoAsset} alt="" aria-hidden="true" className="size-7 shrink-0 rounded-md object-cover ring-1 ring-white/15" />
@@ -79,7 +79,16 @@ export function AppTopNav() {
                             </nav>
                         </div>
 
-                        <div className="my-auto flex h-9 min-w-0 items-center justify-end gap-2 justify-self-end whitespace-nowrap">
+                        <div className="my-auto flex h-9 shrink-0 items-center justify-end gap-1 whitespace-nowrap sm:gap-2">
+                            <a
+                                href={window.__IKUN_STUDIO_DASHBOARD__ ?? "/dashboard"}
+                                className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-stone-200 px-2 text-sm text-stone-700 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 sm:px-3 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+                                aria-label={t("topNav.backToDashboard")}
+                                title={t("topNav.backToDashboard")}
+                            >
+                                <ArrowLeft aria-hidden="true" className="size-4" />
+                                <span className="hidden sm:inline">{t("topNav.backToDashboard")}</span>
+                            </a>
                             <Tooltip title={t(panelOpen ? "topNav.closeAgent" : "topNav.openAgent")}>
                                 <Button type="text" shape="circle" className="!h-8 !w-8 !min-w-8" icon={<Bot className="size-4" />} onClick={togglePanel} aria-label={t(panelOpen ? "topNav.closeAgent" : "topNav.openAgent")} />
                             </Tooltip>

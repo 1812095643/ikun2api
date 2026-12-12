@@ -1,89 +1,60 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
-import { useEventListener, useMediaQuery } from '@vueuse/core'
-import Icon from '@/components/icons/Icon.vue'
-import { tutorialHref, type TutorialDocument, type TutorialFaq } from '@/utils/tutorial'
+import { computed, shallowRef, useId, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import { BookOutlined, DownOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntCollapse, { CollapsePanel as AntCollapsePanel } from 'ant-design-vue/es/collapse'
+import { tutorialHref, type TutorialDocument } from '@/utils/tutorial'
 
-const props = defineProps<{
-  documents: TutorialDocument[]
-  questions: TutorialFaq[]
-  activeId: string
-  query: string
-}>()
-const emit = defineEmits<{ 'update:query': [value: string] }>()
-const expanded = shallowRef(false)
-const searchInput = shallowRef<HTMLInputElement | null>(null)
+const props = defineProps<{ documents: readonly TutorialDocument[]; activeId: string }>()
+const directoryId = useId()
 const wide = useMediaQuery('(min-width: 901px)')
-const categories = computed(() => [...new Set(props.documents.map(item => item.category))])
-const hasResults = computed(() => props.documents.length + props.questions.length > 0)
-
-function chooseArticle() {
-  expanded.value = false
-  emit('update:query', '')
-}
-
-useEventListener(window, 'keydown', event => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.altKey) {
-    event.preventDefault()
-    searchInput.value?.focus()
+const mobileOpen = shallowRef(false)
+const openGroups = shallowRef<string[]>([])
+const groups = computed(() => {
+  const byCategory = new Map<string, TutorialDocument[]>()
+  for (const item of props.documents) {
+    const list = byCategory.get(item.category)
+    if (list) list.push(item)
+    else byCategory.set(item.category, [item])
   }
+  return Array.from(byCategory, ([category, items]) => ({ category, items }))
 })
+
+watch(() => props.activeId, activeId => {
+  const current = props.documents.find(item => item.id === activeId)
+  if (current && !openGroups.value.includes(current.category)) {
+    openGroups.value = [...openGroups.value, current.category]
+  }
+}, { immediate: true })
+
+function updateGroups(keys: string | number | (string | number)[]) {
+  openGroups.value = (Array.isArray(keys) ? keys : [keys]).map(String)
+}
 </script>
 
 <template>
-  <aside class="tutorial-navigation" aria-label="新手教程目录">
-    <label class="tutorial-search">
-      <Icon name="search" size="sm" />
-      <input
-        ref="searchInput"
-        :value="query"
-        type="search"
-        aria-label="搜索教程与常见问题"
-        placeholder="搜索教程或问题"
-        @input="emit('update:query', ($event.target as HTMLInputElement).value)"
-      >
-      <kbd>⌘ / Ctrl K</kbd>
-    </label>
-    <button
-      type="button"
-      class="tutorial-directory-toggle"
-      aria-controls="tutorial-directory"
-      :aria-expanded="wide || expanded || Boolean(query)"
-      @click="expanded = !expanded"
-    >
-      <Icon name="book" size="sm" />
-      教程目录
-      <Icon name="chevronDown" size="sm" :class="{ 'rotate-180': expanded || Boolean(query) }" />
-    </button>
-    <nav v-show="wide || expanded || Boolean(query)" id="tutorial-directory" class="tutorial-directory">
-      <p v-if="query" class="tutorial-result-count">找到 {{ documents.length + questions.length }} 项内容</p>
-      <section v-for="category in categories" :key="category" class="tutorial-nav-group">
-        <h2>{{ category }}</h2>
-        <RouterLink
-          v-for="item in documents.filter(document => document.category === category)"
-          :key="item.id"
-          :to="tutorialHref(item.id)"
-          class="tutorial-nav-link"
-          :class="{ 'is-active': item.id === activeId }"
-          :aria-current="item.id === activeId ? 'page' : undefined"
-          @click="chooseArticle"
-        >
-          {{ item.title }}
-        </RouterLink>
-      </section>
-      <section v-if="questions.length" class="tutorial-nav-group">
-        <h2>常见问题</h2>
-        <RouterLink
-          v-for="item in questions"
-          :key="item.id"
-          :to="tutorialHref('help', `faq-${item.id}`)"
-          class="tutorial-nav-link"
-          @click="chooseArticle"
-        >
-          {{ item.question }}
-        </RouterLink>
-      </section>
-      <p v-if="!hasResults" class="tutorial-empty">暂时没有匹配的内容，试试“密钥”“地址”或错误码。</p>
+  <aside class="tutorial-navigation">
+    <h2 v-if="wide" class="tutorial-rail-title">教程目录</h2>
+    <AntButton v-else block class="tutorial-rail-toggle" :aria-controls="directoryId"
+      :aria-expanded="mobileOpen" @click="mobileOpen = !mobileOpen">
+      <template #icon><BookOutlined aria-hidden="true" /></template>
+      <span>教程目录</span>
+      <DownOutlined class="tutorial-rail-caret" aria-hidden="true" />
+    </AntButton>
+    <nav v-show="wide || mobileOpen" :id="directoryId" class="tutorial-directory" aria-label="教程目录">
+      <AntCollapse :active-key="openGroups" ghost expand-icon-position="end" @change="updateGroups">
+        <AntCollapsePanel v-for="group in groups" :key="group.category" :header="group.category">
+          <ul class="tutorial-nav-group">
+            <li v-for="item in group.items" :key="item.id">
+              <RouterLink :to="tutorialHref(item.id)" class="tutorial-nav-link"
+                :aria-current="item.id === activeId ? 'page' : undefined" @click="mobileOpen = false">
+                {{ item.title }}
+              </RouterLink>
+            </li>
+          </ul>
+        </AntCollapsePanel>
+      </AntCollapse>
     </nav>
   </aside>
 </template>

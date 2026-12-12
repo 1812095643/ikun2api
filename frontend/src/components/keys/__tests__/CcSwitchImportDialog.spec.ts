@@ -14,7 +14,8 @@ const mountDialog = (apiKey = makeKey()) => mount(CcSwitchImportDialog, {
   global: { stubs: {
     BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
     Icon: true,
-    Select: { props: ['id', 'modelValue', 'options'], emits: ['update:modelValue'], template: `<select :id="id" :value="modelValue" @change="$emit('update:modelValue', $event.target.value)"><option value=""></option><option v-for="o in options" :key="o.value" :value="o.value">{{o.label}}</option></select>` }
+    ASelect: { props: ['id', 'value', 'options'], emits: ['update:value'], template: `<select :id="id" :value="value" @change="$emit('update:value', $event.target.value)"><option value=""></option><option v-for="o in options" :key="o.value" :value="o.value">{{o.label}}</option></select>` },
+    AAutoComplete: { props: ['id', 'value', 'options'], emits: ['update:value'], template: `<select :id="id" :value="value" @change="$emit('update:value', $event.target.value)"><option value=""></option><option v-for="o in options" :key="o.value" :value="o.value">{{o.label}}</option></select>` }
   } }
 })
 
@@ -26,6 +27,18 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('CCS import selection', () => {
+
+  it('接入指南带入应用时保留目标应用，复制链接使用同一应用', async () => {
+    const wrapper = mountDialog()
+    await wrapper.setProps({ preferredClient: 'openclaw' })
+    await flushPromises()
+    expect(wrapper.get<HTMLSelectElement>('#ccs-client').element.value).toBe('openclaw')
+    await wrapper.get('#ccs-model').setValue('model-new')
+    await wrapper.get('[data-test="copy"]').trigger('click')
+    expect(new URL(copy.mock.calls[0][0]).searchParams.get('app')).toBe('openclaw')
+    wrapper.unmount()
+  })
+
   it('does not launch until the user selects and confirms a client', async () => {
     const w = mountDialog()
     await flushPromises()

@@ -1,6 +1,3 @@
-.native-workspace > .pointer-events-none {
-  display: none;
-}
 .workspace {
   --ws-surface: #fff;
   --ws-soft: #f5f7f8;
@@ -24,25 +21,14 @@
 .workspace-wide {
   max-width: none;
 }
-.native-workspace.workspace-discovery {
-  background: #f3f6f8;
-}
-.dark .native-workspace.workspace-discovery {
-  background: #071425;
-}
-.workspace-discovery .workspace {
-  --ws-surface: #ffffff;
-  --ws-soft: #edf2f6;
-  --ws-line: #dfe7ee;
-  --ws-primary: #337799;
-}
-.dark .workspace-discovery .workspace {
-  --ws-surface: #0d1e32;
-  --ws-soft: #152b43;
-  --ws-line: #23394e;
-  --ws-text: #eaf0f6;
-  --ws-muted: #9babbd;
-  --ws-primary: #83bdda;
+.workspace-discovery .workspace,
+.model-square-drawer {
+  --ws-surface: var(--ikun-panel);
+  --ws-soft: color-mix(in srgb, var(--ikun-text) 6%, var(--ikun-panel));
+  --ws-line: var(--ikun-line);
+  --ws-text: var(--ikun-text);
+  --ws-muted: var(--ikun-muted);
+  --ws-primary: var(--ikun-accent);
 }
 .ws-toolbar {
   display: flex;
@@ -270,12 +256,6 @@
   color: #5eead4;
   background: #134e4a80;
 }
-.workspace-tickets .workspace { --ws-primary: #2563eb; }
-.dark .workspace-tickets .workspace { --ws-primary: #60a5fa; }
-.workspace-tickets .ws-button-primary { background: #2563eb; border-color: #2563eb; }
-.workspace-tickets .ws-button-primary:hover { background: #1d4ed8; }
-.dark .workspace-tickets .ws-button-primary { background: #3b82f6; border-color: #3b82f6; }
-.dark .workspace-tickets .ws-button-primary:hover { background: #2563eb; }
 .workspace-relogin .workspace { --ws-primary: #2563eb; }
 .dark .workspace-relogin .workspace { --ws-primary: #60a5fa; }
 .workspace-relogin .ws-button-primary { background: #2563eb; border-color: #2563eb; }
@@ -284,8 +264,6 @@
 .dark .workspace-relogin .ws-button-primary:hover { background: #2563eb; }
 .workspace-relogin input[type='checkbox'] { accent-color: #2563eb; }
 .workspace-relogin-footer { display: flex; justify-content: flex-end; gap: 10px; max-width: none; }
-.workspace-tickets .ws-label-active { color: #1d4ed8; background: #dbeafe; }
-.dark .workspace-tickets .ws-label-active { color: #93c5fd; background: #1e3a5f; }
 .ws-form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -404,8 +382,3 @@
     transition: none !important;
   }
 }
-
-.native-workspace.workspace-news-original,
-.native-workspace.workspace-reset-original { background: #f7f8fa; }
-.dark .native-workspace.workspace-news-original,
-.dark .native-workspace.workspace-reset-original { background: #061325; }

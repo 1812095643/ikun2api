@@ -258,5 +258,8 @@ func RegisterAuthRoutes(
 		// 撤销所有会话（需要认证）
 		authenticated.POST("/auth/revoke-all-sessions", h.Auth.RevokeAllSessions)
 		authenticated.POST("/auth/oauth/bind-token", h.Auth.PrepareOAuthBindAccessTokenCookie)
+		authenticated.POST("/auth/oauth/github/bind/start", h.Auth.GitHubOAuthBindStart)
+		authenticated.POST("/auth/oauth/google/bind/start", h.Auth.GoogleOAuthBindStart)
+		authenticated.POST("/auth/oauth/pending/bind-current", h.Auth.CompleteEmailOAuthBinding)
 	}
 }

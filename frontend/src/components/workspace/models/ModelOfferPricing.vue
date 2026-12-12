@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
+import { computed, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntSelect from 'ant-design-vue/es/select'
 import type { UserPricingInterval } from '@/api/channels'
 import { useAppStore } from '@/stores/app'
 import { modelPlazaBillingUnit, modelPlazaOriginalPricing, modelPlazaUnitLevels, type ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
@@ -10,6 +11,7 @@ import { modelOfferRate, modelOfferTokenLevels, modelTokenFields, offerPaidPrice
 const props = defineProps<{ offer: ModelOffer; currency: ModelPlazaCurrency; creditsPerCny?: number }>()
 const { t, locale } = useI18n()
 const app = useAppStore()
+const controlsId = useId()
 const actualIndex = shallowRef(0), referenceIndex = shallowRef(0), timeIndex = shallowRef(-1)
 watch(() => props.offer, () => { actualIndex.value = 0; referenceIndex.value = 0; timeIndex.value = -1 })
 const model = computed(() => props.offer.model)
@@ -57,6 +59,15 @@ function tierLabel(tier?: UserPricingInterval, index = 0) {
   const max = number.format(tier.max_tokens)
   return index && tier.min_tokens ? number.format(tier.min_tokens) + ' – ' + max : '≤' + max
 }
+const paidOptions = computed(() => paidLevels.value.map((level, index) => ({ label: tierLabel(level.tier, index), value: index })))
+const referenceOptions = computed(() => references.value.map((level, index) => ({ label: tierLabel(level.tier, index), value: index })))
+const timeOptions = computed(() => [
+  { label: t('modelPlaza.workspace.standardWindow'), value: -1 },
+  ...periods.value.map((period, index) => ({
+    label: period.start_time.slice(0, 5) + ' – ' + period.end_time.slice(0, 5),
+    value: index,
+  })),
+])
 const hasRules = computed(() => peakWindow.value || periods.value.length || reasoning.value.length)
 </script>
 
@@ -66,27 +77,18 @@ const hasRules = computed(() => peakWindow.value || periods.value.length || reas
 
     <div v-if="mode === 'token' && showTerms">
       <div v-if="paidLevels.length > 1 || references.length > 1 || periods.length" class="pricing-controls">
-        <label v-if="paidLevels.length > 1">
-          {{ t('modelPlaza.workspace.paidTier') }}
-          <select v-model.number="actualIndex" class="input !py-1.5">
-            <option v-for="(level, index) in paidLevels" :key="index" :value="index">{{ tierLabel(level.tier, index) }}</option>
-          </select>
-        </label>
-        <label v-if="references.length > 1">
-          {{ t('modelPlaza.workspace.referenceTier') }}
-          <select v-model.number="referenceIndex" class="input !py-1.5">
-            <option v-for="(level, index) in references" :key="index" :value="index">{{ tierLabel(level.tier, index) }}</option>
-          </select>
-        </label>
-        <label v-if="periods.length">
-          {{ t('modelPlaza.workspace.priceWindow') }}
-          <select v-model.number="timeIndex" class="input !py-1.5">
-            <option :value="-1">{{ t('modelPlaza.workspace.standardWindow') }}</option>
-            <option v-for="(period, index) in periods" :key="index" :value="index">
-              {{ period.start_time.slice(0, 5) }} – {{ period.end_time.slice(0, 5) }}
-            </option>
-          </select>
-        </label>
+        <div v-if="paidLevels.length > 1">
+          <label :for="controlsId + '-paid'">{{ t('modelPlaza.workspace.paidTier') }}</label>
+          <AntSelect :id="controlsId + '-paid'" v-model:value="actualIndex" :options="paidOptions" />
+        </div>
+        <div v-if="references.length > 1">
+          <label :for="controlsId + '-reference'">{{ t('modelPlaza.workspace.referenceTier') }}</label>
+          <AntSelect :id="controlsId + '-reference'" v-model:value="referenceIndex" :options="referenceOptions" />
+        </div>
+        <div v-if="periods.length">
+          <label :for="controlsId + '-time'">{{ t('modelPlaza.workspace.priceWindow') }}</label>
+          <AntSelect :id="controlsId + '-time'" v-model:value="timeIndex" :options="timeOptions" />
+        </div>
       </div>
       <table class="breakdown-table">
         <thead><tr>
@@ -146,7 +148,7 @@ const hasRules = computed(() => peakWindow.value || periods.value.length || reas
 <style scoped>
 .offer-unit { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; margin-bottom: 9px; color: var(--ws-muted); font-size: 12px; }
 .pricing-controls { display: flex; flex-wrap: wrap; gap: 9px 12px; margin-bottom: 12px; }
-.pricing-controls label { display: grid; flex: 1 1 115px; gap: 4px; color: var(--ws-muted); font-size: 12px; }
+.pricing-controls > div { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 115px; gap: 4px; color: var(--ws-muted); font-size: 12px; }
 .breakdown-table { width: 100%; border: 1px solid var(--ws-line); border-collapse: collapse; }
 .breakdown-table th, .breakdown-table td { padding: 8px 11px; font-size: 13px; font-weight: 500; text-align: right; }
 .breakdown-table th:first-child, .breakdown-table .quality-cell { text-align: left; }

@@ -1,8 +1,9 @@
 <template>
-  <BaseDialog :show="show" :title="title" width="full" :close-on-click-outside="true" @close="close">
+  <component :is="usageLayout ? UsageDrawer : BaseDialog" :title="title"
+    v-bind="usageLayout ? { open: show, width: 'min(900px, 100vw)' } : { show, width: 'full', closeOnClickOutside: true }" @close="close">
     <div v-if="loading" class="flex items-center justify-center py-16">
       <div class="flex flex-col items-center gap-3">
-        <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"></div>
+        <AntSpin />
         <div class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ t('admin.ops.errorDetail.loading') }}</div>
       </div>
     </div>
@@ -11,7 +12,7 @@
       {{ emptyText }}
     </div>
 
-    <div v-else class="space-y-6 p-6">
+    <div v-else class="space-y-6" :class="usageLayout ? '' : 'p-6'">
       <!-- Summary -->
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
@@ -269,13 +270,15 @@
         {{ t('admin.ops.errorDetail.backToList') }}
       </button>
     </template>
-  </BaseDialog>
+  </component>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntSpin from 'ant-design-vue/es/spin'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import UsageDrawer from '@/components/usage/UsageDrawer.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores'
 import { opsAPI, type OpsErrorDetail } from '@/api/admin/ops'
@@ -288,6 +291,7 @@ interface Props {
   errorId: number | null
   errorType?: 'request' | 'upstream'
   backToList?: boolean
+  usageLayout?: boolean
 }
 
 interface Emits {

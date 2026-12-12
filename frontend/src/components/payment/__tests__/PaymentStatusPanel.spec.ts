@@ -73,8 +73,8 @@ describe('PaymentStatusPanel', () => {
     vi.useRealTimers()
   })
 
-  it('treats RECHARGING as a successful terminal state', async () => {
-    pollOrderStatus.mockResolvedValue(orderFactory('RECHARGING'))
+  it('到账中保留轮询，订单完成后只通知一次', async () => {
+    pollOrderStatus.mockResolvedValueOnce(orderFactory('RECHARGING')).mockResolvedValue(orderFactory('COMPLETED'))
 
     const wrapper = mount(PaymentStatusPanel, {
       props: {
@@ -96,6 +96,10 @@ describe('PaymentStatusPanel', () => {
     await flushPromises()
 
     expect(pollOrderStatus).toHaveBeenCalledWith(42)
+    expect(wrapper.text()).toContain('payment.result.crediting')
+    expect(wrapper.emitted('success')).toBeUndefined()
+    expect(wrapper.emitted('settled')).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(6000)
     expect(wrapper.text()).toContain('payment.result.success')
     expect(wrapper.emitted('success')).toHaveLength(1)
   })

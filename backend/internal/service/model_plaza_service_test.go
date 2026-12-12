@@ -81,6 +81,27 @@ func TestWorkspacePlazaGroups_IncludesLegacyGroupsAndKeepsConfiguredPricing(t *t
 	require.Len(t, public, 1, "公开广场仍保持原有目录语义")
 }
 
+func TestWorkspacePlazaGroups_ChannelModelsRespectEachGroupAllowlist(t *testing.T) {
+	groups := []Group{
+		{ID: 10, Platform: PlatformAnthropic, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"claude-sonnet-*"}}},
+		{ID: 20, Platform: PlatformComposite, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"claude-opus"}}},
+		{ID: 30, Platform: PlatformAnthropic, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"unlisted"}}},
+	}
+	channel := plazaPricedChannel(1, "shared", []int64{10, 20, 30}, PlatformAnthropic, "claude-sonnet-4", "claude-opus")
+	svc := newPlazaService([]Channel{channel}, groups, nil)
+	result, err := svc.ListWorkspaceGroups(context.Background(), func(context.Context, *Group) []string {
+		t.Fatal("渠道目录被白名单过滤后不应补回其他模型")
+		return nil
+	})
+	require.NoError(t, err)
+	got := make(map[int64]string)
+	for _, group := range result {
+		require.Len(t, group.Models, 1)
+		got[group.ID] = group.Models[0].Name
+	}
+	require.Equal(t, map[int64]string{10: "claude-sonnet-4", 20: "claude-opus"}, got)
+}
+
 func TestListPlazaGroups_Fable51HasNoImplicitReasoningMultiplier(t *testing.T) {
 	ch := plazaPricedChannel(1, "ch", []int64{10}, "anthropic", "claude-fable-5-1")
 	svc := newPlazaService([]Channel{ch}, []Group{{ID: 10, Platform: "anthropic"}}, nil)

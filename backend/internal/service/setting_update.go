@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/pkg/antigravity"
@@ -356,6 +358,11 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	// OEM设置
 	updates[SettingKeySiteName] = settings.SiteName
 	updates[SettingKeySiteLogo] = settings.SiteLogo
+	icpNumber := strings.TrimSpace(settings.SiteICPNumber)
+	if utf8.RuneCountInString(icpNumber) > 64 || strings.IndexFunc(icpNumber, unicode.IsControl) >= 0 {
+		return nil, infraerrors.BadRequest("INVALID_SITE_ICP_NUMBER", "请输入 64 个字符以内的备案号")
+	}
+	updates[SettingKeySiteICPNumber] = icpNumber
 	updates[SettingKeySiteSubtitle] = settings.SiteSubtitle
 	updates[SettingKeyAPIBaseURL] = settings.APIBaseURL
 	updates[SettingKeyContactInfo] = settings.ContactInfo
@@ -477,6 +484,10 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 
 	// Affiliate (邀请返利) feature switch
 	updates[SettingKeyAffiliateEnabled] = strconv.FormatBool(settings.AffiliateEnabled)
+	if utf8.RuneCountInString(settings.AffiliatePromoTemplate) > 2000 {
+		return nil, infraerrors.BadRequest("INVALID_AFFILIATE_PROMO_TEMPLATE", "Affiliate promo template must not exceed 2000 characters")
+	}
+	updates[SettingKeyAffiliatePromoTemplate] = settings.AffiliatePromoTemplate
 
 	// 风控中心功能开关
 	updates[SettingKeyRiskControlEnabled] = strconv.FormatBool(settings.RiskControlEnabled)

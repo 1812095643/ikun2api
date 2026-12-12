@@ -1,75 +1,81 @@
 <script setup lang="ts">
-import CheckinClaimPanel from "./CheckinClaimPanel.vue";
-import CheckinRecords from "./CheckinRecords.vue";
-import { useCheckin } from "@/composables/workspace/useCheckin";
+import { computed, shallowRef, useTemplateRef } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { CalendarOutlined, CheckCircleOutlined, RightOutlined } from '@ant-design/icons-vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import { checkinMoney } from '@/api/checkin'
+import { useCheckin } from '@/composables/workspace/useCheckin'
+import CheckinCalendar from './CheckinCalendar.vue'
+import CheckinRecords from './CheckinRecords.vue'
 
-const { status, loading, busy, error, feedback, load, claim, changeMonth } =
-  useCheckin();
+const { t } = useI18n()
+const { status, loading, busy, error, feedback, load, claim, changeMonth } = useCheckin()
+const showRecords = shallowRef(false)
+const recordsTrigger = useTemplateRef<HTMLButtonElement>('recordsTrigger')
+
+function restoreRecordsFocus() {
+  recordsTrigger.value?.focus({ preventScroll: true })
+}
+
+const reward = computed(() => {
+  const data = status.value
+  if (!data) return ''
+  if (data.checked_in) return checkinMoney(data.today_amount)
+  const settings = data.settings
+  return settings.mode === 'fixed'
+    ? checkinMoney(settings.fixed_amount)
+    : `${checkinMoney(settings.random_min)} – ${checkinMoney(settings.random_max)}`
+})
 </script>
 
 <template>
-  <section class="space-y-4" aria-labelledby="checkin-title">
-    <h2 id="checkin-title" class="text-lg font-semibold text-gray-900 dark:text-gray-100">
-      每日签到
-    </h2>
-    <p
-      v-if="error"
-      class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300"
-      role="alert"
-    >
-      {{ error }}
-    </p>
-    <Transition name="checkin-feedback">
-      <p
-        v-if="feedback"
-        class="rounded-lg bg-blue-50 px-4 py-3 text-sm text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
-        role="status"
-      >
-        {{ feedback }}
-      </p>
-    </Transition>
-    <template v-if="status">
-      <CheckinClaimPanel
-        :status="status"
-        :busy="busy"
-        :loading="loading"
-        @claim="claim"
-        @month="changeMonth"
-      />
-      <CheckinRecords
-        :status="status"
-        :loading="loading"
-        :busy="busy"
-        @page="load"
-        @refresh="load()"
-      />
-    </template>
-    <p
-      v-else-if="loading"
-      class="py-12 text-center text-sm text-gray-500 dark:text-gray-400"
-      role="status"
-    >
-      正在读取签到信息…
-    </p>
-    <button v-else type="button" class="btn btn-secondary" @click="load()">
-      重新加载
-    </button>
+  <section class="dash-panel dash-checkin" aria-labelledby="checkin-title" :aria-busy="loading || busy">
+    <div class="dash-panel-head">
+      <h3 id="checkin-title" class="dash-community-title">
+        <CalendarOutlined aria-hidden="true" />{{ t('dashboard.checkin.title') }}
+      </h3>
+      <button v-if="status" ref="recordsTrigger" type="button" class="dash-inline-action" aria-haspopup="dialog"
+        :aria-expanded="showRecords" :aria-controls="showRecords ? 'dashboard-checkin-records' : undefined"
+        @click="showRecords = true">
+        {{ t('dashboard.checkin.records') }}
+        <RightOutlined aria-hidden="true" />
+      </button>
+    </div>
+    <p v-if="error && !showRecords" class="dash-checkin-notice" role="alert">{{ error }}</p>
+    <div class="dash-checkin-content" :class="{ 'has-calendar': !!status }">
+      <div class="dash-checkin-overview">
+        <template v-if="status">
+          <div v-if="status.settings.enabled || status.checked_in" class="dash-checkin-claim">
+            <div>
+              <div class="dash-panel-hint">{{ t(status.checked_in ? 'dashboard.checkin.received' : 'dashboard.checkin.reward') }}</div>
+              <p class="dash-checkin-reward">{{ reward }}</p>
+            </div>
+            <div class="dash-checkin-actions">
+              <button type="button" class="dash-button dash-button--primary checkin-claim"
+                :disabled="busy || status.checked_in || !status.settings.enabled" :aria-busy="busy" @click="claim">
+                <CheckCircleOutlined v-if="status.checked_in" aria-hidden="true" />
+                {{ t(busy ? 'dashboard.checkin.claiming' : status.checked_in ? 'dashboard.checkin.done' : 'dashboard.checkin.claim') }}
+              </button>
+              <span class="dash-checkin-reset">{{ t('dashboard.checkin.reset') }}</span>
+            </div>
+          </div>
+          <p v-else class="dash-panel-hint">{{ t('dashboard.checkin.closed') }}</p>
+          <p v-if="feedback" class="dash-checkin-notice is-success" role="status">{{ feedback }}</p>
+          <dl v-if="status.settings.enabled || status.summary.total_days > 0" class="dash-checkin-summary">
+            <div><dt>{{ t('dashboard.checkin.totalDays') }}</dt><dd>{{ status.summary.total_days }}</dd></div>
+            <div><dt>{{ t('dashboard.checkin.streak') }}</dt><dd>{{ status.summary.consecutive_days }}</dd></div>
+            <div><dt>{{ t('dashboard.checkin.totalReward') }}</dt><dd>{{ checkinMoney(status.summary.total_amount) }}</dd></div>
+          </dl>
+        </template>
+        <div v-else-if="loading" class="dash-empty"><LoadingSpinner /></div>
+        <button v-else type="button" class="dash-button self-start" @click="load()">{{ t('common.refresh') }}</button>
+        <slot name="extra" />
+      </div>
+      <CheckinCalendar v-if="status" class="dash-checkin-calendar" :month="status.month" :today="status.today"
+        :items="status.month_items" :loading="loading" @month="changeMonth" />
+    </div>
+    <CheckinRecords v-if="status" :open="showRecords"
+      :status="status" :loading="loading || busy" :error="error" @page="load" @refresh="load()"
+      @close="showRecords = false" @closed="restoreRecordsFocus" />
   </section>
 </template>
-
-<style scoped>
-.checkin-feedback-enter-active {
-  transition:
-    opacity 180ms ease-out,
-    transform 180ms ease-out;
-}
-.checkin-feedback-enter-from {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-@media (prefers-reduced-motion: reduce) {
-  .checkin-feedback-enter-active {
-    transition: none;
-  }
-}
-</style>

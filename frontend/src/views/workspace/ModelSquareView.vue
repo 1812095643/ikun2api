@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntInput from 'ant-design-vue/es/input'
+import AntSegmented from 'ant-design-vue/es/segmented'
+import AntSpin from 'ant-design-vue/es/spin'
 import Icon from '@/components/icons/Icon.vue'
-import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import WorkspaceShell from '@/components/workspace/WorkspaceShell.vue'
 import ModelFilters from '@/components/workspace/models/ModelFilters.vue'
 import PlazaCurrencyToggle from '@/components/modelPlaza/PlazaCurrencyToggle.vue'
@@ -22,6 +29,10 @@ const { currency } = useModelPlazaCurrency(() => data.value?.credits_per_cny)
 const { t } = useI18n()
 const drawerGroup = shallowRef<number>()
 const billingFilters: readonly ModelBillingFilter[] = ['all', 'usage', 'per_request']
+const billingOptions = computed(() => billingFilters.map(value => ({
+  value, label: t('modelPlaza.workspace.billing.' + value),
+})))
+const viewOptions = [{ value: 'cards' }, { value: 'groups' }]
 function openEntry(entry: ModelEntry, groupId?: number) {
   drawerGroup.value = groupId
   selected.value = entry
@@ -90,10 +101,10 @@ function resetFilters() {
         :groups="groups" :platform="platform" :group="group"
         @platform="selectPlatform" @group="group = $event" @reset="resetFilters" />
       <section class="catalog-content" :class="{ 'catalog-list': mode === 'groups' }">
-        <div v-if="mode === 'cards'" class="catalog-cover" :style="{ backgroundImage: 'linear-gradient(100deg, #153f68dd, #204f8ca6), url(' + coverImage + ')' }">
+        <div v-if="mode === 'cards'" class="catalog-cover" :style="{ '--catalog-cover-image': 'url(' + coverImage + ')' }">
           <div><h2>{{ platform ? platformLabel(platform) : '全部模型' }}</h2><span class="cover-count">{{ t("modelPlaza.workspace.counts", { models: entries.length, groups: visibleGroups.length }) }}</span></div>
           <div class="cover-mark" aria-hidden="true">
-            <ProviderIcon v-if="platform" :provider="platform" :size="35" />
+            <PlatformBrandIcon v-if="platform" :platform="platform" :size="35" />
             <Icon v-else name="sparkles" size="xl" />
           </div>
         </div>
@@ -101,37 +112,45 @@ function resetFilters() {
           <h2>{{ platform ? platformLabel(platform) : '全部模型' }}</h2>
           <span>{{ t('modelPlaza.workspace.counts', { models: entries.length, groups: visibleGroups.length }) }}</span>
         </header>
-        <div class="catalog-toolbar">
-          <label class="model-search"><Icon name="search" size="sm" /><input v-model="search" class="ws-input" :placeholder="t('modelPlaza.toolPrices.search')" :aria-label="t('modelPlaza.toolPrices.search')" /></label>
+        <div class="catalog-toolbar" data-tour="model-catalog-toolbar">
+          <AntInput v-model:value="search" class="model-search" size="large"
+            :placeholder="t('modelPlaza.toolPrices.search')" :aria-label="t('modelPlaza.toolPrices.search')">
+            <template #prefix><SearchOutlined aria-hidden="true" /></template>
+          </AntInput>
           <div class="catalog-preferences">
             <PlazaCurrencyToggle v-model="currency" :credits-per-cny="data?.credits_per_cny" />
-            <div class="model-view-toggle billing-toggle" role="group" :aria-label="t('modelPlaza.workspace.billingFilter')">
-              <button v-for="filter in billingFilters" :key="filter" type="button" :aria-pressed="billing === filter" @click="billing = filter">
-                {{ t('modelPlaza.workspace.billing.' + filter) }}
-              </button>
-            </div>
+            <AntSegmented v-model:value="billing" class="ikun-page-switcher catalog-switch" :options="billingOptions"
+              role="group" :aria-label="t('modelPlaza.workspace.billingFilter')" />
           </div>
           <div class="catalog-actions">
-            <div class="model-view-toggle view-toggle" role="group" :aria-label="t('modelPlaza.workspace.viewMode')">
-              <button type="button" :aria-pressed="mode === 'cards'" @click="mode = 'cards'">
-                <Icon name="grid" size="sm" aria-hidden="true" />{{ t('modelPlaza.workspace.cards') }}
-              </button>
-              <button type="button" :aria-pressed="mode === 'groups'" @click="mode = 'groups'">
-                <Icon name="list" size="sm" aria-hidden="true" />{{ t('modelPlaza.workspace.priceList') }}
-              </button>
-            </div>
-            <button type="button" class="ws-button catalog-refresh" :disabled="loading" @click="load">
-              <Icon name="refresh" size="sm" :class="{ 'ws-spin': loading }" aria-hidden="true" />
+            <AntSegmented v-model:value="mode" class="ikun-page-switcher catalog-switch" :options="viewOptions"
+              role="group" :aria-label="t('modelPlaza.workspace.viewMode')">
+              <template #label="{ value }">
+                <span class="catalog-view-label">
+                  <Icon :name="value === 'cards' ? 'grid' : 'list'" size="sm" aria-hidden="true" />
+                  {{ t(value === 'cards' ? 'modelPlaza.workspace.cards' : 'modelPlaza.workspace.priceList') }}
+                </span>
+              </template>
+            </AntSegmented>
+            <AntButton class="catalog-refresh" :loading="loading" @click="load">
+              <template #icon><ReloadOutlined aria-hidden="true" /></template>
               {{ t('common.refresh') }}
-            </button>
+            </AntButton>
           </div>
         </div>
-        <div v-if="error" class="ws-error" role="alert">{{ error }}<button @click="load">重试</button></div>
-        <div v-if="loading && !visibleGroups.length" class="ws-empty" role="status"><Icon name="refresh" class="ws-spin" /><p>正在读取模型…</p></div>
-        <div v-else-if="!visibleGroups.length" class="ws-empty"><Icon name="search" size="lg" /><h2>{{ t('modelPlaza.toolPrices.noResults') }}</h2><button class="ws-button" @click="resetFilters">重置筛选</button></div>
+        <AntAlert v-if="error" class="catalog-error" type="error" show-icon :message="error">
+          <template #action><AntButton size="small" @click="load">重试</AntButton></template>
+        </AntAlert>
+        <div v-if="loading && !visibleGroups.length" class="catalog-state" role="status">
+          <AntSpin /><span>正在读取模型…</span>
+        </div>
+        <AntEmpty v-else-if="!visibleGroups.length" class="catalog-state" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE"
+          :description="t('modelPlaza.toolPrices.noResults')">
+          <AntButton @click="resetFilters">重置筛选</AntButton>
+        </AntEmpty>
         <div v-else-if="mode === 'cards'" class="space-y-6">
           <section v-for="section in billingSections" :key="section.mode" :data-billing-mode="section.mode">
-            <h3 class="mb-3 text-sm font-medium">{{ t('modelPlaza.billingSections.' + section.mode) }} <span class="ml-1 text-xs text-gray-500">{{ section.entries.length }}</span></h3>
+            <h3 class="catalog-section-heading mb-3 text-sm font-medium">{{ t('modelPlaza.billingSections.' + section.mode) }} <span class="ml-1 text-xs">{{ section.entries.length }}</span></h3>
             <div class="model-grid">
               <template v-for="entry in section.entries" :key="entry.platform + ':' + entry.name + ':' + entry.billingMode">
                 <ModelCard :entry="entry" :currency="currency" :credits-per-cny="data?.credits_per_cny" @detail="openEntry(entry)" />
@@ -153,31 +172,47 @@ function resetFilters() {
 <style scoped>
 .catalog-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 26px; align-items: start; }
 .catalog-content { min-width: 0; container-type: inline-size; }
-.catalog-cover { display: flex; justify-content: space-between; align-items: center; gap: 20px; min-height: 116px; padding: 24px 28px; border-radius: 17px 17px 0 0; background-size: cover; background-position: center 48%; color: #f8fbff; }
+.catalog-cover {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  min-height: 116px;
+  padding: 24px 28px;
+  border-radius: 17px 17px 0 0;
+  background: linear-gradient(100deg, rgb(17 25 34 / .88), rgb(20 30 44 / .66)), var(--catalog-cover-image);
+  background-size: cover;
+  background-position: center 48%;
+  color: #f8fbff;
+}
 .catalog-cover h2 { font-size: 23px; font-weight: 650; letter-spacing: -.5px; margin-bottom: 9px; }
-.cover-count { font-size: 11px; padding: 4px 8px; background: #f1f6fc; color: #254665; border-radius: 6px; }
-.cover-mark { display: grid; place-items: center; flex-shrink: 0; width: 63px; height: 63px; border-radius: 17px; color: #213b55; background: #f2f7f4eb; box-shadow: inset 0 1px #ffffffcc; }
+.cover-count { font-size: 11px; padding: 4px 8px; background: var(--ws-soft); color: var(--ws-text); border-radius: 6px; }
+.cover-mark { display: grid; place-items: center; flex-shrink: 0; width: 63px; height: 63px; border-radius: 17px; color: var(--ws-primary); background: var(--ws-surface); box-shadow: inset 0 0 0 1px var(--ws-line); }
 .catalog-list-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; margin: 0 0 12px; }
 .catalog-list-title h2 { font-size: 19px; font-weight: 650; color: var(--ws-text); }
 .catalog-list-title span { font-size: 12px; color: var(--ws-muted); }
 .catalog-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; margin-bottom: 22px; background: var(--ws-surface); border-radius: 0 0 13px 13px; box-shadow: 0 1px 0 var(--ws-line); }
 .catalog-list .catalog-toolbar { border: 1px solid var(--ws-line); border-radius: 10px; margin-bottom: 15px; box-shadow: none; }
 .catalog-preferences { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
-.model-search { position: relative; flex: 1 1 120px; min-width: 0; }
-.model-search > svg { position: absolute; top: 12px; left: 12px; color: var(--ws-muted); }
-.model-search input { padding-left: 37px; background: var(--ws-soft); border-color: transparent; }
-.model-view-toggle { display: flex; flex-shrink: 0; padding: 3px; background: var(--ws-soft); border-radius: 8px; }
-.model-view-toggle button { display: flex; align-items: center; gap: 6px; padding: 7px 9px; color: var(--ws-muted); border-radius: 6px; font-size: 12px; white-space: nowrap; }
-.model-view-toggle button[aria-pressed='true'] { color: var(--ws-text); background: var(--ws-surface); box-shadow: 0 1px 3px #00000012; }
-.model-view-toggle button:focus-visible { outline: 2px solid var(--ws-primary); outline-offset: 2px; }
-.billing-toggle button { min-height: 32px; white-space: nowrap; }
+.model-search.ant-input-affix-wrapper { flex: 1 1 120px; min-width: 0; height: 38px; font-size: 13px; }
+.model-search :deep(.ant-input-prefix) { color: var(--ws-muted); margin-inline-end: 7px; }
+.catalog-switch { flex-shrink: 0; font-size: 12px; }
+.catalog-switch :deep(.ant-segmented-item-label) { padding-inline: 9px; }
+.catalog-toolbar :deep(.ant-segmented-item:has(:focus-visible)) { outline: 2px solid var(--ws-primary); outline-offset: -1px; }
+.catalog-view-label { display: inline-flex; align-items: center; gap: 6px; vertical-align: top; }
 .catalog-actions { display: flex; align-items: center; gap: 5px; margin-inline-start: auto; }
-.catalog-actions .catalog-refresh { min-height: 36px; padding: 6px 8px; font-size: 12px; white-space: nowrap; }
-.model-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px; }
+.catalog-refresh.ant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; padding-inline: 8px; font-size: 12px; }
+.catalog-refresh :deep(:is(.anticon, .ant-btn-loading-icon) + span) { margin-inline-start: 0; }
+.catalog-error { margin-bottom: 16px; }
+.catalog-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 230px; margin: 0; padding: 36px; color: var(--ws-muted); }
+.catalog-state :deep(.ant-empty-footer) { margin-top: 0; }
+.catalog-section-heading span { color: var(--ws-muted); }
+.model-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 17px; }
 .model-grid-tools { grid-column: 1 / -1; }
-@media (min-width: 1700px) { .model-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (min-width: 620px) { .model-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 1040px) { .model-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1100px) { .catalog-layout { display: block; } }
-@container (max-width: 680px) { .catalog-toolbar { gap: 7px; padding: 9px; } .model-search { flex-basis: 100%; } }
-@container (max-width: 470px) { .model-view-toggle button { min-height: 36px; padding: 7px; } }
-@media (max-width: 650px) { .model-grid { grid-template-columns: 1fr; } .catalog-cover { min-height: 105px; padding: 20px; } .catalog-cover h2 { font-size: 21px; } .cover-mark { width: 51px; height: 51px; border-radius: 13px; } }
+@container (max-width: 680px) { .catalog-toolbar { gap: 7px; padding: 9px; } .model-search.ant-input-affix-wrapper { flex-basis: 100%; } }
+@container (max-width: 470px) { .catalog-switch :deep(.ant-segmented-item-label) { padding-inline: 7px; } }
+@media (max-width: 650px) { .catalog-cover { min-height: 105px; padding: 20px; } .catalog-cover h2 { font-size: 21px; } .cover-mark { width: 51px; height: 51px; border-radius: 13px; } }
 </style>

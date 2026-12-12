@@ -84,6 +84,30 @@ describe('忘记密码腾讯验证码门禁', () => {
     expect(captcha.props('tencentRegion')).toBe('intl')
   })
 
+  it('一分钟内不重复发送重置邮件，倒计时结束后重新验证', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const wrapper = mountForgotPassword()
+    try {
+      await flushPromises()
+      await wrapper.get('#email').setValue('user@example.com')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(59000)
+      await wrapper.get('form').trigger('submit')
+      expect(forgotPasswordMock).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(verifyActionMock).toHaveBeenCalledTimes(2)
+      expect(forgotPasswordMock).toHaveBeenCalledTimes(2)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('提交前获取新票据并原样发送到忘记密码接口', async () => {
     const wrapper = mountForgotPassword()
     await flushPromises()

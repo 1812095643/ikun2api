@@ -1,25 +1,33 @@
 <template>
   <div class="relative" ref="dropdownRef">
     <button
+      type="button"
       @click="toggleDropdown"
       :disabled="switching"
       class="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
       :title="currentLocale?.name"
+      :aria-expanded="isOpen"
     >
-      <span class="text-base">{{ currentLocale?.flag }}</span>
-      <span class="hidden sm:inline">{{ currentLocale?.code.toUpperCase() }}</span>
-      <Icon
-        name="chevronDown"
-        size="xs"
-        class="text-gray-400 transition-transform duration-200"
-        :class="{ 'rotate-180': isOpen }"
-      />
+      <template v-if="showName">
+        <TranslationOutlined aria-hidden="true" />
+        <span>{{ currentLocale?.name }}</span>
+      </template>
+      <template v-else>
+        <span class="text-base">{{ currentLocale?.flag }}</span>
+        <span class="hidden sm:inline">{{ currentLocale?.code.toUpperCase() }}</span>
+        <Icon
+          name="chevronDown"
+          size="xs"
+          class="text-gray-400 transition-transform duration-200"
+          :class="{ 'rotate-180': isOpen }"
+        />
+      </template>
     </button>
 
     <transition name="dropdown">
       <div
         v-if="isOpen"
-        class="absolute right-0 z-50 mt-1 w-32 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
+        class="locale-switcher-options absolute right-0 z-50 mt-1 w-32 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
       >
         <button
           v-for="locale in availableLocales"
@@ -42,11 +50,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { onLayoutPageChange } from '@/components/layout/layoutShell'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import { TranslationOutlined } from '@ant-design/icons-vue'
 import { setLocale, availableLocales } from '@/i18n'
+
+const props = withDefaults(defineProps<{ showName?: boolean; active?: boolean }>(), { active: true })
 
 const { locale } = useI18n()
 
@@ -54,6 +65,7 @@ const isOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
 const switching = ref(false)
 onLayoutPageChange(() => { isOpen.value = false })
+watch(() => props.active, active => { if (!active) isOpen.value = false })
 
 const currentLocaleCode = computed(() => locale.value)
 const currentLocale = computed(() => availableLocales.find((l) => l.code === locale.value))
@@ -94,12 +106,19 @@ onBeforeUnmount(() => {
 <style scoped>
 .dropdown-enter-active,
 .dropdown-leave-active {
-  transition: all 0.15s ease;
+  transform-origin: top right;
+  transition: opacity var(--ikun-color-duration, .15s) ease-out,
+    transform var(--ikun-spring-duration, .15s) var(--ikun-spring-easing, ease);
 }
 
 .dropdown-enter-from,
 .dropdown-leave-to {
   opacity: 0;
-  transform: scale(0.95) translateY(-4px);
+  transform: translateY(-4px) scale(.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dropdown-enter-active,
+  .dropdown-leave-active { transition: none; }
 }
 </style>

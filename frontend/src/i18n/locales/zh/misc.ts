@@ -4,6 +4,7 @@ export default {
   subscriptionProgress: {
     title: '我的订阅',
     viewDetails: '查看订阅详情',
+    remainingCredit: '订阅剩余额度',
     activeCount: '{count} 个有效订阅',
     daily: '每日',
     weekly: '每周',
@@ -20,6 +21,7 @@ export default {
 
   // Version Badge
   version: {
+    entryTitle: '版本与更新',
     currentVersion: '当前版本',
     latestVersion: '最新版本',
     upToDate: '已是最新版本',
@@ -90,6 +92,9 @@ export default {
   // Announcements Page
   announcements: {
     timeline: { all: '全部公告', back: '返回时间线', filter: '公告筛选' },
+    detail: '公告详情',
+    ticker: { next: '下一条公告', dismiss: '关闭公告横幅' },
+    markAllRetry: '部分公告的已读状态暂未保存，请重试。',
     title: '公告',
     description: '查看系统公告',
     unreadOnly: '仅显示未读',
@@ -98,7 +103,7 @@ export default {
     viewAll: '查看全部公告',
     markedAsRead: '已标记为已读',
     allMarkedAsRead: '所有公告已标记为已读',
-    newCount: '有 {count} 条新公告',
+    newCount: '{count} 条未读公告',
     readAt: '已读时间',
     read: '已读',
     unread: '未读',
@@ -119,12 +124,18 @@ export default {
     noActiveSubscriptions: '暂无有效订阅',
     noActiveSubscriptionsDesc: '您没有任何有效订阅。请联系管理员获取订阅。',
     failedToLoad: '加载订阅失败',
+    empty: '购买套餐或兑换订阅码后，可在这里查看额度与有效期。',
+    resetPolicy: '使用时将 API 密钥的计费来源设为「通用订阅」。日额度按站点时区零点重置，周、月额度按 7 天、30 天滚动。重置不恢复套餐总额度，用尽、达限或到期后不扣普通余额。续购在前一份结束后生效。',
+    held: '{amount} 正在结算或待核对',
     status: {
       active: '有效',
+      scheduled: '待生效',
       expired: '已过期',
+      suspended: '已停用',
       revoked: '已撤销'
     },
     usage: '用量',
+    starts: '生效时间',
     expires: '到期时间',
     noExpiration: '无到期时间',
     unlimited: '无限制',
@@ -134,6 +145,8 @@ export default {
     monthly: '每月',
     daysRemaining: '剩余 {days} 天',
     expiresOn: '{date} 到期',
+    resetsAt: '{time} 重置',
+    endsAt: '{time} 本期结束',
     resetIn: '{time} 后重置',
     quotaEndsIn: '额度将在 {time} 后结束',
     windowNotActive: '等待首次使用',
@@ -276,40 +289,42 @@ export default {
     },
     // User tour steps
     user: {
-      welcome: {
-        title: '欢迎使用 __SITE_NAME__',
-        description: '<p>先选择模型，再准备余额、创建密钥，即可在客户端开始使用。</p><p>接下来带您认识几个常用入口。可随时关闭，也可从右上角头像菜单重新查看。</p>',
-        nextBtn: '开始了解',
-        prevBtn: '跳过'
-      },
+      title: '新手引导',
+      intro: '在「{site}」完成第一次 API 调用。',
+      start: '开始引导',
+      skip: '先自行探索',
+      exit: '退出新手引导',
+      tutorial: '首次调用教程',
+      progress: '{current} / {total}',
+      unavailable: '这个页面暂时无法打开，可从账户菜单重新开始引导。',
       models: {
+        label: '选模型',
         title: '选择需要的模型',
-        description: '<p>在<b>模型广场</b>查看模型、价格和所属分组。</p><p>先确定需要使用的模型，创建 API Key 时选择对应分组。</p>'
+        description: '在模型广场搜索模型，查看支持的接口、价格和分组。记下分组，创建密钥时会用到。',
+        next: '下一步',
       },
-      purchase: {
-        title: '购买余额或订阅',
-        description: '<p>在这里选择充值金额或订阅套餐，核对订单后完成支付。</p><p>到账后可在顶部查看余额，在<b>我的订单</b>查看支付记录。</p>'
+      create: {
+        label: '创建密钥',
+        title: '创建 API 密钥',
+        description: '给密钥起个容易辨认的名字，选择模型所在的分组。已有密钥可直接看接入。',
+        inDrawer: '填写名称、服务商和分组，确认计费来源后，点击抽屉底部的「创建」。',
+        open: '创建密钥',
+        next: '先看接入',
       },
-      redeem: {
-        title: '使用兑换码',
-        description: '<p>已有兑换码时，进入<b>兑换</b>页面，粘贴完整兑换码并确认。</p><p>兑换成功后可查看到账余额或订阅，以及自己的兑换记录。</p>'
-      },
-      keyManage: {
-        title: '创建并使用 API Key',
-        description: '<p>进入<b>API 密钥</b>，点击<b>创建密钥</b>，填写名称并选择对应的服务分组。</p><p>创建后复制 Key，通过<b>使用密钥</b>配置客户端；具体接入步骤可查看顶部的新手教程。请妥善保管密钥。</p>'
+      connect: {
+        label: '接入客户端',
+        title: '把密钥接入客户端',
+        description: '找到要用的密钥，点对应行的「接入」。调用前确认余额或订阅可用。',
+        inDrawer: '选好客户端，按说明手动配置。支持一键导入时，也可选用 CC Switch 或 Magpie。',
+        open: '打开接入',
+        next: '查看用量',
+        tutorial: '客户端教程',
       },
       usage: {
-        title: '查看用量与消费',
-        description: '<p>在<b>使用记录</b>按日期、密钥或模型筛选请求，查看 Token 用量和实际消费。</p><p>遇到调用问题时，先核对请求时间和错误信息，再联系支持。</p>'
+        label: '核对调用',
+        title: '核对第一条调用',
+        description: '客户端发送请求后，按时间和密钥筛选，核对模型、Token 和实际费用。',
       },
-      tickets: {
-        title: '通过工单联系支持',
-        description: '<p>在<b>我的工单</b>提交问题，附上报错和发生时间，收到回复后侧栏会显示未读提醒。</p><p>每天可新建一个工单，同一问题请在原工单内继续回复。请勿发送密码或完整密钥。</p>'
-      },
-      tutorial: {
-        title: '随时查阅新手教程',
-        description: '<p>顶部的<b>新手教程</b>包含网站使用说明、客户端配置和 API 接入步骤，点击后会在新标签页打开。</p><p>现在可以开始使用了。需要重看本引导时，打开右上角头像菜单即可。</p>'
-      }
     }
   },
 
@@ -412,6 +427,17 @@ export default {
       processing: '支付处理中',
       processingHint: '支付结果仍在确认中，页面会自动刷新。',
       failed: '支付失败',
+      crediting: '已付款，正在处理订单',
+      creditHint: '请勿重复付款，处理完成后会自动更新。',
+      unknown: '暂时无法确认付款结果',
+      unknownHint: '如已付款，请勿重复支付。请重新查询或查看订单。',
+      delayed: '确认时间较长，请重新查询或稍后查看订单。请勿重复支付。',
+      retry: '重新查询',
+      refund: '退款状态',
+      unavailable: '暂时无法继续支付',
+      failureHint: '如已扣款，请先核对订单或联系客服。',
+      credited: '余额已到账',
+      continueSetup: '继续接入',
       backToRecharge: '返回充值',
       viewOrders: '查看订单',
     },
@@ -421,9 +447,11 @@ export default {
     activeSubscription: '当前订阅',
     noActiveSubscription: '暂无有效订阅',
     tabTopUp: '充值',
-    tabSubscribe: '订阅',
+    tabSubscribe: '购买订阅',
+    tabRedeem: '兑换码充值',
     noPlans: '暂无可用订阅套餐',
-    notAvailable: '充值功能暂未开放',
+    notAvailable: '暂无可用的充值方式',
+    checkoutUnavailable: '暂时无法读取支付配置。请刷新页面重试。',
     billingUnavailable: '充值与订阅均暂未开放，请联系管理员。',
     confirmSubscription: '确认订阅',
     confirmCancel: '确定要取消此订单吗？',

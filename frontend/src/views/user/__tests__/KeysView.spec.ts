@@ -78,6 +78,8 @@ vi.mock('@/api', () => ({
   },
 }))
 
+vi.mock('@/api/ccswitch', () => ({ fetchCcSwitchModels: async () => ['gpt-5.4', 'gemini-3.1-pro'] }))
+
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
     showError,
@@ -89,9 +91,7 @@ vi.mock('@/stores/onboarding', () => ({
   useOnboardingStore: () => ({
     isCurrentStep,
     nextStep,
-    isDriverActive: vi.fn(() => false),
-    completeAction: vi.fn(),
-    setKeyFormCloseCallback: vi.fn(),
+    setKeyDrawerCloseCallback: vi.fn(),
   }),
 }))
 
@@ -196,10 +196,10 @@ const DataTableStub = {
 }
 
 const SelectStub = {
-  name: 'Select',
-  props: ['modelValue', 'options'],
-  emits: ['update:modelValue'],
-  template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"></select>',
+  name: 'ASelect',
+  props: ['value', 'options'],
+  emits: ['update:value'],
+  template: '<select :value="value" @change="$emit(\'update:value\', options.find(o => String(o.value) === $event.target.value)?.value ?? $event.target.value)"><option v-for="o in options" :value="o.value">{{o.label}}</option></select>',
 }
 
 const SearchInputStub = {
@@ -210,13 +210,13 @@ const SearchInputStub = {
 }
 
 const PaginationStub = {
-  name: 'Pagination',
-  props: ['page', 'total', 'pageSize'],
-  emits: ['update:page', 'update:pageSize'],
+  name: 'APagination',
+  props: ['current', 'total', 'pageSize'],
+  emits: ['change'],
   template: `
     <div>
-      <button data-test="page-size-50" @click="$emit('update:pageSize', 50)">50</button>
-      <button data-test="page-2" @click="$emit('update:page', 2)">Page 2</button>
+      <button data-test="page-size-50" @click="$emit('change', 1, 50)">50</button>
+      <button data-test="page-2" @click="$emit('change', 2, pageSize)">Page 2</button>
     </div>
   `,
 }
@@ -226,14 +226,21 @@ const IconStub = {
   template: '<span data-test="icon">{{ name }}</span>',
 }
 
-const mountView = async () => {
+const mountView = async (withImport = false) => {
   const wrapper = mount(KeysView, {
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
-        Pagination: PaginationStub,
+        APagination: PaginationStub,
+        ADrawer: {
+          name: 'ADrawer', props: { open: Boolean, title: String }, emits: ['close'],
+          template: '<div v-if="open" role="dialog"><button data-test="close-dialog" @click="$emit(\'close\')">Close</button><slot /><slot name="footer" /></div>',
+        },
+        AModal: { name: 'AModal', props: ['open', 'title'], emits: ['ok', 'cancel'], template: '<div v-if="open"><slot /></div>' },
+        APopover: { template: '<div><slot /><slot name="content" /></div>' },
+        ACheckbox: { props: ['checked'], emits: ['update:checked'], template: '<button role="checkbox" @click="$emit(\'update:checked\', !checked)"><slot /></button>' },
         BaseDialog: {
           props: ['show', 'title'],
           emits: ['close'],
@@ -241,10 +248,14 @@ const mountView = async () => {
         },
         ConfirmDialog: true,
         EmptyState: true,
-        Select: SelectStub,
+        ASelect: SelectStub,
+        AAutoComplete: { ...SelectStub, name: 'AAutoComplete' },
         SearchInput: SearchInputStub,
         Icon: IconStub,
         UseKeyModal: true,
+        KeyAgentGuide: true,
+        CcSwitchImportDialog: !withImport,
+        MagpieImportDialog: true,
         BulkEditKeysModal: true,
         EndpointPopover: true,
         GroupBadge: true,
@@ -315,25 +326,25 @@ describe('user KeysView column settings', () => {
       page_size: 20,
       pages: 1,
     })
-    const wrapper = await mountView()
+    const wrapper = await mountView(true)
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
 
     try {
-      const quick = getButtonByText(wrapper, 'keys.quickUse.title')
-      await quick.trigger('click')
-      await wrapper.get('[data-test="choose-ccswitch"]').trigger('click')
-      await flushPromises()
+      const openImport = async () => {
+        await wrapper.get('[data-test="use-key"]').trigger('click')
+        wrapper.getComponent({ name: 'ASegmented' }).vm.$emit('update:value', 'one-click')
+        await flushPromises()
+      }
+      await openImport()
       expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       await flushPromises()
       expect(open).not.toHaveBeenCalled()
-      await quick.trigger('click')
-      await wrapper.get('[data-test="choose-ccswitch"]').trigger('click')
-      await flushPromises()
+      await openImport()
       const value = choice === 'codexHttp' ? 'codex-http' : choice === 'codexWebSocket' ? 'codex-websocket' : 'gemini'
-      wrapper.getComponent('#ccs-client').vm.$emit('update:modelValue', value)
+      await wrapper.get('#ccs-client').setValue(value)
       await flushPromises()
-      wrapper.getComponent('#ccs-model').vm.$emit('update:modelValue', app === 'gemini' ? 'gemini-3.1-pro' : 'gpt-5.4')
+      await wrapper.get('#ccs-model').setValue(app === 'gemini' ? 'gemini-3.1-pro' : 'gpt-5.4')
       await flushPromises()
       await wrapper.get('[data-test="import"]').trigger('click')
       expect(open).toHaveBeenCalledTimes(1)
@@ -371,26 +382,74 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
     await getButtonByText(wrapper, 'common.edit').trigger('click')
     await wrapper.get('[data-tour="key-form-name"]').setValue('Unsaved name')
-    const statusSelect = wrapper.findAllComponents({ name: 'Select' })
+    const statusSelect = wrapper.findAllComponents({ name: 'ASelect' })
       .find((select) => select.props('options').length === 2 &&
         select.props('options')[0].value === 'active')!
-    statusSelect.vm.$emit('update:modelValue', 'inactive')
+    statusSelect.vm.$emit('update:value', 'inactive')
     await wrapper.get('button[title="keys.resetQuotaUsed"]').trigger('click')
-    const confirmation = wrapper.findAllComponents({ name: 'ConfirmDialog' })
+    const confirmation = wrapper.findAllComponents({ name: 'AModal' })
       .find((dialog) => dialog.props('title') === 'keys.resetQuotaTitle')!
-    confirmation.vm.$emit('confirm')
+    confirmation.vm.$emit('ok')
     await flushPromises()
 
     expect(updateKey).toHaveBeenNthCalledWith(1, key.id, { reset_quota: true })
     expect(wrapper.findComponent({ name: 'DataTable' }).props('data')[0])
       .toMatchObject({ status, quota_used: 0 })
-    expect(statusSelect.props('modelValue')).toBe(formStatus)
+    expect(statusSelect.props('value')).toBe(formStatus)
     expect((wrapper.get('[data-tour="key-form-name"]').element as HTMLInputElement).value)
       .toBe('Unsaved name')
 
     await wrapper.get('#key-form').trigger('submit')
     await flushPromises()
     expect(updateKey).toHaveBeenNthCalledWith(2, key.id, expect.objectContaining({ name: 'Unsaved name', status: formStatus }))
+    wrapper.unmount()
+  })
+
+
+  it('保留四个行操作，并在同一抽屉合并接入指南与手动配置', async () => {
+    const key = { ...createApiKey(), group_id: 1, group: { id: 1, name: 'Claude', platform: 'anthropic' } }
+    listKeys.mockResolvedValue({ items: [key], total: 1, pages: 1 })
+    const wrapper = await mountView()
+    expect(wrapper.get('.keys-row-actions').findAll('button').map(button => button.text()))
+      .toEqual(['common.edit', 'keys.access.action', 'keys.disable', 'common.delete'])
+    await wrapper.get('[data-test="use-key"]').trigger('click')
+    const guide = () => wrapper.findComponent({ name: 'KeyAgentGuide' })
+    const modes = wrapper.findComponent({ name: 'ASegmented' })
+    expect(modes.props('options')).toEqual([
+      { value: 'manual', label: 'keys.access.guide.title' },
+      { value: 'one-click', label: 'keys.access.oneClick' },
+    ])
+    expect(guide().props('apiKey')).toMatchObject({ id: key.id })
+    expect(wrapper.findComponent({ name: 'CcSwitchImportDialog' }).exists()).toBe(false)
+    guide().vm.$emit('update:clientId', 'openclaw')
+    guide().vm.$emit('import', 'openclaw')
+    await nextTick()
+    expect(guide().exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'CcSwitchImportDialog' }).props()).toMatchObject({ embedded: true, preferredClient: 'openclaw' })
+    modes.vm.$emit('update:value', 'manual')
+    await nextTick()
+    expect(guide().props('clientId')).toBe('openclaw')
+    expect(wrapper.findComponent({ name: 'CcSwitchImportDialog' }).exists()).toBe(false)
+    guide().vm.$emit('update:method', 'magpie')
+    guide().vm.$emit('magpie')
+    await nextTick()
+    expect(wrapper.findComponent({ name: 'MagpieImportDialog' }).props('embedded')).toBe(true)
+    expect(wrapper.findComponent({ name: 'CcSwitchImportDialog' }).exists()).toBe(false)
+    modes.vm.$emit('update:value', 'manual')
+    await nextTick()
+    expect(guide().props()).toMatchObject({ clientId: 'openclaw', method: 'magpie' })
+    wrapper.unmount()
+  })
+
+
+  it('更换旧版停用密钥的分组时保留停用状态', async () => {
+    const legacy = { ...createApiKey(), status: 'disabled' } as unknown as ApiKey
+    listKeys.mockResolvedValue({ items: [legacy], total: 1, pages: 1 })
+    updateKey.mockResolvedValue({ ...legacy, group_id: 42, status: 'inactive' })
+    const wrapper = await mountView()
+    wrapper.findComponent({ name: 'KeyListTable' }).vm.$emit('changeGroup', legacy, 42)
+    await flushPromises()
+    expect(updateKey).toHaveBeenCalledWith(legacy.id, { group_id: 42, status: 'inactive' })
     wrapper.unmount()
   })
 
@@ -433,7 +492,7 @@ describe('user KeysView column settings', () => {
     table.vm.$emit('update:selectedKeys', [1])
     await nextTick()
     if (change === 'filter') {
-      wrapper.findComponent({ name: 'SearchInput' }).vm.$emit('search')
+      wrapper.findComponent({ name: 'KeyListToolbar' }).vm.$emit('search')
     } else if (change === 'page size') {
       await wrapper.get('[data-test="page-size-50"]').trigger('click')
     } else {
@@ -583,14 +642,14 @@ describe('user KeysView column settings', () => {
     await wrapper.get('[data-test="page-size-50"]').trigger('click')
     await flushPromises()
 
-    await wrapper.findComponent({ name: 'SearchInput' }).vm.$emit('update:modelValue', 'target')
-    await wrapper.findComponent({ name: 'SearchInput' }).vm.$emit('search')
+    await wrapper.findComponent({ name: 'KeyListToolbar' }).vm.$emit('update:search', 'target')
+    await wrapper.findComponent({ name: 'KeyListToolbar' }).vm.$emit('search')
     await flushPromises()
 
-    const selects = wrapper.findAllComponents({ name: 'Select' })
-    await selects[0].vm.$emit('update:modelValue', 42)
+    const selects = wrapper.findAllComponents({ name: 'ASelect' })
+    await selects[0].vm.$emit('update:value', 42)
     await flushPromises()
-    await selects[1].vm.$emit('update:modelValue', 'active')
+    await selects[1].vm.$emit('update:value', 'active')
     await flushPromises()
 
     await wrapper.get('[data-test="page-2"]').trigger('click')
@@ -618,6 +677,7 @@ describe('user KeysView column settings', () => {
       },
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     )
+    wrapper.unmount()
   })
 
   describe('create provider selection', () => {
@@ -627,11 +687,12 @@ describe('user KeysView column settings', () => {
       // Deliberately ambiguous names: classification must follow the platform.
       name: `Shared group ${index + 1}`,
       platform,
+      description: `线路说明 ${platform}`,
       rate_multiplier: 1,
       subscription_type: 'standard',
     }))
-    const groupSelect = (wrapper: VueWrapper) => wrapper.findComponent('[data-tour="key-form-group"]')
-    const optionIds = (wrapper: VueWrapper) => groupSelect(wrapper).props('options').map((option: { value: number }) => option.value)
+    const groupSelect = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'KeyGroupSelect' })
+    const optionIds = (wrapper: VueWrapper) => groupSelect(wrapper).props('groups').map((group: { id: number }) => group.id)
     const chooseProvider = (wrapper: VueWrapper, value: string) => wrapper.get(`input[name="key-provider"][value="${value}"]`).setValue()
     const openCreate = async () => {
       const wrapper = await mountView()
@@ -641,6 +702,41 @@ describe('user KeysView column settings', () => {
 
     beforeEach(() => {
       getAvailableGroups.mockResolvedValue(availableGroups)
+    })
+
+    it('智能路由复用完整分组选择器，排除重复候选并保持替换和排序结果', async () => {
+      const wrapper = await openCreate()
+      await wrapper.get('[data-testid="key-smart-routing"]').trigger('click')
+      const editor = wrapper.findComponent({ name: 'SmartRoutingEditor' })
+      const select = (id: number | null) => editor.findAllComponents({ name: 'KeyGroupSelect' })
+        .find(component => component.props('value') === id)!
+
+      expect(select(null).props('groups')).toEqual(availableGroups)
+      expect(select(null).props('placeholder')).toBe('keys.smartRoutingAdd')
+      expect(select(null).findComponent({ name: 'ASelect' }).props('value')).toEqual([])
+      select(null).vm.$emit('change', 2)
+      await nextTick()
+      select(null).vm.$emit('change', 1)
+      await nextTick()
+
+      expect(editor.props('modelValue')).toEqual([2, 1])
+      expect(select(2).props('groups')).toContainEqual(expect.objectContaining({ id: 2, description: '线路说明 openai' }))
+      expect(select(2).props('groups')).not.toContainEqual(expect.objectContaining({ id: 1 }))
+      expect(select(null).props('groups')).not.toContainEqual(expect.objectContaining({ id: 2 }))
+      select(2).vm.$emit('change', 1)
+      await nextTick()
+      expect(editor.props('modelValue')).toEqual([2, 1])
+
+      select(2).vm.$emit('change', 5)
+      await nextTick()
+      expect(editor.props('modelValue')).toEqual([5, 1])
+      await editor.findAll('[data-testid="smart-route-row"]')[1]
+        .get('button[aria-label="keys.smartRoutingMoveUp"]').trigger('click')
+      expect(editor.props('modelValue')).toEqual([1, 5])
+      await editor.findAll('[data-testid="smart-route-row"]')[0]
+        .get('button[aria-label="keys.smartRoutingRemove"]').trigger('click')
+      expect(editor.props('modelValue')).toEqual([5])
+      wrapper.unmount()
     })
 
     it('creates an ordered cross-provider route without losing the candidate order', async () => {
@@ -685,25 +781,40 @@ describe('user KeysView column settings', () => {
       expect(optionIds(wrapper)).toEqual([3, 4, 5, 6])
       await chooseProvider(wrapper, 'other')
       expect(optionIds(wrapper)).toEqual([7, 8, 9, 10, 11, 12])
-      expect(wrapper.findAllComponents({ name: 'Select' })[0].props('options')).toHaveLength(14)
+      expect(wrapper.findAllComponents({ name: 'ASelect' })[0].props('options')).toHaveLength(14)
     })
 
     it('clears the previous group on provider change and submits only the newly selected group', async () => {
       const wrapper = await openCreate()
       await wrapper.get('[data-tour="key-form-name"]').setValue('My key')
-      await groupSelect(wrapper).vm.$emit('update:modelValue', 1)
+      await groupSelect(wrapper).vm.$emit('change', 1)
       await chooseProvider(wrapper, 'domestic')
-      expect(groupSelect(wrapper).props('modelValue')).toBeNull()
+      expect(groupSelect(wrapper).props('value')).toBeNull()
       await wrapper.get('#key-form').trigger('submit')
       expect(keysAPI.create).not.toHaveBeenCalled()
       expect(showError).toHaveBeenCalledWith('keys.groupRequired')
 
-      await groupSelect(wrapper).vm.$emit('update:modelValue', 5)
+      await groupSelect(wrapper).vm.$emit('change', 5)
       vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 5 })
       await wrapper.get('#key-form').trigger('submit')
       await flushPromises()
       expect(keysAPI.create).toHaveBeenCalledOnce()
       expect(vi.mocked(keysAPI.create).mock.calls[0].slice(0, 2)).toEqual(['My key', 5])
+    })
+
+    it('引导创建成功后直接接入刚保存的密钥，即使它还不在当前列表中', async () => {
+      isCurrentStep.mockReturnValue(true)
+      const wrapper = await openCreate()
+      await wrapper.get('[data-tour="key-form-name"]').setValue('First key')
+      groupSelect(wrapper).vm.$emit('change', 1)
+      vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), id: 92, name: 'First key', group_id: 1 })
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+
+      expect(wrapper.findComponent({ name: 'KeyAccessDrawer' }).props('apiKey')).toMatchObject({
+        id: 92, name: 'First key', group: { id: 1 },
+      })
+      expect(nextStep).toHaveBeenCalledOnce()
     })
 
     it('defaults to a provider with available groups and disables empty categories', async () => {
@@ -735,11 +846,11 @@ describe('user KeysView column settings', () => {
     it('resets provider and group when reopening create, and preserves edit options', async () => {
       const wrapper = await openCreate()
       await chooseProvider(wrapper, 'domestic')
-      await groupSelect(wrapper).vm.$emit('update:modelValue', 5)
+      await groupSelect(wrapper).vm.$emit('change', 5)
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
       expect(optionIds(wrapper)).toEqual([1])
-      expect(groupSelect(wrapper).props('modelValue')).toBeNull()
+      expect(groupSelect(wrapper).props('value')).toBeNull()
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       await getButtonByText(wrapper, 'common.edit').trigger('click')
       expect(wrapper.find('[data-tour="key-form-provider"]').exists()).toBe(false)

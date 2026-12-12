@@ -1,11 +1,12 @@
 <template>
-  <BaseDialog
+  <KeySetupFrame
     :show="show"
+    :embedded="embedded"
     :title="t('keys.useKeyModal.title')"
     width="wide"
     @close="emit('close')"
   >
-    <div class="space-y-4">
+    <div class="space-y-4 keys-manual-pane">
       <!-- No Group Assigned Warning -->
       <div v-if="!platform" class="flex items-start gap-3 p-4 rounded-lg bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800">
         <svg class="w-5 h-5 text-yellow-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
@@ -22,14 +23,14 @@
       </div>
 
       <!-- Platform-specific content -->
-      <template v-else>
+      <template v-else-if="!client || clientTabs.some(tab => tab.id === client)">
         <!-- Description -->
-        <p class="text-sm text-gray-600 dark:text-gray-400">
+        <p v-if="!client" class="text-sm text-gray-600 dark:text-gray-400">
           {{ platformDescription }}
         </p>
 
         <!-- Client Tabs -->
-        <div v-if="clientTabs.length" class="overflow-x-auto border-b border-gray-200 dark:border-dark-700">
+        <div v-if="clientTabs.length && !client" class="overflow-x-auto border-b border-gray-200 dark:border-dark-700">
           <nav class="-mb-px flex min-w-max gap-4 sm:gap-6" aria-label="Client">
             <button
               v-for="tab in clientTabs"
@@ -50,6 +51,8 @@
             </button>
           </nav>
         </div>
+
+        <KeyManualGuide v-if="embedded && !hideSteps" :client="activeClientTab" :request="platform === 'typesafe'" />
 
         <!-- Codex Authentication Mode -->
         <div
@@ -251,9 +254,10 @@
           </p>
         </div>
       </template>
+      <p v-else class="keys-form-hint" role="status">{{ t('keys.access.guide.unavailable') }}</p>
     </div>
 
-    <template #footer>
+    <template v-if="!embedded" #footer>
       <div class="flex justify-end">
         <button
           @click="emit('close')"
@@ -263,22 +267,24 @@
         </button>
       </div>
     </template>
-  </BaseDialog>
+  </KeySetupFrame>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, h, watch, type Component } from 'vue'
+import { ref, computed, h, watch, onBeforeUnmount, type Component } from 'vue'
 import { useAppStore } from '@/stores/app'
 import { resolveSiteName } from '@/utils/branding'
 import { CLAUDE_PRIVACY_ENV, claudePrivacyShellSettings } from '@/utils/claudeClientPrivacy'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import KeySetupFrame from './KeySetupFrame.vue'
+import KeyManualGuide from './KeyManualGuide.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex'
 import type { GroupPlatform } from '@/types'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
+import { getKeyManualClients, type KeyManualClient } from '@/utils/keyManualClients'
 import {
   findCodexCatalogModel,
   formatCodexReasoningEffortTomlLine,
@@ -287,6 +293,9 @@ import {
 } from '@/utils/codexCatalogConfig'
 
 interface Props {
+  embedded?: boolean
+  client?: KeyManualClient
+  hideSteps?: boolean
   show: boolean
   apiKey: string
   baseUrl: string
@@ -362,28 +371,11 @@ const codexManifestContext = computed(() => {
 })
 
 // Reset tabs when platform changes
-const defaultClientTab = computed(() => {
-  if (props.claudeCodeOnly) return 'claude'
-  switch (props.platform) {
-    case 'openai_bps':
-    case 'openai':
-      return 'codex'
-    case 'grok':
-      return 'grok'
-    case 'gemini':
-      return 'gemini'
-    case 'antigravity':
-      return 'claude'
-    case 'typesafe':
-      return 'systemone'
-    default:
-      return 'claude'
-  }
-})
+const manualClients = computed(() => getKeyManualClients(props.platform, props.claudeCodeOnly, props.allowMessagesDispatch))
 
 watch(() => [props.platform, props.claudeCodeOnly], () => {
   activeTab.value = 'unix'
-  activeClientTab.value = defaultClientTab.value
+  activeClientTab.value = props.client ?? manualClients.value[0] ?? 'claude'
   codexAuthMode.value = 'api-key'
 }, { immediate: true })
 
@@ -469,65 +461,15 @@ const SparkleIcon = {
   }
 }
 
-const clientTabs = computed((): TabConfig[] => {
-  if (!props.platform) return []
-  if (props.claudeCodeOnly) {
-    return [{ id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon }]
-  }
-  switch (props.platform) {
-    case 'openai_bps':
-      return [{ id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon }]
-    case 'openai': {
-      const tabs: TabConfig[] = [
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'codex-ws', label: t('keys.useKeyModal.cliTabs.codexCliWs'), icon: TerminalIcon },
-      ]
-      if (props.allowMessagesDispatch) {
-        tabs.push({ id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon })
-      }
-      tabs.push({ id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon })
-      return tabs
-    }
-    case 'gemini':
-      return [
-        { id: 'gemini', label: t('keys.useKeyModal.cliTabs.geminiCli'), icon: SparkleIcon },
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
-      ]
-    case 'antigravity':
-      return [
-        { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
-        { id: 'gemini', label: t('keys.useKeyModal.cliTabs.geminiCli'), icon: SparkleIcon },
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
-      ]
-    case 'grok':
-      return [
-        { id: 'grok', label: t('keys.useKeyModal.cliTabs.grokCli'), icon: TerminalIcon },
-        { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
-      ]
-    case 'typesafe':
-      return [
-        { id: 'systemone', label: t('keys.useKeyModal.cliTabs.systemOne'), icon: TerminalIcon }
-      ]
-    case 'deepseek':
-    case 'minimax':
-    case 'composite':
-      return [
-        { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
-      ]
-    default:
-      return [
-        { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
-      ]
-  }
-})
+const manualClientLabels: Record<KeyManualClient, string> = {
+  claude: 'claudeCode', codex: 'codexCli', 'codex-ws': 'codexCliWs', gemini: 'geminiCli',
+  grok: 'grokCli', opencode: 'opencode', systemone: 'systemOne',
+}
+const clientTabs = computed((): TabConfig[] => manualClients.value.map(id => ({
+  id,
+  label: t('keys.useKeyModal.cliTabs.' + manualClientLabels[id]),
+  icon: id === 'gemini' ? SparkleIcon : TerminalIcon,
+})))
 
 // Shell tabs (3 types for environment variable based configs)
 const shellTabs: TabConfig[] = [
@@ -548,6 +490,10 @@ const showCodexAuthMode = computed(() =>
   props.platform === 'openai' &&
   (activeClientTab.value === 'codex' || activeClientTab.value === 'codex-ws')
 )
+
+watch([() => props.client, () => props.platform, () => props.show], ([client]) => {
+  if (client) activeClientTab.value = client
+}, { immediate: true })
 
 const currentTabs = computed(() => {
   if (!showShellTabs.value) return []
@@ -2123,4 +2069,5 @@ const copyContent = async (content: string, index: number) => {
     }, 2000)
   }
 }
+onBeforeUnmount(resetCodexModelManifest)
 </script>

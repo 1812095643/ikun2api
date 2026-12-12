@@ -17,20 +17,20 @@ function tokens(value: number) {
 
 <template>
   <div v-if="metadata" class="space-y-2" data-testid="model-capabilities">
-    <p v-if="metadata.vendor || description" class="text-xs leading-relaxed text-gray-600 dark:text-dark-300">
-      <span v-if="metadata.vendor" class="font-medium text-gray-800 dark:text-dark-100">{{ metadata.vendor }}</span>
+    <p v-if="metadata.vendor || description" class="capability-description text-xs leading-relaxed text-gray-600 dark:text-dark-300">
+      <span v-if="metadata.vendor" class="capability-vendor font-medium text-gray-800 dark:text-dark-100">{{ metadata.vendor }}</span>
       <span v-if="metadata.vendor && description" aria-hidden="true"> · </span>{{ description }}
     </p>
     <div v-if="capabilities.length || tags.length" class="flex flex-wrap gap-1.5">
       <span v-for="capability in capabilities" :key="capability"
-        class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600 dark:bg-dark-700 dark:text-dark-300">
+        class="capability-chip rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600 dark:bg-dark-700 dark:text-dark-300">
         {{ t('modelPlaza.capabilities.' + capability) }}
       </span>
-      <span v-for="tag in tags" :key="'tag-'+tag" class="rounded bg-gray-50 px-1.5 py-0.5 text-[10px] text-gray-600 dark:bg-dark-800 dark:text-dark-300">
+      <span v-for="tag in tags" :key="'tag-'+tag" class="capability-chip capability-tag rounded bg-gray-50 px-1.5 py-0.5 text-[10px] text-gray-600 dark:bg-dark-800 dark:text-dark-300">
         {{ tag }}
       </span>
     </div>
-    <div class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-dark-400">
+    <div class="capability-specs flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-dark-400">
       <span v-if="metadata.context_window" :title="metadata.context_window.toLocaleString() + ' tokens'">
         {{ t('modelPlaza.contextWindow') }} {{ tokens(metadata.context_window) }}
       </span>

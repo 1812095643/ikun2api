@@ -1,9 +1,9 @@
 <template>
-  <div v-if="siteKey" class="turnstile-wrapper relative">
+  <div v-if="siteKey" class="turnstile-wrapper relative" :class="{ 'is-compact': displaySize === 'compact' }">
     <div
       v-if="loading"
       role="status"
-      class="absolute inset-0 flex items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-sm text-gray-500 dark:border-dark-600 dark:bg-dark-700 dark:text-gray-400"
+      class="turnstile-loading pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg border text-sm"
     >
       {{ t('auth.captchaLoading') }}
     </div>
@@ -13,6 +13,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 interface TurnstileRenderOptions {
@@ -60,6 +61,21 @@ const loading = ref(true)
 const containerRef = ref<HTMLElement | null>(null)
 const widgetId = ref<string | null>(null)
 const scriptLoaded = ref(false)
+const displaySize = ref(props.size)
+
+function syncSize() {
+  const width = containerRef.value?.clientWidth
+  if (!width) return
+  const next = props.size === 'flexible' && width < 300 ? 'compact' : props.size
+  if (next === displaySize.value) return
+  displaySize.value = next
+  if (widgetId.value) {
+    // 切换尺寸需要重新渲染，旧的验证结果不能随新组件提交。
+    emit('expire')
+    renderWidget()
+  }
+}
+useResizeObserver(containerRef, syncSize)
 
 const loadScript = (): Promise<void> => {
   return new Promise((resolve, reject) => {
@@ -112,22 +128,24 @@ const renderWidget = () => {
     widgetId.value = null
   }
 
-  // Clear container
+  loading.value = true
   containerRef.value.innerHTML = ''
 
   widgetId.value = window.turnstile.render(containerRef.value, {
     sitekey: props.siteKey,
     callback: (token: string) => {
+      loading.value = false
       emit('verify', token)
     },
     'expired-callback': () => {
       emit('expire')
     },
     'error-callback': () => {
+      loading.value = false
       emit('error')
     },
     theme: props.theme,
-    size: props.size
+    size: displaySize.value
   })
 }
 
@@ -146,13 +164,13 @@ onMounted(async () => {
   }
 
   try {
+    syncSize()
     await loadScript()
     renderWidget()
   } catch (error) {
     console.error('Failed to initialize Turnstile:', error)
-    emit('error')
-  } finally {
     loading.value = false
+    emit('error')
   }
 })
 
@@ -180,15 +198,29 @@ watch(
 <style scoped>
 .turnstile-wrapper {
   width: 100%;
+  min-width: 0;
 }
 
 .turnstile-container {
+  position: relative;
   width: 100%;
   min-height: 65px;
+  line-height: 0;
 }
 
-/* Make the Turnstile iframe fill the container width */
-.turnstile-container :deep(iframe) {
+/* 验证控件异步挂载，提示层留在控件下方，始终允许用户操作真实验证。 */
+.turnstile-loading {
+  color: var(--ikun-muted);
+  border-color: var(--ikun-line);
+  background: var(--ikun-canvas);
+}
+
+.is-compact .turnstile-container {
+  min-height: 140px;
+  display: grid;
+  justify-content: center;
+}
+.turnstile-wrapper:not(.is-compact) .turnstile-container :deep(iframe) {
   width: 100% !important;
 }
 </style>

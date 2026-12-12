@@ -271,7 +271,7 @@ var ProviderSet = wire.NewSet(
 	ProvideWorkspaceHandler,
 	// Top-level handlers
 	NewAuthHandler,
-	NewUserHandler,
+	ProvideUserHandler,
 	NewMCPOAuthHandler,
 	NewAPIKeyHandler,
 	ProvideTeamHandlers,

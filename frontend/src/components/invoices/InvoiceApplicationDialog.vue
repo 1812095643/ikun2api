@@ -1,76 +1,102 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import WorkspaceDialog from '@/components/workspace/WorkspaceDialog.vue'
-import InvoiceOrderPicker from './InvoiceOrderPicker.vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntDrawer from 'ant-design-vue/es/drawer'
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
 import InvoiceHeaderFields from './InvoiceHeaderFields.vue'
-import { blankInvoiceHeader, invoiceCurrencies } from '@/types/invoices'
-import type { InvoiceApplication, InvoiceSavedHeader, InvoicePolicy } from '@/types/invoices'
+import { blankInvoiceHeader, INVOICE_CURRENCY, invoiceAmount } from '@/types/invoices'
+import type { InvoiceApplication, InvoiceFundingSelection, InvoiceSavedHeader, InvoicePolicy } from '@/types/invoices'
+import { compareInvoiceAmounts, fundingNumber, invoiceFundingIDs, sumInvoiceFunding } from './invoiceFunding'
 
 const props = defineProps<{
   headers: InvoiceSavedHeader[]
   email: string
-  source?: { id: number; amount: string; currency: string }
+  items: readonly InvoiceFundingSelection[]
+  policy?: InvoicePolicy
   busy: boolean
   error: string
 }>()
 const emit = defineEmits<{ close: []; submit: [input: InvoiceApplication] }>()
 const { t } = useI18n()
-const headerID = ref(props.headers.find(h => h.is_default)?.id ?? 0)
-const header = ref(blankInvoiceHeader(props.headers.find(h => h.id === headerID.value)?.email ?? props.email))
-const amount = ref(props.source?.amount ?? '')
-const currency = ref(props.source?.currency ?? 'CNY')
-const selected = ref<number[]>([])
-const availableCurrencies = ref<string[]>([])
-const policy = ref<InvoicePolicy>()
-function selection(ids: number[], total: string) { selected.value = ids; amount.value = total }
-const currencies = computed(() => [...new Set([...(props.source ? [props.source.currency] : []), ...availableCurrencies.value, ...invoiceCurrencies])])
+const formId = useId()
+const headerID = shallowRef(props.headers.find(h => h.is_default)?.id ?? 0)
+const header = shallowRef(blankInvoiceHeader(props.headers.find(h => h.id === headerID.value)?.email ?? props.email))
+const total = computed(() => sumInvoiceFunding(props.items))
+const currency = INVOICE_CURRENCY
+const sourceNumbers = computed(() => props.items.map(fundingNumber).join(' · '))
+const amount = shallowRef(total.value)
+const headerOptions = computed(() => [
+  { value: 0, label: t('invoices.newHeader') },
+  ...props.headers.map(item => ({ value: item.id, label: item.name + (item.is_default ? ' · ' + t('invoices.default') : '') })),
+])
+const amountHint = computed(() => {
+  const value = amount.value.trim()
+  if (!value) return ''
+  const pattern = /^[0-9]{1,12}(\.[0-9]{1,2})?$/
+  if (!pattern.test(value) || compareInvoiceAmounts(value, '0') <= 0) return t('invoices.checkAmount')
+  if (compareInvoiceAmounts(value, total.value) > 0) return t('invoices.selectionExceeded')
+  if (props.policy && compareInvoiceAmounts(value, props.policy.minimum) < 0) {
+    return t('invoices.selectionMinimum', { amount: invoiceAmount(props.policy.minimum, currency) })
+  }
+  return ''
+})
 
 function selectHeader() {
-  header.value.email = props.headers.find(h => h.id === headerID.value)?.email || props.email
+  header.value = { ...header.value, email: props.headers.find(h => h.id === headerID.value)?.email || props.email }
 }
 
 function submit() {
+  if (props.busy || !props.items.length || !amount.value.trim() || amountHint.value) return
   emit('submit', {
     header: { ...header.value },
     header_id: headerID.value || undefined,
-    order_ids: selected.value,
-    amount: amount.value,
-    currency: currency.value,
+    ...invoiceFundingIDs(props.items),
+    amount: amount.value.trim(),
+    currency,
   })
 }
 </script>
 
 <template>
-  <WorkspaceDialog :open="true" :title="t('invoices.apply')" :busy="busy" @update:open="emit('close')">
-    <form id="invoice-application-form" class="space-y-5" @submit.prevent="submit">
-      <section class="space-y-3">
-        <h3 class="text-sm font-semibold">{{ t('invoices.orderAmount') }}</h3>
-        <InvoiceOrderPicker :currency="currency" :source="source" @selection="selection" @rules="(rules, list) => { policy = rules; availableCurrencies = list }" />
-        <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
-          <label><span class="input-label">{{ t('invoices.requestedAmount') }}</span>
-            <input v-model.trim="amount" class="input font-mono" inputmode="decimal" pattern="[0-9]{1,12}(\.[0-9]{1,3})?" maxlength="16" required />
-          </label>
-          <label><span class="input-label">{{ t('invoices.currency') }}</span>
-            <select v-model="currency" class="input"><option v-for="item in currencies" :key="item">{{ item }}</option></select>
-          </label>
-        </div>
-        <p v-if="policy" class="text-xs text-gray-500 dark:text-gray-400">{{ t('invoices.ruleHint', { currency, amount: policy.minimum, count: policy.daily_limit }) }}</p>
-      </section>
-      <section class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
-        <label v-if="headers.length" class="block"><span class="input-label">{{ t('invoices.useSaved') }}</span>
-          <select v-model="headerID" class="input" @change="selectHeader">
-            <option :value="0">{{ t('invoices.newHeader') }}</option>
-            <option v-for="item in headers" :key="item.id" :value="item.id">{{ item.name }}{{ item.is_default ? ' · ' + t('invoices.default') : '' }}</option>
-          </select>
-        </label>
-        <InvoiceHeaderFields v-model="header" :email-only="headerID > 0" />
-      </section>
-      <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
+  <AntDrawer :open="true" width="min(100%, 500px)" :title="t('invoices.apply')" role="dialog" aria-modal="true"
+    :aria-label="t('invoices.apply')" :closable="!busy" :keyboard="!busy" :mask-closable="!busy" @close="emit('close')">
+    <form :id="formId" class="invoice-apply-form" @submit.prevent="submit">
+      <div class="invoice-apply-summary">
+        <div><span>{{ t('invoices.selectedOrders', { count: items.length }) }}</span><strong>{{ invoiceAmount(total, currency) }}</strong></div>
+        <p :title="sourceNumbers">{{ sourceNumbers }}</p>
+      </div>
+      <label class="invoice-apply-field">
+        <span>{{ t('invoices.requestedAmount') }}</span>
+        <AntInput v-model:value="amount" :addon-before="currency" inputmode="decimal" :maxlength="16" required :status="amountHint ? 'error' : undefined" />
+      </label>
+      <p v-if="amountHint" class="invoice-apply-hint" role="status">{{ amountHint }}</p>
+      <p v-else-if="policy" class="invoice-apply-hint">{{ t('invoices.selectionRules', { amount: invoiceAmount(policy.minimum, currency), count: policy.daily_limit }) }}</p>
+      <div v-if="headers.length" class="invoice-apply-field">
+        <label :for="formId + '-header'">{{ t('invoices.useSaved') }}</label>
+        <AntSelect :id="formId + '-header'" v-model:value="headerID" :options="headerOptions" @change="selectHeader" />
+      </div>
+      <InvoiceHeaderFields v-model="header" :email-only="headerID > 0" />
+      <AntAlert v-if="error" type="error" show-icon :message="error" />
     </form>
     <template #footer>
-      <button class="btn btn-secondary" type="button" :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</button>
-      <button class="btn btn-primary" type="submit" form="invoice-application-form" :disabled="busy">{{ t('invoices.apply') }}</button>
+      <div class="invoice-apply-actions">
+        <AntButton :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</AntButton>
+        <AntButton type="primary" html-type="submit" :form="formId" :loading="busy" :disabled="!amount.trim() || !!amountHint">{{ t('invoices.submitApplication') }}</AntButton>
+      </div>
     </template>
-  </WorkspaceDialog>
+  </AntDrawer>
 </template>
+
+<style scoped>
+.invoice-apply-form, .invoice-apply-field { display: grid; gap: 7px; font-family: var(--ikun-font-ui); }
+.invoice-apply-form { gap: 16px; }
+.invoice-apply-summary { padding: 12px 14px; border-radius: 6px; background: var(--ikun-nav-hover, color-mix(in srgb, currentColor 6%, transparent)); }
+.invoice-apply-summary > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.invoice-apply-summary strong { font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.invoice-apply-summary p { overflow: hidden; margin: 4px 0 0; opacity: .75; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.invoice-apply-hint { margin: -9px 0 0; opacity: .8; font-size: 12px; }
+.invoice-apply-actions { display: flex; justify-content: flex-end; gap: 8px; }
+</style>

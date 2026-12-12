@@ -122,15 +122,8 @@ export default {
         warningCache: '缓存率关注 %',
         criticalCache: '缓存率异常 %',
       },
-      namedModelsEmpty: '各平台模型列表为空：将展示全部真实模型名（不归入「其他」）。',
-      namedModelsCount: '将展示 {count} 个命名模型维度；名单外模型归入各平台「其他」。',
-      userContractTitle: '用户端展示约定',
-      userContract: {
-        health: '健康色三指标：错误率 60% + 首 Token P50 20% + 缓存率 20%（阈值可在上方配置）',
-        trend: '趋势可切换色块矩阵 / 折线图（错误率 · 缓存率 · 首 Token）',
-        latency: '延迟展示 AVG · P50 · P90；不展示绝对请求数 / 错误数',
-        models: '模型列表留空时展示真实模型名，不会全部归入「其他」',
-      },
+      namedModelsEmpty: '模型列表留空时，按实际调用的模型名称汇总。',
+      namedModelsCount: '单独汇总 {count} 个指定模型，名单外模型归入各平台的「其他」。',
     },
     admin: {
       descriptionV1: '当前系统设置为 V1 主动探测：可管理监控项并立即检测；V2 聚合不会运行。',

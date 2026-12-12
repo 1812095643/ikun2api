@@ -1,0 +1,78 @@
+.channel-monitor-page {
+  --channel-status-healthy: var(--ikun-accent);
+  --channel-status-warning: #9b6300;
+  --channel-status-critical: var(--ikun-notice-text);
+  --channel-interval-empty: color-mix(in srgb, var(--ikun-text) 20%, var(--ikun-panel));
+  min-width: 0;
+  color: var(--ikun-text);
+  font-family: var(--ikun-font-ui);
+}
+
+.dark .channel-monitor-page {
+  --channel-status-warning: #ffd591;
+  --channel-interval-empty: color-mix(in srgb, var(--ikun-text) 24%, var(--ikun-panel));
+}
+
+.channel-panel {
+  min-width: 0;
+  border: 1px solid var(--ikun-card-border);
+  border-radius: var(--ikun-radius);
+  background: var(--ikun-panel);
+  box-shadow: var(--ikun-card-shadow);
+}
+
+.channel-toolbar, .channel-toolbar-actions, .channel-toolbar-meta {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.channel-toolbar { gap: 8px 14px; padding: 10px 12px; }
+.channel-toolbar-actions { justify-content: flex-end; margin-inline-start: auto; }
+.channel-toolbar-meta { color: var(--ikun-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.channel-toolbar-meta .ant-tag { margin-inline-end: 0; }
+.channel-toolbar .ant-btn { flex: none; }
+.channel-toolbar .ikun-page-switcher .ant-segmented-item-label { min-height: 24px; padding-inline: 10px; line-height: 24px; }
+.channel-toolbar .ant-segmented { max-width: 100%; }
+
+.channel-monitor-page .card.channel-color-card {
+  border-color: var(--ikun-card-border);
+  background: var(--ikun-panel);
+  color: var(--ikun-text);
+}
+.channel-monitor-page .card.channel-color-card:hover {
+  border-color: color-mix(in srgb, var(--ikun-accent) 26%, var(--ikun-card-border));
+}
+.channel-monitor-page .channel-card-muted, .channel-provider-heading { color: var(--ikun-muted); }
+.channel-monitor-page .channel-card-rule { border-color: var(--ikun-line); }
+.channel-muted-chip { background: var(--ikun-nav-hover); color: var(--ikun-muted); }
+.channel-card-skeleton { background: var(--ikun-panel); }
+.channel-monitor-page .channel-success-value[data-tone='unknown'] { color: var(--ikun-muted); }
+.channel-monitor-page .channel-success-value[data-tone='healthy'] { color: var(--channel-status-healthy); }
+.channel-monitor-page .channel-success-value[data-tone='warning'] { color: var(--channel-status-warning); }
+.channel-monitor-page .channel-success-value[data-tone='critical'] { color: var(--channel-status-critical); }
+.channel-history-slot:focus-visible { outline-color: var(--ikun-accent); }
+.channel-history-bar[data-tone='unknown'] { background: var(--channel-interval-empty); }
+.channel-history-bar[data-tone='healthy'] { background: var(--channel-status-healthy); }
+.channel-history-bar[data-tone='warning'] { background: var(--channel-status-warning); }
+.channel-history-bar[data-tone='critical'] { background: var(--ikun-notice-dot); }
+.channel-history-tooltip {
+  border-color: var(--ikun-card-border);
+  background: var(--ikun-panel);
+  color: var(--ikun-text);
+  font-family: var(--ikun-font-ui);
+}
+.channel-status-error .ant-alert-message { overflow-wrap: anywhere; }
+
+@media (max-width: 680px) {
+  .channel-toolbar { gap: 8px; }
+  .channel-toolbar > .channel-toolbar-meta { flex-basis: 100%; order: 2; }
+}
+
+@media (max-width: 520px) {
+  .channel-toolbar > .channel-range { flex: 0 0 100%; }
+  .channel-toolbar > .channel-range .ant-segmented-item { flex: 1; }
+  .channel-toolbar > .channel-toolbar-actions { margin-inline-start: 0; justify-content: flex-start; }
+}

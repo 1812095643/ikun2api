@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Icon from '@/components/icons/Icon.vue'
-import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
-import { formatTime, type ResetSummary } from '@/api/workspace'
-const props = defineProps<{ summary: ResetSummary; now: number }>()
+import { BellOutlined, ClockCircleOutlined, ExportOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import { formatTime, safeExternalURL, type ResetSummary } from '@/api/workspace'
+
+const props = defineProps<{ summary: ResetSummary | null; now: number; loading: boolean }>()
+const source = computed(() => safeExternalURL(props.summary?.announcedWindowSourcePost?.sourceUrl))
+const metrics = computed(() => [
+  { label: '累计重置', value: props.summary?.stats?.totalResets, unit: '次' },
+  { label: '平均间隔', value: props.summary?.stats?.averageResetGapDays, unit: '天' },
+  { label: '最长间隔', value: props.summary?.stats?.longestWaitDays, unit: '天' },
+])
 const forecast = computed(() => {
-  const window = props.summary.announcedWindow
+  const window = props.summary?.announcedWindow
   if (!window) return null
   const start = Date.parse(window.startAt), end = Date.parse(window.endAt), now = props.now
   if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end || now >= end + 86400000) return null
@@ -22,8 +29,9 @@ const forecast = computed(() => {
   return { headline, overdue: now >= end, range: formatTime(window.startAt) + '–' + formatTime(window.endAt) }
 })
 const elapsed = computed(() => {
-  if (!props.summary.lastResetAt) return '暂无记录'
-  const seconds = Math.max(0, (props.now - Date.parse(props.summary.lastResetAt)) / 1000)
+  const at = props.summary?.lastResetAt ? Date.parse(props.summary.lastResetAt) : NaN
+  if (!Number.isFinite(at)) return '暂无记录'
+  const seconds = Math.max(0, (props.now - at) / 1000)
   for (const unit of [{ seconds: 31536000, label: '年' }, { seconds: 2592000, label: '个月' }, { seconds: 86400, label: '天' }, { seconds: 3600, label: '小时' }, { seconds: 60, label: '分钟' }])
     if (seconds >= unit.seconds) return Math.max(1, Math.round(seconds / unit.seconds)) + ' ' + unit.label + '前'
   return '刚刚'
@@ -31,28 +39,33 @@ const elapsed = computed(() => {
 </script>
 
 <template>
-  <section class="original-overview-overview" aria-labelledby="reset-overview-title">
-    <header class="original-overview-overviewHeader">
-      <div class="original-overview-overviewTitle"><ProviderIcon provider="openai" :size="17" /><h2 id="reset-overview-title">Codex 重置雷达</h2></div>
-    </header>
-    <div class="original-overview-statuses">
-      <article class="original-overview-announcement">
-        <div class="original-overview-announcementHeader"><div class="original-overview-statusLabel"><Icon name="bell" size="sm" /><span>重置预告</span></div></div>
-        <strong class="original-overview-announcementValue" :class="{ 'original-overview-overdueValue': forecast?.overdue }">{{ forecast?.headline || '暂无新预告' }}</strong>
-        <p v-if="forecast" class="original-overview-schedulePill"><Icon name="calendar" size="sm" /><span>{{ forecast.overdue ? '原预计范围' : '预测范围' }} {{ forecast.range }}</span></p>
-        <p v-else class="original-overview-statusMeta">尚未发现明确的下一次重置信号</p>
-        <p v-if="forecast?.overdue" class="original-overview-statusMeta">等待重置确认</p>
-      </article>
-      <article class="original-overview-lastReset">
-        <div class="original-overview-lastResetLabel"><Icon name="clock" size="sm" /><span>上次重置</span></div>
-        <strong class="original-overview-lastResetValue">{{ elapsed }}</strong>
-        <p class="original-overview-lastResetMeta">{{ formatTime(summary.lastResetAt) }}</p>
-      </article>
-    </div>
+  <section class="reset-overview" aria-label="Codex 重置概览" :aria-busy="loading && !summary">
+    <article class="ikun-metric-card ikun-metric-card--accent reset-overview-card" :class="{ 'is-overdue': forecast?.overdue }">
+      <div class="ikun-metric-heading">
+        <h2>重置预告</h2><span class="ikun-metric-icon"><BellOutlined /></span>
+      </div>
+      <strong class="ikun-metric-number">{{ forecast?.headline ?? (summary ? '暂无新预告' : '—') }}</strong>
+      <div v-if="forecast" class="reset-overview-meta">
+        <span>{{ forecast.overdue ? '原预计范围' : '预计范围' }} {{ forecast.range }}</span>
+        <AntButton v-if="source" type="link" size="small" :href="source" target="_blank" rel="noopener noreferrer">
+          <template #icon><ExportOutlined /></template>原帖
+        </AntButton>
+      </div>
+    </article>
+    <article class="ikun-metric-card reset-overview-card">
+      <div class="ikun-metric-heading">
+        <h2>上次重置</h2><span class="ikun-metric-icon"><ClockCircleOutlined /></span>
+      </div>
+      <strong class="ikun-metric-number">{{ summary ? elapsed : '—' }}</strong>
+      <div v-if="summary?.lastResetAt" class="reset-overview-meta">
+        <time :datetime="summary.lastResetAt">{{ formatTime(summary.lastResetAt) }}</time>
+      </div>
+    </article>
+    <dl class="reset-surface reset-overview-stats" aria-label="历史重置统计">
+      <div v-for="metric in metrics" :key="metric.label">
+        <dt>{{ metric.label }}</dt>
+        <dd class="ikun-metric-number">{{ metric.value ?? '—' }}<span v-if="metric.value != null" class="ikun-metric-unit">{{ metric.unit }}</span></dd>
+      </div>
+    </dl>
   </section>
-  <dl class="original-overview-stats" aria-label="历史重置统计">
-    <div class="original-overview-stat"><dt><Icon name="refresh" size="sm" />总重置次数</dt><dd><strong>{{ summary.stats.totalResets }}</strong><span>次</span></dd></div>
-    <div class="original-overview-stat"><dt><Icon name="clock" size="sm" />平均重置间隔</dt><dd><strong>{{ summary.stats.averageResetGapDays }}</strong><span>天</span></dd></div>
-    <div class="original-overview-stat"><dt><Icon name="calendar" size="sm" />最长等待天数</dt><dd><strong>{{ summary.stats.longestWaitDays }}</strong><span>天</span></dd></div>
-  </dl>
 </template>

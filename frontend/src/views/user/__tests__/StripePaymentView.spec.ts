@@ -118,6 +118,7 @@ function mountView() {
   return shallowMount(StripePaymentView, {
     global: {
       stubs: {
+        PaymentFeedback: false,
         AppLayout: { template: '<div><slot /></div>' },
         Icon: true,
       },

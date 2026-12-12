@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, shallowRef, ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, shallowRef, ref, onMounted, onBeforeUnmount, useId } from 'vue'
+import { CloudDownloadOutlined } from '@ant-design/icons-vue'
 import { onLayoutPageChange } from '@/components/layout/layoutShell'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
@@ -11,19 +12,25 @@ import Icon from '@/components/icons/Icon.vue'
 const GITHUB_REPO = '1812095643/ikun2api'
 const DOCKER_IMAGE = 'ghcr.io/1812095643/ikun2api'
 const { t } = useI18n()
-const props = defineProps<{ version?: string }>()
+const props = defineProps<{ version?: string; collapsed?: boolean }>()
 const authStore = useAuthStore()
 const isAdmin = computed(() => authStore.isAdmin)
 const system = useSystemUpdate({ autoRestart: false })
 const { info, phase, error, busy, needRestart } = system
 const dropdownOpen = shallowRef(false)
-const dropdownRef = ref<HTMLElement | null>(null)
+const panelId = useId()
+const triggerRef = ref<HTMLButtonElement | null>(null)
 const rootRef = ref<HTMLElement | null>(null)
 const loading = computed(() => phase.value === 'checking')
 const localVersion = shallowRef('')
 const currentVersion = computed(() => localVersion.value || info.value?.current_version || props.version || '')
 const latestVersion = computed(() => info.value?.latest_version || '')
 const hasUpdate = computed(() => info.value?.has_update ?? false)
+const entryLabel = computed(() => [
+  t('version.entryTitle'),
+  currentVersion.value ? 'v' + currentVersion.value : '',
+  hasUpdate.value ? t('version.updateAvailable') : '',
+].filter(Boolean).join(' · '))
 const releaseInfo = computed(() => info.value?.release_info)
 const isReleaseBuild = computed(() => info.value?.supports_self_update === true)
 const successKind = shallowRef<'update' | 'rollback'>('update')
@@ -114,7 +121,11 @@ async function handleRestart() {
 function handleClickOutside(event: MouseEvent) {
   if (rootRef.value && !rootRef.value.contains(event.target as Node)) closeDropdown()
 }
-function handleEscape(event: KeyboardEvent) { if (event.key === 'Escape') closeDropdown() }
+function handleEscape(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !dropdownOpen.value || busy.value) return
+  closeDropdown()
+  if (rootRef.value?.contains(document.activeElement)) triggerRef.value?.focus()
+}
 onMounted(() => {
   if (isAdmin.value) {
     void getVersion().then(result => { localVersion.value = result.version }).catch(() => {})
@@ -130,33 +141,34 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="relative">
+  <div ref="rootRef" class="version-entry" :class="{ 'is-rail': collapsed }">
     <!-- Admin: Full version badge with dropdown -->
     <template v-if="isAdmin">
       <button
+        ref="triggerRef"
         type="button"
         @click="toggleDropdown"
-        class="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition-colors"
-        :class="[
-          hasUpdate
-            ? 'bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:hover:bg-amber-900/50'
-            : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-800 dark:text-dark-400 dark:hover:bg-dark-700'
-        ]"
-        :title="hasUpdate ? t('version.updateAvailable') : t('version.upToDate')"
+        class="ikun-sidebar-pinned-link version-trigger transition-colors"
+        :class="{ 'has-update': hasUpdate }"
+        :title="entryLabel"
+        :aria-label="entryLabel"
+        :aria-controls="dropdownOpen ? panelId : undefined"
         :aria-expanded="dropdownOpen"
-        aria-haspopup="true"
+        aria-haspopup="dialog"
       >
-        <span v-if="currentVersion" class="font-medium">v{{ currentVersion }}</span>
+        <CloudDownloadOutlined class="ikun-nav-icon" aria-hidden="true" />
+        <span v-if="!collapsed" class="ikun-nav-label">{{ t('version.entryTitle') }}</span>
         <span
-          v-else
-          class="h-3 w-12 animate-pulse rounded bg-gray-200 font-medium dark:bg-dark-600"
-        ></span>
+          v-if="!collapsed && currentVersion"
+          class="version-trigger-build"
+          aria-hidden="true"
+        >v{{ currentVersion }}</span>
         <!-- Update indicator -->
-        <span v-if="hasUpdate" class="relative flex h-2 w-2">
+        <span v-if="hasUpdate" class="version-trigger-dot relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
           <span
-            class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"
+            class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75 motion-reduce:animate-none"
           ></span>
-          <span class="relative inline-flex h-2 w-2 rounded-full bg-amber-500"></span>
+          <span class="relative inline-flex h-full w-full rounded-full bg-amber-500"></span>
         </span>
       </button>
 
@@ -164,8 +176,10 @@ onBeforeUnmount(() => {
       <transition name="dropdown">
         <div
           v-if="dropdownOpen"
-          ref="dropdownRef"
-          class="absolute left-0 z-50 mt-2 overflow-hidden whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-200 dark:border-dark-700 dark:bg-dark-800"
+          :id="panelId"
+          role="dialog"
+          :aria-label="t('version.entryTitle')"
+          class="version-panel absolute z-50 whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
           :class="rollbackPanelOpen && isReleaseBuild ? 'w-80' : 'w-64'"
         >
           <!-- Header with refresh button -->
@@ -728,6 +742,40 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.version-trigger { width: 100%; text-align: start; }
+.version-trigger.has-update {
+  @apply bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400;
+}
+.version-trigger.has-update:is(:hover, [aria-expanded="true"]) {
+  @apply bg-amber-200 dark:bg-amber-900/50;
+}
+.version-trigger-build {
+  flex: none;
+  max-width: 32%;
+  margin-inline-start: auto;
+  overflow: hidden;
+  color: var(--ikun-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.has-update .version-trigger-build { color: inherit; }
+.is-rail .version-trigger-dot { position: absolute; inset-block-start: 7px; inset-inline-end: 6px; }
+
+.version-panel {
+  inset-block-end: calc(100% + 8px);
+  inset-inline-start: 12px;
+  max-width: calc(100vw - 24px);
+  max-height: min(36rem, calc(100dvh - 152px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 1023px) {
+  .version-panel { max-width: calc(100% - 24px); }
+}
+
 .dropdown-enter-active,
 .dropdown-leave-active {
   transition: all 0.2s ease;
@@ -736,7 +784,7 @@ onBeforeUnmount(() => {
 .dropdown-enter-from,
 .dropdown-leave-to {
   opacity: 0;
-  transform: scale(0.95) translateY(-4px);
+  transform: translateY(4px);
 }
 
 .rollback-enter-active,

@@ -336,6 +336,7 @@ export default {
     topNav: {
         openMenu: "Open navigation menu",
         menu: "Navigation menu",
+        backToDashboard: "Back to dashboard",
         navigation: "Navigation",
         openAgent: "Open Agent",
         closeAgent: "Close Agent",

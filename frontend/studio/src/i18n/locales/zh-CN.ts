@@ -336,6 +336,7 @@ export default {
     topNav: {
         openMenu: "打开导航菜单",
         menu: "导航菜单",
+        backToDashboard: "返回仪表盘",
         navigation: "导航",
         openAgent: "打开 Agent",
         closeAgent: "收起 Agent",

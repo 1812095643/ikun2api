@@ -212,12 +212,27 @@ func (h *ModelPlazaHandler) get(c *gin.Context, workspace bool) {
 
 // workspaceModelIDs 沿用网关模型列表的映射、默认目录与白名单，不调用模型上游。
 func (h *ModelPlazaHandler) workspaceModelIDs(ctx context.Context, group *service.Group) []string {
+	if models, restricted := h.gatewayService.AccountAllowlistedModels(ctx, &group.ID, group.Platform); restricted {
+		return group.ModelAllowlist.FilterForListing(models)
+	}
 	available := h.gatewayService.GetAvailableModels(ctx, &group.ID, group.Platform)
-	defaults := defaultModelIDsForPlatform(group.Platform)
+	if group.Platform == service.PlatformAnthropic && h.gatewayService.ClaudeWebOnlyGroup(ctx, &group.ID) {
+		return group.ModelAllowlist.FilterForListing(available)
+	}
+	// 未映射的多协议厂商只使用本厂商的目录，避免回落到 Claude 默认列表。
+	var defaults []string
+	switch group.Platform {
+	case service.PlatformDeepseek, service.PlatformMiniMax:
+		defaults = defaultCodexModelIDsForPlatform(group.Platform)
+	default:
+		if !service.IsMultiProtocolAPIKeyProvider(group.Platform) || group.Platform == service.PlatformOpenCodeGo {
+			defaults = defaultModelIDsForPlatform(group.Platform)
+		}
+	}
 	if group.ModelAllowlistEnabled() {
 		return group.ModelAllowlist.FilterForListing(modelListingSource(group.Platform, available, defaults))
 	}
-	if len(available) > 0 {
+	if len(available) > 0 || (group.Platform == service.PlatformOpenAI && available != nil) {
 		return available
 	}
 	return defaults

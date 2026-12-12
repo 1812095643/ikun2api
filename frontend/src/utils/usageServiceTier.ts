@@ -7,6 +7,18 @@ export function normalizeUsageServiceTier(serviceTier?: string | null): string |
   return value
 }
 
+export function getUsageServiceTierBadge(row: { service_tier?: string | null; service_tier_multiplier?: number | null }) {
+  const tier = normalizeUsageServiceTier(row.service_tier)
+  if (tier !== 'priority' && tier !== 'ultrafast') return null
+  const name = tier === 'ultrafast' ? 'Ultrafast' : 'Fast'
+  // 历史记录没有倍率快照时只显示档位。
+  const multiplier = row.service_tier_multiplier
+  const label = multiplier != null && Number.isFinite(multiplier) && multiplier > 0
+    ? `${name} ×${multiplier}`
+    : name
+  return { tier, label }
+}
+
 export function formatUsageServiceTier(serviceTier?: string | null): string {
   const normalized = normalizeUsageServiceTier(serviceTier)
   if (!normalized) return 'standard'

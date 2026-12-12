@@ -34,6 +34,9 @@ func RegisterUserRoutes(
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)
+			user.GET("/login-sessions", h.User.ListLoginSessions)
+			user.DELETE("/login-sessions/:id", h.User.RevokeLoginSession)
+			user.POST("/login-sessions/revoke-others", h.User.RevokeOtherLoginSessions)
 			if h.MCPOAuth != nil {
 				user.GET("/mcp/config", h.MCPOAuth.ConnectionConfig)
 				user.GET("/mcp/grants", h.MCPOAuth.ListGrants)
@@ -60,6 +63,10 @@ func RegisterUserRoutes(
 				notifyEmail.PUT("/toggle", h.User.ToggleNotifyEmail)
 				notifyEmail.DELETE("", h.User.RemoveNotifyEmail)
 			}
+			user.GET("/notify-webhooks", h.User.ListNotifyWebhooks)
+			user.PUT("/notify-webhooks/:kind", h.User.UpdateNotifyWebhook)
+			user.DELETE("/notify-webhooks/:kind", h.User.DeleteNotifyWebhook)
+			user.POST("/notify-webhooks/:kind/test", h.User.TestNotifyWebhook)
 
 			// TOTP 双因素认证
 			totp := user.Group("/totp")

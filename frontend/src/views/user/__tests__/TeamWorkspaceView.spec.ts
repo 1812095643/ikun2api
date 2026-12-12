@@ -6,6 +6,7 @@ import TeamKeysPanel from '@/components/team/TeamKeysPanel.vue'
 import TeamWorkspaceView from '../TeamWorkspaceView.vue'
 
 const api = vi.hoisted(() => ({
+  listMyTeams: async () => [],
   getTeamDetail: vi.fn(),
   createTeamAPIKey: vi.fn(),
   updateTeamAPIKey: vi.fn(),
@@ -14,10 +15,10 @@ const api = vi.hoisted(() => ({
 vi.mock('@/api/teams', () => ({ teamsAPI: api }))
 vi.mock('@/api/groups', () => ({ userGroupsAPI: { getAvailable: async () => [{ id: 5, name: 'Group' }] } }))
 vi.mock('@/api/totp', () => ({ totpAPI: { getStatus: async () => ({ enabled: false }) } }))
-vi.mock('@/stores', () => ({ useAuthStore: () => ({ user: { id: 3 } }) }))
+vi.mock('@/stores', () => ({ useAuthStore: () => ({ user: { id: 3 } }), useAppStore: () => ({ showSuccess: vi.fn() }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({}) }))
 vi.mock('@/composables/useStepUp', () => ({ isStepUpCancelled: () => false }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: '7' } }), useRouter: () => ({}) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: '7' }, query: {} }), useRouter: () => ({}) }))
 
 async function openKeyForm(row?: { ip_whitelist: string[]; ip_blacklist: string[] }) {
   const wrapper = mount(TeamWorkspaceView, {
@@ -25,7 +26,8 @@ async function openKeyForm(row?: { ip_whitelist: string[]; ip_blacklist: string[
       plugins: [createPinia(), i18n],
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
-        BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+        ADrawer: { template: '<div><slot /><slot name="footer" /></div>' },
+        KeyGroupSelect: true,
         RouterLink: true, Icon: true, TeamKeysPanel: true, TeamTabs: true,
       },
     },
@@ -38,9 +40,10 @@ async function openKeyForm(row?: { ip_whitelist: string[]; ip_blacklist: string[
   await flushPromises()
   if (!row) {
     await wrapper.get('input[type="text"]').setValue('1')
-    await wrapper.get('select').setValue('5')
+    wrapper.getComponent({ name: 'KeyGroupSelect' }).vm.$emit('change', 5)
     await wrapper.get('input[type="password"]').setValue('example')
   }
+  await wrapper.get('.team-form-advanced .ant-collapse-header').trigger('click')
   return wrapper
 }
 
@@ -59,9 +62,10 @@ describe('团队成员密钥', () => {
   it('未开启 IP 限制时，密码自动填充不会把账号带入 IP 名单', async () => {
     const wrapper = await openKeyForm()
     // 模拟密码管理器将用户名填入密码前的高级文本框。
-    const fields = wrapper.findAll('details input[type="text"]')
+    const fields = wrapper.findAll('.team-form-advanced input[type="text"]')
     await fields[fields.length - 1]?.setValue('member@example.test')
-    expect(wrapper.find('details textarea').exists()).toBe(false)
+    expect(wrapper.get('.team-form-advanced [role="switch"]').attributes('aria-checked')).toBe('false')
+    expect(wrapper.find('.team-form-advanced textarea').exists()).toBe(false)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(api.createTeamAPIKey).toHaveBeenCalledWith(7, expect.objectContaining({
@@ -71,9 +75,8 @@ describe('团队成员密钥', () => {
 
   it('主动启用后支持多行和中英文逗号，保留后端对错误网段的校验和提示', async () => {
     const wrapper = await openKeyForm()
-    await wrapper.get('summary').trigger('click')
     await wrapper.get('[role="switch"]').trigger('click')
-    const [allow, deny] = wrapper.findAll('details textarea')
+    const [allow, deny] = wrapper.findAll('.team-form-advanced textarea')
     await allow.setValue('192.0.2.1， 192.0.2.2,\n2001:db8::/32')
     await deny.setValue('192.0.2.0/99')
     api.createTeamAPIKey.mockRejectedValueOnce({ reason: 'INVALID_IP_PATTERN', message: 'invalid IP or CIDR pattern' })

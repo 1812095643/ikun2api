@@ -9,7 +9,7 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('PaymentMethodSelector', () => {
-  it('wraps large custom method collections without letting labels widen the selector', () => {
+  it('完整展示每个自定义支付方式的名称', () => {
     const methods = Array.from({ length: 12 }, (_, index) => ({
       type: `custom_${index}`,
       display_name: `CUSTOM_PAYMENT_METHOD_${index}`,
@@ -24,15 +24,10 @@ describe('PaymentMethodSelector', () => {
       },
     })
 
-    const grid = wrapper.get('[data-testid="payment-method-grid"]')
-    expect(grid.classes()).toEqual(expect.arrayContaining(['grid', 'sm:grid-cols-3', 'lg:grid-cols-4']))
-    expect(grid.classes()).not.toContain('sm:flex')
-
-    const buttons = wrapper.findAll('button')
-    expect(buttons).toHaveLength(methods.length)
-    expect(buttons.every(button => button.classes().includes('min-w-0'))).toBe(true)
-    expect(buttons.every((button, index) => button.attributes('title') === methods[index].display_name)).toBe(true)
-    expect(wrapper.findAll('[data-testid="payment-method-label"]').every(label => label.classes().includes('truncate'))).toBe(true)
+    const buttons = wrapper.get('[data-testid="payment-method-grid"]').findAll('button')
+    expect(buttons.map(button => button.attributes('title'))).toEqual(methods.map(method => method.display_name))
+    expect(buttons.map(button => button.get('[data-testid="payment-method-label"]').text()))
+      .toEqual(methods.map(method => method.display_name))
   })
 
   it('shows the configured display name for custom EasyPay methods', () => {

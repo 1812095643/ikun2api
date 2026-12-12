@@ -3,8 +3,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useAnnouncementStore } from '../announcements'
 import type { UserAnnouncement } from '@/types'
 
-const list = vi.hoisted(() => vi.fn())
-vi.mock('@/api', () => ({ announcementsAPI: { list } }))
+const { list, markRead } = vi.hoisted(() => ({ list: vi.fn(), markRead: vi.fn() }))
+vi.mock('@/api', () => ({ announcementsAPI: { list, markRead } }))
 
 const notice = (id: number): UserAnnouncement => ({
   id, title: `Notice ${id}`, content: 'Content', notify_mode: 'popup',
@@ -102,5 +102,40 @@ describe('announcement fetch ownership', () => {
     current.resolve([])
     await request
     expect(store.loading).toBe(false)
+  })
+
+  it('keeps the latest published announcements when unread history fills the list', async () => {
+    const store = useAnnouncementStore()
+    const unread = Array.from({ length: 27 }, (_, index) => ({ ...notice(index + 10), notify_mode: 'silent' as const }))
+    const readAt = '2026-09-24T00:00:00Z'
+    const recent = [
+      { ...notice(5), starts_at: '2026-09-22T00:00:00Z', read_at: readAt },
+      { ...notice(4), starts_at: '2026-09-21T00:00:00Z', read_at: readAt },
+      { ...notice(3), starts_at: '2026-09-23T00:00:00Z', read_at: readAt },
+    ]
+    list.mockResolvedValueOnce([...unread, ...recent])
+
+    await store.fetchAnnouncements()
+
+    expect(store.timeline.slice(0, 3).map(item => item.id)).toEqual([3, 5, 4])
+    expect(store.unreadCount).toBe(27)
+    expect(store.timeline.filter(item => !item.read_at)).toHaveLength(27)
+    expect(store.currentPopup).toBeNull()
+  })
+
+  it('keeps a confirmed read when a refresh returns an older snapshot', async () => {
+    const store = useAnnouncementStore()
+    const current = pendingList()
+    const item = { ...notice(1), notify_mode: 'silent' as const }
+    store.announcements = [item]
+    list.mockReturnValueOnce(current.promise)
+    markRead.mockResolvedValueOnce(undefined)
+
+    const refresh = store.fetchAnnouncements(true)
+    await store.markAsRead(item.id)
+    current.resolve([{ ...item, read_at: undefined }])
+    await refresh
+
+    expect(store.unreadCount).toBe(0)
   })
 })

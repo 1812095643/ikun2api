@@ -1,189 +1,105 @@
 <template>
-  <AuthLayout>
-    <div class="space-y-6">
-      <!-- Title -->
-      <div class="text-center">
-        <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
-          {{ t('auth.verifyYourEmail') }}
-        </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
-          {{ t('auth.sendCodeDesc') }}
-          <span class="font-medium text-gray-700 dark:text-gray-300">{{ email }}</span>
+  <AuthPanel :title="t(hasRegisterData ? 'auth.verifyYourEmail' : 'auth.sessionExpired')"
+    :description="hasRegisterData ? undefined : t('auth.sessionExpiredDesc')"
+    :tone="hasRegisterData ? undefined : 'warning'" :registration-step="hasRegisterData ? 1 : undefined">
+    <form v-if="hasRegisterData" class="auth-form" novalidate @submit.prevent="handleVerify">
+      <AntAlert v-if="errorMessage" type="error" show-icon :message="errorMessage" />
+      <div v-if="email" class="auth-account-address">
+        <MailOutlined aria-hidden="true" />
+        <span><span class="sr-only">{{ t('auth.emailLabel') }} </span>{{ email }}</span>
+      </div>
+
+      <div class="auth-field">
+        <div class="auth-field-header"><label for="code">{{ t('auth.verificationCode') }}</label></div>
+        <div class="auth-otp" :class="{ 'is-error': errors.code }">
+          <input id="code" ref="codeField" v-model="verifyCode" name="verification-code" required type="text"
+            inputmode="numeric" autocomplete="one-time-code" maxlength="6" :disabled="isLoading"
+            :aria-invalid="errors.code ? 'true' : undefined" aria-describedby="code-message" @paste="pasteCode"
+            @click="selectDigit" @keyup="updateCursor" @focus="updateCursor" @select="updateCursor" />
+          <span v-for="index in 6" :key="index" aria-hidden="true" :class="{ active: index === cursor + 1 }">{{ verifyCode[index - 1] }}</span>
+        </div>
+        <p id="code-message" class="auth-field-message" :class="{ 'is-error': errors.code }" aria-live="polite">
+          {{ errors.code || t(preview ? 'auth.page.previewEmailCode' : codeSent ? 'auth.verificationCodeHint' : 'auth.page.codeEntryHint') }}
         </p>
       </div>
 
-      <!-- No Data Warning -->
-      <div
-        v-if="!hasRegisterData"
-        class="rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800/50 dark:bg-amber-900/20"
-      >
-        <div class="flex items-start gap-3">
-          <div class="flex-shrink-0">
-            <Icon name="exclamationCircle" size="md" class="text-amber-500" />
-          </div>
-          <div class="text-sm text-amber-700 dark:text-amber-400">
-            <p class="font-medium">{{ t('auth.sessionExpired') }}</p>
-            <p class="mt-1">{{ t('auth.sessionExpiredDesc') }}</p>
-          </div>
-        </div>
+      <div v-if="actionCaptchaEnabled || (turnstileEnabled && showResendTurnstile)">
+        <TurnstileWidget
+          ref="turnstileRef"
+          :site-key="turnstileSiteKey"
+          :turnstile-enabled="turnstileEnabled"
+          :turnstile-site-key="turnstileSiteKey"
+          :tencent-enabled="tencentCaptchaEnabled"
+          :tencent-app-id="tencentCaptchaAppId"
+          :tencent-region="tencentCaptchaRegion"
+          :aliyun-enabled="aliyunCaptchaEnabled"
+          :aliyun-scene-id="aliyunCaptchaSceneId"
+          :aliyun-prefix="aliyunCaptchaPrefix"
+          :aliyun-region="aliyunCaptchaRegion"
+          @verify="onTurnstileVerify"
+          @expire="onTurnstileExpire"
+          @error="onTurnstileError"
+        />
       </div>
 
-      <!-- Verification Form -->
-      <form v-else @submit.prevent="handleVerify" class="space-y-5">
-        <!-- Verification Code Input -->
-        <div>
-          <label for="code" class="input-label text-center">
-            {{ t('auth.verificationCode') }}
-          </label>
-          <input
-            id="code"
-            v-model="verifyCode"
-            type="text"
-            required
-            autocomplete="one-time-code"
-            inputmode="numeric"
-            maxlength="6"
-            :disabled="isLoading"
-            class="input py-3 text-center font-mono text-xl tracking-[0.5em]"
-            :class="{ 'input-error': errors.code }"
-            placeholder="000000"
-          />
-          <p class="input-hint text-center">{{ t('auth.verificationCodeHint') }}</p>
-        </div>
+      <div v-if="pendingOAuthCreateCaptchaEnabled" class="space-y-2">
+        <TurnstileWidget
+          ref="createAccountTurnstileRef"
+          :site-key="turnstileSiteKey"
+          :turnstile-enabled="turnstileEnabled"
+          :turnstile-site-key="turnstileSiteKey"
+          :tencent-enabled="tencentCaptchaEnabled"
+          :tencent-app-id="tencentCaptchaAppId"
+          :tencent-region="tencentCaptchaRegion"
+          :aliyun-enabled="aliyunCaptchaEnabled"
+          :aliyun-scene-id="aliyunCaptchaSceneId"
+          :aliyun-prefix="aliyunCaptchaPrefix"
+          :aliyun-region="aliyunCaptchaRegion"
+          @verify="onCreateAccountTurnstileVerify"
+          @expire="onCreateAccountTurnstileExpire"
+          @error="onCreateAccountTurnstileError"
+        />
+      </div>
+      <p v-if="errors.turnstile" class="auth-field-message is-error" role="alert">{{ errors.turnstile }}</p>
 
-        <!-- Code Status -->
-        <div
-          v-if="codeSent"
-          class="rounded-xl border border-green-200 bg-green-50 p-4 dark:border-green-800/50 dark:bg-green-900/20"
-        >
-          <div class="flex items-start gap-3">
-            <div class="flex-shrink-0">
-              <Icon name="checkCircle" size="md" class="text-green-500" />
-            </div>
-            <p class="text-sm text-green-700 dark:text-green-400">
-              {{ t('auth.codeSentSuccess') }}
-            </p>
-          </div>
-        </div>
+      <AntButton type="primary" html-type="submit" size="large" block class="auth-primary" :loading="isLoading"
+        :disabled="isLoading || isSendingCode || !codeComplete || (pendingOAuthCreateTurnstileRequired && !createAccountTurnstileToken)">
+        {{ isLoading ? t('auth.verifying') : t('auth.verifyAndCreate') }}
+      </AntButton>
+    </form>
 
-        <!-- Turnstile Widget for Resend -->
-        <div v-if="actionCaptchaEnabled || (turnstileEnabled && showResendTurnstile)">
-          <TurnstileWidget
-            ref="turnstileRef"
-            :site-key="turnstileSiteKey"
-            :turnstile-enabled="turnstileEnabled"
-            :turnstile-site-key="turnstileSiteKey"
-            :tencent-enabled="tencentCaptchaEnabled"
-            :tencent-app-id="tencentCaptchaAppId"
-            :tencent-region="tencentCaptchaRegion"
-            :aliyun-enabled="aliyunCaptchaEnabled"
-            :aliyun-scene-id="aliyunCaptchaSceneId"
-            :aliyun-prefix="aliyunCaptchaPrefix"
-            :aliyun-region="aliyunCaptchaRegion"
-            @verify="onTurnstileVerify"
-            @expire="onTurnstileExpire"
-            @error="onTurnstileError"
-          />
-        </div>
-
-        <div v-if="pendingOAuthCreateCaptchaEnabled" class="space-y-2">
-          <TurnstileWidget
-            ref="createAccountTurnstileRef"
-            :site-key="turnstileSiteKey"
-            :turnstile-enabled="turnstileEnabled"
-            :turnstile-site-key="turnstileSiteKey"
-            :tencent-enabled="tencentCaptchaEnabled"
-            :tencent-app-id="tencentCaptchaAppId"
-            :tencent-region="tencentCaptchaRegion"
-            :aliyun-enabled="aliyunCaptchaEnabled"
-            :aliyun-scene-id="aliyunCaptchaSceneId"
-            :aliyun-prefix="aliyunCaptchaPrefix"
-            :aliyun-region="aliyunCaptchaRegion"
-            @verify="onCreateAccountTurnstileVerify"
-            @expire="onCreateAccountTurnstileExpire"
-            @error="onCreateAccountTurnstileError"
-          />
-        </div>
-
-        <!-- Submit Button -->
-        <button
-          type="submit"
-          :disabled="isLoading || !verifyCode || (pendingOAuthCreateTurnstileRequired && !createAccountTurnstileToken)"
-          class="btn btn-primary w-full"
-        >
-          <svg
-            v-if="isLoading"
-            class="-ml-1 mr-2 h-4 w-4 animate-spin text-white"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              class="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              stroke-width="4"
-            ></circle>
-            <path
-              class="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-            ></path>
-          </svg>
-          <Icon v-else name="checkCircle" size="md" class="mr-2" />
-          {{ isLoading ? t('auth.verifying') : t('auth.verifyAndCreate') }}
-        </button>
-
-        <!-- Resend Code -->
-        <div class="text-center">
-          <button
-            v-if="countdown > 0"
-            type="button"
-            disabled
-            class="cursor-not-allowed text-sm text-gray-400 dark:text-dark-500"
-          >
-            {{ t('auth.resendCountdown', { countdown }) }}
-          </button>
-          <button
-            v-else
-            type="button"
-            @click="handleResendCode"
-            :disabled="
-              isSendingCode || (turnstileEnabled && showResendTurnstile && !resendTurnstileToken)
-            "
-            class="text-sm text-primary-600 transition-colors hover:text-primary-500 disabled:cursor-not-allowed disabled:opacity-50 dark:text-primary-400 dark:hover:text-primary-300"
-          >
-            <span v-if="isSendingCode">{{ t('auth.sendingCode') }}</span>
-            <span v-else-if="captchaEnabled && !showResendTurnstile">
-              {{ t('auth.clickToResend') }}
-            </span>
-            <span v-else>{{ t('auth.resendCode') }}</span>
-          </button>
-        </div>
-      </form>
-    </div>
-
-    <!-- Footer -->
     <template #footer>
-      <button
-        @click="handleBack"
-        class="flex items-center gap-2 text-gray-500 transition-colors hover:text-gray-700 dark:text-dark-400 dark:hover:text-gray-300"
-      >
-        <Icon name="arrowLeft" size="sm" />
-        {{ t('auth.backToRegistration') }}
-      </button>
+      <div class="auth-inline-actions">
+        <button type="button" class="auth-link" :disabled="isLoading || isSendingCode" @click="handleBack">
+          <ArrowLeftOutlined aria-hidden="true" />{{ t('auth.backToRegistration') }}
+        </button>
+        <button v-if="hasRegisterData" type="button" class="auth-link"
+          :disabled="countdown > 0 || isSendingCode || isLoading || (turnstileEnabled && showResendTurnstile && !resendTurnstileToken)"
+          @click="handleResendCode">
+          <span v-if="countdown > 0">{{ t('auth.resendCountdown', { countdown }) }}</span>
+          <span v-else-if="isSendingCode">{{ t('auth.sendingCode') }}</span>
+          <span v-else-if="captchaEnabled && !showResendTurnstile">{{ t('auth.clickToResend') }}</span>
+          <span v-else>{{ t('auth.resendCode') }}</span>
+        </button>
+      </div>
     </template>
-  </AuthLayout>
+  </AuthPanel>
 </template>
 
 <script setup lang="ts">
+import { redirectAfterAuth } from '@/components/auth/redirectAfterAuth'
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
-import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
+import { computed, ref, onMounted, nextTick, useTemplateRef, watch } from 'vue'
+import { useResendCountdown } from '@/components/auth/useResendCountdown'
+import { rememberLoginMethod } from '@/components/auth/loginMethod'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { AuthLayout } from '@/components/layout'
-import Icon from '@/components/icons/Icon.vue'
+import { ArrowLeftOutlined, MailOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import { focusFirstAuthError } from '@/components/auth/authFormFocus'
+import AuthPanel from '@/components/auth/AuthPanel.vue'
+import { isLocalAuthPreview, withAuthPreviewSettings } from '@/components/auth/authPreview'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
@@ -197,6 +113,7 @@ import {
 import { apiClient } from '@/api/client'
 import { buildAuthErrorMessage } from '@/utils/authError'
 import { extractApiErrorCode } from '@/utils/apiError'
+import type { RegisterRequest } from '@/types'
 import {
   formatRegistrationEmailSuffixWhitelistForMessage,
   isRegistrationEmailSuffixAllowed,
@@ -209,6 +126,9 @@ import {
 } from '@/utils/oauthAffiliate'
 
 const { t, locale } = useI18n()
+const props = defineProps<{ registration?: RegisterRequest }>()
+const emit = defineEmits<{ register: [] }>()
+const preview = isLocalAuthPreview()
 
 // ==================== Router & Stores ====================
 
@@ -223,8 +143,33 @@ const isSendingCode = ref<boolean>(false)
 const errorMessage = ref<string>('')
 const codeSent = ref<boolean>(false)
 const verifyCode = ref<string>('')
-const countdown = ref<number>(0)
-let countdownTimer: ReturnType<typeof setInterval> | null = null
+const { countdown, startCountdown } = useResendCountdown()
+const codeField = useTemplateRef<HTMLInputElement>('codeField')
+const codeComplete = computed(() => /^\d{6}$/.test(verifyCode.value))
+const cursor = ref(0)
+
+function updateCursor() {
+  cursor.value = Math.min(5, codeField.value?.selectionStart ?? verifyCode.value.length)
+}
+
+function selectDigit(event: MouseEvent) {
+  const input = codeField.value
+  if (!input || !event.detail) return
+  // 底层只有一个输入框，点击已有数字时选中该位，允许直接覆盖。
+  const rect = input.getBoundingClientRect()
+  const index = Math.floor((event.clientX - rect.left) * 6 / rect.width)
+  const start = Math.min(verifyCode.value.length, Math.max(0, Math.min(5, index)))
+  input.setSelectionRange(start, start + 1)
+  updateCursor()
+}
+
+function pasteCode(event: ClipboardEvent) {
+  const digits = event.clipboardData?.getData('text').replace(/\D/g, '') || ''
+  if (digits.length === 6) {
+    event.preventDefault()
+    verifyCode.value = digits
+  }
+}
 
 // Registration data from sessionStorage
 type PendingAuthTokenField = 'pending_auth_token' | 'pending_oauth_token'
@@ -305,10 +250,13 @@ const errors = ref({
   code: '',
   turnstile: ''
 })
+watch(verifyCode, value => {
+  verifyCode.value = value.replace(/\D/g, '').slice(0, 6)
+  errors.value.code = ''
+  if (codeSent.value) errorMessage.value = ''
+  void nextTick(updateCursor)
+})
 
-const validationToastMessage = computed(
-  () => errors.value.code || errors.value.turnstile || ''
-)
 const pendingOAuthCreateTurnstileRequired = computed(
   () => isPendingOAuthFlow() && turnstileEnabled.value
 )
@@ -316,22 +264,24 @@ const pendingOAuthCreateCaptchaEnabled = computed(
   () => isPendingOAuthFlow() && captchaEnabled.value
 )
 
-watch(validationToastMessage, (value, previousValue) => {
-  if (value && value !== previousValue) {
-    appStore.showError(value)
-  }
-})
-
 // ==================== Lifecycle ====================
 
 onMounted(async () => {
-  const activePendingSession = authStore.pendingAuthSession as PendingAuthSessionSummary | null
+  const activePendingSession = !props.registration && !preview
+    ? authStore.pendingAuthSession as PendingAuthSessionSummary | null
+    : null
 
-  // Load registration data from sessionStorage
-  const registerDataStr = sessionStorage.getItem('register_data')
-  if (registerDataStr) {
+  // 站内表单只在当前卡片传递草稿，外部授权回调仍可从会话存储恢复。
+  const registerDataStr = !props.registration && !preview ? sessionStorage.getItem('register_data') : null
+  if (props.registration || registerDataStr) {
     try {
-      const registerData = JSON.parse(registerDataStr)
+      const registerData = (props.registration || JSON.parse(registerDataStr!)) as RegisterRequest & {
+        pending_auth_token?: string
+        pending_auth_token_field?: PendingAuthTokenField
+        pending_provider?: string
+        pending_redirect?: string
+        pending_adoption_decision?: { adopt_display_name?: boolean; adopt_avatar?: boolean }
+      }
       email.value = registerData.email || ''
       password.value = registerData.password || ''
       initialTurnstileToken.value =
@@ -350,7 +300,7 @@ onMounted(async () => {
             adoptAvatar: registerData.pending_adoption_decision.adopt_avatar === true
           }
         : null
-      hasRegisterData.value = !!(email.value && password.value)
+      hasRegisterData.value = !!(email.value && (preview || password.value))
     } catch {
       hasRegisterData.value = false
     }
@@ -361,9 +311,14 @@ onMounted(async () => {
     pendingRedirect.value = activePendingSession.redirect || ''
   }
 
+  if (hasRegisterData.value) {
+    await nextTick()
+    codeField.value?.focus()
+  }
+
   // Load public settings
   try {
-    const settings = await getPublicSettings()
+    const settings = withAuthPreviewSettings(await getPublicSettings())
     turnstileEnabled.value = settings.turnstile_enabled
     turnstileSiteKey.value = settings.turnstile_site_key || ''
     tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
@@ -387,34 +342,6 @@ onMounted(async () => {
     await sendCode()
   }
 })
-
-onUnmounted(() => {
-  if (countdownTimer) {
-    clearInterval(countdownTimer)
-    countdownTimer = null
-  }
-})
-
-// ==================== Countdown ====================
-
-function startCountdown(seconds: number): void {
-  countdown.value = seconds
-
-  if (countdownTimer) {
-    clearInterval(countdownTimer)
-  }
-
-  countdownTimer = setInterval(() => {
-    if (countdown.value > 0) {
-      countdown.value--
-    } else {
-      if (countdownTimer) {
-        clearInterval(countdownTimer)
-        countdownTimer = null
-      }
-    }
-  }, 1000)
-}
 
 // ==================== Turnstile Handlers ====================
 
@@ -528,6 +455,11 @@ function persistPendingOAuthSession(provider: string, redirect?: string): void {
 // ==================== Send Code ====================
 
 async function sendCode(): Promise<void> {
+  if (preview) {
+    codeSent.value = true
+    startCountdown(30)
+    return
+  }
   isSendingCode.value = true
   errorMessage.value = ''
   let requestSucceeded = false
@@ -536,7 +468,6 @@ async function sendCode(): Promise<void> {
   try {
     if (!shouldBypassRegistrationEmailPolicy() && !isRegistrationEmailSuffixAllowed(email.value, registrationEmailSuffixWhitelist.value)) {
       errorMessage.value = buildEmailSuffixNotAllowedMessage()
-      appStore.showError(errorMessage.value)
       return
     }
 
@@ -585,7 +516,6 @@ async function sendCode(): Promise<void> {
   } catch (error: unknown) {
     errorMessage.value = buildRegistrationErrorMessage(error, t('auth.sendCodeFailed'))
 
-    appStore.showError(errorMessage.value)
   } finally {
     if (captchaProofUsed) {
       clearStoredCaptchaProof()
@@ -603,6 +533,7 @@ async function sendCode(): Promise<void> {
 }
 
 function clearStoredCaptchaProof(): void {
+  if (props.registration) return
   const registerDataStr = sessionStorage.getItem('register_data')
   if (!registerDataStr) return
 
@@ -620,6 +551,7 @@ function clearStoredCaptchaProof(): void {
 // ==================== Handlers ====================
 
 async function handleResendCode(): Promise<void> {
+  if (countdown.value || isSendingCode.value || isLoading.value) return
   // Turnstile stays staged; Tencent is acquired from this action.
   if (turnstileEnabled.value && !showResendTurnstile.value) {
     showResendTurnstile.value = true
@@ -636,6 +568,10 @@ async function handleResendCode(): Promise<void> {
   }
 
   await sendCode()
+  if (countdown.value) {
+    verifyCode.value = ''
+    codeField.value?.focus()
+  }
 }
 
 function validateForm(): boolean {
@@ -646,7 +582,7 @@ function validateForm(): boolean {
     return false
   }
 
-  if (!/^\d{6}$/.test(verifyCode.value.trim())) {
+  if (!codeComplete.value) {
     errors.value.code = t('auth.invalidCode')
     return false
   }
@@ -654,16 +590,22 @@ function validateForm(): boolean {
   return true
 }
 
-async function handleVerify(): Promise<void> {
+async function handleVerify(event: SubmitEvent): Promise<void> {
+  if (isLoading.value || isSendingCode.value) return
   errorMessage.value = ''
 
   if (!validateForm()) {
+    focusFirstAuthError(event)
+    return
+  }
+
+  if (preview) {
+    appStore.showInfo(t('auth.page.previewSubmit'))
     return
   }
 
   if (!shouldBypassRegistrationEmailPolicy() && !isRegistrationEmailSuffixAllowed(email.value, registrationEmailSuffixWhitelist.value)) {
     errorMessage.value = buildEmailSuffixNotAllowedMessage()
-    appStore.showError(errorMessage.value)
     return
   }
 
@@ -734,6 +676,7 @@ async function handleVerify(): Promise<void> {
         invitation_code: invitationCode.value || undefined,
         ...(affCode.value ? { aff_code: affCode.value } : {})
       })
+      rememberLoginMethod('password')
     }
 
     // Clear session data
@@ -744,11 +687,10 @@ async function handleVerify(): Promise<void> {
     appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: siteName.value }))
 
     // Redirect to dashboard
-    await router.push(pendingRedirect.value || '/dashboard')
+    await router.push(redirectAfterAuth(pendingRedirect.value || router.currentRoute?.value?.query?.redirect))
   } catch (error: unknown) {
     errorMessage.value = buildRegistrationErrorMessage(error, t('auth.verifyFailed'))
 
-    appStore.showError(errorMessage.value)
   } finally {
     initialTurnstileToken.value = ''
     initialTencentCaptchaRandstr.value = ''
@@ -760,11 +702,8 @@ async function handleVerify(): Promise<void> {
 }
 
 function handleBack(): void {
-  // Clear session data
-  sessionStorage.removeItem('register_data')
-
-  // Go back to registration
-  router.push('/register')
+  if (!props.registration && !preview) sessionStorage.removeItem('register_data')
+  emit('register')
 }
 
 function buildEmailSuffixNotAllowedMessage(): string {

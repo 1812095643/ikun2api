@@ -32,6 +32,7 @@ export interface RouteTitleOptions {
    * 仅充值 → 「充值」，仅订阅 → 「订阅」，缺省/两者都有 → 「充值/订阅」。
    */
   billingMode?: SiteBillingMode
+  paymentEnabled?: boolean
   menuLabels?: Record<string, string>
 }
 
@@ -52,6 +53,10 @@ export function resolveRouteMetaKeys(
   options: RouteTitleOptions = {},
 ): RouteMetaKeys {
   if (route.name === PURCHASE_ROUTE_NAME) {
+    if (options.paymentEnabled === false) {
+      if (options.billingMode === 'recharge_only') return { titleKey: 'payment.tabRedeem', descriptionKey: 'redeem.description' }
+      return { titleKey: 'userSubscriptions.title', descriptionKey: 'userSubscriptions.description' }
+    }
     if (options.billingMode === 'recharge_only') {
       return { titleKey: 'nav.recharge', descriptionKey: 'purchase.rechargeDescription' }
     }

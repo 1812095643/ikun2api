@@ -110,6 +110,10 @@ func (s *InvoiceService) RequestRevision(ctx context.Context, userID, id int64, 
 	if err != nil {
 		return nil, err
 	}
+	multiplier, err := s.balanceRechargeMultiplier(ctx)
+	if err != nil {
+		return nil, err
+	}
 	err = invoiceTx(ctx, s.db, func(q *dbent.Client) error {
 		if err := lockInvoiceOwner(ctx, q, userID); err != nil {
 			return err
@@ -135,11 +139,15 @@ func (s *InvoiceService) RequestRevision(ctx context.Context, userID, id int64, 
 				return err
 			}
 			if minor != original {
-				ids := inv.SourceOrderIDs
-				if len(ids) == 0 && inv.SourceOrderID != nil {
-					ids = []int64{*inv.SourceOrderID}
+				var singleOrderID int64
+				if len(inv.SourceOrderIDs) == 0 && inv.SourceOrderID != nil {
+					singleOrderID = *inv.SourceOrderID
 				}
-				parts, err := reserveInvoiceAmount(ctx, q, userID, id, inv.Currency, minor, ids, *tpl.Policy)
+				ids, err := invoiceSelection(singleOrderID, inv.SourceOrderIDs, inv.SourceRedeemIDs)
+				if err != nil {
+					return err
+				}
+				parts, err := reserveInvoiceAmount(ctx, q, userID, id, inv.Currency, minor, ids, *tpl.Policy, multiplier)
 				if err != nil {
 					return err
 				}

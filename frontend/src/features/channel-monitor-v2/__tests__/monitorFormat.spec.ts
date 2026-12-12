@@ -54,7 +54,7 @@ describe('monitorFormat accuracy', () => {
   })
 
   it('formats latency ms/s boundaries from API fields', () => {
-    expect(formatMonitorMs(null)).toBe('-')
+    expect(formatMonitorMs(null)).toBe('—')
     expect(formatMonitorMs(300)).toBe('300ms')
     expect(formatMonitorMs(1500)).toBe('1.5s')
     expect(formatMonitorMs(999)).toBe('999ms')

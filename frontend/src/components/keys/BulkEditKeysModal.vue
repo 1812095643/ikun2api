@@ -1,155 +1,72 @@
 <template>
-  <BaseDialog
-    :show="show"
-    :title="t('keys.bulkEdit.title')"
-    width="normal"
-    :close-on-escape="!submitting"
-    :show-close-button="!submitting"
-    @close="close"
-  >
-    <form id="bulk-edit-keys-form" class="space-y-5" @submit.prevent="submit">
-      <div class="space-y-1 text-sm">
-        <p class="font-medium text-gray-900 dark:text-white">
-          {{ t('keys.bulkEdit.selectedCount', { count: pendingKeys.length }) }}
-        </p>
-        <p class="text-gray-500 dark:text-gray-400">{{ t('keys.bulkEdit.hint') }}</p>
+  <AntDrawer :open="show" :title="t('keys.bulkEdit.title')" width="min(100%, 620px)"
+    root-class-name="keys-drawer keys-bulk-drawer" :keyboard="!submitting" :mask-closable="!submitting"
+    :closable="!submitting" :body-style="{ padding: '20px' }" @close="close">
+    <AntForm id="bulk-edit-keys-form" class="keys-form keys-bulk-form" layout="vertical"
+      :disabled="submitting" @submit.prevent="submit">
+      <p class="keys-form-hint">{{ t('keys.bulkEdit.selectedCount', { count: pendingKeys.length }) }} · {{ t('keys.bulkEdit.hint') }}</p>
+      <div class="keys-bulk-fields">
+        <AntFormItem>
+          <AntCheckbox v-model:checked="enabled.funding_source">{{ t('keys.funding.label') }}</AntCheckbox>
+          <AntSelect v-if="enabled.funding_source" v-model:value="fundingSource" class="keys-bulk-input"
+            :options="fundingOptions" :aria-label="t('keys.funding.label')" />
+        </AntFormItem>
+        <AntFormItem>
+          <AntCheckbox v-model:checked="enabled.group_id" data-test="enable-group">{{ t('keys.groupLabel') }}</AntCheckbox>
+          <AntSelect v-if="enabled.group_id" :value="groupId ?? undefined" @update:value="groupId = Number($event)" class="keys-bulk-input"
+            :options="groupOptions" :placeholder="t('keys.selectGroup')" show-search option-filter-prop="label"
+            :aria-label="t('keys.groupLabel')" data-test="group-input" />
+        </AntFormItem>
+        <AntFormItem>
+          <AntCheckbox v-model:checked="enabled.status" data-test="enable-status">{{ t('keys.statusLabel') }}</AntCheckbox>
+          <AntSelect v-if="enabled.status" v-model:value="status" :options="statusOptions"
+            class="keys-bulk-input" :aria-label="t('keys.statusLabel')" data-test="status-input" />
+        </AntFormItem>
+        <AntFormItem v-for="field in limitFields" :key="field.key">
+          <AntCheckbox v-model:checked="enabled[field.key]" :data-test="`enable-${field.key}`">{{ t(field.label) }}</AntCheckbox>
+          <div v-if="enabled[field.key]" class="keys-bulk-input">
+            <AntInputNumber :value="limits[field.key] === '' ? undefined : Number(limits[field.key])"
+              :min="0" :step="1" :aria-label="t(field.label)" :data-test="`${field.key}-input`"
+              @update:value="limits[field.key] = $event ?? ''" />
+            <p class="keys-form-hint">{{ t('keys.bulkEdit.limitHint') }}</p>
+          </div>
+        </AntFormItem>
+        <AntFormItem>
+          <AntCheckbox v-model:checked="enabled.expires_at" data-test="enable-expiration">{{ t('keys.expiration') }}</AntCheckbox>
+          <div v-if="enabled.expires_at" class="keys-bulk-input">
+            <AntCheckbox v-model:checked="neverExpires" data-test="never-expires">{{ t('keys.noExpiration') }}</AntCheckbox>
+            <AntInput v-if="!neverExpires" v-model:value="expirationDate" type="datetime-local"
+              class="keys-bulk-input" :aria-label="t('keys.expirationDate')" data-test="expiration-input" />
+          </div>
+        </AntFormItem>
+        <AntFormItem v-for="field in ipFields" :key="field.key">
+          <AntCheckbox v-model:checked="enabled[field.key]" :data-test="`enable-${field.key}`">{{ t(field.label) }}</AntCheckbox>
+          <div v-if="enabled[field.key]" class="keys-bulk-input">
+            <AntTextarea v-model:value="ipLists[field.key]" :rows="3" :aria-label="t(field.label)"
+              :data-test="`${field.key}-input`" />
+            <p class="keys-form-hint">{{ t('keys.bulkEdit.ipHint') }}</p>
+          </div>
+        </AntFormItem>
       </div>
-
-      <fieldset :disabled="submitting" class="space-y-5">
-        <div class="space-y-2">
-          <label class="flex items-center gap-2 text-sm font-medium"><input v-model="enabled.funding_source" type="checkbox" class="checkbox" />计费来源</label>
-          <select v-if="enabled.funding_source" v-model="fundingSource" class="input"><option value="balance">普通余额</option><option value="universal_subscription">通用订阅（不接续余额）</option></select>
-        </div>
-        <div class="space-y-2">
-          <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enabled.group_id" type="checkbox" class="checkbox" data-test="enable-group" />
-            {{ t('keys.groupLabel') }}
-          </label>
-          <Select
-            v-if="enabled.group_id"
-            v-model="groupId"
-            :options="groupOptions"
-            :placeholder="t('keys.selectGroup')"
-            :disabled="submitting"
-            :aria-label="t('keys.groupLabel')"
-            searchable
-            data-test="group-input"
-          />
-        </div>
-
-        <div class="space-y-2">
-          <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enabled.status" type="checkbox" class="checkbox" data-test="enable-status" />
-            {{ t('keys.statusLabel') }}
-          </label>
-          <Select
-            v-if="enabled.status"
-            v-model="status"
-            :options="statusOptions"
-            :disabled="submitting"
-            :aria-label="t('keys.statusLabel')"
-            data-test="status-input"
-          />
-        </div>
-
-        <div v-for="field in limitFields" :key="field.key" class="space-y-2">
-          <label class="flex items-center gap-2 text-sm font-medium">
-            <input
-              v-model="enabled[field.key]"
-              type="checkbox"
-              class="checkbox"
-              :data-test="`enable-${field.key}`"
-            />
-            {{ t(field.label) }}
-          </label>
-          <div v-if="enabled[field.key]">
-            <input
-              v-model="limits[field.key]"
-              type="number"
-              min="0"
-              step="any"
-              required
-              class="input"
-              :aria-label="t(field.label)"
-              :data-test="`${field.key}-input`"
-            />
-            <p class="input-hint">{{ t('keys.bulkEdit.limitHint') }}</p>
-          </div>
-        </div>
-
-        <div class="space-y-2">
-          <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enabled.expires_at" type="checkbox" class="checkbox" data-test="enable-expiration" />
-            {{ t('keys.expiration') }}
-          </label>
-          <div v-if="enabled.expires_at" class="space-y-2">
-            <label class="flex items-center gap-2 text-sm">
-              <input v-model="neverExpires" type="checkbox" class="checkbox" data-test="never-expires" />
-              {{ t('keys.noExpiration') }}
-            </label>
-            <input
-              v-if="!neverExpires"
-              v-model="expirationDate"
-              type="datetime-local"
-              required
-              class="input"
-              :aria-label="t('keys.expirationDate')"
-              data-test="expiration-input"
-            />
-          </div>
-        </div>
-
-        <div v-for="field in ipFields" :key="field.key" class="space-y-2">
-          <label class="flex items-center gap-2 text-sm font-medium">
-            <input
-              v-model="enabled[field.key]"
-              type="checkbox"
-              class="checkbox"
-              :data-test="`enable-${field.key}`"
-            />
-            {{ t(field.label) }}
-          </label>
-          <div v-if="enabled[field.key]">
-            <textarea
-              v-model="ipLists[field.key]"
-              rows="3"
-              class="input font-mono text-sm"
-              :aria-label="t(field.label)"
-              :data-test="`${field.key}-input`"
-            />
-            <p class="input-hint">{{ t('keys.bulkEdit.ipHint') }}</p>
-          </div>
-        </div>
-      </fieldset>
-
-      <p v-if="validationError" role="alert" class="text-sm text-red-600 dark:text-red-400">
-        {{ validationError }}
-      </p>
-      <div v-if="failures.length" role="alert" class="space-y-2 text-sm text-red-600 dark:text-red-400">
-        <p>{{ t('keys.bulkEdit.failureHint') }}</p>
-        <ul class="max-h-40 space-y-1 overflow-y-auto">
-          <li v-for="failure in failures" :key="failure.id" class="break-words">
-            #{{ failure.id }} {{ failure.name }}: {{ failure.message }}
-          </li>
-        </ul>
-      </div>
-    </form>
-
+      <AntAlert v-if="validationError" type="warning" :message="validationError" show-icon />
+      <AntAlert v-if="failures.length" type="warning" :message="t('keys.bulkEdit.failureHint')" show-icon>
+        <template #description>
+          <ul class="keys-bulk-failures">
+            <li v-for="failure in failures" :key="failure.id">#{{ failure.id }} {{ failure.name }} · {{ failure.message }}</li>
+          </ul>
+        </template>
+      </AntAlert>
+    </AntForm>
     <template #footer>
-      <button type="button" class="btn btn-secondary" :disabled="submitting" @click="close">
-        {{ t('common.cancel') }}
-      </button>
-      <button
-        type="submit"
-        form="bulk-edit-keys-form"
-        class="btn btn-primary"
-        :disabled="!canSubmit"
-        data-test="submit"
-      >
-        {{ submitting ? t('keys.saving') : t('keys.bulkEdit.apply', { count: pendingKeys.length }) }}
-      </button>
+      <div class="keys-drawer-footer">
+        <AntButton :disabled="submitting" @click="close">{{ t('common.cancel') }}</AntButton>
+        <AntButton type="primary" html-type="submit" form="bulk-edit-keys-form"
+          :loading="submitting" :disabled="!canSubmit" data-test="submit">
+          {{ t('keys.bulkEdit.apply', { count: pendingKeys.length }) }}
+        </AntButton>
+      </div>
     </template>
-  </BaseDialog>
+  </AntDrawer>
 </template>
 
 <script setup lang="ts">
@@ -157,8 +74,14 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { keysAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Select from '@/components/common/Select.vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntDrawer from 'ant-design-vue/es/drawer'
+import AntForm, { FormItem as AntFormItem } from 'ant-design-vue/es/form'
+import AntInput, { Textarea as AntTextarea } from 'ant-design-vue/es/input'
+import AntInputNumber from 'ant-design-vue/es/input-number'
+import AntSelect from 'ant-design-vue/es/select'
 import type { ApiKey, Group, UpdateApiKeyRequest } from '@/types'
 
 type SelectedKey = Pick<ApiKey, 'id' | 'name'>
@@ -213,6 +136,10 @@ const ipFields: Array<{ key: IPField; label: string }> = [
   { key: 'ip_blacklist', label: 'keys.ipBlacklist' }
 ]
 const groupOptions = computed(() => props.groups.map((group) => ({ value: group.id, label: group.name })))
+const fundingOptions = computed(() => [
+  { value: 'balance', label: t('keys.funding.balance') },
+  { value: 'universal_subscription', label: t('keys.funding.subscription') },
+])
 const statusOptions = computed(() => [
   { value: 'active', label: t('keys.enable') },
   { value: 'inactive', label: t('keys.disable') }
@@ -247,6 +174,7 @@ watch(() => props.show, (show) => {
   for (const { key } of limitFields) limits[key] = ''
   for (const { key } of ipFields) ipLists[key] = ''
   groupId.value = null
+  fundingSource.value = 'balance'
   status.value = 'active'
   neverExpires.value = false
   expirationDate.value = ''
@@ -306,3 +234,11 @@ const submit = async () => {
   }
 }
 </script>
+
+<style scoped>
+.keys-bulk-input { display: block; width: 100%; margin-block-start: 8px; }
+.keys-bulk-fields > .ant-form-item { padding-block-end: 14px; margin-block-end: 14px; border-block-end: 1px solid var(--ikun-line); }
+.keys-bulk-fields .keys-form-hint { margin-block-end: 0; }
+.keys-bulk-failures { max-height: 160px; overflow: auto; margin: 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+.keys-bulk-form > .ant-alert + .ant-alert { margin-block-start: 12px; }
+</style>

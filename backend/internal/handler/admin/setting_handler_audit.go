@@ -326,6 +326,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.SiteName != after.SiteName {
 		changed = append(changed, "site_name")
 	}
+	if before.SiteICPNumber != after.SiteICPNumber {
+		changed = append(changed, "site_icp_number")
+	}
 	if before.SiteLogo != after.SiteLogo {
 		changed = append(changed, "site_logo")
 	}
@@ -634,6 +637,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.AffiliateEnabled != after.AffiliateEnabled {
 		changed = append(changed, "affiliate_enabled")
+	}
+	if before.AffiliatePromoTemplate != after.AffiliatePromoTemplate {
+		changed = append(changed, "affiliate_promo_template")
 	}
 	if before.RiskControlEnabled != after.RiskControlEnabled {
 		changed = append(changed, "risk_control_enabled")

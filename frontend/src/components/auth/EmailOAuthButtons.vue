@@ -8,34 +8,39 @@
       <div class="h-px flex-1 bg-gray-200 dark:bg-dark-700"></div>
     </div>
 
-    <div :class="providerGridClass">
-      <button
+    <div class="auth-email-provider-grid" :class="providerGridClass">
+      <AntButton
         v-for="provider in visibleProviders"
         :key="provider"
-        type="button"
         :disabled="disabled"
-        class="btn btn-secondary h-12 w-full justify-center gap-2"
+        class="auth-provider-button"
+        block
         @click="startLogin(provider)"
       >
-        <GitHubMark v-if="provider === 'github'" class="h-5 w-5 text-gray-800 dark:text-gray-100" />
-        <GoogleMark v-else class="h-5 w-5" />
+        <template #icon>
+          <GitHubMark v-if="provider === 'github'" class="h-4 w-4" aria-hidden="true" />
+          <GoogleMark v-else class="h-4 w-4" aria-hidden="true" />
+        </template>
         <span class="font-medium">{{ providerLabel(provider) }}</span>
-      </button>
+        <span v-if="lastMethod === provider" class="auth-last-used">{{ t('auth.page.lastUsed') }}</span>
+      </AntButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import GitHubMark from './GitHubMark.vue'
 import GoogleMark from './GoogleMark.vue'
+import { EMAIL_OAUTH_PENDING_PROVIDER_KEY } from '@/utils/emailOAuthFlow'
+import { lastLoginMethod } from './loginMethod'
 import type { OAuthLoginStart } from '@/api/auth'
 import { resolveAffiliateReferralCode, storeOAuthAffiliateCode } from '@/utils/oauthAffiliate'
 
 type EmailOAuthProvider = 'github' | 'google'
-const EMAIL_OAUTH_PENDING_PROVIDER_KEY = 'email_oauth_pending_provider'
 
 const props = withDefaults(defineProps<{
   disabled?: boolean
@@ -43,6 +48,7 @@ const props = withDefaults(defineProps<{
   promoCode?: string
   githubEnabled?: boolean
   googleEnabled?: boolean
+  preview?: boolean
   showDivider?: boolean
 }>(), {
   showDivider: true
@@ -52,6 +58,7 @@ const emit = defineEmits<{
 }>()
 
 const route = useRoute()
+const lastMethod = lastLoginMethod()
 const { t } = useI18n()
 
 const visibleProviders = computed<EmailOAuthProvider[]>(() => {
@@ -76,6 +83,10 @@ function providerLabel(provider: EmailOAuthProvider): string {
 }
 
 function startLogin(provider: EmailOAuthProvider): void {
+  if (props.preview) {
+    emit('start', { provider, params: {} })
+    return
+  }
   const redirectTo = (route.query.redirect as string) || '/dashboard'
   const affiliateCode = resolveAffiliateReferralCode(props.affCode, route.query.aff, route.query.aff_code)
   storeOAuthAffiliateCode(affiliateCode)

@@ -14,8 +14,7 @@ vi.mock('@/utils/ipGeoLookup', () => ipGeoMocks)
 vi.mock('@/stores/app', () => ({ useAppStore: () => appStoreMocks }))
 
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { DOMWrapper, mount, type VueWrapper } from '@vue/test-utils'
 
 import UsageTable from '../UsageTable.vue'
 
@@ -102,6 +101,7 @@ const DataTableStub = {
 }
 
 const baseImageRow = {
+  id: 1,
   request_id: 'req-admin-image',
   model: 'gpt-image-2',
   actual_cost: 0.4,
@@ -129,20 +129,49 @@ const baseImageRow = {
   image_size_breakdown: null,
 }
 
+async function openCostDetails(wrapper: VueWrapper) {
+  const trigger = wrapper.get('button[aria-label="Cost Breakdown"]')
+  await trigger.trigger('click')
+  const id = trigger.attributes('aria-describedby')
+  expect(id).toBeTruthy()
+  return vi.waitFor(() => {
+    const detail = document.getElementById(id)?.querySelector<HTMLElement>('.usage-cost-details-content')
+    expect(detail).toBeDefined()
+    return new DOMWrapper(detail!)
+  })
+}
+
 describe('admin UsageTable tooltip', () => {
   beforeEach(() => {
     appStoreMocks.cachedPublicSettings.usage_output_rate_mode = 'generation'
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 0,
-      top: 20,
-      left: 20,
-      right: 120,
-      bottom: 40,
-      width: 100,
-      height: 20,
-      toJSON: () => ({}),
-    } as DOMRect)
+  })
+
+  it('可从紧凑 Token 摘要打开图片输入和输出的明细', async () => {
+    const row = {
+      ...baseImageRow,
+      billing_mode: 'token',
+      input_tokens: 125,
+      output_tokens: 60,
+      image_input_tokens: 25,
+      image_output_tokens: 10,
+    }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], columns: [{ key: 'tokens', label: 'Token' }] },
+      attachTo: document.body,
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true } },
+    })
+
+    const details = wrapper.get('button[aria-label="usage.tokenDetails"]')
+    await details.trigger('click')
+    const tooltip = () => document.querySelector('.usage-details-popup [role="tooltip"]')
+    await vi.waitFor(() => expect(tooltip()?.textContent).toContain('usage.imageInputTokens25'))
+    expect(tooltip()?.textContent).toContain('usage.imageOutputTokens10')
+    const descriptionId = details.attributes('aria-describedby')
+    expect(document.getElementById(descriptionId)).not.toBeNull()
+    await details.trigger('keydown', { key: 'Escape' })
+    expect(details.attributes('aria-describedby')).toBeUndefined()
+    expect(document.getElementById(descriptionId)).toBeNull()
+    wrapper.unmount()
   })
 
   it('使用服务端统一速率口径，不再显示表格切换入口或采用旧浏览器偏好', () => {
@@ -257,48 +286,31 @@ describe('admin UsageTable tooltip', () => {
   ])('shows the stored user rate %s in cost details', async (rate, expected) => {
     const wrapper = mount(UsageTable, {
       props: { data: [{ ...baseImageRow, rate_multiplier: rate }], loading: false, columns: [] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+      attachTo: document.body,
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true } },
     })
-    const triggers = wrapper.findAll('.group.relative')
-    await triggers[triggers.length - 1].trigger('mouseenter')
-    const rateLabel = wrapper.get('.fixed').findAll('span').find(span => span.text() === 'Rate')!
+    const detail = await openCostDetails(wrapper)
+    const rateLabel = detail.findAll('span').find(span => span.text() === 'Rate')!
     expect(rateLabel.element.parentElement?.textContent).toContain(expected)
     wrapper.unmount()
   })
 
-  it('keeps the cost tooltip inside a narrow mobile viewport', async () => {
-    const originalWidth = window.innerWidth
-    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      // 浮层宽 260，触发图标贴在 375px 视口右侧
-      if (this.classList.contains('fixed')) return { left: 0, top: 0, right: 260, bottom: 200, width: 260, height: 200 } as DOMRect
-      return { left: 340, top: 100, right: 356, bottom: 116, width: 16, height: 16 } as DOMRect
-    })
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 })
+  it('keeps account costs out of the user-facing cost details', async () => {
     const wrapper = mount(UsageTable, {
-      props: { data: [{ ...baseImageRow, billing_mode: 'token', image_count: 0, input_cost: 0.01, input_tokens: 100 }], loading: false, columns: [] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+      props: { data: [{ ...baseImageRow, account_rate_multiplier: 2 }], columns: [], showAccountBilling: false },
+      attachTo: document.body,
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true } },
     })
-    try {
-      const triggers = wrapper.findAll('.group.relative')
-      await triggers[triggers.length - 1].trigger('mouseenter')
-      await nextTick()
-      await nextTick()
-      const style = wrapper.get('.fixed').attributes('style') ?? ''
-      const left = Number(style.match(/left:\s*([\d.]+)px/)?.[1])
-      const top = Number(style.match(/top:\s*([\d.]+)px/)?.[1])
-      expect(left).toBe(340 - 8 - 260)
-      expect(left + 260).toBeLessThanOrEqual(375)
-      // 与图标垂直居中（108 - 100），再夹到视口上边距 8
-      expect(top).toBe(8)
-    } finally {
-      wrapper.unmount()
-      rectSpy.mockRestore()
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
-    }
+    const detail = await openCostDetails(wrapper)
+    expect(detail.text()).toContain('User billed')
+    expect(detail.text()).not.toContain('Account rate')
+    expect(detail.text()).not.toContain('Account billed')
+    wrapper.unmount()
   })
 
   it('shows service tier and billing breakdown in cost tooltip', async () => {
     const row = {
+      id: 1,
       request_id: 'req-admin-1',
       actual_cost: 0.092883,
       total_cost: 0.092883,
@@ -319,21 +331,17 @@ describe('admin UsageTable tooltip', () => {
         loading: false,
         columns: [],
       },
+      attachTo: document.body,
       global: {
         stubs: {
           DataTable: DataTableStub,
           EmptyState: true,
           Icon: true,
-          Teleport: true,
         },
       },
     })
 
-    const tooltipTriggers = wrapper.findAll('.group.relative')
-    await tooltipTriggers[tooltipTriggers.length - 1].trigger('mouseenter')
-    await nextTick()
-
-    const text = wrapper.text()
+    const text = (await openCostDetails(wrapper)).text()
     expect(text).toContain('Service tier')
     expect(text).toContain('Fast')
     expect(text).toContain('Rate')
@@ -345,6 +353,7 @@ describe('admin UsageTable tooltip', () => {
     expect(text).toContain('$5.0000 / 1M tokens')
     expect(text).toContain('$30.0000 / 1M tokens')
     expect(text).toContain('$0.069568')
+    wrapper.unmount()
   })
 
   it.each(['token', 'image', 'per_request'])('keeps eight decimal places in %s cost details', async (billingMode) => {
@@ -365,11 +374,11 @@ describe('admin UsageTable tooltip', () => {
     }
     const wrapper = mount(UsageTable, {
       props: { data: [row], loading: false, columns: [] },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+      attachTo: document.body,
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true } },
     })
-    const triggers = wrapper.findAll('.group.relative')
-    await triggers[triggers.length - 1].trigger('mouseenter')
-    const amounts = wrapper.get('.fixed').findAll('span').map(span => span.text())
+    const detail = await openCostDetails(wrapper)
+    const amounts = detail.findAll('span').map(span => span.text())
     expect(amounts).toEqual(expect.arrayContaining([
       '$0.00000001', '$0.00000002', '$0.00000003', '$0.00000004',
       '$0.00000005', '$0.00000006', '$0.00000022', '$0.00000042', '$0.00000018',
@@ -380,16 +389,16 @@ describe('admin UsageTable tooltip', () => {
 
   it('uses eight decimal places for missing cost values', async () => {
     const wrapper = mount(UsageTable, {
+      attachTo: document.body,
       props: {
         data: [{ ...baseImageRow, billing_mode: 'per_request', image_count: 0, total_cost: undefined, actual_cost: undefined }],
         loading: false,
         columns: [],
       },
-      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true } },
     })
-    const triggers = wrapper.findAll('.group.relative')
-    await triggers[triggers.length - 1].trigger('mouseenter')
-    const amounts = wrapper.get('.fixed').findAll('span').map(span => span.text()).filter(text => text.startsWith('$'))
+    const detail = await openCostDetails(wrapper)
+    const amounts = detail.findAll('span').map(span => span.text()).filter(text => text.startsWith('$'))
     expect(amounts).toEqual(['$0.00000000', '$0.00000000', '$0.00000000', '$0.00000000'])
     wrapper.unmount()
   })
@@ -657,6 +666,7 @@ describe('admin UsageTable tooltip', () => {
     },
   ])('shows image usage metadata for $name', async ({ row, expected }) => {
     const wrapper = mount(UsageTable, {
+      attachTo: document.body,
       props: {
         data: [row],
         loading: false,
@@ -667,15 +677,11 @@ describe('admin UsageTable tooltip', () => {
           DataTable: DataTableStub,
           EmptyState: true,
           Icon: true,
-          Teleport: true,
         },
       },
     })
 
-    await wrapper.find('.group.relative').trigger('mouseenter')
-    await nextTick()
-
-    const text = wrapper.text()
+    const text = (await openCostDetails(wrapper)).text()
     expect(text).toContain('Image count')
     expect(text).toContain('Billing size')
     expect(text).toContain('Size source')
@@ -686,10 +692,12 @@ describe('admin UsageTable tooltip', () => {
     for (const value of expected) {
       expect(text).toContain(value)
     }
+    wrapper.unmount()
   })
 
   it('displays historical image rows with missing billing_mode as image usage without a 2K fallback', async () => {
     const wrapper = mount(UsageTable, {
+      attachTo: document.body,
       props: {
         data: [
           {
@@ -711,20 +719,17 @@ describe('admin UsageTable tooltip', () => {
           DataTable: DataTableStub,
           EmptyState: true,
           Icon: true,
-          Teleport: true,
         },
       },
     })
 
-    await wrapper.find('.group.relative').trigger('mouseenter')
-    await nextTick()
-
-    const text = wrapper.text()
-    expect(text).toContain('Image')
+    const text = (await openCostDetails(wrapper)).text()
+    expect(wrapper.text()).toContain('Image')
     expect(text).toContain('Image count')
     expect(text).toContain('Per-image price')
     expect(text).toContain('not recorded')
     expect(text).not.toContain('(2K)')
+    wrapper.unmount()
   })
 })
 

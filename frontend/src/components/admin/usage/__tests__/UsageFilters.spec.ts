@@ -1,7 +1,10 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import AntSelect from 'ant-design-vue/es/select'
 
 import UsageFilters from '../UsageFilters.vue'
+import UsageSelect from '@/components/usage/UsageSelect.vue'
+import type { AdminUsageQueryParams } from '@/api/admin/usage'
 
 // --- i18n messages (only what UsageFilters needs) ---
 const messages: Record<string, string> = {
@@ -73,268 +76,150 @@ vi.mock('@/api/admin', () => ({
   },
 }))
 
-// Default props helper
-const defaultFilters = () => ({
-  user_id: undefined,
-  api_key_id: undefined,
-  account_id: undefined,
-  model: null,
-  request_type: null,
-  native_compaction_v2: null,
-  billing_type: null,
-  billing_mode: null,
-	upstream_model_mismatch: null,
-  group_id: null,
-  start_date: '',
-  end_date: '',
-})
 
-function mountFilters(filters: Record<string, unknown> = defaultFilters()) {
+const defaultFilters = () => ({ native_compaction_v2: null, billing_type: null })
+
+function mountFilters(filters = defaultFilters() as AdminUsageQueryParams, modelOptions: string[] = []) {
   return mount(UsageFilters, {
-    props: {
-      modelValue: filters,
-      exporting: false,
-      startDate: '2026-05-01',
-      endDate: '2026-05-28',
-      showActions: false,
-      modelOptions: [],
-    },
-    global: {
-      stubs: {
-        Select: true,
-        Teleport: true,
-      },
-    },
+    props: { modelValue: filters, modelOptions },
+    global: { stubs: { UsageSelect: true, Teleport: true } },
   })
+}
+
+function field(wrapper: ReturnType<typeof mountFilters>, key: string) {
+  return wrapper.get(`[data-testid="usage-filter-field-${key}"]`)
 }
 
 function deferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((promiseResolve, promiseReject) => {
-    resolve = promiseResolve
-    reject = promiseReject
-  })
-
-  return { promise, resolve, reject }
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
 }
 
-describe('UsageFilters — user search dropdown', () => {
+async function searchUser(wrapper: ReturnType<typeof mountFilters>, query: string) {
+  userSelect(wrapper).vm.$emit('search', query)
+  vi.advanceTimersByTime(300)
+  await flushPromises()
+}
+
+function userSelect(wrapper: ReturnType<typeof mountFilters>) {
+  return field(wrapper, 'user_id').getComponent(AntSelect)
+}
+
+describe('UsageFilters 用户搜索', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     mockSearchUsers.mockReset()
     mockSearchApiKeys.mockResolvedValue([])
   })
+  afterEach(() => { vi.useRealTimers() })
 
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  it('(a) labels deleted users with the i18n badge and (b) sorts active users before deleted ones, (c) selection sets user_id', async () => {
-    // Arrange: mock returns deleted FIRST (proves sorting re-orders to active-first)
+  it('先列正常用户，再标记已删除用户，选择后清除旧密钥筛选', async () => {
     mockSearchUsers.mockResolvedValue([
       { id: 2, email: 'gone@test.com', deleted: true },
       { id: 1, email: 'active@test.com', deleted: false },
     ])
-
-    const wrapper = mountFilters()
-
-    // Trigger focus (sets showUserDropdown = true) then input (fires debounceUserSearch)
-    const input = wrapper.find('input[type="text"]')
-    await input.trigger('focus')
-    await input.setValue('test')
-    await input.trigger('input')
-
-    // Advance debounce timer (300ms) then flush the resolved promise
-    vi.advanceTimersByTime(300)
+    const wrapper = mountFilters({ api_key_id: 4 })
+    await searchUser(wrapper, 'test')
+    const select = userSelect(wrapper)
+    const options = select.props('options') ?? []
+    expect(options.map(item => item.label)).toEqual(['active@test.com · #1', 'gone@test.com (deleted) · #2'])
+    select.vm.$emit('change', options[0].value, options[0])
     await flushPromises()
 
-    // --- (b) Sort: active user should appear BEFORE deleted user ---
-    // Check the underlying component state via rendered DOM order
-    const buttons = wrapper.findAll('.usage-filter-dropdown button[type="button"]')
-    const emailTexts = buttons.map((b) => b.text())
-
-    // active@test.com should be listed first
-    const activeIdx = emailTexts.findIndex((t) => t.includes('active@test.com'))
-    const deletedIdx = emailTexts.findIndex((t) => t.includes('gone@test.com'))
-    expect(activeIdx).toBeGreaterThanOrEqual(0)
-    expect(deletedIdx).toBeGreaterThanOrEqual(0)
-    expect(activeIdx).toBeLessThan(deletedIdx)
-
-    // --- (a) Label: deleted user's button shows the badge text ---
-    const deletedButton = buttons[deletedIdx]
-    expect(deletedButton.text()).toContain('deleted')
-
-    // active user's button does NOT show the badge text
-    const activeButton = buttons[activeIdx]
-    expect(activeButton.text()).not.toContain('deleted')
-
-    // --- (c) Selection: clicking active user button sets filters.user_id ---
-    await activeButton.trigger('click')
-    await flushPromises()
-
-    // The component emits 'update:modelValue' or modifies filters.user_id via toRef
-    // selectUser sets filters.value.user_id = u.id and emits 'change'
-    const changeEmits = wrapper.emitted('change')
-    expect(changeEmits).toBeTruthy()
-    expect(changeEmits!.length).toBeGreaterThan(0)
-
-    // Also confirm user_id was set by checking the emitted change came through
-    // (the component uses toRef so modelValue is mutated in place and 'change' is emitted)
-    expect(wrapper.props('modelValue').user_id).toBe(1)
-  })
-
-  it('keeps results from the latest user search when responses arrive out of order', async () => {
-    const firstSearch = deferred<Array<{ id: number; email: string; deleted: boolean }>>()
-    const secondSearch = deferred<Array<{ id: number; email: string; deleted: boolean }>>()
-    mockSearchUsers
-      .mockImplementationOnce(() => firstSearch.promise)
-      .mockImplementationOnce(() => secondSearch.promise)
-
-    const wrapper = mountFilters()
-    const input = wrapper.find('input[type="text"]')
-    await input.trigger('focus')
-
-    await input.setValue('a')
-    vi.advanceTimersByTime(300)
-    await flushPromises()
-
-    await input.setValue('ab')
-    vi.advanceTimersByTime(300)
-    await flushPromises()
-
-    secondSearch.resolve([{ id: 2, email: 'ab@test.com', deleted: false }])
-    await flushPromises()
-    expect(wrapper.text()).toContain('ab@test.com')
-
-    firstSearch.resolve([{ id: 1, email: 'a@test.com', deleted: false }])
-    await flushPromises()
-    expect(wrapper.text()).toContain('ab@test.com')
-    expect(wrapper.text()).not.toContain('a@test.com')
-  })
-
-  it('does not restore stale user results after the search is cleared', async () => {
-    const pendingSearch = deferred<Array<{ id: number; email: string; deleted: boolean }>>()
-    mockSearchUsers.mockImplementationOnce(() => pendingSearch.promise)
-
-    const wrapper = mountFilters()
-    const input = wrapper.find('input[type="text"]')
-    await input.trigger('focus')
-
-    await input.setValue('stale')
-    vi.advanceTimersByTime(300)
-    await flushPromises()
-
-    await input.setValue('')
-    vi.advanceTimersByTime(300)
-    await flushPromises()
-
-    pendingSearch.resolve([{ id: 3, email: 'stale@test.com', deleted: false }])
-    await flushPromises()
-    expect(wrapper.text()).not.toContain('stale@test.com')
-  })
-})
-
-describe('UsageFilters — model options come from prop (no dup request)', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    mockGetModelStats.mockClear()
-    mockGroupsList.mockClear()
-  })
-  afterEach(() => { vi.useRealTimers() })
-
-  it('does not call dashboard.getModelStats on mount and renders model options from prop', async () => {
-    const wrapper = mount(UsageFilters, {
-      props: {
-        modelValue: defaultFilters(),
-        exporting: false,
-        startDate: '2026-05-01',
-        endDate: '2026-05-28',
-        showActions: false,
-        modelOptions: ['claude-3', 'gpt-4o'],
-      },
-      global: { stubs: { Select: true, Teleport: true } },
-    })
-    await flushPromises()
-
-    expect(mockGetModelStats).not.toHaveBeenCalled()
-
-    const opts = (wrapper.vm as any).modelOptions as Array<{ value: string | null; label: string }>
-    expect(opts.map((o) => o.value)).toEqual([null, 'claude-3', 'gpt-4o'])
-  })
-})
-
-describe('UsageFilters — native compaction filter', () => {
-  it('offers only All/Compaction and emits the independent boolean filter', async () => {
-    const SelectStub = {
-      name: 'Select',
-      props: ['modelValue', 'options'],
-      emits: ['update:modelValue', 'change'],
-      template: '<div />',
-    }
-    const filters = defaultFilters()
-    const wrapper = mount(UsageFilters, {
-      props: {
-        modelValue: filters,
-        exporting: false,
-        startDate: '2026-05-01',
-        endDate: '2026-05-28',
-        showActions: false,
-        modelOptions: [],
-      },
-      global: { stubs: { Select: SelectStub, Teleport: true } },
-    })
-
-    const compactionSelect = wrapper.findAllComponents(SelectStub).find((select: any) =>
-      (select.props('options') as Array<{ value: unknown }>).some((option) => option.value === true)
-    )
-    expect(compactionSelect).toBeDefined()
-    expect(compactionSelect!.props('options')).toEqual([
-      { value: null, label: 'All Requests' },
-      { value: true, label: 'Compaction Only' },
-    ])
-    expect(compactionSelect!.props('options')).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ value: false })])
-    )
-
-    compactionSelect!.vm.$emit('update:modelValue', true)
-    compactionSelect!.vm.$emit('change')
-    await wrapper.vm.$nextTick()
-
-    expect(filters.native_compaction_v2).toBe(true)
-    expect(wrapper.emitted('change')).toBeTruthy()
-  })
-})
-
-
-describe('UsageFilters display settings', () => {
-  beforeEach(() => {
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
-    mockSearchApiKeys.mockResolvedValue([])
-  })
-  afterEach(() => vi.unstubAllGlobals())
-
-  it('hides and clears an applied field, retains the model by default and restores visibility', async () => {
-    const filters = { ...defaultFilters(), user_id: 42 }
-    const wrapper = mount(UsageFilters, { props: { modelValue: filters, exporting: false, startDate: '', endDate: '', showActions: true }, global: { stubs: { Select: true } } })
-    await flushPromises()
-    expect(wrapper.find('[data-testid="usage-filter-field-model"]').exists()).toBe(true)
-    await wrapper.get('[data-testid="usage-filter-settings"]').trigger('click')
-    await wrapper.get('[data-testid="usage-filter-toggle-user_id"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-testid="usage-filter-field-user_id"]').exists()).toBe(false)
-    expect(filters.user_id).toBeNull()
-    expect(wrapper.emitted('change')).toBeTruthy()
-    await wrapper.get('[data-testid="usage-filter-reset"]').trigger('click')
-    expect(wrapper.find('[data-testid="usage-filter-field-user_id"]').exists()).toBe(true)
+    expect(wrapper.emitted('update:modelValue')).toEqual([[expect.objectContaining({ user_id: 1, api_key_id: undefined })]])
+    expect(wrapper.emitted('change')).toHaveLength(1)
     wrapper.unmount()
   })
 
-  it('reveals a field applied by a deep link instead of leaving it hidden', async () => {
-    vi.stubGlobal('localStorage', { getItem: (key: string) => key.includes('usage-filter-visibility') ? '["user_id"]' : null, setItem: vi.fn() })
-    const wrapper = mountFilters({ ...defaultFilters(), user_id: 42 })
+  it('较早的返回不能覆盖最新的搜索结果', async () => {
+    type User = { id: number; email: string; deleted: boolean }
+    const first = deferred<User[]>()
+    const second = deferred<User[]>()
+    mockSearchUsers.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+    const wrapper = mountFilters()
+    await searchUser(wrapper, 'a')
+    await searchUser(wrapper, 'ab')
+    second.resolve([{ id: 2, email: 'ab@test.com', deleted: false }])
     await flushPromises()
-    expect(wrapper.find('[data-testid="usage-filter-field-user_id"]').exists()).toBe(true)
+    expect(userSelect(wrapper).props('options')?.map(item => item.value)).toEqual([2])
+    first.resolve([{ id: 1, email: 'a@test.com', deleted: false }])
+    await flushPromises()
+    expect(userSelect(wrapper).props('options')?.map(item => item.value)).toEqual([2])
+    wrapper.unmount()
+  })
+
+  it('清除搜索后不再展示旧请求的候选', async () => {
+    const pending = deferred<Array<{ id: number; email: string; deleted: boolean }>>()
+    mockSearchUsers.mockReturnValueOnce(pending.promise)
+    const wrapper = mountFilters()
+    await searchUser(wrapper, 'stale')
+    await searchUser(wrapper, '')
+    pending.resolve([{ id: 3, email: 'stale@test.com', deleted: false }])
+    await flushPromises()
+    expect(userSelect(wrapper).props('options')).toEqual([])
+    wrapper.unmount()
+  })
+})
+
+describe('UsageFilters 筛选选项', () => {
+  it('直接使用页面提供的模型选项，不重复读取图表接口', async () => {
+    mockGetModelStats.mockClear()
+    const wrapper = mountFilters(defaultFilters(), ['claude-3', 'gpt-4o'])
+    await flushPromises()
+    expect(mockGetModelStats).not.toHaveBeenCalled()
+    const select = field(wrapper, 'model').getComponent(UsageSelect)
+    expect(select.props('options').map(option => option.value)).toEqual([null, 'claude-3', 'gpt-4o'])
+    wrapper.unmount()
+  })
+
+  it('原生压缩筛选有全部和仅压缩两项，提交值为布尔类型', async () => {
+    const wrapper = mountFilters()
+    const select = field(wrapper, 'native_compaction_v2').getComponent(UsageSelect)
+    expect(select.props('options')).toEqual([
+      { value: null, label: 'All Requests' },
+      { value: true, label: 'Compaction Only' },
+    ])
+    select.vm.$emit('update:modelValue', true)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[expect.objectContaining({ native_compaction_v2: true })]])
+    expect(wrapper.emitted('change')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
+describe('UsageFilters 显示偏好', () => {
+  beforeEach(() => { vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() }) })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('隐藏字段时清理已生效的条件，恢复时再次显示字段', async () => {
+    const wrapper = mountFilters({ user_id: 42, api_key_id: 12 })
+    await flushPromises()
+    const filters = wrapper.vm as unknown as {
+      toggleFilter: (key: string) => void
+      resetFilterVisibility: () => void
+    }
+    filters.toggleFilter('user_id')
+    const next = wrapper.emitted<[AdminUsageQueryParams]>('update:modelValue')?.[0][0]
+    expect(next).toMatchObject({ user_id: undefined, api_key_id: undefined })
+    await wrapper.setProps({ modelValue: next })
+    expect(wrapper.find('[data-testid="usage-filter-field-user_id"]').exists()).toBe(false)
+    expect(field(wrapper, 'model').exists()).toBe(true)
+    filters.resetFilterVisibility()
+    await wrapper.vm.$nextTick()
+    expect(field(wrapper, 'user_id').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('深链接带有用户条件时展示对应的筛选框', async () => {
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key.includes('usage-filter-visibility') ? '["user_id"]' : null,
+      setItem: vi.fn(),
+    })
+    const wrapper = mountFilters({ user_id: 42 })
+    await flushPromises()
+    expect(field(wrapper, 'user_id').text()).toContain('#42')
     wrapper.unmount()
   })
 })

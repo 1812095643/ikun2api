@@ -36,6 +36,7 @@ export async function redeem(code: string): Promise<{
   type: string
   value: number
   subscription_name?: string
+  group_name?: string
   validity_days?: number
   new_balance?: number
   new_concurrency?: number
@@ -47,8 +48,9 @@ export async function redeem(code: string): Promise<{
     type: string
     value: number
     subscription_name?: string
-  validity_days?: number
-  new_balance?: number
+    group_name?: string
+    validity_days?: number
+    new_balance?: number
     new_concurrency?: number
   }>('/redeem', payload)
 

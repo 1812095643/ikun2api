@@ -3,12 +3,28 @@ defineProps<{ value?: number | null }>()
 </script>
 
 <template>
-  <span
-    class="inline-flex min-w-8 items-center justify-center rounded px-2 py-1 text-sm font-semibold tabular-nums"
-    :class="(value ?? 0) > 0
-      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-900/25 dark:text-emerald-300 dark:ring-emerald-800'
-      : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-dark-400'"
-  >
+  <span class="api-key-concurrency" :class="{ 'is-busy': (value ?? 0) > 0 }">
     {{ value ?? 0 }}
   </span>
 </template>
+
+<style scoped>
+.api-key-concurrency {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 34px;
+  min-block-size: 24px;
+  padding-inline: 8px;
+  border-radius: 7px;
+  background: #fff8e6;
+  color: #80560d;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.api-key-concurrency.is-busy { background: #fff0c4; font-weight: 600; }
+html.dark .api-key-concurrency { background: #332b1d; color: #f0ce87; }
+html.dark .api-key-concurrency.is-busy { background: #46361b; }
+</style>

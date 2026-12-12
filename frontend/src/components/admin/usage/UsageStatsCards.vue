@@ -1,127 +1,155 @@
-<template>
-  <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-    <div class="card p-4 flex items-center gap-3">
-      <div class="rounded-lg bg-blue-100 p-2 dark:bg-blue-900/30 text-blue-600">
-        <Icon name="document" size="md" />
-      </div>
-      <div>
-        <p class="text-xs font-medium text-gray-500">{{ t('usage.totalRequests') }}</p>
-        <p class="text-xl font-bold">{{ stats?.total_requests?.toLocaleString() || '0' }}</p>
-        <p class="text-xs text-gray-400">{{ t('usage.inSelectedRange') }}</p>
-      </div>
-    </div>
-    <div class="card p-4 flex items-center gap-3">
-      <div class="rounded-lg bg-amber-100 p-2 dark:bg-amber-900/30 text-amber-600"><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" /></svg></div>
-      <div>
-        <p class="text-xs font-medium text-gray-500">{{ t('usage.totalTokens') }}</p>
-        <p class="text-xl font-bold">{{ formatTokens(stats?.total_tokens || 0) }}</p>
-        <p class="flex flex-wrap items-center gap-x-1 text-xs text-gray-500">
-          <span>{{ t('usage.in') }}: {{ formatTokens(stats?.total_input_tokens || 0) }}</span>
-          <span>/</span>
-          <span>{{ t('usage.out') }}: {{ formatTokens(stats?.total_output_tokens || 0) }}</span>
-          <span>/</span>
-          <HelpTooltip width-class="w-56">
-            <template #trigger>
-              <span class="inline-flex cursor-help items-center gap-0.5">
-                <span>{{ cacheLabel() }}: {{ formatTokens(stats?.total_cache_tokens || 0) }}</span>
-                <svg
-                  class="h-3.5 w-3.5 text-gray-400"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-              </span>
-            </template>
-            <span class="mb-2 block font-medium">{{ cacheDetailLabel() }}</span>
-            <span class="flex items-center justify-between gap-3 text-gray-300">
-              <span>{{ t('usage.cacheCreationTokensLabel') }}</span>
-              <span class="tabular-nums">
-                {{ formatTokens(stats?.total_cache_creation_tokens || 0) }}
-              </span>
-            </span>
-            <span class="mt-1 flex items-center justify-between gap-3 text-gray-300">
-              <span>{{ t('usage.cacheReadTokensLabel') }}</span>
-              <span class="tabular-nums">
-                {{ formatTokens(stats?.total_cache_read_tokens || 0) }}
-              </span>
-            </span>
-          </HelpTooltip>
-        </p>
-      </div>
-    </div>
-    <div class="card p-4 flex items-center gap-3">
-      <div class="rounded-lg bg-green-100 p-2 dark:bg-green-900/30 text-green-600">
-        <Icon name="dollar" size="md" />
-      </div>
-      <div class="min-w-0 flex-1">
-        <p class="text-xs font-medium text-gray-500">{{ t('usage.totalCost') }}</p>
-        <p class="text-xl font-bold text-green-600">
-          ${{ (stats?.total_actual_cost || 0).toFixed(4) }}
-        </p>
-        <p class="text-xs text-gray-400">
-          <template v-if="showAccountCost && totalAccountCost != null">
-            <span class="text-orange-500">{{ t('usage.accountCost') }} ${{ totalAccountCost.toFixed(4) }}</span>
-            <span> · </span>
-          </template>
-          <span>
-            {{ t('usage.standardCost') }}
-            <span :class="{ 'line-through': strikeStandardCost }">${{ (stats?.total_cost || 0).toFixed(4) }}</span>
-          </span>
-        </p>
-      </div>
-    </div>
-    <div class="card p-4 flex items-center gap-3">
-      <div class="rounded-lg bg-purple-100 p-2 dark:bg-purple-900/30 text-purple-600">
-        <Icon name="clock" size="md" />
-      </div>
-      <div><p class="text-xs font-medium text-gray-500">{{ t('usage.avgDuration') }}</p><p class="text-xl font-bold">{{ formatDuration(stats?.average_duration_ms || 0) }}</p></div>
-    </div>
-  </div>
-</template>
-
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ApiOutlined, ClockCircleOutlined, DatabaseOutlined, DollarOutlined, InfoCircleOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntCard from 'ant-design-vue/es/card'
+import AntPopover from 'ant-design-vue/es/popover'
+import AntStatistic from 'ant-design-vue/es/statistic'
 import type { AdminUsageStatsResponse } from '@/api/admin/usage'
 import type { UsageStatsResponse } from '@/types'
-import Icon from '@/components/icons/Icon.vue'
-import HelpTooltip from '@/components/common/HelpTooltip.vue'
+import { formatCompactNumber } from '@/utils/format'
+import { getUsageCacheHitRate } from '@/utils/formatters'
 
 const props = withDefaults(defineProps<{
-  stats: (AdminUsageStatsResponse | UsageStatsResponse) | null
+  stats: AdminUsageStatsResponse | UsageStatsResponse | null
+  loading?: boolean
   showAccountCost?: boolean
   strikeStandardCost?: boolean
-}>(), {
-  showAccountCost: true,
-  strikeStandardCost: false,
-})
-
+}>(), { showAccountCost: true })
 const { t } = useI18n()
-
-const totalAccountCost = computed(() => {
-  const stats = props.stats as (AdminUsageStatsResponse & { total_account_cost?: number }) | null
-  return stats?.total_account_cost ?? null
+const totalAccountCost = computed(() => (props.stats as AdminUsageStatsResponse | null)?.total_account_cost ?? null)
+const formatTokens = (value: number) => formatCompactNumber(value, { fractionDigits: 2 })
+const averageCacheRate = computed(() => {
+  if (!props.stats) return null
+  return getUsageCacheHitRate({
+    input_tokens: props.stats.total_input_tokens,
+    cache_creation_tokens: props.stats.total_cache_creation_tokens,
+    cache_read_tokens: props.stats.total_cache_read_tokens,
+  })
 })
-const showAccountCost = computed(() => props.showAccountCost)
-const strikeStandardCost = computed(() => props.strikeStandardCost)
 
-const formatDuration = (ms: number) =>
-  ms < 1000 ? `${ms.toFixed(0)}ms` : `${(ms / 1000).toFixed(2)}s`
-
-const formatTokens = (value: number) => {
-  if (value >= 1e9) return (value / 1e9).toFixed(2) + 'B'
-  if (value >= 1e6) return (value / 1e6).toFixed(2) + 'M'
-  if (value >= 1e3) return (value / 1e3).toFixed(2) + 'K'
-  return value.toLocaleString()
-}
-
-const cacheLabel = () => t('usage.cacheTotal')
-const cacheDetailLabel = () => t('usage.cacheBreakdown')
+const metrics = computed(() => {
+  const data = props.stats
+  const duration = data?.average_duration_ms ?? 0
+  return [
+    { key: 'requests', title: t('usage.totalRequests'), icon: ApiOutlined, value: data?.total_requests?.toLocaleString() },
+    { key: 'tokens', title: t('usage.totalTokens'), icon: DatabaseOutlined,
+      value: data && formatTokens(data.total_tokens), exact: data?.total_tokens?.toLocaleString() },
+    { key: 'cost', title: t('usage.totalCost'), icon: DollarOutlined, value: data && (data.total_actual_cost ?? 0).toFixed(4), unit: '$' },
+    { key: 'duration', title: t('usage.avgDuration'), icon: ClockCircleOutlined,
+      value: data && (duration < 1000 ? duration.toFixed(0) : (duration / 1000).toFixed(2)), unit: duration < 1000 ? 'ms' : 's' },
+  ]
+})
 </script>
+
+<template>
+  <div class="usage-metrics">
+    <AntCard v-for="metric in metrics" :key="metric.key" class="ikun-metric-card usage-metric"
+      :class="{ 'ikun-metric-card--accent': metric.key === 'requests', 'ikun-metric-card--balance': metric.key === 'cost' }"
+      size="small" :body-style="{ padding: '14px 16px' }">
+      <AntStatistic :loading="Boolean(loading && !stats)" :value="metric.value ?? '—'">
+        <template #title>
+          <span class="ikun-metric-heading">
+            <span class="text-gray-500">{{ metric.title }}</span>
+            <span class="ikun-metric-icon" aria-hidden="true"><component :is="metric.icon" /></span>
+          </span>
+        </template>
+        <template #formatter>
+          <span class="usage-metric-figure">
+            <span class="ikun-metric-number usage-metric-value" :class="{ 'is-actual-cost': metric.key === 'cost' && stats }" :title="metric.exact">
+              <span v-if="metric.key === 'cost' && metric.value != null" class="ikun-metric-unit usage-metric-unit">{{ metric.unit }}</span>{{ metric.value ?? '—' }}<span v-if="metric.key === 'duration' && metric.value != null" class="ikun-metric-unit usage-metric-unit">{{ metric.unit }}</span>
+            </span>
+            <span v-if="metric.key === 'tokens' && stats" class="usage-cache-average">
+              {{ t('usage.averageCacheHitRate') }} <strong>{{ averageCacheRate == null ? '—' : `${averageCacheRate.toFixed(1)}%` }}</strong>
+            </span>
+          </span>
+        </template>
+      </AntStatistic>
+      <template v-if="stats">
+        <div v-if="metric.key === 'requests'" class="usage-metric-detail text-gray-400">
+          {{ t('usage.inSelectedRange') }}
+        </div>
+        <div v-else-if="metric.key === 'tokens'" class="usage-metric-detail text-gray-500">
+          <span :title="stats.total_input_tokens?.toLocaleString()">{{ t('usage.in') }}: {{ formatTokens(stats.total_input_tokens) }}</span>
+          <span :title="stats.total_output_tokens?.toLocaleString()">{{ t('usage.out') }}: {{ formatTokens(stats.total_output_tokens) }}</span>
+          <AntPopover trigger="click" placement="bottom" :title="t('usage.cacheBreakdown')">
+            <template #content>
+              <dl class="usage-cache-breakdown">
+                <dt>{{ t('usage.cacheCreationTokensLabel') }}</dt>
+                <dd :title="stats.total_cache_creation_tokens?.toLocaleString()">{{ formatTokens(stats.total_cache_creation_tokens) }}</dd>
+                <dt>{{ t('usage.cacheReadTokensLabel') }}</dt>
+                <dd :title="stats.total_cache_read_tokens?.toLocaleString()">{{ formatTokens(stats.total_cache_read_tokens) }}</dd>
+              </dl>
+            </template>
+            <AntButton type="text" size="small" class="usage-cache-trigger" :aria-label="t('usage.cacheBreakdown')"
+              :title="stats.total_cache_tokens?.toLocaleString()">
+              <span>{{ t('usage.cacheTotal') }}: {{ formatTokens(stats.total_cache_tokens) }}</span>
+              <InfoCircleOutlined aria-hidden="true" />
+            </AntButton>
+          </AntPopover>
+        </div>
+        <div v-else-if="metric.key === 'cost'" class="usage-metric-detail text-gray-400">
+          <span v-if="showAccountCost && totalAccountCost != null" class="text-orange-500">
+            {{ t('usage.accountCost') }} ${{ totalAccountCost.toFixed(4) }}
+          </span>
+          <span>{{ t('usage.standardCost') }} <span :class="{ 'line-through': strikeStandardCost }">${{ (stats.total_cost ?? 0).toFixed(4) }}</span></span>
+        </div>
+      </template>
+    </AntCard>
+  </div>
+</template>
+
+<style scoped>
+.usage-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.usage-metric { --ikun-metric-number-size: clamp(22px, 3.35cqw, 26px); }
+.usage-metric.ikun-metric-card--accent { background: var(--ikun-metric-accent-surface); }
+.usage-metric :deep(.ant-statistic-title) { margin-block-end: 4px; }
+.usage-metric :deep(.ant-statistic-content) { color: inherit; }
+.usage-metric-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; }
+.usage-metric-value { color: inherit; }
+.usage-metric-value.is-actual-cost { @apply text-green-600; }
+.usage-metric-unit { margin-inline: 2px; color: inherit; }
+.usage-metric-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin-block-start: 3px;
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-cache-average {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding-inline: 6px;
+  border-radius: 4px;
+  background: var(--ikun-nav-hover);
+  color: var(--ikun-muted);
+  font-size: 11px;
+  line-height: 19px;
+  white-space: nowrap;
+}
+.usage-cache-average strong { color: var(--ikun-accent); font-weight: 550; font-variant-numeric: tabular-nums; }
+.usage-cache-trigger.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+.usage-cache-trigger.ant-btn > :deep(.anticon) { display: flex; flex: none; margin: 0; font-size: 12px; }
+.usage-cache-trigger.ant-btn > :deep(.anticon > svg) { display: block; }
+.usage-cache-trigger.ant-btn:is(:hover, :focus-visible) { color: var(--ikun-accent); }
+.usage-cache-breakdown { display: grid; grid-template-columns: 1fr auto; gap: 5px 18px; margin: 0; }
+.usage-cache-breakdown dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+@container (min-width: 810px) {
+  .usage-metrics { grid-template-columns: minmax(0, .85fr) minmax(0, 1.35fr) minmax(0, 1.2fr) minmax(0, .85fr); }
+}
+</style>

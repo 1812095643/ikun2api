@@ -89,3 +89,24 @@ export function getRemainingExpiryDuration(
     minutes: totalMinutes % 60
   }
 }
+
+// 只计入计费当前使用的订阅；待生效的续购不计入，服务端剩余额度已扣除待结算金额。
+export function getCurrentSubscriptionCredit(
+  subscriptions: readonly UserSubscription[],
+  userId: number,
+  now: Date
+): { name: string; remaining: number } | null {
+  const time = now.getTime()
+  const current = subscriptions.filter((subscription) =>
+    subscription.user_id === userId && subscription.status === 'active' &&
+    Date.parse(subscription.starts_at) <= time &&
+    (subscription.expires_at === null || Date.parse(subscription.expires_at) > time)
+  ).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at) || a.id - b.id)[0]
+
+  if (!current) return null
+
+  const remaining = current.universal_remaining_usd
+  return typeof remaining === 'number' && Number.isFinite(remaining)
+    ? { name: current.group?.name ?? '', remaining: Math.max(0, remaining) }
+    : null
+}

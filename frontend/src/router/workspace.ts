@@ -60,7 +60,7 @@ export const workspaceRoutes: RouteRecordRaw[] = [
       window.location.replace(imageStudioUrl)
       return false
     },
-    meta: { requiresAuth: true, title: '生图工作室' }
+    meta: { requiresAuth: true, title: '无限画布', titleKey: 'nav.infiniteCanvas' }
   },
   {
     path: '/news',

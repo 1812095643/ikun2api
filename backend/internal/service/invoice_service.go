@@ -11,6 +11,7 @@ import (
 	dbent "github.com/MACOS-DO/sub4api/ent"
 	"github.com/MACOS-DO/sub4api/internal/payment"
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
+	"github.com/shopspring/decimal"
 )
 
 type InvoiceService struct {
@@ -41,6 +42,19 @@ func (s *InvoiceService) Template(ctx context.Context) (InvoiceTemplate, error) 
 	}
 	tpl.Enabled = values[SettingInvoiceEnabled] == "true"
 	return tpl, nil
+}
+
+func (s *InvoiceService) balanceRechargeMultiplier(ctx context.Context) (decimal.Decimal, error) {
+	values, err := s.settings.settingRepo.GetMultiple(ctx, []string{SettingBalanceRechargeMult})
+	if err != nil {
+		return decimal.Zero, err
+	}
+	multiplier := normalizeBalanceRechargeMultiplier(pcParseFloat(values[SettingBalanceRechargeMult], defaultBalanceRechargeMultiplier))
+	rate := decimal.NewFromFloat(multiplier).Round(6)
+	if !rate.IsPositive() {
+		return decimal.NewFromFloat(defaultBalanceRechargeMultiplier), nil
+	}
+	return rate, nil
 }
 
 func (s *InvoiceService) SaveTemplate(ctx context.Context, tpl InvoiceTemplate) error {
@@ -181,19 +195,23 @@ func (s *InvoiceService) Create(ctx context.Context, userID int64, input Invoice
 		return nil, err
 	}
 	currency, err := payment.NormalizePaymentCurrency(input.Currency)
-	if err != nil {
-		return nil, errInvoiceAmount
+	if err != nil || currency != payment.DefaultPaymentCurrency {
+		return nil, infraerrors.BadRequest("INVOICE_CURRENCY", "请以人民币金额申请发票")
 	}
 	amount, err := parseInvoiceMoney(input.Amount, currency, false)
 	if err != nil {
 		return nil, err
 	}
-	ids, err := invoiceSelection(input.OrderID, input.OrderIDs)
+	multiplier, err := s.balanceRechargeMultiplier(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := invoiceSelection(input.OrderID, input.OrderIDs, input.RedeemIDs)
 	if err != nil {
 		return nil, err
 	}
 	var orderID *int64
-	if len(ids) == 1 {
+	if len(ids) == 1 && ids[0] > 0 {
 		orderID = &ids[0]
 	}
 	raw, err := json.Marshal(h)
@@ -208,7 +226,7 @@ func (s *InvoiceService) Create(ctx context.Context, userID int64, input Invoice
 		if err := checkInvoiceDaily(ctx, q, userID, tpl.Policy.DailyLimit); err != nil {
 			return err
 		}
-		parts, err := reserveInvoiceAmount(ctx, q, userID, 0, currency, amount, ids, *tpl.Policy)
+		parts, err := reserveInvoiceAmount(ctx, q, userID, 0, currency, amount, ids, *tpl.Policy, multiplier)
 		if err != nil {
 			return err
 		}

@@ -3,15 +3,16 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
 	dbent "github.com/MACOS-DO/sub4api/ent"
 	"github.com/MACOS-DO/sub4api/internal/payment"
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
 	"github.com/MACOS-DO/sub4api/internal/pkg/timezone"
 	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
-	"slices"
-	"strconv"
-	"time"
 )
 
 func defaultInvoicePolicy() *InvoicePolicy { return &InvoicePolicy{Minimum: "500", DailyLimit: 1} }
@@ -36,17 +37,30 @@ func checkInvoiceDaily(ctx context.Context, q *dbent.Client, userID int64, limit
 	}
 	return nil
 }
-func invoiceSelection(single int64, ids []int64) ([]int64, error) {
+func invoiceSelection(single int64, ids, redeemIDs []int64) ([]int64, error) {
 	if single != 0 {
 		ids = append(slices.Clone(ids), single)
 	}
-	if len(ids) > 250 {
+	if len(ids)+len(redeemIDs) > 250 {
 		return nil, infraerrors.BadRequest("INVOICE_ORDER_LIMIT", "一次最多勾选 250 笔订单")
 	}
-	result := slices.Clone(ids)
+	result := make([]int64, 0, len(ids)+len(redeemIDs))
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, infraerrors.BadRequest("INVOICE_ORDER", "请检查所选订单编号")
+		}
+		result = append(result, id)
+	}
+	for _, id := range redeemIDs {
+		if id <= 0 {
+			return nil, infraerrors.BadRequest("INVOICE_ORDER", "请检查所选入账流水编号")
+		}
+		// 用不同的内部键区分支付订单与入账流水，两个表的原始编号可能相同。
+		result = append(result, -id)
+	}
 	slices.Sort(result)
 	for i, id := range result {
-		if id <= 0 || i > 0 && result[i-1] == id {
+		if i > 0 && result[i-1] == id {
 			return nil, infraerrors.BadRequest("INVOICE_ORDER", "请检查所选订单编号，避免重复勾选")
 		}
 	}
@@ -56,6 +70,7 @@ func invoiceSelection(single int64, ids []int64) ([]int64, error) {
 type InvoiceOrderOption struct {
 	ID        int64     `json:"id"`
 	Available string    `json:"available"`
+	Currency  string    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`
 }
 type InvoiceOrderPage struct {
@@ -65,20 +80,54 @@ type InvoiceOrderPage struct {
 	More       bool                 `json:"more"`
 }
 
-// 旧版允许无订单、超额申请。未匹配的历史金额仍按用户和币种抵扣后续可开余额。
-const invoiceBalanceQuery = `WITH balances AS (
- SELECT c.id,c.created_at,c.credit,GREATEST(0,c.credit-COALESCE((SELECT SUM(a.amount) FROM invoice_order_allocations a JOIN invoice_requests r ON r.id=a.invoice_id
- WHERE a.order_id=c.id AND r.status<>'rejected' AND r.id<>$2),0)) AS free
- FROM invoice_order_credit c WHERE c.user_id=$1 AND c.currency=$3
+// 每笔占用以入账原币保存，避免更改充值倍率后释放已开额度。
+// 旧申请未分配到来源的金额仍要抵扣，按申请单的金额计算，避免汇率变动造成重复抵扣。
+const invoiceBalanceQuery = `WITH credits AS (
+ SELECT id,created_at,currency,credit FROM invoice_order_credit WHERE user_id=$1
+ UNION ALL
+ SELECT -redeem_id,created_at,'USD',CASE WHEN $3='CNY' THEN amount ELSE trunc(amount,2) END
+ FROM invoice_recharge_credits WHERE user_id=$1
+), active_requests AS (
+ SELECT id,currency,requested_minor FROM invoice_requests
+ WHERE user_id=$1 AND id<>$2 AND status<>'rejected'
+), allocations AS (
+ SELECT a.funding_id,a.invoice_id,a.amount,COALESCE(a.invoice_amount,a.amount) AS invoice_amount
+ FROM invoice_order_allocations a JOIN active_requests r ON r.id=a.invoice_id
+), reserved AS (
+ SELECT funding_id,SUM(amount) AS amount FROM allocations GROUP BY funding_id
+), billed AS (
+ SELECT invoice_id,SUM(invoice_amount) AS amount FROM allocations GROUP BY invoice_id
+), balances AS (
+ SELECT c.id,c.created_at,c.currency,GREATEST(0,c.credit-COALESCE(reserved.amount,0)) AS free_native
+ FROM credits c LEFT JOIN reserved ON reserved.funding_id=c.id
+ WHERE c.currency=$3 OR ($3='CNY' AND c.currency='USD')
+), converted AS (
+ SELECT id,created_at,currency,
+        CASE WHEN $3='CNY' AND currency='CNY' THEN free_native*$4::numeric ELSE free_native END AS free
+ FROM balances
 ), history AS (
- SELECT COALESCE(SUM(requested_minor),0) / $4::numeric AS billed FROM invoice_requests WHERE user_id=$1 AND currency=$3 AND id<>$2 AND status<>'rejected'
+ SELECT COALESCE(SUM(CASE WHEN r.currency='USD' AND $3='CNY'
+   THEN GREATEST(0,r.requested_minor/100::numeric-COALESCE(b.amount,0))
+   ELSE GREATEST(0,r.requested_minor/$5::numeric-COALESCE(b.amount,0)) *
+        CASE WHEN $3='CNY' THEN $4::numeric ELSE 1 END END),0) AS unmatched
+ FROM active_requests r LEFT JOIN billed b ON b.invoice_id=r.id
+ WHERE r.currency=$3 OR ($3='CNY' AND r.currency='USD')
 ), adjusted AS (
- SELECT id,created_at,LEAST(free,GREATEST(0,SUM(free) OVER(ORDER BY id) - GREATEST(0,(SELECT billed FROM history)-SUM(credit-free) OVER()))) AS available FROM balances
-) SELECT id,created_at,available FROM adjusted WHERE available>0`
+ SELECT id,created_at,currency,
+        div(LEAST(free,GREATEST(0,SUM(free) OVER(ORDER BY (id<0),abs(id)) -
+          (SELECT unmatched FROM history)))*$6::numeric,
+          CASE WHEN $3='CNY' THEN $4::numeric ELSE 1 END)/$6::numeric AS available
+ FROM converted
+) SELECT id,created_at,currency,available FROM adjusted WHERE available>0`
 
-func invoiceOrderBalances(ctx context.Context, q *dbent.Client, userID, exclude int64, currency string, ids []int64, before int64, limit int) ([]InvoiceOrderOption, error) {
+func invoiceOrderBalances(ctx context.Context, q *dbent.Client, userID, exclude int64, currency string, ids []int64, before int64, limit int, paymentOnly bool, multiplier decimal.Decimal) ([]InvoiceOrderOption, error) {
 	query := invoiceBalanceQuery
-	args := []any{userID, exclude, currency, decimal.New(1, int32(payment.CurrencyMinorUnit(currency))).String()}
+	digits := int32(payment.CurrencyMaxFractionDigits(currency))
+	args := []any{userID, exclude, currency, multiplier.String(),
+		decimal.New(1, int32(payment.CurrencyMinorUnit(currency))).String(), decimal.New(1, digits).String()}
+	if paymentOnly {
+		query += " AND id>0"
+	}
 	if len(ids) > 0 {
 		args = append(args, pq.Array(ids))
 		query += " AND id=ANY($" + strconv.Itoa(len(args)) + "::bigint[])"
@@ -91,7 +140,7 @@ func invoiceOrderBalances(ctx context.Context, q *dbent.Client, userID, exclude 
 		args = append(args, limit)
 		query += " ORDER BY id DESC LIMIT $" + strconv.Itoa(len(args))
 	} else {
-		query += " ORDER BY id"
+		query += " ORDER BY (id<0),abs(id)"
 	}
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -102,45 +151,29 @@ func invoiceOrderBalances(ctx context.Context, q *dbent.Client, userID, exclude 
 	for rows.Next() {
 		var o InvoiceOrderOption
 		var value decimal.Decimal
-		if err := rows.Scan(&o.ID, &o.CreatedAt, &value); err != nil {
+		if err := rows.Scan(&o.ID, &o.CreatedAt, &o.Currency, &value); err != nil {
 			return nil, err
 		}
-		o.Available = value.StringFixed(int32(payment.CurrencyMaxFractionDigits(currency)))
+		o.Available = value.StringFixed(digits)
 		items = append(items, o)
 	}
 	return items, rows.Err()
 }
-func (s *InvoiceService) EligibleOrders(ctx context.Context, userID int64, currency string, before, only int64) (*InvoiceOrderPage, error) {
-	currency, err := payment.NormalizePaymentCurrency(currency)
-	if err != nil {
-		return nil, errInvoiceAmount
-	}
+func (s *InvoiceService) EligibleOrders(ctx context.Context, userID int64, _ string, before, only int64) (*InvoiceOrderPage, error) {
 	tpl, err := s.Template(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result := &InvoiceOrderPage{Policy: tpl.Policy, Currencies: []string{}}
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT currency FROM invoice_order_credit WHERE user_id=$1 ORDER BY currency`, userID)
+	multiplier, err := s.balanceRechargeMultiplier(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var c string
-		if err := rows.Scan(&c); err != nil {
-			return nil, err
-		}
-		result.Currencies = append(result.Currencies, c)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
+	result := &InvoiceOrderPage{Policy: tpl.Policy, Currencies: []string{payment.DefaultPaymentCurrency}}
 	var ids []int64
 	if only > 0 {
 		ids = []int64{only}
 	}
-	result.Orders, err = invoiceOrderBalances(ctx, s.db, userID, 0, currency, ids, before, 31)
+	result.Orders, err = invoiceOrderBalances(ctx, s.db, userID, 0, payment.DefaultPaymentCurrency, ids, before, 31, true, multiplier)
 	if err != nil {
 		return nil, err
 	}
@@ -152,41 +185,46 @@ func (s *InvoiceService) EligibleOrders(ctx context.Context, userID int64, curre
 }
 
 type invoicePart struct {
-	id     int64
-	amount string
+	id            int64
+	amount        string
+	invoiceAmount string
 }
 
-func reserveInvoiceAmount(ctx context.Context, q *dbent.Client, userID, exclude int64, currency string, amount int64, ids []int64, policy InvoicePolicy) ([]invoicePart, error) {
+func reserveInvoiceAmount(ctx context.Context, q *dbent.Client, userID, exclude int64, currency string, amount int64, ids []int64, policy InvoicePolicy, multiplier decimal.Decimal) ([]invoicePart, error) {
 	minimum, err := decimal.NewFromString(policy.Minimum)
 	if err != nil {
 		return nil, err
 	}
-	if decimal.New(amount, -int32(payment.CurrencyMinorUnit(currency))).LessThan(minimum) {
+	left := decimal.New(amount, -int32(payment.CurrencyMinorUnit(currency)))
+	if left.LessThan(minimum) {
 		return nil, infraerrors.BadRequest("INVOICE_MINIMUM", fmt.Sprintf("单张发票金额至少为 %s %s，可合并多笔订单", currency, minimum.String()))
 	}
-	options, err := invoiceOrderBalances(ctx, q, userID, exclude, currency, ids, 0, 0)
+	options, err := invoiceOrderBalances(ctx, q, userID, exclude, currency, ids, 0, 0, false, multiplier)
 	if err != nil {
 		return nil, err
 	}
 	if len(ids) > 0 && len(options) != len(ids) {
-		return nil, infraerrors.Conflict("INVOICE_ORDER_UNAVAILABLE", "所选订单中有不可开票或币种不同的订单，请刷新后重新选择")
+		return nil, infraerrors.Conflict("INVOICE_ORDER_UNAVAILABLE", "所选账单中有不可开票记录，请刷新后重新选择")
 	}
 	var parts []invoicePart
-	left := amount
 	for _, o := range options {
-		available, err := parseInvoiceMoney(o.Available, currency, false)
+		available, err := decimal.NewFromString(o.Available)
 		if err != nil {
 			return nil, err
 		}
-		use := min(available, left)
-		parts = append(parts, invoicePart{o.ID, invoiceMoneyText(use, currency)})
-		left -= use
-		if left == 0 {
+		use := decimal.Min(available, left)
+		nativeAmount := use
+		if currency == payment.DefaultPaymentCurrency && o.Currency == "USD" {
+			nativeAmount = use.Mul(multiplier)
+		}
+		parts = append(parts, invoicePart{id: o.ID, amount: nativeAmount.String(), invoiceAmount: use.String()})
+		left = left.Sub(use)
+		if left.IsZero() {
 			break
 		}
 	}
-	if left > 0 {
-		return nil, infraerrors.Conflict("INVOICE_AMOUNT_EXCEEDED", "申请金额超过可开余额，请减少金额或补选同币种订单")
+	if left.IsPositive() {
+		return nil, infraerrors.Conflict("INVOICE_AMOUNT_EXCEEDED", "申请金额超过可开余额，请减少金额或补选账单")
 	}
 	return parts, nil
 }
@@ -194,12 +232,15 @@ func writeInvoiceParts(ctx context.Context, q *dbent.Client, id int64, parts []i
 	if _, err := q.ExecContext(ctx, `DELETE FROM invoice_order_allocations WHERE invoice_id=$1`, id); err != nil {
 		return err
 	}
-	orderIDs := make([]int64, len(parts))
+	fundingIDs := make([]int64, len(parts))
 	amounts := make([]string, len(parts))
+	invoiceAmounts := make([]string, len(parts))
 	for i, p := range parts {
-		orderIDs[i], amounts[i] = p.id, p.amount
+		fundingIDs[i], amounts[i], invoiceAmounts[i] = p.id, p.amount, p.invoiceAmount
 	}
-	_, err := q.ExecContext(ctx, `INSERT INTO invoice_order_allocations(invoice_id,order_id,amount) SELECT $1,u.id,u.amount FROM unnest($2::bigint[],$3::numeric[]) AS u(id,amount)`, id, pq.Array(orderIDs), pq.Array(amounts))
+	_, err := q.ExecContext(ctx, `INSERT INTO invoice_order_allocations(invoice_id,order_id,redeem_id,amount,invoice_amount)
+SELECT $1,CASE WHEN u.id>0 THEN u.id END,CASE WHEN u.id<0 THEN -u.id END,u.amount,u.invoice_amount
+FROM unnest($2::bigint[],$3::numeric[],$4::numeric[]) AS u(id,amount,invoice_amount)`, id, pq.Array(fundingIDs), pq.Array(amounts), pq.Array(invoiceAmounts))
 	return err
 }
 

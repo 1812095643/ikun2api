@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -215,6 +216,11 @@ func (s *ModelPlazaService) listGroups(ctx context.Context, listModels func(cont
 		g := groupEnt[gid]
 		if len(pg.Models) == 0 && listModels != nil && isConcreteRequestPlatform(g.Platform) {
 			pg.Models = plazaWorkspaceModels(ctx, g, listModels)
+		} else if listModels != nil && g.ModelAllowlistEnabled() {
+			// 渠道可由多个分组共用，按各自的客户端模型名过滤。过滤为空时不能重新补入默认目录。
+			pg.Models = slices.DeleteFunc(pg.Models, func(model PlazaModel) bool {
+				return !g.ModelAllowlist.Allows(model.Name)
+			})
 		}
 		pg.ToolPrices = s.plazaDeepSeekToolPrices(ctx, g)
 		if len(pg.Models) == 0 && len(pg.ToolPrices) == 0 {

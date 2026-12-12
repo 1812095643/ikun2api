@@ -1,9 +1,14 @@
 import type { PublicSettings } from '@/types'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 
+export const MY_SUBSCRIPTIONS_TAB = 'my-subscriptions'
+export const REDEEM_CODE_TAB = 'redeem'
+export const mySubscriptionsLocation = { path: '/purchase', query: { tab: MY_SUBSCRIPTIONS_TAB } } as const
+export const redeemCodeLocation = { path: '/purchase', query: { tab: REDEEM_CODE_TAB } } as const
+
 /**
  * 站点计费模式（后台「站点类型」单选），由两个后端开关派生：
- * - `subscription_enabled`（opt-out，缺省视为开启）：用户端订阅面（侧边栏、购买页订阅 tab、顶栏徽章、/subscriptions）
+ * - `subscription_enabled`（opt-out，缺省视为开启）：充值／订阅页的订阅页签及顶栏的订阅额度
  * - `payment_balance_disabled`（strict true）：支付配置里的 BALANCE_PAYMENT_DISABLED，关闭余额充值下单
  *
  * 两者都关闭是接口层可表达但 UI 不提供的组合，这里归为「仅充值」；后台选择器保存时会把余额充值重新打开。

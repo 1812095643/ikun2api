@@ -112,21 +112,22 @@ func ensureLoginUserActive(user *service.User) error {
 
 // respondWithTokenPair 生成 Token 对并返回认证响应
 // 如果 Token 对生成失败，回退到只返回 Access Token（向后兼容）
-func (h *AuthHandler) respondWithTokenPair(c *gin.Context, user *service.User) {
-	respondWithTokenPair(c, h.authService, user)
+func (h *AuthHandler) respondWithTokenPair(c *gin.Context, user *service.User, method string) {
+	respondWithTokenPair(c, h.authService, user, method)
 }
 
-func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user *service.User) {
+func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user *service.User, method string) {
 	if err := ensureLoginUserActive(user); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
-	tokenPair, err := authService.GenerateTokenPair(c.Request.Context(), user, "")
+	ctx := service.WithLoginMethod(c.Request.Context(), method)
+	tokenPair, err := authService.GenerateTokenPair(ctx, user, "")
 	if err != nil {
 		slog.Error("failed to generate token pair", "error", err, "user_id", user.ID)
 		// 回退到只返回Access Token
-		token, tokenErr := authService.GenerateToken(c.Request.Context(), user)
+		token, tokenErr := authService.GenerateToken(ctx, user)
 		if tokenErr != nil {
 			response.InternalError(c, "Failed to generate token")
 			return
@@ -205,7 +206,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	h.respondWithTokenPair(c, user)
+	h.respondWithTokenPair(c, user, "password")
 }
 
 // SendVerifyCode 发送邮箱验证码
@@ -281,7 +282,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	h.authService.RecordSuccessfulLogin(c.Request.Context(), user.ID)
 
-	h.respondWithTokenPair(c, user)
+	h.respondWithTokenPair(c, user, "password")
 }
 
 // TotpLoginResponse represents the response when 2FA is required
@@ -353,6 +354,7 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 		return
 	}
 
+	loginMethod := "password"
 	if session.PendingOAuthBind != nil {
 		pendingSvc, err := h.pendingIdentityService()
 		if err != nil {
@@ -369,6 +371,7 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 			response.ErrorFrom(c, err)
 			return
 		}
+		loginMethod = pendingSession.ProviderType
 
 		decision, err := h.ensurePendingOAuthAdoptionDecision(c, pendingSession.ID, oauthAdoptionDecisionRequest{})
 		if err != nil {
@@ -417,7 +420,7 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 		h.authService.RecordSuccessfulLogin(c.Request.Context(), user.ID)
 	}
 
-	h.respondWithTokenPair(c, user)
+	h.respondWithTokenPair(c, user, loginMethod)
 }
 
 // GetCurrentUser handles getting current authenticated user
@@ -740,7 +743,16 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 	// 允许空请求体（向后兼容）
 	_ = c.ShouldBindJSON(&req)
 
-	// 如果提供了Refresh Token，撤销它
+	// 使用已签名的访问令牌定位当前会话，即使此时刷新令牌正好发生轮转。
+	if scheme, token, ok := strings.Cut(c.GetHeader("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") && h.authService != nil {
+		if claims, err := h.authService.ValidateToken(strings.TrimSpace(token)); err == nil {
+			if err := h.authService.RevokeSessionFamily(c.Request.Context(), claims.UserID, claims.SessionID); err != nil {
+				slog.Debug("failed to revoke login session", "error", err)
+			}
+		}
+	}
+
+	// 兼容仅提交刷新令牌的客户端。
 	if req.RefreshToken != "" {
 		if err := h.authService.RevokeRefreshToken(c.Request.Context(), req.RefreshToken); err != nil {
 			slog.Debug("failed to revoke refresh token", "error", err)

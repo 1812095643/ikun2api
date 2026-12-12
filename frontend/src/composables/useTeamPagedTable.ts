@@ -1,5 +1,6 @@
 import { shallowRef, watch } from 'vue'
 import type { PaginatedResponse } from '@/types'
+import { normalizeTablePageSize } from '@/utils/tablePreferences'
 
 export function useTeamPagedTable<T>(
   load: (page: number, size: number, signal: AbortSignal) => Promise<PaginatedResponse<T>>,
@@ -7,7 +8,7 @@ export function useTeamPagedTable<T>(
   enabled = () => true,
 ) {
   const page = shallowRef(1)
-  const pageSize = shallowRef(20)
+  const pageSize = shallowRef(normalizeTablePageSize(undefined))
   const total = shallowRef(0)
   const rows = shallowRef<T[]>([])
   const pending = shallowRef(false)

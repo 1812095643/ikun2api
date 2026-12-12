@@ -1,0 +1,61 @@
+/* 单位质量，刚度 k=220、阻尼 c=26；按每 25ms 采样，600ms 收到终点。 */
+:root {
+  --ikun-spring-duration: 600ms;
+  --ikun-spring-easing: cubic-bezier(.2, .68, .32, 1);
+  --ikun-spring-motion: var(--ikun-spring-duration) var(--ikun-spring-easing);
+  --ikun-color-duration: 150ms;
+  --ikun-press-duration: 100ms;
+  --ikun-press-scale: .97;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ikun-spring-easing: linear(
+      0, .05538, .17872, .3252, .46912, .59733, .7045, .78999, .85562,
+      .90431, .93929, .96362, .97996, .99049, .99694, 1.00061, 1.00247,
+      1.00319, 1.00325, 1.00296, 1.00251, 1.00202, 1.00157, 1.00117, 1
+    );
+  }
+}
+
+:is(.ikun-topbar, .ikun-sidebar, .ikun-nav-flyout, .dash-page, .ikun-billing-page, .ikun-billing-history, .ikun-news-page, .ikun-ticket-page, .affiliate-page, .lottery-console, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-page, .keys-drawer, .keys-overlay)
+  :is(button, .ikun-sidebar-pinned-link, .ant-menu-item, .ant-menu-submenu-title) {
+  transition: scale var(--ikun-spring-motion), color var(--ikun-color-duration),
+    background-color var(--ikun-color-duration), border-color var(--ikun-color-duration),
+    box-shadow var(--ikun-color-duration);
+}
+
+:is(.ikun-topbar, .ikun-sidebar, .ikun-nav-flyout, .dash-page, .ikun-billing-page, .ikun-billing-history, .ikun-news-page, .ikun-ticket-page, .affiliate-page, .lottery-console, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-page, .keys-drawer, .keys-overlay)
+  :is(button, .ikun-sidebar-pinned-link, .ant-menu-item, .ant-menu-submenu-title):not(:disabled, [aria-disabled="true"], .ant-btn-loading):active {
+  scale: var(--ikun-press-scale);
+  transition-duration: var(--ikun-press-duration), var(--ikun-color-duration),
+    var(--ikun-color-duration), var(--ikun-color-duration), var(--ikun-color-duration);
+  transition-timing-function: ease-out;
+}
+
+.ikun-navigation-menu .ant-motion-collapse {
+  transition: height var(--ikun-spring-motion), opacity var(--ikun-color-duration) ease-out !important;
+}
+
+:is(.teams-page, .team-drawer) button {
+  transition: scale var(--ikun-spring-motion), color var(--ikun-color-duration),
+    background-color var(--ikun-color-duration), border-color var(--ikun-color-duration);
+}
+:is(.teams-page, .team-drawer) button:not(:disabled, [aria-disabled="true"], .ant-btn-loading):active {
+  scale: var(--ikun-press-scale);
+  transition-duration: var(--ikun-press-duration), var(--ikun-color-duration), var(--ikun-color-duration), var(--ikun-color-duration);
+}
+
+.ikun-console .ikun-page-switcher.ant-segmented { padding: 3px; border: 1px solid var(--ikun-line); background: var(--ikun-nav-hover); }
+.ikun-console .ikun-page-switcher :is(.ant-segmented-item-selected, .ant-segmented-thumb) { background: var(--ikun-panel); color: var(--ikun-accent); }
+.ikun-console .ikun-page-switcher .ant-segmented-item-label { min-height: 30px; line-height: 30px; }
+.ikun-console .ikun-page-switcher .ant-segmented-thumb { transition: transform var(--ikun-spring-motion), width var(--ikun-spring-motion); }
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ikun-spring-duration: 0s;
+    --ikun-color-duration: 0s;
+    --ikun-press-duration: 0s;
+    --ikun-press-scale: 1;
+  }
+}

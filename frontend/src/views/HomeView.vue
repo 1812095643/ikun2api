@@ -4,9 +4,11 @@ import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import TutorialLink from '@/components/common/TutorialLink.vue'
+import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 import CompactHome from '@/components/landing/CompactHome.vue'
 import LegacyHome from '@/components/landing/LegacyHome.vue'
 import PrismLanding from '@/components/landing/PrismLanding.vue'
+import GatewayHome from '@/components/landing/GatewayHome.vue'
 import { useLandingTheme } from '@/composables/useLandingTheme'
 import { sanitizeUrl } from '@/utils/url'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
@@ -32,9 +34,9 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
 const dashboardPath = computed(() => authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
 const userInitial = computed(() => authStore.user?.email?.charAt(0).toUpperCase() || '')
 const { menuVisible } = useMenuVisibility()
-const showModelPlazaEntry = computed(() => menuVisible('/model-square'))
+const showModelPlazaEntry = computed(() => isAuthenticated.value && menuVisible('/model-square'))
 const showTutorialEntry = computed(() => menuVisible('/tutorial'))
-const modelsTo = '/model-square'
+const modelsTo = computed(() => showModelPlazaEntry.value ? '/model-square' : '')
 const { isDark, toggleTheme } = useLandingTheme()
 
 onMounted(() => {
@@ -45,7 +47,8 @@ onMounted(() => {
 
 <template>
   <div v-if="homeMode === 'custom'" class="min-h-screen">
-    <nav aria-label="欢迎页文档" class="flex justify-end border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-dark-800 dark:bg-dark-950">
+    <nav v-if="homeContent.trim()" :aria-label="t('nav.navigationMenu')" class="flex justify-end gap-3 border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-dark-800 dark:bg-dark-950">
+      <InfiniteCanvasLink class="btn btn-secondary" />
       <TutorialLink class="btn btn-secondary" />
     </nav>
     <iframe v-if="isHomeContentUrl" :src="homeContent.trim()" class="h-screen w-full border-0" allowfullscreen></iframe>
@@ -67,12 +70,7 @@ onMounted(() => {
     :is-dark="isDark" :user-initial="userInitial" @theme="toggleTheme"
   />
 
-  <PrismLanding
-    v-else
-    :site-name="siteName"
-    :site-logo="siteLogo"
-    :entry-to="isAuthenticated ? dashboardPath : '/login'"
-    :entry-label="isAuthenticated ? t('home.dashboard') : t('home.login')"
-    :models-to="modelsTo"
-  />
+  <GatewayHome v-else :site-name="siteName" :is-dark="isDark"
+    :dashboard-path="isAuthenticated && (!appStore.backendModeEnabled || authStore.isAdmin) ? dashboardPath : undefined"
+    @theme="toggleTheme" />
 </template>

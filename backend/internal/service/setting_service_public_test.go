@@ -69,6 +69,21 @@ func TestSettingService_GetPublicSettings_ExposesRegistrationEmailSuffixWhitelis
 	require.Equal(t, []string{"@example.com", "@foo.bar", "*.edu.cn"}, settings.RegistrationEmailSuffixWhitelist)
 }
 
+func TestSettingService_GetPublicSettings_AffiliatePromoTemplate(t *testing.T) {
+	const template = "{site}\n{link}\n{code}"
+	svc := NewSettingService(&settingPublicRepoStub{values: map[string]string{
+		SettingKeyAffiliatePromoTemplate: template,
+	}}, &config.Config{})
+
+	settings, err := svc.GetPublicSettings(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, template, settings.AffiliatePromoTemplate)
+
+	raw, err := svc.GetPublicSettingsForInjection(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, template, raw.(*PublicSettingsInjectionPayload).AffiliatePromoTemplate)
+}
+
 func TestSettingService_GetPublicSettings_ExposesTablePreferences(t *testing.T) {
 	repo := &settingPublicRepoStub{
 		values: map[string]string{

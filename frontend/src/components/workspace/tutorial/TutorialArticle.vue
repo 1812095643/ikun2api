@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
+import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
 import { computed, shallowRef } from 'vue'
 import { useAppStore } from '@/stores/app'
@@ -14,13 +16,19 @@ const props = defineProps<{
   next?: TutorialDocument
 }>()
 const appStore = useAppStore()
+const { menuVisible } = useMenuVisibility()
+const guideClients: Record<string, string> = {
+  'gemini-cli': 'gemini-cli', opencode: 'opencode', antigravity: 'antigravity', 'grok-build': 'grok-build',
+  claude: 'claude-code', codex: 'codex', openclaw: 'openclaw', desktop: 'claude-desktop',
+}
+const client = computed(() => guideClients[props.document.id])
 const article = shallowRef<HTMLElement | null>(null)
 const { copyToClipboard } = useClipboard()
 const description = computed(() => props.document.description.split('__IKUN_SITE_NAME__').join(appStore.siteName || DEFAULT_SITE_NAME))
 </script>
 
 <template>
-  <article ref="article" class="tutorial-main" tabindex="-1">
+  <article id="tutorial-content" ref="article" class="tutorial-main" tabindex="-1">
     <header class="tutorial-intro">
       <div class="tutorial-eyebrow">
         <span>{{ document.category }}</span>
@@ -28,6 +36,9 @@ const description = computed(() => props.document.description.split('__IKUN_SITE
       </div>
       <h1>{{ document.title }}</h1>
       <p>{{ description }}</p>
+      <RouterLink v-if="client && menuVisible('/keys')" :to="{ path: '/keys', query: { setup: 'connect', client } }" custom v-slot="{ href, navigate }">
+        <AntButton type="primary" size="small" class="me-3" :href="href" @click="navigate">接入 {{ document.title }} <Icon name="arrowRight" size="sm" /></AntButton>
+      </RouterLink>
       <span v-if="document.minutes" class="tutorial-reading-time"><Icon name="clock" size="sm" />约 {{ document.minutes }} 分钟阅读</span>
     </header>
     <TutorialHelp v-if="document.help" />

@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
+import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
-import ProviderIcon from '@/components/user/monitor/ProviderIcon.vue'
-import WorkspaceDialog from '@/components/workspace/WorkspaceDialog.vue'
+import { CloseOutlined, CopyOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntDrawer from 'ant-design-vue/es/drawer'
+import AntSelect from 'ant-design-vue/es/select'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import type { ModelEntry } from '@/composables/workspace/useModelSquare'
 import type { ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
@@ -14,8 +18,39 @@ import { modelGatewayProtocols } from './modelGatewayProtocols'
 const props = defineProps<{ entry: ModelEntry | null; groupId?: number; currency: ModelPlazaCurrency; creditsPerCny?: number }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, locale } = useI18n()
+const router = useRouter()
+const { menuVisible } = useMenuVisibility()
 const { copyToClipboard } = useClipboard()
 const selectedId = shallowRef<number>()
+const drawer = useTemplateRef<HTMLElement>('drawer')
+const titleId = useId()
+const groupSelectId = useId()
+const offerOptions = computed(() => props.entry?.offers.map(({ group }) => ({ value: group.id, label: group.name })) ?? [])
+let drawerTrigger: HTMLElement | undefined
+watch(() => !!props.entry, (open) => {
+  if (open && document.activeElement instanceof HTMLElement) drawerTrigger = document.activeElement
+})
+function afterOpenChange(open: boolean) {
+  if (open) drawer.value?.focus({ preventScroll: true })
+  if (!open && !props.entry) {
+    drawerTrigger?.focus({ preventScroll: true })
+    drawerTrigger = undefined
+  }
+}
+function containTab(event: KeyboardEvent) {
+  const dialog = drawer.value
+  if (!dialog) return
+  const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), summary'))
+    .filter(element => element.getClientRects().length && element.getAttribute('tabindex') !== '-1')
+  const first = focusable[0]
+  const last = focusable.at(-1)
+  const focused = document.activeElement
+  if (event.shiftKey ? focused === first || focused === dialog : focused === last) {
+    event.preventDefault()
+    const target = event.shiftKey ? last : first
+    target?.focus()
+  }
+}
 watch(() => [props.entry, props.groupId] as const, ([entry, groupId]) => {
   selectedId.value = entry?.offers.find(offer => offer.group.id === groupId)?.group.id ?? entry?.offers[0]?.group.id
 }, { immediate: true })
@@ -44,82 +79,101 @@ const formatTokens = (value: number) => new Intl.NumberFormat(locale.value).form
 </script>
 
 <template>
-  <WorkspaceDialog :open="!!entry" :title="entry?.name || t('modelPlaza.workspace.details')" drawer @update:open="emit('close')">
-    <div v-if="entry && offer" class="model-detail">
-      <header class="identity">
-        <div class="identity-marker"><ProviderIcon :provider="entry.platform" :size="21" /></div>
-        <div class="min-w-0 flex-1">
-          <div class="identity-provider">
-            {{ metadata?.vendor || platformLabel(entry.platform) }}
-            <span v-if="deprecated" class="feature-chip identity-lifecycle">{{ t('modelPlaza.workspace.deprecated') }}</span>
-          </div>
-          <p v-if="description" class="identity-description">{{ description }}</p>
-        </div>
-        <button type="button" class="ws-icon-btn copy-name" :aria-label="t('modelPlaza.table.copyModelId', { model: entry.name })"
-          :title="t('modelPlaza.table.copyModelId', { model: entry.name })" @click="copyToClipboard(entry.name)">
-          <Icon name="copy" size="sm" />
-        </button>
+  <AntDrawer :open="!!entry" width="min(41rem, 100vw)" :closable="false"
+    :body-style="{ padding: 0, overflow: 'hidden' }" root-class-name="model-square-drawer" destroy-on-close
+    @close="emit('close')" @after-open-change="afterOpenChange">
+    <div v-if="entry && offer" ref="drawer" class="model-detail" role="dialog" aria-modal="true"
+      :aria-labelledby="titleId" tabindex="-1" @keydown.tab="containTab">
+      <header class="detail-header">
+        <h2 :id="titleId">{{ entry.name }}</h2>
+        <AntButton class="model-icon-button" type="text" :aria-label="t('common.close')" @click="emit('close')">
+          <template #icon><CloseOutlined /></template>
+        </AntButton>
       </header>
+      <div class="detail-body">
+        <header class="identity">
+          <div class="identity-marker"><PlatformBrandIcon :platform="entry.platform" :size="21" /></div>
+          <div class="min-w-0 flex-1">
+            <div class="identity-provider">
+              {{ metadata?.vendor || platformLabel(entry.platform) }}
+              <span v-if="deprecated" class="feature-chip identity-lifecycle">{{ t('modelPlaza.workspace.deprecated') }}</span>
+            </div>
+            <p v-if="description" class="identity-description">{{ description }}</p>
+          </div>
+          <AntButton class="model-icon-button copy-name" :aria-label="t('modelPlaza.table.copyModelId', { model: entry.name })"
+            :title="t('modelPlaza.table.copyModelId', { model: entry.name })" @click="copyToClipboard(entry.name)">
+            <template #icon><CopyOutlined /></template>
+          </AntButton>
+        </header>
 
-      <div class="offer-selector">
-        <label v-if="entry.offers.length > 1" class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <span>{{ t('modelPlaza.filters.groupLabel') }}</span>
-          <select v-model.number="selectedId" class="input !w-auto min-w-0 max-w-full flex-1 !py-1.5">
-            <option v-for="item in entry.offers" :key="item.group.id" :value="item.group.id">{{ item.group.name }}</option>
-          </select>
-        </label>
-        <span v-else class="break-words font-medium">{{ offer.group.name }}</span>
-        <span class="billing-chip">{{ t('modelPlaza.billingSections.' + (entry.billingMode || 'token')) }}</span>
+        <div class="offer-selector">
+          <div v-if="entry.offers.length > 1" class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <label :for="groupSelectId">{{ t('modelPlaza.filters.groupLabel') }}</label>
+            <AntSelect :id="groupSelectId" v-model:value="selectedId" class="offer-select" :options="offerOptions" />
+          </div>
+          <span v-else class="break-words font-medium">{{ offer.group.name }}</span>
+          <span class="billing-chip">{{ t('modelPlaza.billingSections.' + (entry.billingMode || 'token')) }}</span>
+            <AntButton v-if="menuVisible('/keys')" type="primary" size="small"
+              @click="router.push({ path: '/keys', query: { setup: 'connect', group: String(offer.group.id), model: entry.name } })">
+              {{ t('keys.startWithModel') }}
+            </AntButton>
+        </div>
+
+        <section class="detail-section" aria-labelledby="model-detail-spec">
+          <h3 id="model-detail-spec">{{ t('modelPlaza.workspace.specs') }}</h3>
+          <dl class="spec-grid">
+            <div>
+              <dt>{{ t('modelPlaza.contextWindow') }}</dt>
+              <dd>{{ context ? formatTokens(context) : '—' }}<span v-if="context && !metadata?.context_window" class="spec-note"> · {{ t('modelPlaza.workspace.catalogReference') }}</span></dd>
+            </div>
+            <div>
+              <dt>{{ t('modelPlaza.maxOutput') }}</dt>
+              <dd>{{ metadata?.max_output_tokens ? formatTokens(metadata.max_output_tokens) : '—' }}</dd>
+            </div>
+          </dl>
+          <dl v-if="capabilities.length || metadata?.ultra_effort" class="features">
+            <dt>{{ t('modelPlaza.workspace.features') }}</dt>
+            <dd class="feature-list">
+              <span v-for="capability in capabilities" :key="capability" class="feature-chip">{{ capability }}</span>
+              <span v-if="metadata?.ultra_effort" class="feature-chip">{{ t('openaiServiceTiers.ultraWorkflow', { effort: metadata.ultra_effort }) }}</span>
+            </dd>
+          </dl>
+        </section>
+
+        <section class="detail-section" aria-labelledby="model-detail-protocols">
+          <h3 id="model-detail-protocols">{{ t('modelPlaza.workspace.protocols') }}</h3>
+          <ul v-if="endpoints.length" class="protocols-list">
+            <li v-for="endpoint in endpoints" :key="endpoint.path">
+              <span>{{ endpoint.label }}</span><code>POST {{ endpoint.path }}</code>
+            </li>
+          </ul>
+          <p class="protocol-note">{{ t(endpoints.length ? 'modelPlaza.workspace.protocolHint' : 'modelPlaza.workspace.protocolUnknown') }}</p>
+        </section>
+
+        <section class="detail-section" aria-labelledby="model-detail-prices">
+          <h3 id="model-detail-prices">{{ t('modelPlaza.workspace.prices') }}</h3>
+          <ModelOfferPricing :key="offer.group.id" :offer="offer" :currency="currency" :credits-per-cny="creditsPerCny" />
+        </section>
       </div>
-
-      <section class="detail-section" aria-labelledby="model-detail-spec">
-        <h3 id="model-detail-spec">{{ t('modelPlaza.workspace.specs') }}</h3>
-        <dl class="spec-grid">
-          <div>
-            <dt>{{ t('modelPlaza.contextWindow') }}</dt>
-            <dd>{{ context ? formatTokens(context) : '—' }}<span v-if="context && !metadata?.context_window" class="spec-note"> · {{ t('modelPlaza.workspace.catalogReference') }}</span></dd>
-          </div>
-          <div>
-            <dt>{{ t('modelPlaza.maxOutput') }}</dt>
-            <dd>{{ metadata?.max_output_tokens ? formatTokens(metadata.max_output_tokens) : '—' }}</dd>
-          </div>
-        </dl>
-        <dl v-if="capabilities.length || metadata?.ultra_effort" class="features">
-          <dt>{{ t('modelPlaza.workspace.features') }}</dt>
-          <dd class="feature-list">
-            <span v-for="capability in capabilities" :key="capability" class="feature-chip">{{ capability }}</span>
-            <span v-if="metadata?.ultra_effort" class="feature-chip">{{ t('openaiServiceTiers.ultraWorkflow', { effort: metadata.ultra_effort }) }}</span>
-          </dd>
-        </dl>
-      </section>
-
-      <section class="detail-section" aria-labelledby="model-detail-protocols">
-        <h3 id="model-detail-protocols">{{ t('modelPlaza.workspace.protocols') }}</h3>
-        <ul v-if="endpoints.length" class="protocols-list">
-          <li v-for="endpoint in endpoints" :key="endpoint.path">
-            <span>{{ endpoint.label }}</span><code>POST {{ endpoint.path }}</code>
-          </li>
-        </ul>
-        <p class="protocol-note">{{ t(endpoints.length ? 'modelPlaza.workspace.protocolHint' : 'modelPlaza.workspace.protocolUnknown') }}</p>
-      </section>
-
-      <section class="detail-section" aria-labelledby="model-detail-prices">
-        <h3 id="model-detail-prices">{{ t('modelPlaza.workspace.prices') }}</h3>
-        <ModelOfferPricing :key="offer.group.id" :offer="offer" :currency="currency" :credits-per-cny="creditsPerCny" />
-      </section>
     </div>
-  </WorkspaceDialog>
+  </AntDrawer>
 </template>
 
 <style scoped>
-.model-detail { padding-top: 3px; }
+.model-detail { display: flex; flex-direction: column; height: 100%; color: var(--ws-text); outline: none; }
+.detail-header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--ws-line); }
+.detail-header h2 { min-width: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.detail-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 18px 20px; }
+.model-icon-button { display: inline-grid; place-items: center; flex-shrink: 0; }
+.model-icon-button :deep(.anticon) { display: flex; }
 .identity { display: flex; align-items: flex-start; gap: 12px; }
 .identity-marker { display: grid; width: 36px; height: 36px; place-items: center; flex-shrink: 0; border-radius: 9px; background: var(--ws-soft); }
 .identity-provider { font-weight: 650; font-size: 14px; padding-top: 2px; }
 .identity-lifecycle { display: inline-block; margin-inline-start: 5px; font-weight: 500; color: var(--ws-muted); }
 .identity-description { margin-top: 4px; color: var(--ws-muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-.copy-name { flex-shrink: 0; }
+.copy-name { width: 36px; height: 36px; }
 .offer-selector { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin: 15px 0 0; padding: 9px 11px; border-radius: 8px; background: var(--ws-soft); font-size: 13px; }
+.offer-select { min-width: 100px; max-width: 100%; flex: 1; }
 .billing-chip { color: var(--ws-muted); font-size: 12px; white-space: nowrap; }
 .detail-section { border-top: 1px solid var(--ws-line); margin-top: 18px; padding-top: 15px; }
 .detail-section h3 { font-weight: 650; font-size: 14px; margin-bottom: 10px; }

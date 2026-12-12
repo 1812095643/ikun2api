@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import UsageDetailsTooltip from './UsageDetailsTooltip.vue'
 import { useAppStore } from '@/stores/app'
 import { measureOutputRate } from '@/utils/outputRate'
 import {
@@ -20,6 +21,7 @@ const props = defineProps<{
     account_switch_count?: number | null
     upload_ms?: number | null
   }
+  compact?: boolean
 }>()
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -43,6 +45,7 @@ const QUEUE_HIGHLIGHT_MS = 1000
 const UPLOAD_HIGHLIGHT_MS = 3000
 const showQueue = computed(() => (props.row.gateway_wait_ms ?? 0) >= QUEUE_HIGHLIGHT_MS)
 const showUpload = computed(() => (props.row.upload_ms ?? 0) >= UPLOAD_HIGHLIGHT_MS)
+const detailsOpen = shallowRef(false)
 const breakdownHint = computed(() => props.row.client_first_token_ms == null
   ? undefined
   : t('usage.latencyBreakdownHint', {
@@ -65,24 +68,56 @@ function formatDuration(ms: number | null | undefined): string {
 </script>
 
 <template>
-  <div class="flex items-stretch gap-2 whitespace-nowrap">
+  <div class="usage-log-latency flex items-stretch gap-2 whitespace-nowrap" :class="{ 'usage-latency-compact': compact }">
     <span class="w-1 shrink-0 rounded-full" :class="barClass" aria-hidden="true"></span>
-    <div class="grid grid-cols-[max-content_max-content] items-baseline gap-x-2 gap-y-0.5 text-xs">
+    <div class="usage-latency-grid grid grid-cols-[max-content_max-content] items-baseline gap-x-2 gap-y-0.5 text-xs">
       <span class="text-gray-400 dark:text-gray-500" :title="breakdownHint">{{ t('usage.latencyFirstToken') }}</span>
-      <span v-if="firstToken != null" class="font-medium tabular-nums" :class="LATENCY_TEXT_CLASSES[firstTokenSeverity(firstToken)]" :title="breakdownHint" data-testid="usage-first-token">{{ formatDuration(firstToken) }}</span>
-      <span v-else class="text-gray-400 dark:text-gray-500">-</span>
-      <template v-if="showUpload">
+      <div class="flex min-w-0 items-center gap-0.5">
+        <span v-if="firstToken != null" class="usage-latency-value font-medium tabular-nums" :class="LATENCY_TEXT_CLASSES[firstTokenSeverity(firstToken)]"
+          :title="breakdownHint ?? formatDuration(firstToken)" data-testid="usage-first-token">{{ formatDuration(firstToken) }}</span>
+        <span v-else class="text-gray-400 dark:text-gray-500">-</span>
+        <UsageDetailsTooltip v-if="compact && (showUpload || showQueue)" :label="t('usage.latencyDetails')"
+          :open="detailsOpen" @open-change="detailsOpen = $event">
+          <div class="usage-detail-heading mb-1 font-semibold">{{ t('usage.latencyDetails') }}</div>
+          <div v-if="showUpload" class="flex items-center justify-between gap-4">
+            <span class="usage-detail-label">{{ t('usage.latencyUpload') }}</span>
+            <span class="font-medium tabular-nums text-gray-600 dark:text-gray-300" data-testid="usage-upload">{{ formatDuration(row.upload_ms) }}</span>
+          </div>
+          <div v-if="showQueue" class="flex items-center justify-between gap-4">
+            <span class="usage-detail-label">{{ t('usage.latencyQueue') }}</span>
+            <span class="font-medium tabular-nums text-amber-600 dark:text-amber-400" data-testid="usage-gateway-wait">{{ formatDuration(row.gateway_wait_ms) }}</span>
+          </div>
+        </UsageDetailsTooltip>
+      </div>
+      <template v-if="!compact && showUpload">
         <span class="text-gray-400 dark:text-gray-500">{{ t('usage.latencyUpload') }}</span>
         <span class="font-medium tabular-nums text-gray-600 dark:text-gray-300" data-testid="usage-upload">{{ formatDuration(row.upload_ms) }}</span>
       </template>
-      <template v-if="showQueue">
+      <template v-if="!compact && showQueue">
         <span class="text-gray-400 dark:text-gray-500">{{ t('usage.latencyQueue') }}</span>
         <span class="font-medium tabular-nums text-amber-600 dark:text-amber-400" data-testid="usage-gateway-wait">{{ formatDuration(row.gateway_wait_ms) }}</span>
       </template>
       <span class="text-gray-400 dark:text-gray-500">{{ t('usage.latencyDuration') }}</span>
-      <span class="font-medium tabular-nums" :class="LATENCY_TEXT_CLASSES[durationSeverity(duration ?? 0)]">{{ formatDuration(duration) }}</span>
+      <span class="usage-latency-value font-medium tabular-nums" :class="LATENCY_TEXT_CLASSES[durationSeverity(duration ?? 0)]"
+        :title="formatDuration(duration)">{{ formatDuration(duration) }}</span>
       <span class="text-gray-400 dark:text-gray-500" :title="rateHint">tok/s</span>
-      <span class="font-medium tabular-nums text-gray-700 dark:text-gray-200" :title="rateHint" data-testid="usage-output-rate">{{ rate == null ? '—' : rate.toFixed(1) }}</span>
+      <span class="usage-latency-value font-medium tabular-nums text-gray-700 dark:text-gray-200" :title="rate == null ? rateHint : `${rate.toFixed(1)} tok/s\n${rateHint}`"
+        data-testid="usage-output-rate">{{ rate == null ? '—' : rate.toFixed(1) }}</span>
     </div>
   </div>
 </template>
+
+<style scoped>
+.usage-latency-compact { gap: 5px; }
+.usage-latency-compact .usage-latency-grid {
+  min-width: 0;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 4px;
+  line-height: 16px;
+}
+.usage-latency-compact .usage-latency-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+</style>

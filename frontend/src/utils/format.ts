@@ -4,6 +4,7 @@
  */
 
 import { i18n, getLocale } from '@/i18n'
+export { formatDateLocalInput } from './dateInput'
 
 /**
  * 格式化相对时间
@@ -61,17 +62,23 @@ export function formatNumber(num: number | null | undefined): string {
 export function formatCurrency(amount: number | null | undefined, currency: string = 'USD'): string {
   if (amount === null || amount === undefined) return '$0.00'
 
-  const locale = getLocale()
+  return currencyFormatter(amount, currency).format(amount)
+}
 
-  // For very small amounts, show more decimals
+export function formatCurrencyParts(amount: number, currency: string = 'USD'): Intl.NumberFormatPart[] {
+  return currencyFormatter(amount, currency).formatToParts(amount)
+}
+
+function currencyFormatter(amount: number, currency: string): Intl.NumberFormat {
+  // 小额金额保留有效小数位，避免显示成零。
   const fractionDigits = amount > 0 && amount < 0.01 ? 6 : 2
 
-  return new Intl.NumberFormat(locale, {
+  return new Intl.NumberFormat(getLocale(), {
     style: 'currency',
     currency: currency,
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits
-  }).format(amount)
+  })
 }
 
 /**
@@ -168,17 +175,6 @@ export function formatDateTimeToMinute(
     },
     localeOverride
   )
-}
-
-/**
- * 格式化为 date 控件值（YYYY-MM-DD，使用本地时间）
- */
-export function formatDateLocalInput(date: Date): string {
-  if (isNaN(date.getTime())) return ''
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
 }
 
 /**
@@ -365,22 +361,23 @@ export function formatTokensK(tokens: number): string {
 }
 
 /**
- * 格式化大数字（K/M/B，保留 1 位小数）
+ * 格式化大数字（K/M/B，默认保留 1 位小数）
  * @param num 数字
- * @param options allowBillions=false 时最高只显示到 M
+ * @param options allowBillions=false 时最高只显示到 M，fractionDigits 控制缩写的小数位数
  */
 export function formatCompactNumber(
   num: number | null | undefined,
-  options?: { allowBillions?: boolean }
+  options?: { allowBillions?: boolean; fractionDigits?: number }
 ): string {
   if (num === null || num === undefined) return '0'
 
   const abs = Math.abs(num)
   const allowBillions = options?.allowBillions !== false
+  const fractionDigits = options?.fractionDigits ?? 1
 
-  if (allowBillions && abs >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(1)}B`
-  if (abs >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`
-  if (abs >= 1_000) return `${(num / 1_000).toFixed(1)}K`
+  if (allowBillions && abs >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(fractionDigits)}B`
+  if (abs >= 1_000_000) return `${(num / 1_000_000).toFixed(fractionDigits)}M`
+  if (abs >= 1_000) return `${(num / 1_000).toFixed(fractionDigits)}K`
   return num.toString()
 }
 

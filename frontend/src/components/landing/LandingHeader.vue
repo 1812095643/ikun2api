@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import TutorialLink from '@/components/common/TutorialLink.vue'
+import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
+import { imageStudioUrl } from '@/router/workspace'
 import Icon from '@/components/icons/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import { onMounted, onUnmounted, shallowRef } from 'vue'
@@ -30,15 +32,17 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOutside))
       <span class="brand-name">{{ siteName }}</span>
     </RouterLink>
     <nav class="landing-nav" :aria-label="t('home.prism.navigation')">
-      <RouterLink v-if="menuVisible('/model-square')" :to="modelsTo" class="nav-link model-link">{{ t('home.prism.models') }}</RouterLink>
+      <RouterLink v-if="modelsTo" :to="modelsTo" class="nav-link model-link">{{ t('home.prism.models') }}</RouterLink>
+      <InfiniteCanvasLink class="nav-link canvas-link" />
       <TutorialLink v-if="menuVisible('/tutorial')" class="nav-link tutorial-link" />
       <RouterLink :to="entryTo" class="login-link" data-testid="landing-login">{{ entryLabel }}</RouterLink>
-      <div v-if="menuVisible('/model-square') || menuVisible('/tutorial')" ref="menu" class="mobile-menu" @keydown.esc="menuOpen = false">
+      <div v-if="modelsTo || menuVisible('/tutorial') || menuVisible(imageStudioUrl)" ref="menu" class="mobile-menu" @keydown.esc="menuOpen = false">
         <button type="button" class="menu-button" :aria-label="t('home.prism.menu')" :aria-expanded="menuOpen" aria-controls="landing-mobile-links" @click="menuOpen = !menuOpen">
           <Icon :name="menuOpen ? 'x' : 'menu'" size="md" aria-hidden="true" />
         </button>
         <div v-if="menuOpen" id="landing-mobile-links" class="mobile-links" @click="menuOpen = false">
-          <RouterLink v-if="menuVisible('/model-square')" :to="modelsTo">{{ t('home.prism.models') }}<Icon name="chevronRight" size="sm" aria-hidden="true" /></RouterLink>
+          <RouterLink v-if="modelsTo" :to="modelsTo">{{ t('home.prism.models') }}<Icon name="chevronRight" size="sm" aria-hidden="true" /></RouterLink>
+          <InfiniteCanvasLink />
           <TutorialLink v-if="menuVisible('/tutorial')" />
         </div>
       </div>
@@ -66,7 +70,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOutside))
   .brand-logo { width: 32px; height: 32px; border-radius: 7px; }
   .landing-nav { gap: 8px; font-size: calc((13px) * var(--landing-type-scale, 1)); flex-shrink: 0; }
   .login-link { min-width: 64px; min-height: 38px; padding: 7px 13px; }
-  .model-link, .tutorial-link { display: none; }
+  .model-link, .tutorial-link, .canvas-link { display: none; }
   .mobile-menu { display: block; position: relative; }
   .menu-button { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid rgb(221 237 255 / 30%); border-radius: 50%; background: rgb(11 28 48 / 16%); color: #fff; }
   .mobile-links { position: absolute; top: 50px; right: 0; width: 188px; padding: 8px; border: 1px solid rgb(230 242 255 / 24%); border-radius: 16px; background: rgb(20 40 64 / 76%); backdrop-filter: blur(20px) saturate(140%); box-shadow: 0 14px 40px rgb(0 9 25 / 18%); }

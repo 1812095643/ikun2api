@@ -3,11 +3,16 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useTickets } from './useTickets'
 
-const api = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), create: vi.fn(), delete: vi.fn(), cleanup: vi.fn() }))
+const api = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), read: vi.fn(), create: vi.fn(), reply: vi.fn(), status: vi.fn(), delete: vi.fn(), cleanup: vi.fn() }))
 const replace = vi.hoisted(() => vi.fn())
+const showError = vi.hoisted(() => vi.fn())
 const route = reactive({ params: { id: '' } })
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace }) }))
-vi.mock('@/api/workspace', () => ({ ticketAPI: () => api, workspaceError: (error: Error) => error.message }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError }) }))
+vi.mock('@/api/workspace', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/api/workspace')>()),
+  ticketAPI: () => api,
+}))
 
 describe('工单限额与清理', () => {
   beforeEach(() => {
@@ -26,7 +31,8 @@ describe('工单限额与清理', () => {
     api.create.mockRejectedValue(new Error('今天已提交工单'))
     expect(await state.create({ content: '追加问题', images: [], subject: '标题' })).toBe(false)
     expect(state.result.value?.quota?.ticket_id).toBe(3)
-    expect(state.error.value).toBe('今天已提交工单')
+    expect(showError).toHaveBeenCalledOnce()
+    expect(showError).toHaveBeenCalledWith('今天已提交工单')
     expect(api.list).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
@@ -52,6 +58,30 @@ describe('工单限额与清理', () => {
     await pending
     expect(state.result.value?.total).toBe(3)
     expect(state.filters.unread_only).toBe(true)
+    wrapper.unmount()
+  })
+  it('主动刷新失败时给出全局通知，后台读取失败不重复弹窗', async () => {
+    const { state, wrapper } = setup()
+    await flushPromises()
+    api.list.mockRejectedValue({ status: 500, message: 'Request failed with status code 500' })
+    await state.loadList()
+    expect(showError).toHaveBeenCalledWith('暂时无法读取工单列表，请点击「刷新」重试。')
+    await state.loadList(true)
+    await state.loadList(true)
+    expect(showError).toHaveBeenCalledOnce()
+    expect(state.result.value?.quota?.ticket_id).toBe(3)
+    wrapper.unmount()
+  })
+  it('重新读取对话失败时保留已加载的消息', async () => {
+    route.params.id = '3'
+    api.get.mockResolvedValue({ id: 3, messages: [{ content: '之前的消息' }] })
+    const { state, wrapper } = setup()
+    await flushPromises()
+    api.get.mockRejectedValue({ status: 500 })
+    await state.loadDetail()
+    expect(showError).toHaveBeenCalledOnce()
+    expect(state.detail.value?.messages?.[0].content).toBe('之前的消息')
+    expect(state.detailUnavailable.value).toBe(false)
     wrapper.unmount()
   })
   it('清理完成后返回删除数量并刷新列表', async () => {

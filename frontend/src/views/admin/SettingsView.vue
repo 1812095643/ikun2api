@@ -6587,6 +6587,26 @@
                 </div>
               </div>
 
+              <div>
+                <label
+                  for="site-icp-number"
+                  class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                >
+                  {{ t("admin.settings.site.siteICPNumber") }}
+                </label>
+                <input
+                  id="site-icp-number"
+                  v-model="form.site_icp_number"
+                  type="text"
+                  class="input md:max-w-md"
+                  maxlength="64"
+                  aria-describedby="site-icp-number-hint"
+                />
+                <p id="site-icp-number-hint" class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t("admin.settings.site.siteICPNumberHint") }}
+                </p>
+              </div>
+
               <!-- API Base URL -->
               <div>
                 <label
@@ -6981,8 +7001,8 @@
                   <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                     {{
                       form.login_agreement_mode === "checkbox"
-                        ? localText("复选框会显示在登录按钮下方，未勾选前所有登录入口禁用。", "The checkbox appears below the login button and gates all login actions.")
-                        : localText("弹窗会在登录页打开，用户拒绝后所有登录入口保持禁用。", "The modal opens on the login page and gates all login actions until accepted.")
+                        ? localText("登录和注册页仅显示《用户协议》入口。全部协议阅读完毕或等待 5 秒后，点击「同意」即可自动勾选。", "Sign-in and registration show one User Agreement link. Selecting Agree after reviewing all documents or waiting 5 seconds checks the box.")
+                        : localText("登录或注册时自动打开用户协议。全部协议阅读完毕或等待 5 秒后可关闭或同意。同意后方可登录或注册。", "The agreement opens automatically. Users can close or accept it after reading all terms or waiting 5 seconds. Acceptance is required to sign in or register.")
                     }}
                   </p>
                 </div>
@@ -7446,6 +7466,21 @@
                 </p>
               </div>
               <Toggle v-model="form.affiliate_enabled" />
+            </div>
+
+            <div>
+              <label for="affiliate-promo-template" class="input-label">
+                {{ t('admin.settings.features.affiliate.promoTemplate') }}
+              </label>
+              <AntTextarea
+                id="affiliate-promo-template"
+                v-model:value="form.affiliate_promo_template"
+                :rows="4"
+                :maxlength="2000"
+              />
+              <p class="mt-1 text-xs text-gray-400">
+                {{ t('admin.settings.features.affiliate.promoTemplateHint', { site: '{site}', link: '{link}', code: '{code}' }) }}
+              </p>
             </div>
 
             <div v-if="form.affiliate_enabled" class="space-y-6">
@@ -8843,6 +8878,7 @@ import MenuManagementSettings from "./settings/MenuManagementSettings.vue";
 import CodexTicketCadenceSettings from '@/components/admin/account/CodexTicketCadenceSettings.vue'
 import { CODEX_TICKET_ENABLED } from '@/utils/featureFlags'
 import { ref, reactive, computed, onMounted, watch } from "vue";
+import { Textarea as AntTextarea } from "ant-design-vue/es/input";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import { useI18n } from "vue-i18n";
 import { adminAPI } from "@/api";
@@ -9694,11 +9730,13 @@ const form = reactive<SettingsForm & { openai_request_timezone_settings: { auto_
   affiliate_rebate_duration_days: 0,
   affiliate_rebate_per_invitee_cap: 0,
   affiliate_admin_recharge_enabled: false,
+  affiliate_promo_template: "",
   default_concurrency: 1,
   default_subscriptions: [],
   force_email_on_third_party_signup: false,
   default_user_rpm_limit: 0,
   site_name: DEFAULT_SITE_NAME,
+  site_icp_number: "",
   site_logo: "",
   site_subtitle: "Subscription to API Conversion Platform",
   api_base_url: "",
@@ -9962,7 +10000,7 @@ const form = reactive<SettingsForm & { openai_request_timezone_settings: { auto_
   account_quota_notify_emails: [] as NotifyEmailEntry[],
   // Channel Monitor feature switch
   channel_monitor_enabled: true,
-  channel_monitor_mode: 'v1' as 'v1' | 'v2',
+  channel_monitor_mode: 'v2' as 'v1' | 'v2',
   channel_monitor_default_interval_seconds: 60,
   channel_monitor_hide_throughput: false,
   channel_monitor_show_quota: false,
@@ -11050,7 +11088,7 @@ async function loadSettings() {
     form.login_agreement_mode =
       settings.login_agreement_mode === "checkbox" ? "checkbox" : "modal";
     form.channel_monitor_mode =
-      settings.channel_monitor_mode === "v2" ? "v2" : "v1";
+      settings.channel_monitor_mode === "v1" ? "v1" : "v2";
     form.channel_monitor_hide_throughput = Boolean(
       settings.channel_monitor_hide_throughput
     );
@@ -11521,6 +11559,7 @@ async function saveSettings() {
       default_user_rpm_limit: form.default_user_rpm_limit,
       site_name: form.site_name,
       site_logo: form.site_logo,
+      site_icp_number: form.site_icp_number?.trim(),
       site_subtitle: form.site_subtitle,
       api_base_url: form.api_base_url,
       contact_info: form.contact_info,
@@ -11823,6 +11862,7 @@ async function saveSettings() {
       plugin_management_enabled: form.plugin_management_enabled,
       // Affiliate (邀请返利) feature switch
       affiliate_enabled: form.affiliate_enabled,
+      affiliate_promo_template: form.affiliate_promo_template,
       allow_user_view_error_requests: form.allow_user_view_error_requests,
       usage_output_rate_mode: form.usage_output_rate_mode,
     };

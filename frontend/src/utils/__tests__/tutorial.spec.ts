@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { tutorialDocuments, tutorialFaqs, tutorialHtml } from '../tutorial'
+import { searchTutorial } from '../tutorialSearch'
 
 const apiBase = 'https://example.test'
 const render = (body: string) => new DOMParser().parseFromString(tutorialHtml(body, apiBase, '测试站点'), 'text/html')
@@ -45,5 +46,20 @@ describe('使用文档链接与内容安全', () => {
     expect(body.querySelector('a')?.hasAttribute('href')).toBe(false)
     const html = tutorialHtml('<p>__IKUN_SITE_NAME__</p><code>__IKUN_API_BASE__</code>', '<img src=x onerror=alert(1)>', '<script>alert(1)</script>')
     expect(new DOMParser().parseFromString(html, 'text/html').querySelector('script, img')).toBeNull()
+  })
+
+  it('按请求路径和正文关键词定位具体章节', () => {
+    const results = searchTutorial('　GET /V1BETA/MODELS　')
+    expect(results[0]?.href).toBe('/tutorial/first-api#model-list')
+    expect(searchTutorial('/v1beta/models')[0]?.href).toBe('/tutorial/first-api#model-list')
+    expect(searchTutorial('response.incomplete').some(item =>
+      item.href === '/tutorial/streaming#stream-end' && item.excerpt.includes('response.incomplete')
+    )).toBe(true)
+  })
+
+  it('精确的常见问题优先于正文中的同词匹配', () => {
+    const item = tutorialFaqs.find(faq => faq.id === '401')!
+    expect(searchTutorial(item.question)[0]?.href).toBe('/tutorial/help#faq-401')
+    expect(searchTutorial('无对应内容的查询')).toEqual([])
   })
 })

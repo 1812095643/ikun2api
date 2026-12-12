@@ -1,49 +1,47 @@
 <script setup lang="ts">
-import { DEFAULT_SITE_NAME } from '@/utils/branding'
-import { computed, shallowRef } from 'vue'
-import { useEventListener } from '@vueuse/core'
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ArrowLeftOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AppHeader from '@/components/layout/AppHeader.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { useAppStore } from '@/stores/app'
+import { useLandingTheme } from '@/composables/useLandingTheme'
 import { useAuthStore } from '@/stores/auth'
-import { sanitizeUrl } from '@/utils/url'
+import TutorialSearch from './TutorialSearch.vue'
 
-const appStore = useAppStore()
-const authStore = useAuthStore()
-const isDark = shallowRef(document.documentElement.classList.contains('dark'))
-const siteName = computed(() => appStore.siteName || DEFAULT_SITE_NAME)
-const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '/logo.svg', { allowRelative: true, allowDataUrl: true }))
-const consolePath = computed(() => !authStore.isAuthenticated ? '/login' : authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
-
-function toggleTheme() {
-  isDark.value = !isDark.value
-  document.documentElement.classList.toggle('dark', isDark.value)
-  localStorage.setItem('theme', isDark.value ? 'dark' : 'light')
-}
-
-useEventListener(window, 'storage', event => {
-  if (event.key !== 'theme') return
-  isDark.value = event.newValue === 'dark' || (!event.newValue && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  document.documentElement.classList.toggle('dark', isDark.value)
-})
+const auth = useAuthStore()
+const { t } = useI18n()
+const { isDark, toggleTheme } = useLandingTheme()
+const dashboard = computed(() => ({ name: auth.isAdmin ? 'AdminDashboard' : 'Dashboard' }))
+const themeLabel = computed(() => t(isDark.value ? 'nav.lightMode' : 'nav.darkMode'))
 </script>
 
 <template>
-  <header class="tutorial-header">
-    <div class="tutorial-header-inner">
-      <RouterLink to="/tutorial" class="tutorial-brand" aria-label="新手教程首页">
-        <img :src="siteLogo" alt="" width="30" height="30">
-        <span>{{ siteName }}</span>
-        <span class="tutorial-brand-label">使用文档</span>
+  <AppHeader standalone-home="/tutorial" desktop :dark="isDark" class="tutorial-header">
+    <template #breadcrumb>
+      <div class="tutorial-header-tools">
+        <span class="tutorial-header-label">新手教程</span>
+        <TutorialSearch />
+      </div>
+    </template>
+    <template #actions>
+      <AntButton type="text" class="ikun-topbar-control" :title="themeLabel" :aria-label="themeLabel" @click="toggleTheme">
+        <template #icon><Icon :name="isDark ? 'sun' : 'moon'" size="sm" aria-hidden="true" /></template>
+      </AntButton>
+      <RouterLink v-if="auth.isAuthenticated" :to="dashboard" custom v-slot="{ href, navigate }">
+        <AntButton :href="href" class="tutorial-home-button" title="返回仪表盘" aria-label="返回仪表盘" @click="navigate">
+          <template #icon><ArrowLeftOutlined aria-hidden="true" /></template>
+          <span>返回仪表盘</span>
+        </AntButton>
       </RouterLink>
-      <nav class="tutorial-header-actions" aria-label="文档导航">
-        <button type="button" class="tutorial-theme-button" :aria-label="isDark ? '切换浅色主题' : '切换深色主题'" @click="toggleTheme">
-          <Icon :name="isDark ? 'sun' : 'moon'" size="md" />
-        </button>
-        <a :href="consolePath" target="_blank" rel="noopener noreferrer" class="tutorial-console-link">
-          {{ authStore.isAuthenticated ? '进入控制台' : '登录网站' }}
-          <Icon name="externalLink" size="sm" />
-        </a>
-      </nav>
-    </div>
-  </header>
+      <template v-else>
+        <AntButton type="text" href="/home" class="tutorial-home-button" title="返回首页" aria-label="返回首页">
+          <template #icon><ArrowLeftOutlined aria-hidden="true" /></template><span>返回首页</span>
+        </AntButton>
+        <RouterLink :to="{ path: '/login', query: { redirect: $route.fullPath } }" custom v-slot="{ href, navigate }">
+          <AntButton type="primary" :href="href" @click="navigate">登录</AntButton>
+        </RouterLink>
+      </template>
+    </template>
+  </AppHeader>
 </template>

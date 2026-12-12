@@ -1,3 +1,14 @@
+import type { UsageLog } from '@/types'
+
+type UsagePromptTokens = Pick<UsageLog, 'input_tokens' | 'cache_read_tokens' | 'cache_creation_tokens'>
+
+// 日志中的普通输入、缓存读取和缓存写入分别计数，三者合计才是请求的输入总量。
+export function getUsageCacheHitRate(usage: UsagePromptTokens): number | null {
+  const cacheRead = usage.cache_read_tokens ?? 0
+  const totalInput = (usage.input_tokens ?? 0) + cacheRead + (usage.cache_creation_tokens ?? 0)
+  return totalInput > 0 ? cacheRead / totalInput * 100 : null
+}
+
 /**
  * 格式化缓存 token 数量（1K/1M 缩写）
  */

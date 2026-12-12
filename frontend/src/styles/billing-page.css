@@ -1,0 +1,49 @@
+.ikun-billing-page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  max-width: 1160px;
+  margin-inline: auto;
+  color: var(--ikun-text);
+  font-family: var(--ikun-font-ui);
+}
+
+.billing-topbar { display: flex; justify-content: flex-start; }
+.billing-surface { min-width: 0; border: 1px solid var(--ikun-line); border-radius: var(--ikun-radius); background: var(--ikun-panel); }
+.billing-loading, .billing-empty { display: grid; justify-items: center; padding: 32px 16px; }
+.billing-recharge-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(245px, 1fr); align-items: start; gap: 16px; }
+.billing-recharge-form, .billing-recharge-summary { display: grid; gap: 14px; padding: clamp(14px, 2.2vw, 22px); }
+.billing-recharge-form h2 { margin: 0; font-size: 16px; font-weight: 500; }
+.billing-recharge-form .ant-empty { margin: 14px 0; }
+.billing-methods { border-block-start: 1px solid var(--ikun-line); padding-block-start: 14px; }
+.billing-account, .billing-wallet-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.billing-account-label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; white-space: nowrap; }
+.billing-account-label .anticon { color: var(--ikun-accent); }
+.billing-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ikun-muted); font-size: 13px; }
+.billing-wallet-line { padding: 10px 12px; border-radius: 6px; background: var(--ikun-balance-bg); color: var(--ikun-balance-text); }
+.billing-wallet-line span { font-size: 13px; }
+.billing-wallet-line strong { min-width: 0; font-size: 21px; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.billing-totals { font-variant-numeric: tabular-nums; }
+.billing-pay-button.ant-btn { min-height: 38px; }
+.billing-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.billing-plan-limits { background: var(--ikun-nav-hover); }
+.billing-plan-limits > * { grid-column: 1 / -1; }
+
+@media (max-width: 735px) {
+  .billing-recharge-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 479px) {
+  .billing-topbar .ant-segmented { width: 100%; }
+  .billing-topbar .ant-segmented-item { display: flex; flex: 1; align-items: center; min-width: 0; }
+  .ikun-console .billing-topbar .ikun-page-switcher .ant-segmented-item-label {
+    display: grid;
+    width: 100%;
+    place-items: center;
+    padding: 3px 4px;
+    font-size: 12px;
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

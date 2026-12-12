@@ -200,7 +200,6 @@ describe('ProfileAvatarCard', () => {
 
     await fileInput.trigger('change')
     await flushAsyncWork()
-    await wrapper.get('[data-testid="profile-avatar-save"]').trigger('click')
 
     expect(updateProfileMock).toHaveBeenCalledWith({
       avatar_url: 'data:image/webp;base64,Y29tcHJlc3NlZC1hdmF0YXI='
@@ -208,39 +207,10 @@ describe('ProfileAvatarCard', () => {
     expect(showErrorMock).not.toHaveBeenCalled()
   })
 
-  it('shows a preview after selecting an avatar in embedded mode', async () => {
+  it('saves a pasted image and shows the updated avatar', async () => {
     installAvatarCompressionMocks()
     authStoreState.user = createUser()
-
-    const wrapper = mount(ProfileAvatarCard, {
-      props: {
-        user: authStoreState.user,
-        embedded: true
-      },
-      global: {
-        stubs: {
-          Icon: true
-        }
-      }
-    })
-
-    const fileInput = wrapper.get('[data-testid="profile-avatar-file-input"]')
-    Object.defineProperty(fileInput.element, 'files', {
-      value: [new File([new Uint8Array(220 * 1024)], 'avatar.png', { type: 'image/png' })],
-      configurable: true
-    })
-
-    await fileInput.trigger('change')
-    await flushAsyncWork()
-
-    const preview = wrapper.get('[data-testid="profile-avatar-preview"]')
-    expect(preview.attributes('src')).toBe('data:image/webp;base64,Y29tcHJlc3NlZC1hdmF0YXI=')
-  })
-
-  it('deletes the current avatar', async () => {
-    const updatedUser = createUser({ avatar_url: null })
-    updateProfileMock.mockResolvedValue(updatedUser)
-    authStoreState.user = createUser({ avatar_url: 'https://cdn.example.com/old.png' })
+    updateProfileMock.mockResolvedValue(createUser({ avatar_url: 'data:image/webp;base64,Y29tcHJlc3NlZC1hdmF0YXI=' }))
 
     const wrapper = mount(ProfileAvatarCard, {
       props: {
@@ -253,7 +223,38 @@ describe('ProfileAvatarCard', () => {
       }
     })
 
-    await wrapper.get('[data-testid="profile-avatar-delete"]').trigger('click')
+    const file = new File([new Uint8Array(220 * 1024)], 'clipboard.png', { type: 'image/png' })
+    await wrapper.get('button').trigger('paste', { clipboardData: { files: [file] } })
+    await flushAsyncWork()
+
+    const preview = wrapper.get('[data-testid="profile-avatar-preview"]')
+    expect(preview.attributes('src')).toBe('data:image/webp;base64,Y29tcHJlc3NlZC1hdmF0YXI=')
+    expect(updateProfileMock).toHaveBeenCalledOnce()
+  })
+
+  it('deletes the current avatar', async () => {
+    const updatedUser = createUser({ avatar_url: null })
+    updateProfileMock.mockResolvedValue(updatedUser)
+    authStoreState.user = createUser({ avatar_url: 'https://cdn.example.com/old.png' })
+
+    const wrapper = mount(ProfileAvatarCard, {
+      attachTo: document.body,
+      props: {
+        user: authStoreState.user
+      },
+      global: {
+        stubs: {
+          Icon: true
+        }
+      }
+    })
+
+    await wrapper.get('.profile-avatar-menu').trigger('click')
+    const deleteItem = document.querySelector<HTMLElement>('[data-testid="profile-avatar-delete"]')
+    expect(deleteItem).not.toBeNull()
+    deleteItem?.click()
+    await flushAsyncWork()
+    wrapper.unmount()
 
     expect(updateProfileMock).toHaveBeenCalledWith({ avatar_url: '' })
     expect(authStoreState.user?.avatar_url).toBeNull()
