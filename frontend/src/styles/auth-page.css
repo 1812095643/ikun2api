@@ -160,6 +160,7 @@ html.dark .is-auth-login::before {
 }
 
 .auth-hero-title {
+  overflow-wrap: anywhere;
   position: absolute;
   inset-block-start: clamp(48px, calc(19vh - 29px), 154px);
   inset-inline-start: calc((100% - var(--auth-art-width)) / 2 + var(--auth-art-width) * .307);

@@ -87,7 +87,9 @@ function returnHome(event: MouseEvent) {
       <section class="gateway-page gateway-main" tabindex="-1" :aria-label="chapters[0]">
         <div class="gateway-content">
           <h1>{{ siteName }}</h1>
-          <p class="gateway-subtitle">{{ t('auth.page.apiAccess') }}</p>
+          <p class="gateway-subtitle">
+            {{ app.cachedPublicSettings?.site_subtitle?.trim() || t('auth.page.apiAccess') }}
+          </p>
 
           <GatewayActions :can-register="canRegister" :dashboard-path="dashboardPath" />
 
@@ -264,6 +266,7 @@ h1 {
   text-wrap: balance;
 }
 .gateway-subtitle {
+  overflow-wrap: anywhere;
   margin: 16px 0 0;
   font-size: 22px;
   font-weight: 500;

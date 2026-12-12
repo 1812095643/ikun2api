@@ -766,7 +766,7 @@ export default {
         siteICPNumberHint: 'Shown on the homepage and sign-in page. Leave blank to display a labeled example.',
         siteSubtitle: 'Site Subtitle',
         siteSubtitlePlaceholder: 'Subscription to API Conversion Platform',
-        siteSubtitleHint: 'Displayed on login and register pages',
+        siteSubtitleHint: 'Displayed on the home, login and registration pages',
         apiBaseUrl: 'API Base URL',
         apiBaseUrlPlaceholder: 'https://api.example.com',
         apiBaseUrlHint:
