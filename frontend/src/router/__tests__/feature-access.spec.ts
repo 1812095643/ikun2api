@@ -127,6 +127,23 @@ describe('feature route guard', () => {
     appStore.fetchPublicSettings.mockReset()
   })
 
+  it.each([false, true])('已登录访问首页直接进入对应仪表盘，管理员：%s', async (admin) => {
+    authStore.isAdmin = admin
+    const { navigation, next } = runGuard({ requiresAuth: false }, '/home')
+    await navigation
+    expect(next).toHaveBeenCalledWith(admin ? '/admin/dashboard' : '/dashboard')
+  })
+
+  it('后台模式不将普通用户送入受限仪表盘或造成重定向循环', async () => {
+    appStore.backendModeEnabled = true
+    const home = runGuard({ requiresAuth: false }, '/home')
+    await home.navigation
+    expect(home.next).toHaveBeenCalledWith('/login')
+    const login = runGuard({ requiresAuth: false }, '/login')
+    await login.navigation
+    expect(login.next).toHaveBeenCalledWith()
+  })
+
   it.each(['/home', '/tutorial', '/tutorial/account', '/tutorial/keys'])('后台模式下未登录仍可阅读公开页面：%s', async (path) => {
     authStore.isAuthenticated = false
     appStore.backendModeEnabled = true

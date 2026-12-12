@@ -12,6 +12,7 @@ import AnnouncementCenter from '@/components/common/AnnouncementCenter.vue'
 import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
 import ConsolePageHeading from './ConsolePageHeading.vue'
 import HeaderUtilities from './HeaderUtilities.vue'
+import UserOnboarding from '@/components/Guide/UserOnboarding.vue'
 import { useAppStore, useAuthStore } from '@/stores'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { OFFICIAL_VENDOR_STATUS, useOfficialVendorStatus } from '@/composables/useOfficialVendorStatus'
@@ -83,7 +84,7 @@ const theme = computed(() => ({
   token: {
     colorPrimary: '#1677ff',
     borderRadius: 6,
-    ...(props.active ? { fontFamily: 'var(--ikun-font-ui)' } : {}),
+    ...(props.active || route.name === 'WorkspaceTutorial' ? { fontFamily: 'var(--ikun-font-ui)' } : {}),
   },
 }))
 
@@ -123,6 +124,7 @@ function toggleTheme() {
         </component>
       </div>
       <AnnouncementPopup v-if="!showAnnouncementCenter" />
+      <UserOnboarding v-if="!standalone && authStore.isAuthenticated" :available="active && !drawerOpen" />
       <OfficialVendorStatusDrawer v-if="drawerLoaded" :open="drawerOpen"
         :snapshot="snapshot" :vendors="vendors" :incidents="incidents" :unconfirmed="unconfirmed"
         :refreshing="refreshing" @refresh="officialStatus.refresh(true)" @close="closeOfficialStatus"

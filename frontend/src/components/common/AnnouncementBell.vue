@@ -14,19 +14,39 @@ function openAnnouncements() {
 </script>
 
 <template>
-  <AntButton type="text" class="ikun-topbar-control" data-tour="header-announcements" aria-haspopup="dialog"
-    :aria-label="store.unreadCount ? t('announcements.title') + ' · ' + t('announcements.newCount', { count: store.unreadCount }) : t('announcements.title')"
-    @click="openAnnouncements">
-    <template #icon>
-      <AntBadge :count="store.unreadCount" :overflow-count="99" size="small" aria-hidden="true" class="announcement-badge">
-        <BellOutlined />
-      </AntBadge>
-    </template>
+  <AntButton
+    type="text"
+    class="ikun-topbar-control"
+    data-tour="header-announcements"
+    aria-haspopup="dialog"
+    :aria-label="store.unreadCount ? t('announcements.newCount', store.unreadCount) : t('announcements.title')"
+    @click="openAnnouncements"
+  >
+    <template #icon><BellOutlined /></template>
     <span>{{ t('announcements.title') }}</span>
+    <AntBadge
+      v-if="store.unreadCount > 0"
+      :count="store.unreadCount"
+      :overflow-count="99"
+      size="small"
+      aria-hidden="true"
+      class="announcement-count"
+    />
   </AntButton>
 </template>
 
 <style scoped>
-.announcement-badge { display: inline-flex; }
-.announcement-badge :deep(.ant-badge-count) { inset-inline-end: 1px; inset-block-start: 1px; }
+.announcement-count {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.announcement-count :deep(.ant-badge-count) {
+  background: #c52d44;
+  box-shadow: none;
+  color: #fff;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 </style>

@@ -18,6 +18,12 @@
 .model-square-drawer,
 .ikun-announcement-drawer,
 .ikun-announcement-modal,
+.ikun-support-modal,
+.ikun-auth-page,
+.ikun-onboarding-modal,
+.ikun-tour-dock,
+.tutorial-site,
+.tutorial-search-dialog,
 .keys-overlay,
 .keys-group-select-popup {
   --ikun-canvas: #f5f5f5;
@@ -45,11 +51,12 @@
   --ikun-radius: 8px;
   --ikun-masthead-height: 56px;
   --ikun-nav-control-height: 38px;
+  --ikun-nav-subitem-height: 34px;
   --ikun-nav-icon-size: 18px;
   --ikun-nav-font-size: 14px;
 }
 
-html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .model-square-drawer, .ikun-announcement-drawer, .ikun-announcement-modal, .keys-overlay, .keys-group-select-popup) {
+html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .model-square-drawer, .ikun-announcement-drawer, .ikun-announcement-modal, .ikun-support-modal, .ikun-auth-page, .ikun-onboarding-modal, .ikun-tour-dock, .tutorial-site, .tutorial-search-dialog, .keys-overlay, .keys-group-select-popup) {
   --ikun-canvas: #141414;
   --ikun-panel: #1f1f1f;
   --ikun-line: #303030;
@@ -175,7 +182,8 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-d
   padding: var(--ikun-space-y) var(--ikun-space-x);
 }
 
-.ikun-console .ikun-topbar {
+.ikun-console .ikun-topbar,
+.ikun-topbar.ikun-topbar--standalone {
   grid-area: masthead;
   position: sticky;
   z-index: 40;
@@ -302,11 +310,11 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-d
 }
 .ikun-vendor-notice > :is(.anticon, .ant-btn-icon) { display: inline-flex; align-items: center; }
 .ikun-vendor-notice > span + span { margin-inline-start: 0; }
-.ikun-vendor-notice-count { display: none; font-variant-numeric: tabular-nums; }
+.ikun-vendor-notice.ant-btn > .ikun-vendor-notice-count { display: none; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1160px) {
-  .ikun-vendor-notice-label { display: none; }
-  .ikun-vendor-notice .ikun-vendor-notice-count { display: inline; }
+  .ikun-vendor-notice.ant-btn > .ikun-vendor-notice-label { display: none; }
+  .ikun-vendor-notice.ant-btn > .ikun-vendor-notice-count { display: inline; }
 }
 
 :is(.ikun-topbar, .ikun-mobile-utilities) :is(.ikun-topbar-control, [data-tour="header-announcements"], :where(.ikun-language-control) > button) {
@@ -381,6 +389,16 @@ html.dark :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar { backgr
 .ikun-topbar-user-chevron { flex: none; color: var(--ikun-muted); font-size: 10px; }
 .ikun-account-dropdown { max-width: calc(100vw - 20px); }
 .ikun-account-menu { min-width: 204px; }
+.ikun-account-dropdown .ikun-account-menu .ant-dropdown-menu-item-group-list { margin-inline: 0; }
+.ikun-account-dropdown .ikun-account-menu .ant-dropdown-menu-item-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 16px;
+  block-size: 16px;
+}
+.ikun-account-menu .ant-dropdown-menu-item-icon > svg { display: block; }
 .ikun-account-identity { display: grid; gap: 4px; max-width: min(236px, calc(100vw - 56px)); padding-block: 3px 5px; font-size: 12px; overflow-wrap: anywhere; }
 .ikun-account-identity strong { font-size: 13px; }
 
@@ -478,6 +496,13 @@ html.dark :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar { backgr
   background: transparent;
   color: inherit;
 }
+:is(.ikun-navigation-menu.ant-menu-root, .ikun-nav-flyout) .ant-menu-sub > .ant-menu-item {
+  --ikun-nav-icon-size: 16px;
+  height: var(--ikun-nav-subitem-height);
+  margin-block: 2px;
+  font-size: calc(var(--ikun-nav-font-size) - 1px);
+  line-height: var(--ikun-nav-subitem-height);
+}
 
 :is(.ikun-navigation-menu.ant-menu-root, .ikun-nav-flyout) .ant-menu-item:not(.ant-menu-item-selected):hover,
 .ikun-navigation-menu .ant-menu-submenu-title:hover { background: var(--ikun-nav-hover); }
@@ -549,6 +574,7 @@ html.dark :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar { backgr
   color: var(--ikun-sidebar-text);
 }
 
+.ikun-mobile-nav { --ikun-nav-subitem-height: 44px; }
 .ikun-mobile-nav .ant-drawer-content { background: var(--ikun-panel); }
 .ikun-mobile-nav .ant-drawer-content-wrapper { transition: transform var(--ikun-spring-motion); }
 .ikun-drawer-heading {
@@ -622,13 +648,13 @@ html.dark :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar { backgr
 :is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page, .usage-records-head, .usage-range-trigger) .ant-btn .anticon > svg { display: block; }
 
 @media (min-width: 1024px) {
-  .ikun-topbar::after {
+  .ikun-topbar:not(.ikun-topbar--standalone)::after {
     inset-inline-start: calc(var(--ikun-sider-expanded-width) - 1px);
     transition: inset-inline-start var(--ikun-spring-motion);
   }
   .ikun-topbar.is-sidebar-collapsed::after { inset-inline-start: calc(var(--ikun-sider-collapsed-width) - 1px); }
-  .ikun-topbar-inner { padding-inline-start: 0; }
-  .ikun-masthead-identity {
+  .ikun-topbar:not(.ikun-topbar--standalone) .ikun-topbar-inner { padding-inline-start: 0; }
+  .ikun-topbar:not(.ikun-topbar--standalone) .ikun-masthead-identity {
     box-sizing: border-box;
     flex: none;
     width: var(--ikun-sider-expanded-width);

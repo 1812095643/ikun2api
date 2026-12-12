@@ -2,22 +2,20 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ResetPasswordView from '@/views/auth/ResetPasswordView.vue'
 
-const { route, reset, showError } = vi.hoisted(() => ({
+const { route, reset } = vi.hoisted(() => ({
   route: { query: {} as Record<string, unknown>, hash: '' },
-  reset: vi.fn(), showError: vi.fn()
+  reset: vi.fn()
 }))
 vi.mock('vue-router', () => ({ useRoute: () => route }))
 vi.mock('vue-i18n', () => ({
   createI18n: () => ({ global: { t: (key: string) => key } }),
   useI18n: () => ({ t: (key: string) => key })
 }))
-vi.mock('@/stores', () => ({ useAppStore: () => ({ showError, showSuccess: vi.fn() }) }))
 vi.mock('@/api/auth', () => ({ resetPassword: (...args: unknown[]) => reset(...args) }))
 
 const token = 'a'.repeat(64)
 const mountView = () => mount(ResetPasswordView, { global: { stubs: {
-  AuthLayout: { template: '<div><slot/><slot name="footer"/></div>' },
-  Icon: true, RouterLink: { template: '<a><slot/></a>' }
+  AuthPanel: { props: ['title', 'description'], template: '<div><h1>{{ title }}</h1><p>{{ description }}</p><slot/><slot name="footer"/></div>' },
 } } })
 async function fill(wrapper: ReturnType<typeof mountView>, password = 'new-password', confirmation = password) {
   await wrapper.get('#password').setValue(password)
@@ -60,13 +58,18 @@ describe('Password reset link and form', () => {
     expect(reset).not.toHaveBeenCalled()
     await fill(wrapper, '中'.repeat(25)); await wrapper.get('form').trigger('submit')
     expect(reset).not.toHaveBeenCalled()
-    expect(showError).toHaveBeenCalledWith('auth.passwordMaxBytes')
+    expect(wrapper.get('#password-message').text()).toBe('auth.passwordMaxBytes')
   })
-  it('renders the actual API invalid-token reason in the page', async () => {
+  it('收到链接失效响应后显示重新申请入口', async () => {
     reset.mockRejectedValue({ reason: 'INVALID_RESET_TOKEN', message: 'invalid or expired password reset token' })
     const wrapper = mountView(); await flushPromises(); await fill(wrapper)
     await wrapper.get('form').trigger('submit'); await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toBe('auth.invalidOrExpiredToken')
+    expect(wrapper.get('h1').text()).toBe('auth.invalidResetLink')
+    expect(wrapper.find('form').exists()).toBe(false)
+    const recover = wrapper.get('button.ant-btn-primary')
+    expect(recover.text()).toBe('auth.requestNewResetLink')
+    await recover.trigger('click')
+    expect(wrapper.emitted('recover')).toEqual([[]])
   })
   it('blocks a second submission while the first is in progress', async () => {
     let finish!: () => void

@@ -76,6 +76,7 @@ describe('announcement timeline', () => {
    const read = vi.spyOn(store, 'markAsRead').mockImplementation(async id => { store.announcements.find(a => a.id === id)!.read_at = '2026-11-03T00:00:00Z' })
    const center = mount(AnnouncementCenter, { props: { userId: 1, mobile: false }, attachTo: document.body })
    const wrapper = mount(AnnouncementBell, { attachTo: document.body })
+   expect(wrapper.get('.announcement-count .ant-badge-count').attributes('title')).toBe('1')
    await wrapper.get('button').trigger('click')
    await flushPromises()
    const entry = document.body.querySelector<HTMLButtonElement>('.timeline-entry')!
@@ -89,6 +90,7 @@ describe('announcement timeline', () => {
    close.click()
    await flushPromises()
    expect(document.body.querySelector('.timeline-entry')?.closest('.is-unread')).toBeNull()
+   expect(wrapper.find('.announcement-count').exists()).toBe(false)
    expect(center.find('.announcement-ticker').exists()).toBe(true)
  })
  it('keeps a ticker link unread and opens the timeline without opening the reader', async () => {

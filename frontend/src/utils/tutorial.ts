@@ -19,15 +19,21 @@ export interface TutorialFaq {
   answer: string
 }
 
+export interface TutorialHeading {
+  id: string
+  title: string
+  level: 2 | 3
+}
+
+const categoryOrder = new Map([
+  '开始使用', '工具接入', '开发者指南', '账户与用量', '站点服务', '排错与帮助',
+].map((category, index) => [category, index]))
 const siteDocumentIds = new Set(siteContent.docs.map(item => item.id))
 const siteFaqIds = new Set(siteContent.faqs.map(item => item.id))
 export const tutorialDocuments: TutorialDocument[] = [
   ...siteContent.docs,
-  ...content.docs.filter(item => !siteDocumentIds.has(item.id)).map(item => ({
-    ...item,
-    category: item.category === '开始使用' ? '接入基础' : item.category
-  }))
-]
+  ...content.docs.filter(item => !siteDocumentIds.has(item.id)),
+].sort((a, b) => (categoryOrder.get(a.category) ?? categoryOrder.size) - (categoryOrder.get(b.category) ?? categoryOrder.size))
 export const tutorialFaqs: TutorialFaq[] = [
   ...siteContent.faqs,
   ...content.faqs.filter(item => !siteFaqIds.has(item.id))
@@ -61,6 +67,10 @@ function escapeHtml(value: string): string {
 
 export function tutorialText(html: string): string {
   return new DOMParser().parseFromString(html, 'text/html').body.textContent?.replace(/\s+/g, ' ').trim() || ''
+}
+
+export function tutorialHeadingElements(root: ParentNode): HTMLHeadingElement[] {
+  return Array.from(root.querySelectorAll<HTMLHeadingElement>('h2[id], h3[id]'))
 }
 
 export function tutorialHtml(html: string, apiBase: string, siteName: string): string {

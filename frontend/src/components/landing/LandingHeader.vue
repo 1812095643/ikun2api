@@ -30,15 +30,15 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOutside))
       <span class="brand-name">{{ siteName }}</span>
     </RouterLink>
     <nav class="landing-nav" :aria-label="t('home.prism.navigation')">
-      <RouterLink v-if="menuVisible('/model-square')" :to="modelsTo" class="nav-link model-link">{{ t('home.prism.models') }}</RouterLink>
+      <RouterLink v-if="modelsTo" :to="modelsTo" class="nav-link model-link">{{ t('home.prism.models') }}</RouterLink>
       <TutorialLink v-if="menuVisible('/tutorial')" class="nav-link tutorial-link" />
       <RouterLink :to="entryTo" class="login-link" data-testid="landing-login">{{ entryLabel }}</RouterLink>
-      <div v-if="menuVisible('/model-square') || menuVisible('/tutorial')" ref="menu" class="mobile-menu" @keydown.esc="menuOpen = false">
+      <div v-if="modelsTo || menuVisible('/tutorial')" ref="menu" class="mobile-menu" @keydown.esc="menuOpen = false">
         <button type="button" class="menu-button" :aria-label="t('home.prism.menu')" :aria-expanded="menuOpen" aria-controls="landing-mobile-links" @click="menuOpen = !menuOpen">
           <Icon :name="menuOpen ? 'x' : 'menu'" size="md" aria-hidden="true" />
         </button>
         <div v-if="menuOpen" id="landing-mobile-links" class="mobile-links" @click="menuOpen = false">
-          <RouterLink v-if="menuVisible('/model-square')" :to="modelsTo">{{ t('home.prism.models') }}<Icon name="chevronRight" size="sm" aria-hidden="true" /></RouterLink>
+          <RouterLink v-if="modelsTo" :to="modelsTo">{{ t('home.prism.models') }}<Icon name="chevronRight" size="sm" aria-hidden="true" /></RouterLink>
           <TutorialLink v-if="menuVisible('/tutorial')" />
         </div>
       </div>

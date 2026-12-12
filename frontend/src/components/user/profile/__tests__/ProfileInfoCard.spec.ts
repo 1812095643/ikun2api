@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
 import type { User } from '@/types'
@@ -22,17 +22,23 @@ vi.mock('@/stores/app', () => ({
   })
 }))
 
+vi.mock('@/api/usage', () => ({
+  getDashboardStats: async () => ({ total_cost: 40, total_actual_cost: 30, total_requests: 12, total_tokens: 1200 }),
+}))
+
 vi.mock('vue-i18n', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-i18n')>()
   return {
     ...actual,
     useI18n: () => ({
+      locale: { value: 'en-US' },
       t: (key: string, params?: Record<string, string>) => {
         if (key === 'profile.accountBalance') return 'Account Balance'
         if (key === 'profile.concurrencyLimit') return 'Concurrency Limit'
         if (key === 'profile.memberSince') return 'Member Since'
         if (key === 'profile.administrator') return 'Administrator'
         if (key === 'profile.user') return 'User'
+        if (key === 'profile.accountTotals.savings') return 'Savings with ' + params?.site
         if (key === 'profile.authBindings.providers.email') return 'Email'
         if (key === 'profile.authBindings.providers.linuxdo') return 'LinuxDo'
         if (key === 'profile.authBindings.providers.dingtalk') return 'DingTalk'
@@ -76,7 +82,7 @@ describe('ProfileInfoCard', () => {
     { profile_sources: { avatar: { provider: 'dingtalk' }, username: { provider: 'dingtalk' } } },
   ])('shows DingTalk as the synchronized profile source', (sources) => {
     const wrapper = mount(ProfileInfoCard, {
-      props: { user: createUser(sources), dingtalkEnabled: true },
+      props: { user: createUser(sources) },
       global: { stubs: { Icon: true } },
     })
     expect(wrapper.text()).toContain('Avatar synced from DingTalk')
@@ -96,11 +102,10 @@ describe('ProfileInfoCard', () => {
       }
     })
 
-    expect(wrapper.text()).toContain('alice@example.com')
-    expect(wrapper.text()).toContain('alice')
-    expect(wrapper.text()).toContain('User')
-    expect(wrapper.get('[data-testid="profile-basics-panel"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="profile-auth-bindings-panel"]').exists()).toBe(true)
+    const basics = wrapper.get('[data-testid="profile-basics-panel"]')
+    expect(basics.get('.profile-name-display').text()).toContain('alice')
+    expect(basics.get('.profile-identity-tags').text()).toContain('User')
+    expect(basics.get('.profile-identity-email').text()).toContain('alice@example.com')
   })
 
   it('renders third-party source hints from profile sources', () => {
@@ -186,10 +191,11 @@ describe('ProfileInfoCard', () => {
     expect(wrapper.text()).not.toContain('legacy-user@wechat-connect.invalid')
   })
 
-  it('renders the approved overview hero and two-column content shell', () => {
+  it('shows account totals and compares usage using the configured site name', async () => {
     const wrapper = mount(ProfileInfoCard, {
       props: {
-        user: createUser()
+        user: createUser({ total_recharged: 20 }),
+        siteName: 'Example site',
       },
       global: {
         stubs: {
@@ -198,14 +204,14 @@ describe('ProfileInfoCard', () => {
       }
     })
 
-    expect(wrapper.get('[data-testid="profile-overview-hero"]').text()).toContain('alice@example.com')
+    await flushPromises()
+    expect(wrapper.get('.profile-account-summary').element.nextElementSibling).toBe(wrapper.get('.profile-savings').element)
+    expect(wrapper.text()).toContain('Savings with Example site')
+    expect(wrapper.get('[data-testid="profile-savings-value"]').text()).toContain('10.00')
+    expect(wrapper.get('[data-testid="profile-total-recharged"]').text()).toContain('20.00')
+    expect(wrapper.get('[data-testid="profile-total-spent"]').text()).toContain('30.00')
     expect(wrapper.get('[data-testid="profile-overview-metric-balance"]').text()).toContain('Account Balance')
     expect(wrapper.get('[data-testid="profile-overview-metric-concurrency"]').text()).toContain('Concurrency Limit')
     expect(wrapper.get('[data-testid="profile-overview-metric-member-since"]').text()).toContain('Member Since')
-    expect(wrapper.find('[data-testid="profile-info-summary-grid"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="profile-main-column"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="profile-side-column"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="profile-basics-panel"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="profile-auth-bindings-panel"]').exists()).toBe(true)
   })
 })

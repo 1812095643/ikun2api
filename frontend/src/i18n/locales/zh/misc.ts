@@ -103,7 +103,7 @@ export default {
     viewAll: '查看全部公告',
     markedAsRead: '已标记为已读',
     allMarkedAsRead: '所有公告已标记为已读',
-    newCount: '有 {count} 条新公告',
+    newCount: '{count} 条未读公告',
     readAt: '已读时间',
     read: '已读',
     unread: '未读',
@@ -289,40 +289,42 @@ export default {
     },
     // User tour steps
     user: {
-      welcome: {
-        title: '欢迎使用 __SITE_NAME__',
-        description: '<p>先选择模型，再准备余额、创建密钥，即可在客户端开始使用。</p><p>接下来带您认识几个常用入口。可随时关闭，也可从右上角头像菜单重新查看。</p>',
-        nextBtn: '开始了解',
-        prevBtn: '跳过'
-      },
+      title: '新手引导',
+      intro: '在「{site}」完成第一次 API 调用。',
+      start: '开始引导',
+      skip: '先自行探索',
+      exit: '退出新手引导',
+      tutorial: '首次调用教程',
+      progress: '{current} / {total}',
+      unavailable: '这个页面暂时无法打开，可从账户菜单重新开始引导。',
       models: {
+        label: '选模型',
         title: '选择需要的模型',
-        description: '<p>在<b>模型广场</b>查看模型、价格和所属分组。</p><p>先确定需要使用的模型，创建 API Key 时选择对应分组。</p>'
+        description: '在模型广场搜索模型，查看支持的接口、价格和分组。记下分组，创建密钥时会用到。',
+        next: '下一步',
       },
-      purchase: {
-        title: '购买余额或订阅',
-        description: '<p>在这里选择充值金额或订阅套餐，核对订单后完成支付。</p><p>到账后可在顶部查看余额，在<b>我的订单</b>查看支付记录。</p>'
+      create: {
+        label: '创建密钥',
+        title: '创建 API 密钥',
+        description: '给密钥起个容易辨认的名字，选择模型所在的分组。已有密钥可直接看接入。',
+        inDrawer: '填写名称、服务商和分组，确认计费来源后，点击抽屉底部的「创建」。',
+        open: '创建密钥',
+        next: '先看接入',
       },
-      redeem: {
-        title: '使用兑换码',
-        description: '<p>已有兑换码时，在<b>充值/订阅</b>切换到<b>兑换码充值</b>，粘贴完整兑换码并确认。</p><p>到账记录在<b>账单管理</b>查看。</p>'
-      },
-      keyManage: {
-        title: '创建并使用 API Key',
-        description: '<p>进入<b>API 密钥</b>，点击<b>创建密钥</b>，填写名称并选择对应的服务分组。</p><p>创建后复制 Key，通过<b>使用密钥</b>配置客户端；具体接入步骤可查看侧栏底部的新手教程。请妥善保管密钥。</p>'
+      connect: {
+        label: '接入客户端',
+        title: '把密钥接入客户端',
+        description: '找到要用的密钥，点对应行的「接入」。调用前确认余额或订阅可用。',
+        inDrawer: '选好客户端，按说明手动配置。支持一键导入时，也可选用 CC Switch 或 Magpie。',
+        open: '打开接入',
+        next: '查看用量',
+        tutorial: '客户端教程',
       },
       usage: {
-        title: '查看用量与消费',
-        description: '<p>在<b>使用记录</b>按日期、密钥或模型筛选请求，查看 Token 用量和实际消费。</p><p>遇到调用问题时，先核对请求时间和错误信息，再联系支持。</p>'
+        label: '核对调用',
+        title: '核对第一条调用',
+        description: '客户端发送请求后，按时间和密钥筛选，核对模型、Token 和实际费用。',
       },
-      tickets: {
-        title: '通过工单联系支持',
-        description: '<p>在<b>我的工单</b>提交问题，附上报错和发生时间，收到回复后侧栏会显示未读提醒。</p><p>每天可新建一个工单，同一问题请在原工单内继续回复。请勿发送密码或完整密钥。</p>'
-      },
-      tutorial: {
-        title: '随时查阅新手教程',
-        description: '<p>侧栏底部的<b>新手教程</b>包含网站使用说明、客户端配置和 API 接入步骤，点击后会在新标签页打开。</p><p>现在可以开始使用了。需要重看本引导时，打开右上角头像菜单即可。</p>'
-      }
     }
   },
 

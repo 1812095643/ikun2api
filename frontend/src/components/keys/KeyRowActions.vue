@@ -14,7 +14,8 @@ const { t } = useI18n()
     <AntButton type="link" size="small" :disabled="busy" @click="emit('edit')">
       <template #icon><EditOutlined aria-hidden="true" /></template>{{ t('common.edit') }}
     </AntButton>
-    <AntButton type="link" size="small" data-test="use-key" @click="emit('use')">
+    <AntButton type="link" size="small" data-test="use-key"
+      :data-tour="apiKey.status === 'active' && apiKey.group ? 'keys-connect-button' : undefined" @click="emit('use')">
       <template #icon><CodeOutlined aria-hidden="true" /></template>{{ t('keys.access.action') }}
     </AntButton>
     <AntButton type="link" size="small" class="keys-action-status" :loading="busy" @click="emit('toggle')">

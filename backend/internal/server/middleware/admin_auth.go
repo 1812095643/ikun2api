@@ -211,6 +211,9 @@ func validateJWTForAdmin(
 	if !enforceSessionBinding(c, authService, settingService, auditService, claims) {
 		return false
 	}
+	if !enforceLoginSession(c, authService, claims) {
+		return false
+	}
 
 	// 检查管理员权限
 	if !user.IsAdmin() {

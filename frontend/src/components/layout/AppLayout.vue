@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import '@/styles/onboarding.css'
 import { inject, onBeforeUpdate, onUnmounted, useAttrs } from 'vue'
 import ConsoleFrame from './ConsoleFrame.vue'
 import { LAYOUT_SHELL, type LayoutAttrs } from './layoutShell'

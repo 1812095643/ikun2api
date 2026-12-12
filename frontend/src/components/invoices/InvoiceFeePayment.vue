@@ -79,7 +79,13 @@ watch(() => [props.fee, props.currency, props.onlineEnabled], checkOnline, { imm
 </template>
 
 <style scoped>
-.invoice-fee-payment { min-width: 0; padding: 0 14px; border: 1px solid var(--ikun-line, #e8e8e8); border-radius: var(--ikun-radius, 8px); }
+.invoice-fee-payment {
+  min-width: 0;
+  padding: 0 14px;
+  border: 1px solid var(--ikun-line, #e8e8e8);
+  border-radius: var(--ikun-radius, 8px);
+  background: var(--invoice-detail-soft, var(--ikun-panel, Canvas));
+}
 .invoice-fee-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding-block: 12px; }
 .invoice-fee-heading h3 { margin: 0; font-size: 14px; font-weight: 500; }
 .invoice-fee-heading > span, .invoice-fee-quote { color: var(--ikun-muted, #666); font-size: 12px; }

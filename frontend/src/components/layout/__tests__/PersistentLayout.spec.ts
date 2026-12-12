@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, onMounted, ref, shallowRef } from 'vue'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { apiClient } from '@/api/client'
 import { buildFallbackVendorStatusSnapshot } from '@/api/vendorStatusCatalog'
 import zhCommon from '@/i18n/locales/zh/common'
+import zhMisc from '@/i18n/locales/zh/misc'
 
 const mounts = { sidebar: 0, header: 0 }
 const pageChanges = { count: 0 }
@@ -53,7 +55,7 @@ function layoutTestOptions() {
     history: createMemoryHistory(),
     routes: [{ path: '/', component: plain }],
   })
-  return { global: { plugins: [createI18n({ legacy: false, locale: 'zh' }), router] } }
+  return { global: { plugins: [createPinia(), createI18n({ legacy: false, locale: 'zh' }), router] } }
 }
 
 function mountShell() {
@@ -137,10 +139,10 @@ describe('PersistentLayout', () => {
       setup: () => () => h(PersistentLayout, null, () => h(RouterView)),
     }), {
       attachTo: document.body,
-      global: { plugins: [router, createI18n({ legacy: false, locale: 'zh', messages: { zh: zhCommon } })] },
+      global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: { zh: { ...zhCommon, ...zhMisc } } })] },
     })
     try {
-      await vi.waitFor(() => expect(wrapper.get('.ikun-vendor-notice').text()).toContain('当前 1 个官方上游存在故障'))
+      await vi.waitFor(() => expect(wrapper.get('.ikun-vendor-notice').attributes('aria-label')).toBe('1 个上游异常'))
       await wrapper.get('.ikun-vendor-notice').trigger('click')
       await vi.waitFor(() => {
         expect(router.currentRoute.value.fullPath).toBe('/monitor?official_status=1')

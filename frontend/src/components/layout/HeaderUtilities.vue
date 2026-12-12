@@ -10,6 +10,7 @@ import AntMenu, { MenuDivider, MenuItem, MenuItemGroup } from 'ant-design-vue/es
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SupportContactsDialog from '@/components/common/SupportContactsDialog.vue'
+import { getUserSteps } from '@/components/Guide/userSteps'
 import Icon from '@/components/icons/Icon.vue'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
@@ -28,7 +29,8 @@ const user = computed(() => authStore.user)
 const displayName = computed(() => user.value?.username || user.value?.email?.split('@')[0] || '')
 const userInitials = computed(() => displayName.value.substring(0, 2).toUpperCase())
 const themeAction = computed(() => t(props.dark ? 'nav.lightMode' : 'nav.darkMode'))
-const showOnboardingButton = computed(() => authStore.isAdmin || (user.value?.role === 'user' && !appStore.backendModeEnabled))
+const showOnboardingButton = computed(() => Boolean(getUserSteps(menuVisible, authStore.isSimpleMode).length)
+  && (authStore.isAdmin || (user.value?.role === 'user' && !appStore.backendModeEnabled)))
 const dialogZIndex = computed(() => props.mobile ? 1200 : undefined)
 const dropdownOpen = shallowRef(false)
 const supportContactsOpen = shallowRef(false)
@@ -129,5 +131,5 @@ async function handleAccountAction({ key }: { key: string | number }) {
       </template>
     </AntDropdown>
   </div>
-  <SupportContactsDialog v-if="supportContactsOpen" :z-index="dialogZIndex" @close="supportContactsOpen = false" />
+  <SupportContactsDialog :open="supportContactsOpen" :z-index="dialogZIndex" @close="supportContactsOpen = false" />
 </template>

@@ -13,7 +13,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { sanitizeUrl } from '@/utils/url'
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
 
-const props = defineProps<{ dark: boolean; desktop: boolean; mobileNavId: string }>()
+const props = defineProps<{ dark: boolean; desktop: boolean; mobileNavId?: string; standaloneHome?: string }>()
 const emit = defineEmits<{ toggleTheme: [] }>()
 
 const { t } = useI18n()
@@ -31,7 +31,7 @@ const mobileMenuButton = shallowRef<InstanceType<typeof AntButton> | null>(null)
 const hasUnread = computed(() => !!user.value && menuVisible('/announcements') && announcements.unreadCount > 0)
 
 watch(() => appStore.mobileOpen, open => {
-  if (open || props.desktop) return
+  if (open || props.desktop || props.standaloneHome) return
   const active = document.activeElement
   if (active === document.body || active?.closest('.ikun-mobile-nav')) {
     mobileMenuButton.value?.$el.focus({ preventScroll: true })
@@ -40,24 +40,27 @@ watch(() => appStore.mobileOpen, open => {
 </script>
 
 <template>
-  <LayoutHeader class="ikun-topbar" :class="{ 'is-sidebar-collapsed': appStore.sidebarCollapsed }">
-    <div class="ikun-topbar-inner" :inert="!desktop && appStore.mobileOpen">
+  <LayoutHeader class="ikun-topbar" :class="{
+    'ikun-topbar--standalone': standaloneHome,
+    'is-sidebar-collapsed': !standaloneHome && appStore.sidebarCollapsed
+  }">
+    <div class="ikun-topbar-inner" :inert="!standaloneHome && !desktop && appStore.mobileOpen">
       <div class="ikun-masthead-brand">
-        <div v-if="desktop" class="ikun-masthead-identity">
-          <RouterLink :to="homePath" class="ikun-masthead-logo" :title="siteName" :aria-label="siteName">
+        <div v-if="desktop || standaloneHome" class="ikun-masthead-identity">
+          <RouterLink :to="standaloneHome || homePath" class="ikun-masthead-logo" :title="siteName" :aria-label="siteName">
             <img :src="siteLogo || '/logo.svg'" alt="" />
             <span class="ikun-masthead-site-name">{{ siteName }}</span>
           </RouterLink>
         </div>
         <AntButton
-          v-if="desktop" type="text" class="ikun-topbar-control ikun-desktop-menu-trigger"
+          v-if="!standaloneHome && desktop" type="text" class="ikun-topbar-control ikun-desktop-menu-trigger"
           :title="sidebarAction" :aria-label="sidebarAction" :aria-expanded="!appStore.sidebarCollapsed"
           @click="appStore.toggleSidebar()"
         >
           <template #icon><Icon name="panelLeft" size="sm" :stroke-width="1.7" aria-hidden="true" /></template>
         </AntButton>
         <AntButton
-          v-else ref="mobileMenuButton" type="text" class="ikun-topbar-control ikun-mobile-menu-trigger"
+          v-else-if="!standaloneHome" ref="mobileMenuButton" type="text" class="ikun-topbar-control ikun-mobile-menu-trigger"
           :aria-label="t('nav.navigationMenu')" aria-haspopup="dialog" :aria-expanded="appStore.mobileOpen"
           :aria-controls="mobileNavId" :data-unread="hasUnread || undefined"
           @click="appStore.toggleMobileSidebar()"
@@ -72,11 +75,14 @@ watch(() => appStore.mobileOpen, open => {
       </div>
 
       <div class="ikun-topbar-actions">
-        <OfficialVendorStatusButton v-if="user" notice />
-        <HeaderUtilities v-if="desktop" :dark="dark" @toggle-theme="emit('toggleTheme')">
-          <template #balance><HeaderBalancePopover v-if="user" :user="user" /></template>
-        </HeaderUtilities>
-        <HeaderBalancePopover v-else-if="user" :user="user" />
+        <slot v-if="standaloneHome" name="actions" />
+        <template v-else>
+          <OfficialVendorStatusButton v-if="user" notice />
+          <HeaderUtilities v-if="desktop" :dark="dark" @toggle-theme="emit('toggleTheme')">
+            <template #balance><HeaderBalancePopover v-if="user" :user="user" /></template>
+          </HeaderUtilities>
+          <HeaderBalancePopover v-else-if="user" :user="user" />
+        </template>
       </div>
     </div>
   </LayoutHeader>

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -44,6 +45,7 @@ type BalanceNotifyService struct {
 	accountRepo              AccountQuotaReader
 	notificationEmailService *NotificationEmailService
 	usageNotifications       *usageNotificationWorker
+	userWebhooks             *UserWebhookService
 }
 
 // NewBalanceNotifyService creates a new BalanceNotifyService.
@@ -83,12 +85,12 @@ func (s *BalanceNotifyService) CheckBalanceAfterDeduction(ctx context.Context, u
 	if !crossedDownward(oldBalance, newBalance, effectiveThreshold) {
 		return
 	}
-	s.dispatchBalanceLowEmail(ctx, user, newBalance, effectiveThreshold, rechargeURL)
+	s.dispatchBalanceLowNotifications(ctx, user, newBalance, effectiveThreshold, rechargeURL)
 }
 
 // canNotifyBalance checks nil guards and user-level toggle.
 func (s *BalanceNotifyService) canNotifyBalance(user *User) bool {
-	if user == nil || s.emailService == nil || s.settingRepo == nil {
+	if user == nil || (s.emailService == nil && s.userWebhooks == nil) || s.settingRepo == nil {
 		return false
 	}
 	return user.BalanceNotifyEnabled
@@ -120,9 +122,19 @@ func crossedDownward(oldV, newV, threshold float64) bool {
 	return oldV >= threshold && newV < threshold
 }
 
-// dispatchBalanceLowEmail sends within the bounded notification task.
-func (s *BalanceNotifyService) dispatchBalanceLowEmail(ctx context.Context, user *User, newBalance, threshold float64, rechargeURL string) {
+func (s *BalanceNotifyService) dispatchBalanceLowNotifications(ctx context.Context, user *User, newBalance, threshold float64, rechargeURL string) {
 	siteName := s.getSiteName(ctx)
+	var delivery sync.WaitGroup
+	if s.userWebhooks != nil {
+		// 复用计费通知任务的并发限制，邮件和 Webhook 各自使用独立的网络超时。
+		delivery.Go(func() {
+			s.userWebhooks.SendBalanceLow(ctx, user.ID, newBalance, threshold, siteName, rechargeURL)
+		})
+	}
+	defer delivery.Wait()
+	if s.emailService == nil {
+		return
+	}
 	recipients := s.collectBalanceNotifyRecipients(user)
 	slog.Info("CheckBalanceAfterDeduction: sending notification",
 		"user_id", user.ID, "recipients", recipients, "new_balance", newBalance, "threshold", threshold)

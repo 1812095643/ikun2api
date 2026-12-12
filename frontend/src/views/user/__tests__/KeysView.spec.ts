@@ -89,9 +89,7 @@ vi.mock('@/stores/onboarding', () => ({
   useOnboardingStore: () => ({
     isCurrentStep,
     nextStep,
-    isDriverActive: vi.fn(() => false),
-    completeAction: vi.fn(),
-    setKeyFormCloseCallback: vi.fn(),
+    setKeyDrawerCloseCallback: vi.fn(),
   }),
 }))
 
@@ -744,6 +742,21 @@ describe('user KeysView column settings', () => {
       await flushPromises()
       expect(keysAPI.create).toHaveBeenCalledOnce()
       expect(vi.mocked(keysAPI.create).mock.calls[0].slice(0, 2)).toEqual(['My key', 5])
+    })
+
+    it('引导创建成功后直接接入刚保存的密钥，即使它还不在当前列表中', async () => {
+      isCurrentStep.mockReturnValue(true)
+      const wrapper = await openCreate()
+      await wrapper.get('[data-tour="key-form-name"]').setValue('First key')
+      groupSelect(wrapper).vm.$emit('change', 1)
+      vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), id: 92, name: 'First key', group_id: 1 })
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+
+      expect(wrapper.findComponent({ name: 'KeyAccessDrawer' }).props('apiKey')).toMatchObject({
+        id: 92, name: 'First key', group: { id: 1 },
+      })
+      expect(nextStep).toHaveBeenCalledOnce()
     })
 
     it('defaults to a provider with available groups and disables empty categories', async () => {

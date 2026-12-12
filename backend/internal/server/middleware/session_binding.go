@@ -78,7 +78,7 @@ func enforceSessionBinding(
 	}
 
 	if authService != nil {
-		_ = authService.RevokeSessionFamily(c.Request.Context(), claims.SessionID)
+		_ = authService.RevokeSessionFamily(c.Request.Context(), claims.UserID, claims.SessionID)
 	}
 	if auditService != nil {
 		uid := claims.UserID

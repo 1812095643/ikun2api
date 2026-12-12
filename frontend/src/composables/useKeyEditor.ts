@@ -2,7 +2,6 @@ import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from
 import { useI18n } from 'vue-i18n'
 import { keysAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
-import { useOnboardingStore } from '@/stores/onboarding'
 import type { ApiKey, Group, UpdateApiKeyRequest } from '@/types'
 import type { ForcedOpenAIServiceTier } from '@/utils/openaiServiceTiers'
 import { getKeyGroupProvider, KEY_GROUP_PROVIDERS, type KeyGroupProvider } from '@/utils/keyGroupProviders'
@@ -47,11 +46,10 @@ export function useKeyEditor(options: {
   open: MaybeRefOrGetter<boolean>
   apiKey: MaybeRefOrGetter<ApiKey | null>
   groups: MaybeRefOrGetter<Group[]>
-  onSaved: () => void
+  onSaved: (createdKey?: ApiKey) => void
 }) {
   const { t } = useI18n()
   const appStore = useAppStore()
-  const onboardingStore = useOnboardingStore()
   const editing = computed(() => toValue(options.apiKey) !== null)
   const draft = ref(keyDraft(null))
   const provider = shallowRef<KeyGroupProvider>('anthropic')
@@ -98,7 +96,6 @@ export function useKeyEditor(options: {
 
   function setGroup(id: number) {
     draft.value.group_id = id
-    onboardingStore.completeAction('key-group-selected')
   }
 
   function setSmartRouting(enabled: boolean) {
@@ -163,15 +160,15 @@ export function useKeyEditor(options: {
         }
         await keysAPI.update(key.id, updates)
         appStore.showSuccess(t('keys.keyUpdatedSuccess'))
+        options.onSaved()
       } else {
         const days = expires ? Math.max(1, Math.ceil((expires.getTime() - Date.now()) / 86_400_000)) : undefined
-        await keysAPI.create(name, groupId, data.use_custom_key ? data.custom_key : undefined,
+        const created = await keysAPI.create(name, groupId, data.use_custom_key ? data.custom_key : undefined,
           ipWhitelist, ipBlacklist, amount(data.quota), days, limits, data.funding_source,
           data.smart_routing ? [...data.group_ids] : undefined, data.forced_service_tier)
         appStore.showSuccess(t('keys.keyCreatedSuccess'))
-        if (onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')) onboardingStore.nextStep(500)
+        options.onSaved(created)
       }
-      options.onSaved()
     } catch (error) {
       appStore.showError(getSaveError(error, t('keys.failedToSave')))
     } finally {

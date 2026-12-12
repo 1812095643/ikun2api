@@ -63,9 +63,10 @@ function openMagpieImport() {
         <ApiKeyCopyCell :preview="maskApiKey(apiKey.key)" :copied="copied" show-copy
           @copy="copyToClipboard(apiKey.key, t('keys.copied'))" />
       </div>
-      <AntSegmented v-if="apiKey.group && modes.length > 1" v-model:value="mode" class="keys-access-modes"
+      <AntSegmented v-if="apiKey.group && modes.length > 1" v-model:value="mode" class="keys-access-modes" data-tour="keys-connect-methods"
         :options="modes" :aria-label="t('keys.access.action')" block />
     </div>
+    <div data-tour-dock="connect"></div>
     <AntAlert v-if="apiKey.status !== 'active'" type="warning" show-icon :message="t('keys.access.inactive')" class="keys-access-alert" />
     <AntAlert v-if="!apiKey.group" type="info" show-icon :message="t('keys.access.ungrouped')" class="keys-access-alert" />
     <KeyAgentGuide v-else-if="mode === 'manual'" v-model:client-id="guideClient" v-model:method="guideMethod" :api-key="apiKey" :base-url="baseUrl"

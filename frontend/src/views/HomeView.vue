@@ -7,6 +7,7 @@ import TutorialLink from '@/components/common/TutorialLink.vue'
 import CompactHome from '@/components/landing/CompactHome.vue'
 import LegacyHome from '@/components/landing/LegacyHome.vue'
 import PrismLanding from '@/components/landing/PrismLanding.vue'
+import GatewayHome from '@/components/landing/GatewayHome.vue'
 import { useLandingTheme } from '@/composables/useLandingTheme'
 import { sanitizeUrl } from '@/utils/url'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
@@ -32,9 +33,9 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
 const dashboardPath = computed(() => authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
 const userInitial = computed(() => authStore.user?.email?.charAt(0).toUpperCase() || '')
 const { menuVisible } = useMenuVisibility()
-const showModelPlazaEntry = computed(() => menuVisible('/model-square'))
+const showModelPlazaEntry = computed(() => isAuthenticated.value && menuVisible('/model-square'))
 const showTutorialEntry = computed(() => menuVisible('/tutorial'))
-const modelsTo = '/model-square'
+const modelsTo = computed(() => showModelPlazaEntry.value ? '/model-square' : '')
 const { isDark, toggleTheme } = useLandingTheme()
 
 onMounted(() => {
@@ -67,12 +68,5 @@ onMounted(() => {
     :is-dark="isDark" :user-initial="userInitial" @theme="toggleTheme"
   />
 
-  <PrismLanding
-    v-else
-    :site-name="siteName"
-    :site-logo="siteLogo"
-    :entry-to="isAuthenticated ? dashboardPath : '/login'"
-    :entry-label="isAuthenticated ? t('home.dashboard') : t('home.login')"
-    :models-to="modelsTo"
-  />
+  <GatewayHome v-else :site-name="siteName" :is-dark="isDark" @theme="toggleTheme" />
 </template>

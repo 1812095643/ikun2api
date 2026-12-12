@@ -232,9 +232,14 @@ func redirectToFrontendCallback(c *gin.Context, frontendCallback string) {
 }
 
 func (h *AuthHandler) createOAuthPendingSession(c *gin.Context, payload oauthPendingSessionPayload) error {
+	_, err := h.newOAuthPendingSession(c, payload)
+	return err
+}
+
+func (h *AuthHandler) newOAuthPendingSession(c *gin.Context, payload oauthPendingSessionPayload) (*dbent.PendingAuthSession, error) {
 	svc, err := h.pendingIdentityService()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	localFlowState := map[string]any{
@@ -263,11 +268,11 @@ func (h *AuthHandler) createOAuthPendingSession(c *gin.Context, payload oauthPen
 			"resolved_email_len", len(strings.TrimSpace(payload.ResolvedEmail)),
 			"has_target_user", payload.TargetUserID != nil,
 			"error", err.Error())
-		return infraerrors.InternalServer("PENDING_AUTH_SESSION_CREATE_FAILED", "failed to create pending auth session").WithCause(err)
+		return nil, infraerrors.InternalServer("PENDING_AUTH_SESSION_CREATE_FAILED", "failed to create pending auth session").WithCause(err)
 	}
 
 	setOAuthPendingSessionCookie(c, session.SessionToken, isRequestHTTPS(c))
-	return nil
+	return session, nil
 }
 
 func readCompletionResponse(session map[string]any) (map[string]any, bool) {
@@ -851,6 +856,9 @@ func ensurePendingOAuthIdentityForUser(ctx context.Context, tx *dbent.Tx, sessio
 	}
 	if identity != nil {
 		if identity.UserID != userID {
+			if isEmailOAuthCurrentUserBinding(session) {
+				return nil, infraerrors.Conflict("AUTH_IDENTITY_OWNERSHIP_CONFLICT", "该第三方账号已绑定到其他用户")
+			}
 			activeOwner, err := findActiveUserByID(ctx, client, identity.UserID)
 			if err != nil {
 				return nil, err
@@ -1233,6 +1241,9 @@ func applyPendingOAuthBindingTx(
 	}
 
 	updateIdentity := tx.Client().AuthIdentity.UpdateOneID(identity.ID).SetMetadata(metadata)
+	if isEmailOAuthCurrentUserBinding(session) && identity.VerifiedAt == nil {
+		updateIdentity.SetVerifiedAt(time.Now().UTC())
+	}
 	if issuer := oauthIdentityIssuer(session); issuer != nil {
 		updateIdentity = updateIdentity.SetIssuer(strings.TrimSpace(*issuer))
 	}
@@ -1504,6 +1515,9 @@ func clearOAuthLogoutCookies(c *gin.Context) {
 	clearOAuthPendingSessionCookie(c, secureCookie)
 	clearOAuthPendingBrowserCookie(c, secureCookie)
 	clearOAuthBindAccessTokenCookie(c, secureCookie)
+	for _, name := range []string{emailOAuthStateCookieName, emailOAuthRedirectCookie, emailOAuthProviderCookie, emailOAuthAffiliateCookie, emailOAuthBindUserCookie} {
+		emailOAuthClearCookie(c, name, secureCookie)
+	}
 
 	clearCookie(c, linuxDoOAuthStateCookieName, secureCookie)
 	clearCookie(c, linuxDoOAuthVerifierCookie, secureCookie)
@@ -1632,6 +1646,10 @@ func (h *AuthHandler) bindPendingOAuthLogin(c *gin.Context, provider string) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	if isEmailOAuthCurrentUserBinding(session) {
+		response.Unauthorized(c, "请在发起绑定的账号中完成授权")
+		return
+	}
 	if strings.TrimSpace(provider) != "" && !strings.EqualFold(strings.TrimSpace(session.ProviderType), provider) {
 		response.BadRequest(c, "Pending oauth session provider mismatch")
 		return
@@ -1683,7 +1701,7 @@ func (h *AuthHandler) bindPendingOAuthLogin(c *gin.Context, provider string) {
 	h.authService.RecordSuccessfulLogin(c.Request.Context(), user.ID)
 	// bindPendingOAuthLogin = 绑定已有账户登录，不动 users.username（用户已有自己的名字）
 	h.maybeSyncDingTalkAfterLogin(c.Request.Context(), session, user.ID)
-	tokenPair, err := h.authService.GenerateTokenPair(c.Request.Context(), user, "")
+	tokenPair, err := h.authService.GenerateTokenPair(service.WithLoginMethod(c.Request.Context(), session.ProviderType), user, "")
 	if err != nil {
 		response.InternalError(c, "Failed to generate token pair")
 		return
@@ -1933,6 +1951,10 @@ func (h *AuthHandler) ExchangePendingOAuthCompletion(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	if isEmailOAuthCurrentUserBinding(session) {
+		response.Unauthorized(c, "请在发起绑定的账号中完成授权")
+		return
+	}
 
 	payload, ok := readCompletionResponse(session.LocalFlowState)
 	if !ok {
@@ -2048,7 +2070,7 @@ func (h *AuthHandler) ExchangePendingOAuthCompletion(c *gin.Context) {
 	}
 
 	if canIssueTokenPair {
-		tokenPair, err := h.authService.GenerateTokenPair(c.Request.Context(), loginUser, "")
+		tokenPair, err := h.authService.GenerateTokenPair(service.WithLoginMethod(c.Request.Context(), session.ProviderType), loginUser, "")
 		if err != nil {
 			clearCookies()
 			response.InternalError(c, "Failed to generate token pair")

@@ -238,6 +238,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/news', label: '时事新闻', icon: ReadOutlined },
     { path: '/reset-monitor', label: 'FUCK TIBO', icon: ClockCircleOutlined },
     { path: '/tickets', label: '我的工单', icon: CustomerServiceOutlined },
+    { path: '/profile', label: t('nav.profile'), icon: UserOutlined },
     { path: '/lottery', label: '幸运抽奖', icon: GiftOutlined },
     { path: '/available-channels', label: t('nav.availableChannels'), icon: ApiOutlined, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
     { path: '/monitor', label: t('nav.channelStatus'), icon: LineChartOutlined, featureFlag: flagChannelMonitor },
@@ -501,8 +502,6 @@ const sidebarSections = computed(() => {
   return sections.filter(section => section.items.length > 0)
 })
 const groupKey = (item: NavItem) => 'group:' + item.path
-const guided = computed(() => !!onboardingStore.getDriverInstance())
-
 watch(() => selected.value?.group?.label ?? '', (label) => emit('groupChange', label), { immediate: true })
 
 function getOpenKeys(section: SidebarSection, items: NavItem[]): string[] {
@@ -510,7 +509,6 @@ function getOpenKeys(section: SidebarSection, items: NavItem[]): string[] {
     return flyoutOpen.value?.section === section ? flyoutOpen.value.keys : []
   }
   const groups = items.filter(item => item.children?.length).map(groupKey)
-  if (guided.value) return groups
   return inlineOpenOverrides.value[section] ?? (isAdmin.value ? [] : groups)
 }
 
@@ -519,7 +517,7 @@ function updateOpenKeys(section: SidebarSection, keys: (string | number)[]) {
   if (sidebarCollapsed.value) {
     if (open.length) flyoutOpen.value = { section, keys: open }
     else if (flyoutOpen.value?.section === section) flyoutOpen.value = null
-  } else if (!guided.value) {
+  } else {
     inlineOpenOverrides.value = { ...inlineOpenOverrides.value, [section]: open }
   }
 }

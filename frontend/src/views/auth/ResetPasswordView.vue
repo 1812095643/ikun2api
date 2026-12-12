@@ -1,29 +1,34 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { computed, onMounted, reactive, ref, toRef, watch } from 'vue'
+import { usePasswordPair } from '@/components/auth/authFields'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { AuthLayout } from '@/components/layout'
-import Icon from '@/components/icons/Icon.vue'
-import { useAppStore } from '@/stores'
+import { ArrowLeftOutlined, MailOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AuthField from '@/components/auth/AuthField.vue'
+import { focusFirstAuthError } from '@/components/auth/authFormFocus'
+import AuthPanel from '@/components/auth/AuthPanel.vue'
+import { isLocalAuthPreview } from '@/components/auth/authPreview'
 import { resetPassword } from '@/api/auth'
 
 const { t } = useI18n()
+const props = defineProps<{ previewEmail?: string }>()
+const emit = defineEmits<{ login: []; recover: [] }>()
+const preview = isLocalAuthPreview()
 
 // ==================== Router & Stores ====================
 
 const route = useRoute()
-const appStore = useAppStore()
 
 // ==================== State ====================
 
 const isLoading = ref<boolean>(false)
 const isSuccess = ref<boolean>(false)
 const errorMessage = ref<string>('')
-const showPassword = ref<boolean>(false)
-const showConfirmPassword = ref<boolean>(false)
 
 // URL parameters
-const email = ref<string>('')
+const email = defineModel<string>('email', { default: '' })
 const token = ref<string>('')
 
 const formData = reactive({
@@ -36,22 +41,25 @@ const errors = reactive({
   confirmPassword: ''
 })
 
-const validationToastMessage = computed(
-  () => errors.password || errors.confirmPassword || ''
-)
-
-watch(validationToastMessage, (value, previousValue) => {
-  if (value && value !== previousValue) {
-    appStore.showError(value)
-  }
-})
-
-// Check if the reset link is valid (has email and token)
-const isInvalidLink = computed(() => !email.value || !/^[a-f0-9]{64}$/i.test(token.value))
+const { matches, validatePasswords, validateConfirmation } = usePasswordPair(toRef(formData, 'password'), toRef(formData, 'confirmPassword'), errors)
+watch(formData, () => { errorMessage.value = '' })
+const isInvalidLink = computed(() => !email.value || (!preview && !/^[a-f0-9]{64}$/i.test(token.value)))
+const pageTitle = computed(() => t(isInvalidLink.value
+  ? 'auth.invalidResetLink'
+  : isSuccess.value ? (preview ? 'auth.page.previewResetComplete' : 'auth.passwordResetSuccess') : 'auth.resetPasswordTitle'))
+const pageDescription = computed(() => isInvalidLink.value
+  ? t('auth.invalidResetLinkHint')
+  : isSuccess.value ? t(preview ? 'auth.page.previewSubmit' : 'auth.passwordResetSuccessHint') : undefined)
+const pageTone = computed(() => isInvalidLink.value ? 'warning' : isSuccess.value ? 'success' : undefined)
 
 // ==================== Lifecycle ====================
 
 onMounted(() => {
+  if (preview && props.previewEmail) {
+    email.value = props.previewEmail
+    return
+  }
+
   // New links keep the bearer token in the fragment, so it is not sent in
   // HTTP requests or Referer headers. Keep query parsing for old links.
   const fragment = new URLSearchParams((route.hash || '').replace(/^#/, ''))
@@ -63,72 +71,40 @@ onMounted(() => {
     window.history.replaceState(window.history.state, document.title, window.location.pathname)
   }
 
-  if (!email.value || !token.value) {
-    appStore.showError(t('auth.invalidResetLink'))
-  }
 })
-
-// ==================== Validation ====================
-
-function validateForm(): boolean {
-  errors.password = ''
-  errors.confirmPassword = ''
-
-  let isValid = true
-
-  // Password validation
-  if (!formData.password) {
-    errors.password = t('auth.passwordRequired')
-    isValid = false
-  } else if (formData.password.length < 6) {
-    errors.password = t('auth.passwordMinLength')
-    isValid = false
-  } else if (new TextEncoder().encode(formData.password).length > 72) {
-    errors.password = t('auth.passwordMaxBytes')
-    isValid = false
-  }
-
-  // Confirm password validation
-  if (!formData.confirmPassword) {
-    errors.confirmPassword = t('auth.confirmPasswordRequired')
-    isValid = false
-  } else if (formData.password !== formData.confirmPassword) {
-    errors.confirmPassword = t('auth.passwordsDoNotMatch')
-    isValid = false
-  }
-
-  return isValid
-}
 
 // ==================== Form Handlers ====================
 
-async function handleSubmit(): Promise<void> {
+async function handleSubmit(event: SubmitEvent): Promise<void> {
   if (isLoading.value || isInvalidLink.value) return
   errorMessage.value = ''
 
-  if (!validateForm()) {
+  if (!validatePasswords()) {
+    focusFirstAuthError(event)
     return
   }
 
   isLoading.value = true
 
   try {
-    await resetPassword({
-      email: email.value,
-      token: token.value,
-      new_password: formData.password
-    })
+    if (!preview) {
+      await resetPassword({
+        email: email.value,
+        token: token.value,
+        new_password: formData.password
+      })
+    }
 
     formData.password = ''
     formData.confirmPassword = ''
     isSuccess.value = true
-    appStore.showSuccess(t('auth.passwordResetSuccess'))
   } catch (error: unknown) {
     const err = error as { code?: string; reason?: string; message?: string; response?: { data?: { detail?: string; code?: string } } }
 
-    // Check for invalid/expired token error
     if (err.reason === 'INVALID_RESET_TOKEN' || err.code === 'INVALID_RESET_TOKEN' || err.response?.data?.code === 'INVALID_RESET_TOKEN') {
-      errorMessage.value = t('auth.invalidOrExpiredToken')
+      token.value = ''
+      formData.password = ''
+      formData.confirmPassword = ''
     } else if (err.response?.data?.detail) {
       errorMessage.value = err.response.data.detail
     } else if (err.message) {
@@ -136,8 +112,6 @@ async function handleSubmit(): Promise<void> {
     } else {
       errorMessage.value = t('auth.resetPasswordFailed')
     }
-
-    appStore.showError(errorMessage.value)
   } finally {
     isLoading.value = false
   }
@@ -145,218 +119,42 @@ async function handleSubmit(): Promise<void> {
 </script>
 
 <template>
-  <AuthLayout>
-    <div class="space-y-6">
-      <!-- Title -->
-      <div class="text-center">
-        <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
-          {{ t('auth.resetPasswordTitle') }}
-        </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
-          {{ t('auth.resetPasswordHint') }}
-        </p>
-      </div>
-
-      <!-- Invalid Link State -->
-      <div v-if="isInvalidLink" class="space-y-6">
-        <div class="rounded-xl border border-amber-200 bg-amber-50 p-6 dark:border-amber-800/50 dark:bg-amber-900/20">
-          <div class="flex flex-col items-center gap-4 text-center">
-            <div class="flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-800/50">
-              <Icon name="exclamationCircle" size="lg" class="text-amber-600 dark:text-amber-400" />
-            </div>
-            <div>
-              <h3 class="text-lg font-semibold text-amber-800 dark:text-amber-200">
-                {{ t('auth.invalidResetLink') }}
-              </h3>
-              <p class="mt-2 text-sm text-amber-700 dark:text-amber-300">
-                {{ t('auth.invalidResetLinkHint') }}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div class="text-center">
-          <router-link
-            to="/forgot-password"
-            class="inline-flex items-center gap-2 font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
-          >
-            {{ t('auth.requestNewResetLink') }}
-          </router-link>
-        </div>
-      </div>
-
-      <!-- Success State -->
-      <div v-else-if="isSuccess" class="space-y-6">
-        <div class="rounded-xl border border-primary-200 bg-primary-50 p-6 dark:border-primary-800/50 dark:bg-primary-900/20">
-          <div class="flex flex-col items-center gap-4 text-center">
-            <div class="flex h-12 w-12 items-center justify-center rounded-full bg-primary-100 dark:bg-primary-800/50">
-              <Icon name="checkCircle" size="lg" class="text-primary-600 dark:text-primary-400" />
-            </div>
-            <div>
-              <h3 class="text-lg font-semibold text-primary-800 dark:text-primary-200">
-                {{ t('auth.passwordResetSuccess') }}
-              </h3>
-              <p class="mt-2 text-sm text-primary-700 dark:text-primary-300">
-                {{ t('auth.passwordResetSuccessHint') }}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div class="text-center">
-          <router-link
-            to="/login"
-            class="btn btn-primary inline-flex items-center gap-2"
-          >
-            <Icon name="login" size="md" />
-            {{ t('auth.signIn') }}
-          </router-link>
-        </div>
-      </div>
-
-      <!-- Form State -->
-      <form v-else @submit.prevent="handleSubmit" class="space-y-5">
-        <p v-if="errorMessage" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ errorMessage }}</p>
-        <!-- Email (readonly) -->
-        <div>
-          <label for="email" class="input-label">
-            {{ t('auth.emailLabel') }}
-          </label>
-          <div class="relative">
-            <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
-              <Icon name="mail" size="md" class="text-gray-400 dark:text-dark-500" />
-            </div>
-            <input
-              id="email"
-              :value="email"
-              type="email"
-              readonly
-              disabled
-              class="input pl-11 bg-gray-50 dark:bg-dark-700"
-            />
-          </div>
-        </div>
-
-        <!-- New Password Input -->
-        <div>
-          <label for="password" class="input-label">
-            {{ t('auth.newPassword') }}
-          </label>
-          <div class="relative">
-            <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
-              <Icon name="lock" size="md" class="text-gray-400 dark:text-dark-500" />
-            </div>
-            <input
-              id="password"
-              v-model="formData.password"
-              :type="showPassword ? 'text' : 'password'"
-              required
-              autocomplete="new-password"
-              :disabled="isLoading"
-              class="input pl-11 pr-11"
-              :class="{ 'input-error': errors.password }"
-              :placeholder="t('auth.newPasswordPlaceholder')"
-            />
-            <button
-              type="button"
-              @click="showPassword = !showPassword"
-              class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
-            >
-              <Icon v-if="showPassword" name="eyeOff" size="md" />
-              <Icon v-else name="eye" size="md" />
-            </button>
-          </div>
-        </div>
-
-        <!-- Confirm Password Input -->
-        <div>
-          <label for="confirmPassword" class="input-label">
-            {{ t('auth.confirmPassword') }}
-          </label>
-          <div class="relative">
-            <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
-              <Icon name="lock" size="md" class="text-gray-400 dark:text-dark-500" />
-            </div>
-            <input
-              id="confirmPassword"
-              v-model="formData.confirmPassword"
-              :type="showConfirmPassword ? 'text' : 'password'"
-              required
-              autocomplete="new-password"
-              :disabled="isLoading"
-              class="input pl-11 pr-11"
-              :class="{ 'input-error': errors.confirmPassword }"
-              :placeholder="t('auth.confirmPasswordPlaceholder')"
-            />
-            <button
-              type="button"
-              @click="showConfirmPassword = !showConfirmPassword"
-              class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
-            >
-              <Icon v-if="showConfirmPassword" name="eyeOff" size="md" />
-              <Icon v-else name="eye" size="md" />
-            </button>
-          </div>
-        </div>
-
-        <!-- Submit Button -->
-        <button
-          type="submit"
-          :disabled="isLoading"
-          class="btn btn-primary w-full"
-        >
-          <svg
-            v-if="isLoading"
-            class="-ml-1 mr-2 h-4 w-4 animate-spin text-white"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              class="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              stroke-width="4"
-            ></circle>
-            <path
-              class="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-            ></path>
-          </svg>
-          <Icon v-else name="checkCircle" size="md" class="mr-2" />
-          {{ isLoading ? t('auth.resettingPassword') : t('auth.resetPassword') }}
-        </button>
-      </form>
+  <AuthPanel :title="pageTitle" :description="pageDescription" :tone="pageTone"
+    :recovery-step="isInvalidLink ? 0 : isSuccess ? 3 : 2">
+    <div v-if="isInvalidLink" class="auth-outcome">
+      <AntButton type="primary" size="large" block class="auth-primary" @click="emit('recover')">
+        {{ t('auth.requestNewResetLink') }}
+      </AntButton>
     </div>
 
-    <!-- Footer -->
-    <template #footer>
-      <p class="text-gray-500 dark:text-dark-400">
-        {{ t('auth.rememberedPassword') }}
-        <router-link
-          to="/login"
-          class="font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
-        >
-          {{ t('auth.signIn') }}
-        </router-link>
-      </p>
+    <div v-else-if="isSuccess" class="auth-outcome">
+      <AntButton type="primary" size="large" block class="auth-primary" @click="emit('login')">
+        {{ t('auth.page.loginAfterReset') }}
+      </AntButton>
+    </div>
+
+    <form v-else class="auth-form" novalidate @submit.prevent="handleSubmit">
+      <AntAlert v-if="errorMessage" type="error" show-icon :message="errorMessage" />
+      <div class="auth-account-address">
+        <MailOutlined aria-hidden="true" />
+        <span><span class="sr-only">{{ t('auth.emailLabel') }} </span>{{ email }}</span>
+      </div>
+      <AuthField id="password" v-model:value="formData.password" :label="t('auth.newPassword')" type="password"
+        name="password" required autocomplete="new-password" :disabled="isLoading"
+        :hint="t('auth.passwordHint')" :error="errors.password" />
+      <AuthField id="confirmPassword" v-model:value="formData.confirmPassword" :label="t('auth.confirmPassword')" type="password"
+        name="confirm-password" required autocomplete="new-password" :disabled="isLoading" :error="errors.confirmPassword"
+        :valid="matches" @blur="validateConfirmation" />
+
+      <AntButton type="primary" html-type="submit" size="large" block class="auth-primary" :loading="isLoading" :disabled="isLoading">
+        {{ isLoading ? t('auth.resettingPassword') : t('auth.page.updatePassword') }}
+      </AntButton>
+    </form>
+
+    <template v-if="!isSuccess" #footer>
+      <button type="button" class="auth-link" :disabled="isLoading" @click="emit('login')">
+        <ArrowLeftOutlined aria-hidden="true" />{{ t('auth.backToLogin') }}
+      </button>
     </template>
-  </AuthLayout>
+  </AuthPanel>
 </template>
-
-
-
-<style scoped>
-.fade-enter-active,
-.fade-leave-active {
-  transition: all 0.3s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
-</style>

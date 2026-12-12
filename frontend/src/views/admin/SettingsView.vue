@@ -6557,6 +6557,26 @@
                 </div>
               </div>
 
+              <div>
+                <label
+                  for="site-icp-number"
+                  class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                >
+                  {{ t("admin.settings.site.siteICPNumber") }}
+                </label>
+                <input
+                  id="site-icp-number"
+                  v-model="form.site_icp_number"
+                  type="text"
+                  class="input md:max-w-md"
+                  maxlength="64"
+                  aria-describedby="site-icp-number-hint"
+                />
+                <p id="site-icp-number-hint" class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t("admin.settings.site.siteICPNumberHint") }}
+                </p>
+              </div>
+
               <!-- API Base URL -->
               <div>
                 <label
@@ -6951,8 +6971,8 @@
                   <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                     {{
                       form.login_agreement_mode === "checkbox"
-                        ? localText("复选框会显示在登录按钮下方，未勾选前所有登录入口禁用。", "The checkbox appears below the login button and gates all login actions.")
-                        : localText("弹窗会在登录页打开，用户拒绝后所有登录入口保持禁用。", "The modal opens on the login page and gates all login actions until accepted.")
+                        ? localText("登录和注册页仅显示《用户协议》入口。全部协议阅读完毕或等待 5 秒后，点击「同意」即可自动勾选。", "Sign-in and registration show one User Agreement link. Selecting Agree after reviewing all documents or waiting 5 seconds checks the box.")
+                        : localText("登录或注册时自动打开用户协议。全部协议阅读完毕或等待 5 秒后可关闭或同意。同意后方可登录或注册。", "The agreement opens automatically. Users can close or accept it after reading all terms or waiting 5 seconds. Acceptance is required to sign in or register.")
                     }}
                   </p>
                 </div>
@@ -9686,6 +9706,7 @@ const form = reactive<SettingsForm & { openai_request_timezone_settings: { auto_
   force_email_on_third_party_signup: false,
   default_user_rpm_limit: 0,
   site_name: DEFAULT_SITE_NAME,
+  site_icp_number: "",
   site_logo: "",
   site_subtitle: "Subscription to API Conversion Platform",
   api_base_url: "",
@@ -11514,6 +11535,7 @@ async function saveSettings() {
       default_user_rpm_limit: form.default_user_rpm_limit,
       site_name: form.site_name,
       site_logo: form.site_logo,
+      site_icp_number: form.site_icp_number?.trim(),
       site_subtitle: form.site_subtitle,
       api_base_url: form.api_base_url,
       contact_info: form.contact_info,

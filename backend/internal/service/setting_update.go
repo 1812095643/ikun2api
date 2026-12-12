@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
@@ -357,6 +358,11 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	// OEM设置
 	updates[SettingKeySiteName] = settings.SiteName
 	updates[SettingKeySiteLogo] = settings.SiteLogo
+	icpNumber := strings.TrimSpace(settings.SiteICPNumber)
+	if utf8.RuneCountInString(icpNumber) > 64 || strings.IndexFunc(icpNumber, unicode.IsControl) >= 0 {
+		return nil, infraerrors.BadRequest("INVALID_SITE_ICP_NUMBER", "请输入 64 个字符以内的备案号")
+	}
+	updates[SettingKeySiteICPNumber] = icpNumber
 	updates[SettingKeySiteSubtitle] = settings.SiteSubtitle
 	updates[SettingKeyAPIBaseURL] = settings.APIBaseURL
 	updates[SettingKeyContactInfo] = settings.ContactInfo

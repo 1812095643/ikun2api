@@ -112,7 +112,7 @@ function resetFilters() {
           <h2>{{ platform ? platformLabel(platform) : '全部模型' }}</h2>
           <span>{{ t('modelPlaza.workspace.counts', { models: entries.length, groups: visibleGroups.length }) }}</span>
         </header>
-        <div class="catalog-toolbar">
+        <div class="catalog-toolbar" data-tour="model-catalog-toolbar">
           <AntInput v-model:value="search" class="model-search" size="large"
             :placeholder="t('modelPlaza.toolPrices.search')" :aria-label="t('modelPlaza.toolPrices.search')">
             <template #prefix><SearchOutlined aria-hidden="true" /></template>

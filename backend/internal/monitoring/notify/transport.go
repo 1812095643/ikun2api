@@ -66,6 +66,7 @@ type Message struct {
 	EmailVariables         map[string]string `json:"-"`
 	Title, Text, DetailURL string
 	Event                  domain.Incident
+	WebhookEvent           any `json:"-"`
 	Kind                   string
 	MentionAll             bool
 }
@@ -95,7 +96,7 @@ func (s *Sender) Send(ctx context.Context, c domain.Channel, secrets map[string]
 	for attempt := 0; attempt < 2; attempt++ {
 		r, err := s.send(ctx, c, secrets, t, m, previous)
 		var f *Failure
-		if attempt == 0 && errors.As(err, &f) && f.Class == "credentials" && (c.Kind == "feishu_app" || c.Kind == "lark_app" || c.Kind == "dingtalk" || c.Kind == "qq") {
+		if attempt == 0 && c.ID != "" && errors.As(err, &f) && f.Class == "credentials" && (c.Kind == "feishu_app" || c.Kind == "lark_app" || c.Kind == "dingtalk" || c.Kind == "qq") {
 			s.mu.Lock()
 			delete(s.tokens, fmt.Sprintf("%s:%d", c.ID, c.Revision))
 			s.mu.Unlock()
@@ -210,7 +211,11 @@ func (s *Sender) send(ctx context.Context, c domain.Channel, secrets map[string]
 		body = map[string]any{"content": text, "msg_type": 0}
 	case "webhook":
 		endpoint = secrets["webhook"]
-		body = map[string]any{"schema_version": 1, "event_type": m.Kind, "event": m.Event, "title": m.Title, "text": m.Text, "detail_url": m.DetailURL}
+		event := m.WebhookEvent
+		if event == nil {
+			event = m.Event
+		}
+		body = map[string]any{"schema_version": 1, "event_type": m.Kind, "event": event, "title": m.Title, "text": m.Text, "detail_url": m.DetailURL}
 	default:
 		return Result{}, &Failure{Class: "credentials", Permanent: true}
 	}
@@ -358,7 +363,7 @@ func (s *Sender) call(ctx context.Context, method, endpoint string, headers map[
 	if kind == "telegram" && editing && strings.Contains(r.Get("description").String(), "message is not modified") {
 		return r, nil
 	}
-	if code != "" || response.StatusCode >= 400 || kind == "telegram" && !r.Get("ok").Bool() {
+	if code != "" || response.StatusCode < 200 || response.StatusCode >= 300 || kind == "telegram" && !r.Get("ok").Bool() {
 		return r, classify(kind, code, r, response.StatusCode)
 	}
 	switch kind {
@@ -441,6 +446,12 @@ func feishuCard(m Message) map[string]any {
 }
 
 func (s *Sender) accessToken(ctx context.Context, c domain.Channel, secrets map[string]string) (string, error) {
+	// 个人推送没有管理员渠道 ID 和修订号，须为各自的凭据独立取令牌。
+	if c.ID == "" {
+		entry, err := s.requestAccessToken(ctx, c, secrets)
+		return entry.value, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.tokens == nil {
@@ -450,6 +461,18 @@ func (s *Sender) accessToken(ctx context.Context, c domain.Channel, secrets map[
 	if cached, ok := s.tokens[key]; ok && time.Now().Before(cached.expires) {
 		return cached.value, nil
 	}
+	entry, err := s.requestAccessToken(ctx, c, secrets)
+	if err != nil {
+		return "", err
+	}
+	if len(s.tokens) > 100 {
+		s.tokens = map[string]tokenEntry{}
+	}
+	s.tokens[key] = entry
+	return entry.value, nil
+}
+
+func (s *Sender) requestAccessToken(ctx context.Context, c domain.Channel, secrets map[string]string) (tokenEntry, error) {
 	endpoint := ""
 	body := map[string]string{}
 	switch c.Kind {
@@ -473,9 +496,9 @@ func (s *Sender) accessToken(ctx context.Context, c domain.Channel, secrets map[
 	if err != nil {
 		var f *Failure
 		if errors.As(err, &f) && f.Uncertain {
-			return "", &Failure{Class: "network"}
+			return tokenEntry{}, &Failure{Class: "network"}
 		}
-		return "", err
+		return tokenEntry{}, err
 	}
 	token := r.Get("tenant_access_token").String()
 	expires := r.Get("expire").Int()
@@ -488,7 +511,7 @@ func (s *Sender) accessToken(ctx context.Context, c domain.Channel, secrets map[
 		expires = r.Get("expires_in").Int()
 	}
 	if token == "" {
-		return "", &Failure{Class: "credentials", Permanent: true}
+		return tokenEntry{}, &Failure{Class: "credentials", Permanent: true}
 	}
 	if expires < 120 {
 		expires = 120
@@ -496,9 +519,5 @@ func (s *Sender) accessToken(ctx context.Context, c domain.Channel, secrets map[
 	if expires > 86400 {
 		expires = 86400
 	}
-	if len(s.tokens) > 100 {
-		s.tokens = map[string]tokenEntry{}
-	}
-	s.tokens[key] = tokenEntry{token, time.Now().Add(time.Duration(expires-60) * time.Second)}
-	return token, nil
+	return tokenEntry{token, time.Now().Add(time.Duration(expires-60) * time.Second)}, nil
 }

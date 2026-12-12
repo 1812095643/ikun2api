@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, shallowRef, useId } from 'vue'
+import { computed, reactive, shallowRef, useId, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ReloadOutlined, PlusOutlined, CustomerServiceOutlined, BellOutlined, DeleteOutlined, InfoCircleOutlined, SearchOutlined } from '@ant-design/icons-vue'
 import AntAlert from 'ant-design-vue/es/alert'
@@ -53,6 +54,16 @@ const deleteImage = shallowRef<{ ticketId: number; image: TicketImage }>()
 const notifying = shallowRef(false)
 const deleteTarget = shallowRef<{ id: number; subject: string }>()
 const quota = computed(() => result.value?.quota)
+const route = useRoute()
+const subsiteRequest = computed(() => !props.admin && !selected.value && route.query?.intent === 'subsite')
+// 只在取得建单额度时打开申请。刷新列表不得覆盖用户已经编辑的草稿。
+watch([subsiteRequest, () => quota.value?.can_create], ([requested, allowed]) => {
+  if (requested && allowed && !creating.value && !busy.value) {
+    draft.subject = t('home.gateway.subject')
+    draft.category = 'general'
+    creating.value = true
+  }
+}, { immediate: true })
 const resetsAt = computed(() => quota.value
   ? new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai' }).format(new Date(quota.value.resets_at))
   : '')
@@ -198,8 +209,8 @@ async function notificationSent(id: number) {
         <section v-if="creating" class="ikun-ticket-create">
           <header class="ikun-ticket-create-heading">
             <div>
-              <h2>新建工单</h2>
-              <p>写清遇到的问题和发生时间，支持附加截图。</p>
+              <h2>{{ subsiteRequest ? t('home.gateway.subject') : '新建工单' }}</h2>
+              <p>{{ subsiteRequest ? t('home.gateway.applicationHint') : '写清遇到的问题和发生时间，支持附加截图。' }}</p>
             </div>
             <AntButton @click="back">返回列表</AntButton>
           </header>
@@ -212,6 +223,7 @@ async function notificationSent(id: number) {
             <AntSelect v-model:value="draft.category" :options="categoryOptions" />
           </label>
           <TicketComposer :submit="submitNew" :busy="busy" :disabled="!draft.subject.trim() || !quota?.can_create"
+            :placeholder="subsiteRequest ? t('home.gateway.applicationHint') : undefined"
             submit-label="提交工单" />
         </section>
 
@@ -230,7 +242,7 @@ async function notificationSent(id: number) {
     </div>
     </section>
 
-    <SupportContactsDialog v-if="supportContactsOpen" @close="supportContactsOpen = false" />
+    <SupportContactsDialog v-if="!admin" :open="supportContactsOpen" @close="supportContactsOpen = false" />
     <TicketNotificationDialog v-if="admin && notifying" @close="notifying = false" @sent="notificationSent" />
 
     <AntModal v-if="deleteImage" :open="true" title="删除已阅图片" :width="420" :get-container="false" centered

@@ -175,7 +175,7 @@ func (s *AuthService) RegisterOAuthEmailAccount(
 		}
 	}
 
-	tokenPair, err := s.GenerateTokenPair(ctx, user, "")
+	tokenPair, err := s.GenerateTokenPair(WithLoginMethod(ctx, signupSource), user, "")
 	if err != nil {
 		_ = s.RollbackOAuthEmailAccountCreation(ctx, user.ID, "")
 		return nil, nil, fmt.Errorf("generate token pair: %w", err)
@@ -261,7 +261,7 @@ func (s *AuthService) RegisterVerifiedOAuthEmailAccount(
 		}
 	}
 
-	tokenPair, err := s.GenerateTokenPair(ctx, user, "")
+	tokenPair, err := s.GenerateTokenPair(WithLoginMethod(ctx, normalizeOAuthSignupSource(signupSource)), user, "")
 	if err != nil {
 		_ = s.RollbackOAuthEmailAccountCreation(ctx, user.ID, "")
 		return nil, nil, fmt.Errorf("generate token pair: %w", err)

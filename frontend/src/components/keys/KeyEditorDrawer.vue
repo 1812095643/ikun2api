@@ -25,12 +25,12 @@ import KeyLimitMeter from './KeyLimitMeter.vue'
 import SmartRoutingEditor from './SmartRoutingEditor.vue'
 
 const props = defineProps<{ open: boolean; apiKey: ApiKey | null; groups: Group[]; userRates: Record<number, number>; groupsLoading: boolean }>()
-const emit = defineEmits<{ close: []; saved: []; updated: [key: ApiKey] }>()
+const emit = defineEmits<{ close: []; saved: [createdKey?: ApiKey]; updated: [key: ApiKey] }>()
 const { t } = useI18n()
 const appStore = useAppStore()
 const { draft, editing, provider, providers, availableGroups, supportsOpenAITier, customKeyError, submitting,
   changeProvider, setGroup, setSmartRouting, setExpirationPreset, submit } = useKeyEditor({
-  open: () => props.open, apiKey: () => props.apiKey, groups: () => props.groups, onSaved: () => emit('saved'),
+  open: () => props.open, apiKey: () => props.apiKey, groups: () => props.groups, onSaved: key => emit('saved', key),
 })
 const advancedOpen = shallowRef<string[]>([])
 const resetKind = shallowRef<'quota' | 'rate' | null>(null)
@@ -85,6 +85,7 @@ async function resetUsage() {
     root-class-name="keys-drawer keys-editor-drawer" :destroy-on-close="true"
     :keyboard="!submitting" :mask-closable="!submitting" :closable="!submitting"
     :body-style="{ padding: '20px' }" @close="!submitting && emit('close')">
+    <div v-if="!editing" data-tour-dock="create"></div>
     <AntForm id="key-form" class="keys-form" layout="vertical" :disabled="submitting" @submit.prevent="submit">
       <AntFormItem :label="t('keys.nameLabel')" required>
         <AntInput v-model:value="draft.name" :placeholder="t('keys.namePlaceholder')" :aria-label="t('keys.nameLabel')"

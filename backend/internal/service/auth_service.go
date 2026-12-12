@@ -64,6 +64,8 @@ type JWTClaims struct {
 	TokenVersion int64  `json:"token_version"` // Used to invalidate tokens on password change
 	// SessionID 会话 ID（与 refresh token family 对应），用于单会话撤销与 step-up 授权绑定。
 	SessionID string `json:"sid,omitempty"`
+	// SessionManaged 表示该令牌必须关联到存在且未撤销的登录会话。
+	SessionManaged bool `json:"session_managed,omitempty"`
 	// BindingHash 会话指纹哈希（IP+UA），会话绑定开启时校验；空值表示旧 token（平滑升级）。
 	BindingHash string `json:"bnd,omitempty"`
 	jwt.RegisteredClaims
@@ -861,7 +863,7 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 	if created {
 		user = s.applyOAuthSignupPromoCode(ctx, user, promoCode)
 	}
-	tokenPair, err := s.GenerateTokenPair(ctx, user, "")
+	tokenPair, err := s.GenerateTokenPair(WithLoginMethod(ctx, normalizeOAuthSignupSource(signupSource)), user, "")
 	if err != nil {
 		return nil, nil, fmt.Errorf("generate token pair: %w", err)
 	}
@@ -1441,11 +1443,11 @@ func (s *AuthService) GenerateToken(ctx context.Context, user *User) (string, er
 	if err != nil {
 		return "", fmt.Errorf("generate session id: %w", err)
 	}
-	return s.generateAccessToken(user, sessionID, sessionBindingHashFromContext(ctx))
+	return s.generateAccessToken(user, sessionID, sessionBindingHashFromContext(ctx), false)
 }
 
 // generateAccessToken 生成带会话 ID 与绑定指纹的 access token。
-func (s *AuthService) generateAccessToken(user *User, sessionID, bindingHash string) (string, error) {
+func (s *AuthService) generateAccessToken(user *User, sessionID, bindingHash string, managed bool) (string, error) {
 	now := time.Now()
 	var expiresAt time.Time
 	if s.cfg.JWT.AccessTokenExpireMinutes > 0 {
@@ -1456,12 +1458,13 @@ func (s *AuthService) generateAccessToken(user *User, sessionID, bindingHash str
 	}
 
 	claims := &JWTClaims{
-		UserID:       user.ID,
-		Email:        user.Email,
-		Role:         user.Role,
-		TokenVersion: resolvedTokenVersion(user),
-		SessionID:    sessionID,
-		BindingHash:  bindingHash,
+		UserID:         user.ID,
+		Email:          user.Email,
+		Role:           user.Role,
+		TokenVersion:   resolvedTokenVersion(user),
+		SessionID:      sessionID,
+		SessionManaged: managed,
+		BindingHash:    bindingHash,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -1509,6 +1512,9 @@ func (s *AuthService) RefreshToken(ctx context.Context, oldTokenString string) (
 	if err != nil && !errors.Is(err, ErrTokenExpired) {
 		return "", err
 	}
+	if claims == nil {
+		return "", ErrInvalidToken
+	}
 
 	// 获取最新的用户信息
 	user, err := s.userRepo.GetByID(ctx, claims.UserID)
@@ -1530,17 +1536,19 @@ func (s *AuthService) RefreshToken(ctx context.Context, oldTokenString string) (
 	if claims.TokenVersion != resolvedTokenVersion(user) {
 		return "", ErrTokenRevoked
 	}
+	if err := s.CheckLoginSession(ctx, claims, false); err != nil {
+		return "", err
+	}
 
 	// 会话绑定检查：指纹变化的旧 token 不允许换发新 token。
 	if s.settingService != nil && s.settingService.IsSessionBindingEnabled(ctx) && claims.BindingHash != "" {
 		if current := sessionBindingHashFromContext(ctx); current != "" && current != claims.BindingHash {
-			_ = s.RevokeSessionFamily(ctx, claims.SessionID)
+			_ = s.RevokeSessionFamily(ctx, claims.UserID, claims.SessionID)
 			return "", ErrSessionBindingMismatch
 		}
 	}
 
-	// 生成新token
-	return s.GenerateToken(ctx, user)
+	return s.generateAccessToken(user, claims.SessionID, sessionBindingHashFromContext(ctx), claims.SessionManaged)
 }
 
 // ==================== Refresh Token Methods ====================
@@ -1561,6 +1569,10 @@ type TokenPairWithUser struct {
 // GenerateTokenPair 生成Access Token和Refresh Token对
 // familyID: 可选的Token家族ID，用于Token轮转时保持家族关系
 func (s *AuthService) GenerateTokenPair(ctx context.Context, user *User, familyID string) (*TokenPair, error) {
+	return s.generateTokenPair(ctx, user, familyID, "", false)
+}
+
+func (s *AuthService) generateTokenPair(ctx context.Context, user *User, familyID, previousHash string, requireSession bool) (*TokenPair, error) {
 	// 检查 refreshTokenCache 是否可用
 	if s.refreshTokenCache == nil {
 		return nil, errors.New("refresh token cache not configured")
@@ -1577,14 +1589,21 @@ func (s *AuthService) GenerateTokenPair(ctx context.Context, user *User, familyI
 	}
 
 	// 生成Access Token（携带会话ID与绑定指纹）
-	accessToken, err := s.generateAccessToken(user, familyID, sessionBindingHashFromContext(ctx))
+	_, managed := s.refreshTokenCache.(loginSessionCache)
+	accessToken, err := s.generateAccessToken(user, familyID, sessionBindingHashFromContext(ctx), managed)
 	if err != nil {
 		return nil, fmt.Errorf("generate access token: %w", err)
 	}
 
 	// 生成Refresh Token
-	refreshToken, err := s.generateRefreshToken(ctx, user, familyID)
+	refreshToken, err := s.generateRefreshToken(ctx, user, familyID, previousHash, requireSession)
 	if err != nil {
+		if errors.Is(err, ErrRefreshTokenNotFound) {
+			return nil, ErrRefreshTokenInvalid
+		}
+		if errors.Is(err, ErrTokenRevoked) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("generate refresh token: %w", err)
 	}
 
@@ -1596,7 +1615,7 @@ func (s *AuthService) GenerateTokenPair(ctx context.Context, user *User, familyI
 }
 
 // generateRefreshToken 生成并存储Refresh Token
-func (s *AuthService) generateRefreshToken(ctx context.Context, user *User, familyID string) (string, error) {
+func (s *AuthService) generateRefreshToken(ctx context.Context, user *User, familyID, previousHash string, requireSession bool) (string, error) {
 	// 生成随机Token
 	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
@@ -1626,6 +1645,16 @@ func (s *AuthService) generateRefreshToken(ctx context.Context, user *User, fami
 		BindingHash:  sessionBindingHashFromContext(ctx),
 		CreatedAt:    now,
 		ExpiresAt:    now.Add(ttl),
+	}
+
+	if cache, ok := s.refreshTokenCache.(loginSessionCache); ok {
+		data.SessionManaged = true
+		expiresAt := now.Add(s.loginSessionTTL())
+		session := loginSessionFromContext(ctx, familyID, data.TokenVersion, expiresAt)
+		if err := cache.StoreSessionRefreshToken(ctx, tokenHash, previousHash, data, session, ttl, requireSession); err != nil {
+			return "", err
+		}
+		return rawToken, nil
 	}
 
 	// 存储Token数据
@@ -1687,7 +1716,7 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
 			// 用户已删除，撤销整个Token家族
-			_ = s.refreshTokenCache.DeleteTokenFamily(ctx, data.FamilyID)
+			_ = s.RevokeSessionFamily(ctx, data.UserID, data.FamilyID)
 			return nil, ErrRefreshTokenInvalid
 		}
 		logger.LegacyPrintf("service.auth", "[Auth] Database error getting user for token refresh: %v", err)
@@ -1697,14 +1726,14 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
 	// 检查用户状态
 	if !user.IsActive() {
 		// 用户被禁用，撤销整个Token家族
-		_ = s.refreshTokenCache.DeleteTokenFamily(ctx, data.FamilyID)
+		_ = s.RevokeSessionFamily(ctx, data.UserID, data.FamilyID)
 		return nil, ErrUserNotActive
 	}
 
 	// 检查TokenVersion（密码更改后所有Token失效）
 	if data.TokenVersion != resolvedTokenVersion(user) {
 		// TokenVersion不匹配，撤销整个Token家族
-		_ = s.refreshTokenCache.DeleteTokenFamily(ctx, data.FamilyID)
+		_ = s.RevokeSessionFamily(ctx, data.UserID, data.FamilyID)
 		return nil, ErrTokenRevoked
 	}
 
@@ -1712,25 +1741,26 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
 	// data.BindingHash 为空表示功能开启前签发的旧会话，放行并在轮转时补齐绑定。
 	if s.settingService != nil && s.settingService.IsSessionBindingEnabled(ctx) && data.BindingHash != "" {
 		if current := sessionBindingHashFromContext(ctx); current != "" && current != data.BindingHash {
-			_ = s.refreshTokenCache.DeleteTokenFamily(ctx, data.FamilyID)
+			_ = s.RevokeSessionFamily(ctx, data.UserID, data.FamilyID)
 			logger.LegacyPrintf("service.auth", "[Auth] Session binding mismatch on refresh for user %d, family revoked", data.UserID)
 			return nil, ErrSessionBindingMismatch
 		}
 	}
 
-	// Token轮转：原子消费旧Token。并发刷新时只有一个请求能成功，
-	// 其余请求拿到 ErrRefreshTokenNotFound，避免同一个 Refresh Token 被兑换两次。
-	if _, err := s.refreshTokenCache.ConsumeRefreshToken(ctx, tokenHash); err != nil {
-		if errors.Is(err, ErrRefreshTokenNotFound) {
-			logger.LegacyPrintf("service.auth", "[Auth] Refresh token already consumed, possible reuse attack")
-			return nil, ErrRefreshTokenInvalid
+	// Redis 使用同一原子操作校验会话状态、消费旧令牌并写入新令牌。
+	previousHash := tokenHash
+	if _, ok := s.refreshTokenCache.(loginSessionCache); !ok {
+		if _, err := s.refreshTokenCache.ConsumeRefreshToken(ctx, tokenHash); err != nil {
+			if errors.Is(err, ErrRefreshTokenNotFound) {
+				return nil, ErrRefreshTokenInvalid
+			}
+			logger.LegacyPrintf("service.auth", "[Auth] Failed to consume old refresh token: %v", err)
+			return nil, ErrServiceUnavailable
 		}
-		logger.LegacyPrintf("service.auth", "[Auth] Failed to consume old refresh token: %v", err)
-		return nil, ErrServiceUnavailable
+		previousHash = ""
 	}
 
-	// 生成新的Token对，保持同一个家族ID
-	pair, err := s.GenerateTokenPair(ctx, user, data.FamilyID)
+	pair, err := s.generateTokenPair(ctx, user, data.FamilyID, previousHash, data.SessionManaged)
 	if err != nil {
 		return nil, err
 	}
@@ -1740,7 +1770,7 @@ func (s *AuthService) RefreshTokenPair(ctx context.Context, refreshToken string)
 	}, nil
 }
 
-// RevokeRefreshToken 撤销单个Refresh Token
+// RevokeRefreshToken 根据刷新令牌撤销对应登录会话。
 func (s *AuthService) RevokeRefreshToken(ctx context.Context, refreshToken string) error {
 	if s.refreshTokenCache == nil {
 		return nil // No-op if cache not configured
@@ -1750,14 +1780,27 @@ func (s *AuthService) RevokeRefreshToken(ctx context.Context, refreshToken strin
 	}
 
 	tokenHash := hashToken(refreshToken)
+	data, err := s.refreshTokenCache.GetRefreshToken(ctx, tokenHash)
+	if errors.Is(err, ErrRefreshTokenNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.RevokeSessionFamily(ctx, data.UserID, data.FamilyID); err != nil {
+		return err
+	}
 	return s.refreshTokenCache.DeleteRefreshToken(ctx, tokenHash)
 }
 
-// RevokeSessionFamily 撤销单个会话家族（该会话的所有 refresh token）。
+// RevokeSessionFamily 撤销单个会话家族及其访问令牌。
 // 用于会话绑定失效等单会话级撤销场景，不影响用户的其他设备会话。
-func (s *AuthService) RevokeSessionFamily(ctx context.Context, familyID string) error {
+func (s *AuthService) RevokeSessionFamily(ctx context.Context, userID int64, familyID string) error {
 	if s.refreshTokenCache == nil || familyID == "" {
 		return nil
+	}
+	if _, ok := s.refreshTokenCache.(loginSessionCache); ok {
+		return s.revokeLoginSession(ctx, userID, familyID)
 	}
 	return s.refreshTokenCache.DeleteTokenFamily(ctx, familyID)
 }
@@ -1767,6 +1810,18 @@ func (s *AuthService) RevokeSessionFamily(ctx context.Context, familyID string) 
 func (s *AuthService) RevokeAllUserSessions(ctx context.Context, userID int64) error {
 	if s.refreshTokenCache == nil {
 		return nil // No-op if cache not configured
+	}
+	if cache, ok := s.refreshTokenCache.(loginSessionCache); ok {
+		sessions, err := cache.ListLoginSessions(ctx, userID)
+		if err != nil {
+			return ErrServiceUnavailable.WithCause(err)
+		}
+		for _, session := range sessions {
+			err = errors.Join(err, s.revokeLoginSession(ctx, userID, session.ID))
+		}
+		if err != nil {
+			return err
+		}
 	}
 	return s.refreshTokenCache.DeleteUserRefreshTokens(ctx, userID)
 }
@@ -1783,17 +1838,15 @@ func (s *AuthService) RevokeAllUserTokens(ctx context.Context, userID int64) err
 		return fmt.Errorf("get user: %w", err)
 	}
 
-	if err := s.RevokeAllUserSessions(ctx, userID); err != nil {
-		logger.LegacyPrintf("service.auth", "[Auth] Failed to revoke refresh sessions after token invalidation for user %d: %v", userID, err)
-	}
+	sessionErr := s.RevokeAllUserSessions(ctx, userID)
 	// A browser JWT can mint a long-lived MCP grant, so revoking every session
 	// must also revoke those grants. Fail loudly: the caller can retry.
 	if s.mcpGrantRevoker != nil {
 		if err := s.mcpGrantRevoker.RevokeAllGrants(ctx, userID); err != nil {
-			return fmt.Errorf("revoke MCP grants: %w", err)
+			return errors.Join(sessionErr, fmt.Errorf("revoke MCP grants: %w", err))
 		}
 	}
-	return nil
+	return sessionErr
 }
 
 // hashToken 计算Token的SHA256哈希

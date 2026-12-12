@@ -754,6 +754,8 @@ export default {
           '禁用用户注册、公开页面和自助服务功能。仅管理员可以登录和管理平台。',
         siteName: '站点名称',
         siteNameHint: '显示在邮件和页面标题中',
+        siteICPNumber: 'ICP 备案号',
+        siteICPNumberHint: '显示在首页和登录页底部。留空时显示标有「示例」的演示编号。',
         siteNamePlaceholder: 'IKUN2api',
         siteSubtitle: '站点副标题',
         siteSubtitleHint: '显示在登录和注册页面',
@@ -803,7 +805,7 @@ export default {
         homeContentIframeWarning:
           '⚠️ iframe 模式提示：部分网站设置了 X-Frame-Options 或 CSP 安全策略，禁止被嵌入到 iframe 中。如果页面显示空白或报错，请确认目标网站允许被嵌入，或考虑使用 HTML 模式自行构建页面内容。',
         homeMode: '首页模式',
-        homeModePrism: '新版玻璃首页',
+        homeModePrism: '品牌首页',
         homeModeLegacy: 'Sub2 旧版首页',
         homeModeCompact: '简洁首页',
         homeModeCustom: '自定义 HTML / iframe',

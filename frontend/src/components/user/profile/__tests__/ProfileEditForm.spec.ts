@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import ProfileEditForm from '@/components/user/profile/ProfileEditForm.vue'
 
@@ -15,7 +15,7 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => authState,
 }))
 vi.mock('@/stores/app', () => ({
-  useAppStore: () => ({ showError: showErrorMock }),
+  useAppStore: () => ({ showError: showErrorMock, showSuccess: vi.fn() }),
 }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
@@ -30,6 +30,7 @@ describe('ProfileEditForm', () => {
     updateProfileMock.mockRejectedValue(error)
     const wrapper = mount(ProfileEditForm, { props: { initialUsername: 'alice' } })
 
+    await wrapper.get('button').trigger('click')
     await wrapper.get('#username').setValue('new-name')
     await wrapper.get('form').trigger('submit.prevent')
 
@@ -37,5 +38,18 @@ describe('ProfileEditForm', () => {
     expect(showErrorMock).toHaveBeenLastCalledWith(expectedMessage)
     expect(authState.user.username).toBe('alice')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('opens the username in place and returns to the preview after saving', async () => {
+    updateProfileMock.mockResolvedValueOnce({ username: 'new-name' })
+    const wrapper = mount(ProfileEditForm, { props: { initialUsername: 'alice' } })
+
+    expect(wrapper.find('input').exists()).toBe(false)
+    await wrapper.get('button').trigger('click')
+    await wrapper.get('#username').setValue(' new-name ')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(authState.user.username).toBe('new-name')
+    expect(wrapper.find('input').exists()).toBe(false)
   })
 })

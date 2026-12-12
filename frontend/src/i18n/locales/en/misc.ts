@@ -104,7 +104,7 @@ export default {
     viewAll: 'View all announcements',
     markedAsRead: 'Marked as read',
     allMarkedAsRead: 'All announcements marked as read',
-    newCount: '{count} new announcement | {count} new announcements',
+    newCount: '{count} unread announcement | {count} unread announcements',
     readAt: 'Read at',
     read: 'Read',
     unread: 'Unread',
@@ -270,40 +270,42 @@ export default {
     },
     // User tour steps
     user: {
-      welcome: {
-        title: 'Welcome to __SITE_NAME__',
-        description: '<p>Choose a model, add balance, and create an API key to get started in your client.</p><p>This short tour introduces the main tools. Close it anytime or restart it from your profile menu.</p>',
-        nextBtn: 'Get started',
-        prevBtn: 'Skip'
-      },
+      title: 'Getting started',
+      intro: 'Use the console to set up your first API request with {site}.',
+      start: 'Start tour',
+      skip: 'Explore on my own',
+      exit: 'Exit tour',
+      tutorial: 'First API request',
+      progress: '{current} / {total}',
+      unavailable: 'This page cannot be opened right now. Restart the tour from the account menu.',
       models: {
+        label: 'Choose a model',
         title: 'Choose a model',
-        description: '<p>Open <b>Model Square</b> to see models, pricing, and service groups.</p><p>Choose the matching service group when creating your API key.</p>'
+        description: 'Find a model and check its supported APIs, pricing, and group. You will need the group when creating your key.',
+        next: 'Next',
       },
-      purchase: {
-        title: 'Add balance or subscribe',
-        description: '<p>Choose a top-up amount or subscription, review the order, and complete payment.</p><p>Check your balance in the header and payment history in <b>My Orders</b>.</p>'
+      create: {
+        label: 'Create a key',
+        title: 'Create an API key',
+        description: 'Give the key a name and select the model’s group. If you already have a key, skip to client setup.',
+        inDrawer: 'Enter a name, select a provider and group, and confirm the billing source. Then select Create at the bottom of the panel.',
+        open: 'Create key',
+        next: 'Skip to setup',
       },
-      redeem: {
-        title: 'Redeem a code',
-        description: '<p>In <b>Recharge / Subscribe</b>, open <b>Redeem a code</b>, paste the complete code, and confirm.</p><p>View the transaction in <b>Billing</b>.</p>'
-      },
-      keyManage: {
-        title: 'Create and use an API key',
-        description: '<p>Open <b>API Keys</b>, select <b>Create Key</b>, enter a name, and choose the service group.</p><p>Copy the key and select <b>Use Key</b> to configure a client. The tutorial at the bottom of the sidebar provides detailed instructions. Keep your key private.</p>'
+      connect: {
+        label: 'Set up a client',
+        title: 'Connect your client',
+        description: 'Find your key and open its Connect action. Check that you have a balance or an active subscription before sending a request.',
+        inDrawer: 'Choose a client and follow the manual setup instructions. Where supported, use CC Switch or Magpie to import the settings.',
+        open: 'Open setup',
+        next: 'View usage',
+        tutorial: 'Setup tutorial',
       },
       usage: {
-        title: 'Check usage and spending',
-        description: '<p>Filter <b>Usage</b> by date, key, or model to view requests, tokens, and actual costs.</p><p>For connection problems, check the request time and error details before contacting support.</p>'
+        label: 'Verify a request',
+        title: 'Verify your first request',
+        description: 'After sending a request from your client, filter by date and key to check the model, token usage, and actual cost.',
       },
-      tickets: {
-        title: 'Contact support',
-        description: '<p>Open <b>My Tickets</b> and include the error and request time. Unread replies appear in the sidebar.</p><p>You can open one ticket each day. Reply in the same ticket for the same issue, and never include passwords or complete API keys.</p>'
-      },
-      tutorial: {
-        title: 'Find detailed instructions',
-        description: '<p>The <b>Tutorial</b> at the bottom of the sidebar covers the website, client setup, and API access. It opens in a new tab.</p><p>You are ready to begin. Restart this tour anytime from your profile menu.</p>'
-      }
     }
   },
 

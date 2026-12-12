@@ -1,20 +1,29 @@
 <script setup lang="ts">
-import { computed, ref, reactive, onMounted, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import { useResendCountdown } from '@/components/auth/useResendCountdown'
+import { isValidEmail } from '@/components/auth/authFields'
 import { useI18n } from 'vue-i18n'
-import { AuthLayout } from '@/components/layout'
-import Icon from '@/components/icons/Icon.vue'
+import { ArrowLeftOutlined, MailOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AuthField from '@/components/auth/AuthField.vue'
+import { focusFirstAuthError } from '@/components/auth/authFormFocus'
+import AuthPanel from '@/components/auth/AuthPanel.vue'
+import { AuthPreviewCaptcha, isLocalAuthPreview, withAuthPreviewSettings } from '@/components/auth/authPreview'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
-import { useAppStore } from '@/stores'
 import { getPublicSettings, forgotPassword } from '@/api/auth'
 
 const { t } = useI18n()
+const email = defineModel<string>('email', { default: '' })
+const emit = defineEmits<{ login: []; previewReset: [] }>()
+const preview = isLocalAuthPreview()
+const previewVerified = ref(false)
 
-// ==================== Stores ====================
-
-const appStore = useAppStore()
-
-// ==================== State ====================
-
+const { countdown, startCountdown } = useResendCountdown()
+const sentAddress = ref('')
+const cooldown = computed(() => sentAddress.value === email.value.trim().toLowerCase() ? countdown.value : 0)
+const settingsLoaded = ref(false)
+const settingsFailed = ref(false)
 const isLoading = ref<boolean>(false)
 const isSubmitted = ref<boolean>(false)
 const errorMessage = ref<string>('')
@@ -51,28 +60,39 @@ const captchaEnabled = computed(
     (turnstileEnabled.value && Boolean(turnstileSiteKey.value)) || actionCaptchaEnabled.value
 )
 
-const formData = reactive({
-  email: ''
-})
+const captchaIncomplete = computed(() => preview ? !previewVerified.value : turnstileEnabled.value && !turnstileToken.value)
 
 const errors = reactive({
   email: '',
   turnstile: ''
 })
 
-const validationToastMessage = computed(() => errors.email || errors.turnstile || '')
+const emailField = useTemplateRef<InstanceType<typeof AuthField>>('emailField')
+watch(email, () => { errors.email = ''; errorMessage.value = '' })
 
-watch(validationToastMessage, (value, previousValue) => {
-  if (value && value !== previousValue) {
-    appStore.showError(value)
-  }
-})
+function markSent() {
+  sentAddress.value = email.value.trim().toLowerCase()
+  startCountdown(60)
+  isSubmitted.value = true
+  previewVerified.value = false
+}
+
+async function changeEmail() {
+  resetCaptchaProof()
+  errorMessage.value = ''
+  previewVerified.value = false
+  isSubmitted.value = false
+  await nextTick()
+  emailField.value?.focus()
+}
 
 // ==================== Lifecycle ====================
 
-onMounted(async () => {
+onMounted(loadSettings)
+async function loadSettings() {
+  settingsFailed.value = false
   try {
-    const settings = await getPublicSettings()
+    const settings = withAuthPreviewSettings(await getPublicSettings())
     turnstileEnabled.value = settings.turnstile_enabled
     turnstileSiteKey.value = settings.turnstile_site_key || ''
     tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
@@ -82,10 +102,12 @@ onMounted(async () => {
     aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
     aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
     aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
+    settingsLoaded.value = true
   } catch (error) {
+    settingsFailed.value = true
     console.error('Failed to load public settings:', error)
   }
-})
+}
 
 // ==================== Turnstile Handlers ====================
 
@@ -134,16 +156,16 @@ function validateForm(): boolean {
   let isValid = true
 
   // Email validation
-  if (!formData.email.trim()) {
+  if (!email.value.trim()) {
     errors.email = t('auth.emailRequired')
     isValid = false
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+  } else if (!isValidEmail(email.value)) {
     errors.email = t('auth.invalidEmail')
     isValid = false
   }
 
   // Turnstile validation
-  if (turnstileEnabled.value && !turnstileToken.value) {
+  if (captchaIncomplete.value) {
     errors.turnstile = t('auth.completeVerification')
     isValid = false
   }
@@ -153,31 +175,33 @@ function validateForm(): boolean {
 
 // ==================== Form Handlers ====================
 
-async function handleSubmit(): Promise<void> {
-  if (isLoading.value) return
+async function handleSubmit(event: SubmitEvent): Promise<void> {
+  if (isLoading.value || !settingsLoaded.value || cooldown.value) return
   errorMessage.value = ''
 
   if (!validateForm()) {
+    focusFirstAuthError(event)
     return
   }
 
-  if (!(await acquireActionProof())) {
+  if (preview) {
+    markSent()
     return
   }
 
   isLoading.value = true
 
   try {
+    if (!(await acquireActionProof())) return
     await forgotPassword({
-      email: formData.email.trim(),
+      email: email.value.trim(),
       turnstile_token:
         turnstileEnabled.value || aliyunCaptchaEnabled.value ? turnstileToken.value : undefined,
       tencent_captcha_ticket: tencentCaptchaEnabled.value ? turnstileToken.value : undefined,
       tencent_captcha_randstr: tencentCaptchaEnabled.value ? tencentCaptchaRandstr.value : undefined
     })
 
-    isSubmitted.value = true
-    appStore.showSuccess(t('auth.resetEmailSent'))
+    markSent()
   } catch (error: unknown) {
     const err = error as { message?: string; response?: { data?: { detail?: string } } }
 
@@ -188,8 +212,6 @@ async function handleSubmit(): Promise<void> {
     } else {
       errorMessage.value = t('auth.sendResetLinkFailed')
     }
-
-    appStore.showError(errorMessage.value)
   } finally {
     if (captchaEnabled.value) {
       resetCaptchaProof()
@@ -200,150 +222,61 @@ async function handleSubmit(): Promise<void> {
 </script>
 
 <template>
-  <AuthLayout>
-    <div class="space-y-6">
-      <!-- Title -->
-      <div class="text-center">
-        <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
-          {{ t('auth.forgotPasswordTitle') }}
-        </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
-          {{ t('auth.forgotPasswordHint') }}
-        </p>
+  <AuthPanel
+    :title="t(isSubmitted ? 'auth.page.checkInbox' : 'auth.page.recoverPassword')"
+    :description="t(isSubmitted ? (preview ? 'auth.page.previewSubmit' : 'auth.resetEmailSentHint') : 'auth.page.resetRequestHint')"
+    :tone="isSubmitted ? 'mail' : undefined"
+    :recovery-step="isSubmitted ? 1 : 0"
+  >
+    <form class="auth-form" novalidate @submit.prevent="handleSubmit">
+      <AntAlert v-if="settingsFailed" type="warning" show-icon :message="t('auth.page.retrySettings')">
+        <template #action><AntButton size="small" @click="loadSettings">{{ t('common.tryAgain') }}</AntButton></template>
+      </AntAlert>
+      <AntAlert v-else-if="errorMessage" type="error" show-icon :message="errorMessage" />
+      <div v-if="isSubmitted" class="auth-account-address">
+        <MailOutlined aria-hidden="true" />
+        <span>{{ email.trim() }}</span>
+      </div>
+      <AuthField v-else id="email" ref="emailField" v-model:value="email" :label="t('auth.emailLabel')" type="email"
+        name="email" required autocomplete="email" :disabled="isLoading" :error="errors.email"
+        :placeholder="t('auth.emailPlaceholder')" />
+
+      <AntButton v-if="isSubmitted && preview" type="primary" size="large" @click="emit('previewReset')">
+        {{ t('auth.page.previewResetAction') }}
+      </AntButton>
+      <component :is="AuthPreviewCaptcha" v-if="!cooldown && preview && AuthPreviewCaptcha" @change="previewVerified = $event" />
+      <div v-else-if="!cooldown && captchaEnabled" class="auth-captcha">
+        <TurnstileWidget
+          ref="turnstileRef"
+          :turnstile-enabled="turnstileEnabled"
+          :turnstile-site-key="turnstileSiteKey"
+          :tencent-enabled="tencentCaptchaEnabled"
+          :tencent-app-id="tencentCaptchaAppId"
+          :tencent-region="tencentCaptchaRegion"
+          :aliyun-enabled="aliyunCaptchaEnabled"
+          :aliyun-scene-id="aliyunCaptchaSceneId"
+          :aliyun-prefix="aliyunCaptchaPrefix"
+          :aliyun-region="aliyunCaptchaRegion"
+          @verify="onTurnstileVerify"
+          @expire="onTurnstileExpire"
+          @error="onTurnstileError"
+        />
+        <p v-if="errors.turnstile" class="auth-field-message is-error" role="alert">{{ errors.turnstile }}</p>
       </div>
 
-      <!-- Success State -->
-      <div v-if="isSubmitted" class="space-y-6">
-        <div class="rounded-xl border border-primary-200 bg-primary-50 p-6 dark:border-primary-800/50 dark:bg-primary-900/20">
-          <div class="flex flex-col items-center gap-4 text-center">
-            <div class="flex h-12 w-12 items-center justify-center rounded-full bg-primary-100 dark:bg-primary-800/50">
-              <Icon name="checkCircle" size="lg" class="text-primary-600 dark:text-primary-400" />
-            </div>
-            <div>
-              <h3 class="text-lg font-semibold text-primary-800 dark:text-primary-200">
-                {{ t('auth.resetEmailSent') }}
-              </h3>
-              <p class="mt-2 text-sm text-primary-700 dark:text-primary-300">
-                {{ t('auth.resetEmailSentHint') }}
-              </p>
-            </div>
-          </div>
-        </div>
+      <AntButton :type="isSubmitted && preview ? 'default' : 'primary'" html-type="submit" size="large" block class="auth-primary"
+        :loading="isLoading" :disabled="!settingsLoaded || isLoading || !!cooldown || captchaIncomplete">
+        {{ cooldown ? t('auth.resendCountdown', { countdown: cooldown }) : t(isLoading ? 'auth.sendingResetLink' : isSubmitted ? 'auth.page.resendReset' : 'auth.sendResetLink') }}
+      </AntButton>
+    </form>
 
-        <div class="text-center">
-          <router-link
-            to="/login"
-            class="inline-flex items-center gap-2 font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
-          >
-            <Icon name="arrowLeft" size="sm" />
-            {{ t('auth.backToLogin') }}
-          </router-link>
-        </div>
-      </div>
-
-      <!-- Form State -->
-      <form v-else @submit.prevent="handleSubmit" class="space-y-5">
-        <!-- Email Input -->
-        <div>
-          <label for="email" class="input-label">
-            {{ t('auth.emailLabel') }}
-          </label>
-          <div class="relative">
-            <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
-              <Icon name="mail" size="md" class="text-gray-400 dark:text-dark-500" />
-            </div>
-            <input
-              id="email"
-              v-model="formData.email"
-              type="email"
-              required
-              autofocus
-              autocomplete="email"
-              :disabled="isLoading"
-              class="input pl-11"
-              :class="{ 'input-error': errors.email }"
-              :placeholder="t('auth.emailPlaceholder')"
-            />
-          </div>
-        </div>
-
-        <!-- Turnstile Widget -->
-        <div v-if="captchaEnabled">
-          <TurnstileWidget
-            ref="turnstileRef"
-            :turnstile-enabled="turnstileEnabled"
-            :turnstile-site-key="turnstileSiteKey"
-            :tencent-enabled="tencentCaptchaEnabled"
-            :tencent-app-id="tencentCaptchaAppId"
-            :tencent-region="tencentCaptchaRegion"
-            :aliyun-enabled="aliyunCaptchaEnabled"
-            :aliyun-scene-id="aliyunCaptchaSceneId"
-            :aliyun-prefix="aliyunCaptchaPrefix"
-            :aliyun-region="aliyunCaptchaRegion"
-            @verify="onTurnstileVerify"
-            @expire="onTurnstileExpire"
-            @error="onTurnstileError"
-          />
-        </div>
-
-        <!-- Submit Button -->
-        <button
-          type="submit"
-          :disabled="isLoading || (turnstileEnabled && !turnstileToken)"
-          class="btn btn-primary w-full"
-        >
-          <svg
-            v-if="isLoading"
-            class="-ml-1 mr-2 h-4 w-4 animate-spin text-white"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              class="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              stroke-width="4"
-            ></circle>
-            <path
-              class="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-            ></path>
-          </svg>
-          <Icon v-else name="mail" size="md" class="mr-2" />
-          {{ isLoading ? t('auth.sendingResetLink') : t('auth.sendResetLink') }}
-        </button>
-      </form>
-    </div>
-
-    <!-- Footer -->
     <template #footer>
-      <p class="text-gray-500 dark:text-dark-400">
-        {{ t('auth.rememberedPassword') }}
-        <router-link
-          to="/login"
-          class="font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
-        >
-          {{ t('auth.signIn') }}
-        </router-link>
-      </p>
+      <div class="auth-inline-actions">
+        <button type="button" class="auth-link" :disabled="isLoading" @click="emit('login')">
+          <ArrowLeftOutlined aria-hidden="true" />{{ t('auth.backToLogin') }}
+        </button>
+        <button v-if="isSubmitted" type="button" class="auth-link" :disabled="isLoading" @click="changeEmail">{{ t('auth.page.changeEmail') }}</button>
+      </div>
     </template>
-  </AuthLayout>
+  </AuthPanel>
 </template>
-
-
-
-<style scoped>
-.fade-enter-active,
-.fade-leave-active {
-  transition: all 0.3s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
-</style>

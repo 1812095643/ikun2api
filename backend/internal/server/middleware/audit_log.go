@@ -154,6 +154,7 @@ var auditActionOverrides = map[string]string{
 var auditBodyOmittedRoutes = map[string]struct{}{
 	"POST /api/v1/admin/ops/notifications/channels/:id/test":    {},
 	"PUT /api/v1/admin/ops/notifications/channels/:id":          {},
+	"PUT /api/v1/user/notify-webhooks/:kind":                    {},
 	"PUT /api/v1/admin/workspace/upstream-balances/:id":         {},
 	"POST /api/v1/admin/workspace/relogin/imported":             {},
 	"POST /api/v1/admin/workspace/relogin/start":                {},

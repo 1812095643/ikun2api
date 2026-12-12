@@ -3,6 +3,7 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -51,6 +52,33 @@ func TestUpdateSettingsFullPayloadStillClearsSentEmptyFields(t *testing.T) {
 
 	require.Equal(t, "", repo.values[service.SettingKeySiteName],
 		"an explicitly sent empty value is a deliberate clear, not an omission")
+}
+
+func TestUpdateSettingsSiteICPNumber(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		service.SettingKeySiteName: "Example Gateway",
+	})
+
+	saved := doUpdateSettings(t, h, map[string]any{"site_icp_number": "  测试ICP备12345678号-1  "}, nil)
+	require.Equal(t, http.StatusOK, saved.Code)
+	require.Equal(t, "测试ICP备12345678号-1", repo.values[service.SettingKeySiteICPNumber])
+	require.Contains(t, saved.Body.String(), "测试ICP备12345678号-1")
+	require.Equal(t, "Example Gateway", repo.values[service.SettingKeySiteName])
+	public, err := h.settingService.GetPublicSettings(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "测试ICP备12345678号-1", public.SiteICPNumber)
+
+	unrelated := doUpdateSettings(t, h, map[string]any{"site_name": "Renamed Gateway"}, nil)
+	require.Equal(t, http.StatusOK, unrelated.Code)
+	require.Equal(t, "测试ICP备12345678号-1", repo.values[service.SettingKeySiteICPNumber])
+
+	invalid := doUpdateSettings(t, h, map[string]any{"site_icp_number": "two\nlines"}, nil)
+	require.Equal(t, http.StatusBadRequest, invalid.Code)
+	require.Equal(t, "测试ICP备12345678号-1", repo.values[service.SettingKeySiteICPNumber])
+
+	cleared := doUpdateSettings(t, h, map[string]any{"site_icp_number": ""}, nil)
+	require.Equal(t, http.StatusOK, cleared.Code)
+	require.Empty(t, repo.values[service.SettingKeySiteICPNumber])
 }
 
 // smtp_from_email is the one request field whose JSON name differs from its

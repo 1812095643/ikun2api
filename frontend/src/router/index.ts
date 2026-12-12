@@ -45,9 +45,16 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/join',
+    name: 'Join',
+    component: () => import('@/views/public/JoinView.vue'),
+    meta: { requiresAuth: false, title: '开通分站', titleKey: 'home.gateway.joinTitle' }
+  },
+  {
     path: '/login',
     name: 'Login',
-    component: () => import('@/views/auth/LoginView.vue'),
+    component: () => import('@/views/auth/AuthEntryView.vue'),
+    props: { initialMode: 'login' },
     meta: {
       requiresAuth: false,
       title: 'Login',
@@ -57,7 +64,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/register',
     name: 'Register',
-    component: () => import('@/views/auth/RegisterView.vue'),
+    component: () => import('@/views/auth/AuthEntryView.vue'),
+    props: { initialMode: 'register' },
     meta: {
       requiresAuth: false,
       title: 'Register',
@@ -67,7 +75,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/email-verify',
     name: 'EmailVerify',
-    component: () => import('@/views/auth/EmailVerifyView.vue'),
+    component: () => import('@/views/auth/AuthEntryView.vue'),
+    props: { initialMode: 'verify' },
     meta: {
       requiresAuth: false,
       title: 'Verify Email'
@@ -146,7 +155,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/forgot-password',
     name: 'ForgotPassword',
-    component: () => import('@/views/auth/ForgotPasswordView.vue'),
+    component: () => import('@/views/auth/AuthEntryView.vue'),
+    props: { initialMode: 'recovery' },
     meta: {
       requiresAuth: false,
       title: 'Forgot Password',
@@ -156,7 +166,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/reset-password',
     name: 'ResetPassword',
-    component: () => import('@/views/auth/ResetPasswordView.vue'),
+    component: () => import('@/views/auth/AuthEntryView.vue'),
+    props: { initialMode: 'reset' },
     meta: {
       requiresAuth: false,
       title: 'Reset Password'
@@ -930,12 +941,13 @@ router.beforeEach(async (to, _from, next) => {
 
   // If route doesn't require auth, allow access
   if (!requiresAuth) {
-    // If already authenticated and trying to access login/register, redirect to appropriate dashboard
-    if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/register')) {
+    // 进入首页前完成分流，避免已登录用户先看到访客首页或播放登录转场。
+    if (authStore.isAuthenticated && (to.path === '/home' || to.path === '/login' || to.path === '/register')) {
       // In backend mode, non-admin users should NOT be redirected away from login
       // (they are blocked from all protected routes, so redirecting would cause a loop)
       if (appStore.backendModeEnabled && !authStore.isAdmin) {
-        next()
+        if (to.path === '/home') next('/login')
+        else next()
         return
       }
       // Admin users go to admin dashboard, regular users go to user dashboard

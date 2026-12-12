@@ -28,7 +28,7 @@ function select(value: unknown) {
 
 <template>
   <AntCard size="small" class="usage-surface usage-records" :body-style="{ padding: 0 }">
-    <header class="usage-records-head">
+    <header class="usage-records-head" data-tour="usage-records-head">
       <AntSegmented v-if="options.length > 1" class="ikun-page-switcher" :value="active"
         :options="options.map(({ value, label }) => ({ value, title: label }))"
         role="group" :aria-label="t('usage.title')" @update:value="select">

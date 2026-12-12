@@ -79,7 +79,7 @@ function openGroupCatalog() {
 }
 
 function createKey() {
-  tourOpenedEditor = onboardingStore.isDriverActive()
+  tourOpenedEditor = onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')
   editingKey.value = null
   editorOpen.value = true
 }
@@ -100,9 +100,15 @@ function updateEditedKey(key: ApiKey) {
   if (editingKey.value?.id === key.id) editingKey.value = key
 }
 
-function saved() {
+function saved(createdKey?: ApiKey) {
+  const guidedCreate = createdKey && tourOpenedEditor && onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')
   closeEditor()
   void load()
+  if (!guidedCreate) return
+  // 创建响应可能只包含分组 ID，复用表单已加载的分组，直接接入刚创建的密钥。
+  const group = createdKey.group ?? groups.value.find(item => item.id === createdKey.group_id)
+  if (group) accessKey.value = { ...createdKey, group }
+  void onboardingStore.nextStep()
 }
 
 async function copyKey(key: ApiKey) {
@@ -161,7 +167,10 @@ async function confirmAction() {
 }
 
 onMounted(async () => {
-  onboardingStore.setKeyFormCloseCallback(() => { if (tourOpenedEditor) closeEditor() })
+  onboardingStore.setKeyDrawerCloseCallback(drawer => {
+    if (drawer === 'create' && tourOpenedEditor) closeEditor()
+    if (drawer === 'connect') accessKey.value = null
+  })
   void load()
   void loadGroupCatalog()
   try {
@@ -174,7 +183,7 @@ onMounted(async () => {
 onUnmounted(() => {
   disposed = true
   clearTimeout(copyTimer)
-  onboardingStore.setKeyFormCloseCallback(null)
+  onboardingStore.setKeyDrawerCloseCallback(null)
 })
 </script>
 

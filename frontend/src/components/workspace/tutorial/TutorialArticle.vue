@@ -20,7 +20,7 @@ const description = computed(() => props.document.description.split('__IKUN_SITE
 </script>
 
 <template>
-  <article ref="article" class="tutorial-main" tabindex="-1">
+  <article id="tutorial-content" ref="article" class="tutorial-main" tabindex="-1">
     <header class="tutorial-intro">
       <div class="tutorial-eyebrow">
         <span>{{ document.category }}</span>

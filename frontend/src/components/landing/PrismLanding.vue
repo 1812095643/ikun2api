@@ -131,13 +131,13 @@ onUnmounted(() => {
           <RouterLink :to="entryTo" class="start-button" data-testid="landing-start">
             {{ t('home.prism.start') }}<Icon name="arrowRight" size="sm" aria-hidden="true" />
           </RouterLink>
-          <RouterLink v-if="menuVisible('/model-square')" :to="modelsTo" class="explore-link">
+          <RouterLink v-if="modelsTo" :to="modelsTo" class="explore-link">
             {{ t('home.prism.exploreModels') }}<Icon name="chevronRight" size="sm" aria-hidden="true" />
           </RouterLink>
         </div>
       </main>
 
-      <div class="hero-providers"><ProviderStrip :to="modelsTo" :linked="menuVisible('/model-square')" /></div>
+      <div class="hero-providers"><ProviderStrip :to="modelsTo" :linked="!!modelsTo" /></div>
       <Transition name="scroll-hint">
         <button v-if="scrollHintVisible" class="scroll-cue" type="button" aria-controls="home-explore" @click="explore">
           <span class="scroll-cue-content">
@@ -158,7 +158,7 @@ onUnmounted(() => {
           <h2 id="explore-title" class="landing-title">{{ t('home.prism.nextTitle') }}</h2>
         </div>
         <div class="next-links" data-reveal style="--reveal-index: 1">
-          <RouterLink v-if="menuVisible('/model-square')" :to="modelsTo" class="next-link">
+          <RouterLink v-if="modelsTo" :to="modelsTo" class="next-link">
             <span class="next-number" aria-hidden="true">01</span>
             <span class="next-text"><strong>{{ t('home.prism.models') }}</strong><span>{{ t('home.prism.modelsDescription') }}</span></span>
             <Icon name="arrowRight" size="md" aria-hidden="true" />

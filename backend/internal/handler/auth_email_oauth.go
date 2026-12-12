@@ -14,6 +14,7 @@ import (
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
 	"github.com/MACOS-DO/sub4api/internal/pkg/oauth"
 	"github.com/MACOS-DO/sub4api/internal/pkg/response"
+	"github.com/MACOS-DO/sub4api/internal/server/middleware"
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/imroc/req/v3"
@@ -25,6 +26,8 @@ const (
 	emailOAuthStateCookieName = "email_oauth_state"
 	emailOAuthRedirectCookie  = "email_oauth_redirect"
 	emailOAuthProviderCookie  = "email_oauth_provider"
+	emailOAuthBindUserCookie  = "email_oauth_bind_user"
+	emailOAuthBindStatePrefix = "bind."
 	emailOAuthAffiliateCookie = "email_oauth_affiliate"
 	emailOAuthCookieMaxAgeSec = 10 * 60
 	emailOAuthDefaultRedirect = "/dashboard"
@@ -46,8 +49,10 @@ type emailOAuthProfile struct {
 	Metadata      map[string]any
 }
 
-func (h *AuthHandler) GitHubOAuthStart(c *gin.Context) { h.emailOAuthStart(c, "github") }
-func (h *AuthHandler) GoogleOAuthStart(c *gin.Context) { h.emailOAuthStart(c, "google") }
+func (h *AuthHandler) GitHubOAuthStart(c *gin.Context)     { h.emailOAuthStart(c, "github", false) }
+func (h *AuthHandler) GoogleOAuthStart(c *gin.Context)     { h.emailOAuthStart(c, "google", false) }
+func (h *AuthHandler) GitHubOAuthBindStart(c *gin.Context) { h.emailOAuthStart(c, "github", true) }
+func (h *AuthHandler) GoogleOAuthBindStart(c *gin.Context) { h.emailOAuthStart(c, "google", true) }
 
 func (h *AuthHandler) GitHubOAuthCallback(c *gin.Context) { h.emailOAuthCallback(c, "github") }
 func (h *AuthHandler) GoogleOAuthCallback(c *gin.Context) { h.emailOAuthCallback(c, "google") }
@@ -58,8 +63,8 @@ func (h *AuthHandler) CompleteGoogleOAuthRegistration(c *gin.Context) {
 	h.completeEmailOAuthRegistration(c, "google")
 }
 
-func (h *AuthHandler) emailOAuthStart(c *gin.Context, provider string) {
-	if !h.requireActionCaptchaForOAuthLoginStart(c) {
+func (h *AuthHandler) emailOAuthStart(c *gin.Context, provider string, binding bool) {
+	if !binding && !h.requireActionCaptchaForOAuthLoginStart(c) {
 		return
 	}
 	cfg, err := h.getEmailOAuthConfig(c.Request.Context(), provider)
@@ -75,23 +80,48 @@ func (h *AuthHandler) emailOAuthStart(c *gin.Context, provider string) {
 	redirectTo := sanitizeFrontendRedirectPath(c.Query("redirect"))
 	if redirectTo == "" {
 		redirectTo = emailOAuthDefaultRedirect
+		if binding {
+			redirectTo = "/profile"
+		}
+	}
+
+	var bindCookie string
+	if binding {
+		subject, ok := middleware.GetAuthSubjectFromContext(c)
+		if !ok || subject.UserID <= 0 {
+			response.Unauthorized(c, "请先登录当前账号")
+			return
+		}
+		state = emailOAuthBindStatePrefix + state
+		// 将绑定目标签入本次 OAuth 状态，完成时还需核对当前登录用户。
+		bindCookie, err = buildOAuthBindUserCookieValue(subject.UserID, h.emailOAuthBindSecret(state))
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+	}
+	authURL, err := buildEmailOAuthAuthorizeURL(cfg, state)
+	if err != nil {
+		response.ErrorFrom(c, infraerrors.InternalServer("OAUTH_BUILD_URL_FAILED", "failed to build oauth authorization url").WithCause(err))
+		return
 	}
 
 	secureCookie := isRequestHTTPS(c)
 	emailOAuthSetCookie(c, emailOAuthStateCookieName, encodeCookieValue(state), secureCookie)
 	emailOAuthSetCookie(c, emailOAuthRedirectCookie, encodeCookieValue(redirectTo), secureCookie)
 	emailOAuthSetCookie(c, emailOAuthProviderCookie, encodeCookieValue(provider), secureCookie)
-	captureOAuthPromoCode(c, secureCookie)
-	if affCode := strings.TrimSpace(firstNonEmpty(c.Query("aff_code"), c.Query("aff"))); affCode != "" {
-		emailOAuthSetCookie(c, emailOAuthAffiliateCookie, encodeCookieValue(affCode), secureCookie)
+	if binding {
+		emailOAuthSetCookie(c, emailOAuthBindUserCookie, encodeCookieValue(bindCookie), secureCookie)
+		clearOAuthPendingSessionCookie(c, secureCookie)
+		clearOAuthPendingBrowserCookie(c, secureCookie)
 	} else {
-		emailOAuthClearCookie(c, emailOAuthAffiliateCookie, secureCookie)
-	}
-
-	authURL, err := buildEmailOAuthAuthorizeURL(cfg, state)
-	if err != nil {
-		response.ErrorFrom(c, infraerrors.InternalServer("OAUTH_BUILD_URL_FAILED", "failed to build oauth authorization url").WithCause(err))
-		return
+		emailOAuthClearCookie(c, emailOAuthBindUserCookie, secureCookie)
+		captureOAuthPromoCode(c, secureCookie)
+		if affCode := strings.TrimSpace(firstNonEmpty(c.Query("aff_code"), c.Query("aff"))); affCode != "" {
+			emailOAuthSetCookie(c, emailOAuthAffiliateCookie, encodeCookieValue(affCode), secureCookie)
+		} else {
+			emailOAuthClearCookie(c, emailOAuthAffiliateCookie, secureCookie)
+		}
 	}
 	respondOAuthStart(c, authURL)
 }
@@ -106,34 +136,51 @@ func (h *AuthHandler) emailOAuthCallback(c *gin.Context, provider string) {
 	if frontendCallback == "" {
 		frontendCallback = "/auth/oauth/callback"
 	}
-	if providerErr := strings.TrimSpace(c.Query("error")); providerErr != "" {
-		redirectOAuthError(c, frontendCallback, "provider_error", providerErr, c.Query("error_description"))
-		return
-	}
 	code := strings.TrimSpace(c.Query("code"))
 	state := strings.TrimSpace(c.Query("state"))
-	if code == "" || state == "" {
-		redirectOAuthError(c, frontendCallback, "missing_params", "missing code/state", "")
-		return
+	binding := strings.HasPrefix(state, emailOAuthBindStatePrefix)
+	fail := func(reason, message, description string) {
+		if binding {
+			redirectWithFragment(c, frontendCallback, url.Values{"email_oauth_binding": {reason}})
+			return
+		}
+		redirectOAuthError(c, frontendCallback, reason, message, description)
 	}
-
-	secureCookie := isRequestHTTPS(c)
-	defer func() {
-		emailOAuthClearCookie(c, emailOAuthStateCookieName, secureCookie)
-		emailOAuthClearCookie(c, emailOAuthRedirectCookie, secureCookie)
-		emailOAuthClearCookie(c, emailOAuthProviderCookie, secureCookie)
-		emailOAuthClearCookie(c, emailOAuthAffiliateCookie, secureCookie)
-		clearOAuthPromoCodeCookie(c, secureCookie)
-	}()
 	expectedState, err := readCookieDecoded(c, emailOAuthStateCookieName)
-	if err != nil || expectedState == "" || expectedState != state {
-		redirectOAuthError(c, frontendCallback, "invalid_state", "invalid oauth state", "")
+	if err != nil || state == "" || expectedState != state {
+		fail("invalid_state", "invalid oauth state", "")
 		return
 	}
 	expectedProvider, _ := readCookieDecoded(c, emailOAuthProviderCookie)
 	if !strings.EqualFold(strings.TrimSpace(expectedProvider), provider) {
-		redirectOAuthError(c, frontendCallback, "invalid_state", "invalid oauth provider", "")
+		fail("invalid_state", "invalid oauth provider", "")
 		return
+	}
+	secureCookie := isRequestHTTPS(c)
+	for _, name := range []string{emailOAuthStateCookieName, emailOAuthRedirectCookie, emailOAuthProviderCookie, emailOAuthAffiliateCookie, emailOAuthBindUserCookie} {
+		emailOAuthClearCookie(c, name, secureCookie)
+	}
+	clearOAuthPromoCodeCookie(c, secureCookie)
+	if providerErr := strings.TrimSpace(c.Query("error")); providerErr != "" {
+		if providerErr == "access_denied" && binding {
+			fail("cancelled", "", "")
+		} else {
+			fail("provider_error", providerErr, c.Query("error_description"))
+		}
+		return
+	}
+	if code == "" {
+		fail("missing_params", "missing authorization code", "")
+		return
+	}
+	var targetUserID int64
+	if binding {
+		bindCookie, _ := readCookieDecoded(c, emailOAuthBindUserCookie)
+		targetUserID, err = parseOAuthBindUserCookieValue(bindCookie, h.emailOAuthBindSecret(state))
+		if err != nil {
+			fail("invalid_state", "invalid oauth bind target", "")
+			return
+		}
 	}
 	redirectTo, _ := readCookieDecoded(c, emailOAuthRedirectCookie)
 	redirectTo = sanitizeFrontendRedirectPath(redirectTo)
@@ -143,12 +190,20 @@ func (h *AuthHandler) emailOAuthCallback(c *gin.Context, provider string) {
 
 	tokenResp, err := exchangeEmailOAuthCode(c.Request.Context(), cfg, code)
 	if err != nil {
-		redirectOAuthError(c, frontendCallback, "token_exchange_failed", "failed to exchange oauth code", singleLine(err.Error()))
+		fail("token_exchange_failed", "failed to exchange oauth code", singleLine(err.Error()))
 		return
 	}
 	profile, err := fetchEmailOAuthProfile(c.Request.Context(), provider, cfg, tokenResp)
 	if err != nil {
-		redirectOAuthError(c, frontendCallback, "userinfo_failed", "failed to fetch verified email", singleLine(err.Error()))
+		fail("userinfo_failed", "failed to fetch verified email", singleLine(err.Error()))
+		return
+	}
+	if binding {
+		if err := h.createEmailOAuthBinding(c, provider, targetUserID, redirectTo, profile); err != nil {
+			fail("session_error", "", "")
+			return
+		}
+		redirectWithFragment(c, frontendCallback, url.Values{"email_oauth_binding": {"complete"}})
 		return
 	}
 	h.emailOAuthCallbackWithProfile(c, provider, cfg, frontendCallback, redirectTo, profile)
@@ -174,15 +229,23 @@ func (h *AuthHandler) emailOAuthCallbackWithProfile(
 		UpstreamMetadata: profile.Metadata,
 	}
 	affiliateCode := h.emailOAuthAffiliateCode(c)
-	if shouldCreate, err := h.emailOAuthShouldCreatePendingRegistration(c.Request.Context(), input); err != nil {
+	identityUser, err := h.resolveEmailOAuthCallbackUser(c.Request.Context(), input)
+	if err != nil {
 		redirectOAuthError(c, frontendCallback, infraerrors.Reason(err), infraerrors.Message(err), "")
 		return
-	} else if shouldCreate {
+	}
+	if identityUser == nil {
 		if pendingErr := h.createEmailOAuthRegistrationPendingSession(c, provider, frontendCallback, redirectTo, profile); pendingErr != nil {
 			redirectOAuthError(c, frontendCallback, infraerrors.Reason(pendingErr), infraerrors.Message(pendingErr), "")
 			return
 		}
 		redirectToFrontendCallback(c, frontendCallback)
+		return
+	}
+	if identityUser.TotpEnabled && h.settingSvc != nil && h.settingSvc.IsTotpEnabled(c.Request.Context()) {
+		if err := h.startEmailOAuthSecondFactor(c, provider, frontendCallback, redirectTo, identityUser, profile); err != nil {
+			redirectOAuthError(c, frontendCallback, "session_error", "无法开始双因素验证", "")
+		}
 		return
 	}
 
@@ -219,10 +282,10 @@ func (h *AuthHandler) emailOAuthCallbackWithProfile(
 	redirectWithFragment(c, frontendCallback, fragment)
 }
 
-func (h *AuthHandler) emailOAuthShouldCreatePendingRegistration(ctx context.Context, input service.EmailOAuthIdentityInput) (bool, error) {
+func (h *AuthHandler) resolveEmailOAuthCallbackUser(ctx context.Context, input service.EmailOAuthIdentityInput) (*dbent.User, error) {
 	client := h.entClient()
 	if client == nil {
-		return false, infraerrors.ServiceUnavailable("PENDING_AUTH_NOT_READY", "pending auth service is not ready")
+		return nil, infraerrors.ServiceUnavailable("PENDING_AUTH_NOT_READY", "pending auth service is not ready")
 	}
 	identityUser, err := h.findOAuthIdentityUser(ctx, service.PendingAuthIdentityKey{
 		ProviderType:    strings.TrimSpace(input.ProviderType),
@@ -230,22 +293,23 @@ func (h *AuthHandler) emailOAuthShouldCreatePendingRegistration(ctx context.Cont
 		ProviderSubject: strings.TrimSpace(input.ProviderSubject),
 	})
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	email := strings.TrimSpace(strings.ToLower(input.Email))
 	if identityUser != nil {
-		if !strings.EqualFold(strings.TrimSpace(identityUser.Email), email) {
-			return false, infraerrors.Conflict("AUTH_IDENTITY_EMAIL_MISMATCH", "oauth identity belongs to a different email")
-		}
-		return false, nil
+		return identityUser, nil
 	}
-	if _, err := findUserByNormalizedEmail(ctx, client, email); err != nil {
+	existing, err := findUserByNormalizedEmail(ctx, client, email)
+	if err != nil {
 		if errors.Is(err, service.ErrUserNotFound) {
-			return true, nil
+			return nil, nil
 		}
-		return false, err
+		return nil, err
 	}
-	return false, nil
+	if existing.Status != service.StatusActive {
+		return nil, service.ErrUserNotActive
+	}
+	return existing, nil
 }
 
 func (h *AuthHandler) emailOAuthAffiliateCode(c *gin.Context) string {

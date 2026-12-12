@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import '@/styles/onboarding.css'
 import { provide } from 'vue'
 import ConsoleFrame from './ConsoleFrame.vue'
 import { LAYOUT_SHELL, createLayoutShell } from './layoutShell'
