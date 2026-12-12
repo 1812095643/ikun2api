@@ -37,6 +37,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import { paymentState } from '@/components/payment/paymentOutcome'
 import { usePaymentStore } from '@/stores/payment'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
@@ -143,30 +144,26 @@ async function pollStatus() {
     if (!order) return
     // 定时器已被 cleanup 清除时不再执行终态跳转（响应可能在 cleanup 后才回来）。
     if (!pollTimer) return
-    if (order.status === 'COMPLETED' || order.status === 'PAID') {
-      cleanup()
-      router.push({ path: '/payment/result', query: { order_id: String(orderId.value), status: 'success' } })
-    } else if (order.status === 'EXPIRED' || order.status === 'CANCELLED' || order.status === 'FAILED') {
-      cleanup()
-      expired.value = true
-    }
+    if (paymentState(order.status) !== 'pending') showResult()
   } finally {
     pollInFlight = false
   }
 }
 
+function showResult() {
+  cleanup()
+  if (orderId.value) {
+    void router.replace({ path: '/payment/result', query: { order_id: String(orderId.value) } })
+  } else {
+    expired.value = true
+  }
+}
+
 function startCountdown(seconds: number) {
   remainingSeconds.value = Math.max(0, seconds)
-  if (remainingSeconds.value <= 0) {
-    expired.value = true
-    return
-  }
+  if (!remainingSeconds.value) return showResult()
   countdownTimer = setInterval(() => {
-    remainingSeconds.value--
-    if (remainingSeconds.value <= 0) {
-      expired.value = true
-      cleanup()
-    }
+    if (--remainingSeconds.value <= 0) showResult()
   }, 1000)
 }
 
@@ -175,8 +172,7 @@ async function handleCancel() {
   cancelling.value = true
   try {
     await paymentAPI.cancelOrder(orderId.value)
-    cleanup()
-    router.push('/purchase')
+    showResult()
   } catch (err: unknown) {
     appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
   } finally {
@@ -205,8 +201,8 @@ onMounted(() => {
     const now = new Date()
     seconds = Math.floor((expiresAt.getTime() - now.getTime()) / 1000)
   }
-  startCountdown(seconds)
   pollTimer = setInterval(pollStatus, 3000)
+  startCountdown(seconds)
   renderQR()
 })
 

@@ -8,6 +8,7 @@ export interface DistributionRow {
   actual: string
   account: string
   standard: string
+  select?: () => void
   expandable: boolean
 }
 </script>
@@ -80,6 +81,7 @@ function getRowClass(row: DistributionRow) {
                   <CaretRightOutlined v-else aria-hidden="true" class="text-blue-600 dark:text-blue-400" />
                   <span class="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300">{{ record.name }}</span>
                 </AntButton>
+                <button v-else-if="record.select" type="button" class="font-medium hover:underline" :title="record.name" @click.stop="record.select()">{{ record.name }}</button>
                 <span v-else class="font-medium text-gray-900 dark:text-white" :title="record.name">{{ record.name }}</span>
               </template>
               <span v-else-if="column.key === 'requests'" class="text-gray-600 dark:text-gray-400">{{ record.requests }}</span>

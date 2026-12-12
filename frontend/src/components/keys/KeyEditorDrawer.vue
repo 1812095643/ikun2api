@@ -24,14 +24,21 @@ import KeyGroupSelect from './KeyGroupSelect.vue'
 import KeyLimitMeter from './KeyLimitMeter.vue'
 import SmartRoutingEditor from './SmartRoutingEditor.vue'
 
-const props = defineProps<{ open: boolean; apiKey: ApiKey | null; groups: Group[]; userRates: Record<number, number>; groupsLoading: boolean }>()
-const emit = defineEmits<{ close: []; saved: [createdKey?: ApiKey]; updated: [key: ApiKey] }>()
+const props = defineProps<{ initialName?: string; initialGroupId?: number; guided?: boolean; open: boolean; apiKey: ApiKey | null; groups: Group[]; userRates: Record<number, number>; groupsLoading: boolean }>()
+const emit = defineEmits<{ close: []; saved: [createdKey?: ApiKey, connect?: boolean]; updated: [key: ApiKey] }>()
 const { t } = useI18n()
 const appStore = useAppStore()
+const connectAfterSave = shallowRef(true)
 const { draft, editing, provider, providers, availableGroups, supportsOpenAITier, customKeyError, submitting,
   changeProvider, setGroup, setSmartRouting, setExpirationPreset, submit } = useKeyEditor({
-  open: () => props.open, apiKey: () => props.apiKey, groups: () => props.groups, onSaved: key => emit('saved', key),
+  open: () => props.open, apiKey: () => props.apiKey, groups: () => props.groups, initialName: props.initialName, initialGroupId: props.initialGroupId,
+  onSaved: key => emit('saved', key, connectAfterSave.value),
 })
+function submitKey(connect: boolean) {
+  if (submitting.value) return
+  connectAfterSave.value = connect
+  void submit()
+}
 const advancedOpen = shallowRef<string[]>([])
 const resetKind = shallowRef<'quota' | 'rate' | null>(null)
 const resetting = shallowRef(false)
@@ -86,7 +93,7 @@ async function resetUsage() {
     :keyboard="!submitting" :mask-closable="!submitting" :closable="!submitting"
     :body-style="{ padding: '20px' }" @close="!submitting && emit('close')">
     <div v-if="!editing" data-tour-dock="create"></div>
-    <AntForm id="key-form" class="keys-form" layout="vertical" :disabled="submitting" @submit.prevent="submit">
+    <AntForm id="key-form" class="keys-form" layout="vertical" :disabled="submitting" @submit.prevent="submitKey(true)">
       <AntFormItem :label="t('keys.nameLabel')" required>
         <AntInput v-model:value="draft.name" :placeholder="t('keys.namePlaceholder')" :aria-label="t('keys.nameLabel')"
           required autocomplete="off" data-tour="key-form-name" />
@@ -212,9 +219,10 @@ async function resetUsage() {
     <template #footer>
       <div class="keys-drawer-footer">
         <AntButton :disabled="submitting" @click="emit('close')">{{ t('common.cancel') }}</AntButton>
+        <AntButton v-if="!editing && !guided" :disabled="submitting" @click="submitKey(false)">{{ t('keys.createOnly') }}</AntButton>
         <AntButton type="primary" html-type="submit" form="key-form" :loading="submitting" data-tour="key-form-submit">
           <template #icon><SaveOutlined v-if="editing" aria-hidden="true" /></template>
-          {{ t(editing ? 'common.save' : 'common.create') }}
+          {{ t(editing ? 'common.save' : 'keys.createAndConnect') }}
         </AntButton>
       </div>
     </template>

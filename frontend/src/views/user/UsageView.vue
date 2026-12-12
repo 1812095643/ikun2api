@@ -6,11 +6,11 @@
         <AntAlert v-if="!usageStats && !endpointStatsLoading" type="warning" show-icon :message="t('usage.statsUnavailable')" />
         <UsageAnalysis :trend="trendData" :loading="chartsLoading" :granularity="granularity" @granularity-change="changeGranularity">
           <template #models="{ metric }">
-            <ModelDistributionChart :metric="metric" usage-layout :model-stats="requestedModelStats"
+            <ModelDistributionChart :metric="metric" usage-layout :model-stats="requestedModelStats" :select-model="selectModel"
               :loading="modelStatsLoading" :enable-breakdown="false" :show-account-cost="false" />
           </template>
           <template #groups="{ metric }">
-            <GroupDistributionChart :metric="metric" usage-layout :group-stats="groupStats"
+            <GroupDistributionChart :metric="metric" usage-layout :group-stats="groupStats" :select-group="selectGroup"
               :loading="chartsLoading" :enable-breakdown="false" :show-account-cost="false" />
           </template>
           <template #endpoints="{ metric }">
@@ -40,12 +40,12 @@
           <template v-if="activeTab === 'errors'">
             <div v-if="isFilterVisible('api_key_id')" class="usage-filter-field" data-testid="usage-filter-field-api_key_id">
               <span class="usage-filter-label">{{ t('usage.errors.keyName') }}</span>
-              <UsageSelect v-model="errorFilter.api_key_id" :options="errorKeyOptions" :label="t('usage.errors.keyName')" searchable @change="applyErrorFilters" />
+              <UsageSelect v-model="filters.api_key_id" :options="errorKeyOptions" :label="t('usage.errors.keyName')" searchable @change="applyFilters" />
             </div>
             <div v-if="isFilterVisible('model')" class="usage-filter-field" data-testid="usage-filter-field-model">
               <span class="usage-filter-label">{{ t('usage.errors.model') }}</span>
-              <UsageSelect v-model="errorFilter.model" :options="errorModelOptions" :label="t('usage.errors.model')"
-                creatable :placeholder="t('usage.errors.modelPlaceholder')" @change="applyErrorFilters" />
+              <UsageSelect v-model="filters.model" :options="errorModelOptions" :label="t('usage.errors.model')"
+                creatable :placeholder="t('usage.errors.modelPlaceholder')" @change="applyFilters" />
             </div>
             <div v-if="isFilterVisible('category')" class="usage-filter-field" data-testid="usage-filter-field-category">
               <span class="usage-filter-label">{{ t('usage.errors.category') }}</span>
@@ -130,7 +130,9 @@ import { useUsageFilterVisibility } from '@/composables/useUsageFilterVisibility
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort } from '@/utils/format'
-import { getUsageRangeGranularity, usageRangeFilename, type UsageDateRangeValue } from '@/utils/usageDateRange'
+import dayjs from 'dayjs'
+import { useRoute } from 'vue-router'
+import { isUsageCalendarDate, last24Hours, getUsageRangeGranularity, usageRangeFilename, type UsageDateRangeValue } from '@/utils/usageDateRange'
 import { getBillingModeLabel, getDisplayBillingMode as resolveDisplayBillingMode } from '@/utils/billingMode'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
 import type {
@@ -172,12 +174,7 @@ const errorPageSize = ref(20)
 const errorSortBy = ref('created_at')
 const errorSortOrder = ref<'asc' | 'desc'>('desc')
 const errorTotal = ref(0)
-const errorFilter = ref<{ model: string | null; category: string; api_key_id: number | null; status_code: number | null }>({
-  model: '',
-  category: '',
-  api_key_id: null,
-  status_code: null,
-})
+const errorFilter = ref<{ category: string; status_code: number | null }>({ category: '', status_code: null })
 
 const errorKeyOptions = computed<SelectOption[]>(() => [
   { value: null, label: t('usage.errors.allKeys') },
@@ -222,16 +219,20 @@ let statsReqSeq = 0
 let errorReqSeq = 0
 let modelStatsReqSeq = 0
 
-const formatLocalDate = (date: Date): string =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-
-const getLast24HoursRangeDates = () => {
-  const end = new Date()
-  const start = new Date(end.getTime() - 24 * 60 * 60 * 1000)
-  return { start: formatLocalDate(start), end: formatLocalDate(end) }
+function getLast24HoursRangeDates() {
+  const { start, end } = last24Hours()
+  return { start: start.toISOString(), end: end.toISOString() }
 }
 
-const defaultRange = getLast24HoursRangeDates()
+const query = useRoute()?.query ?? {}
+const keyId = Number(query.api_key_id)
+const today = dayjs().format('YYYY-MM-DD')
+const isCalendarDate = (value: unknown): value is string => typeof value === 'string' && isUsageCalendarDate(value) && dayjs(value).format('YYYY-MM-DD') === value
+const defaultRange = isCalendarDate(query.start) && isCalendarDate(query.end) && query.start <= query.end
+  ? { start: query.start, end: query.end }
+  : query.period === 'today' ? { start: today, end: today }
+  : query.period === '30d' ? { start: dayjs().subtract(29, 'day').format('YYYY-MM-DD'), end: today }
+    : getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
 const granularity = ref<'day' | 'hour'>(getUsageRangeGranularity(startDate.value, endDate.value))
@@ -244,6 +245,8 @@ const detailTabs = computed(() => [
 ])
 
 const filters = ref<UsageQueryParams>({
+  api_key_id: Number.isSafeInteger(keyId) && keyId > 0 ? keyId : undefined,
+  model: typeof query.model === 'string' && query.model.length <= 200 ? query.model : undefined,
   start_date: startDate.value,
   end_date: endDate.value,
   request_type: undefined,
@@ -427,6 +430,20 @@ const applyFilters = () => {
   resetErrorRows()
 }
 
+function selectModel(model: string) {
+  activeTab.value = 'usage'
+  filters.value.model = model
+  revealFilter('model')
+  applyFilters()
+}
+
+function selectGroup(groupId: number) {
+  activeTab.value = 'usage'
+  filters.value.group_id = groupId
+  revealFilter('group_id')
+  applyFilters()
+}
+
 const refreshData = () => {
   void loadLogs()
   void loadStats()
@@ -448,11 +465,8 @@ const resetFilters = () => {
     billing_mode: null,
   }
   granularity.value = getUsageRangeGranularity(range.start, range.end)
+  errorFilter.value = { category: '', status_code: null }
   applyFilters()
-  if (activeTab.value === 'errors') {
-    errorFilter.value = { model: '', category: '', api_key_id: null, status_code: null }
-    applyErrorFilters()
-  }
 }
 
 const onDateRangeChange = (range: UsageDateRangeValue) => {
@@ -761,9 +775,9 @@ const loadErrors = async () => {
       page_size: errorPageSize.value,
       start_date: startDate.value,
       end_date: endDate.value,
-      model: (errorFilter.value.model ?? '').trim() || undefined,
+      model: (filters.value.model ?? '').trim() || undefined,
       category: errorFilter.value.category || undefined,
-      api_key_id: errorFilter.value.api_key_id ?? undefined,
+      api_key_id: filters.value.api_key_id ?? undefined,
       status_code: errorFilter.value.status_code ?? undefined,
       sort_by: errorSortBy.value,
       sort_order: errorSortOrder.value,
@@ -842,7 +856,7 @@ const filterSettings = computed(() => filterOptions.value.map(option => ({
 })))
 function toggleFilter(key: string) {
   if (toggleFilterVisibility(key)) return
-  if (activeTab.value === 'errors') {
+  if (activeTab.value === 'errors' && (key === 'category' || key === 'status_code')) {
     const target = errorFilter.value
     const value = target[key as keyof typeof target]
     if (value === null || value === undefined || value === '') return
@@ -857,7 +871,7 @@ function toggleFilter(key: string) {
   }
 }
 watch(() => filterOptions.value.map(option => {
-  const target = activeTab.value === 'errors' ? errorFilter.value : filters.value
+  const target = activeTab.value === 'errors' && option.key in errorFilter.value ? errorFilter.value : filters.value
   return [option.key, (target as Record<string, unknown>)[option.key]] as const
 }), values => {
   for (const [key, value] of values) if (value !== null && value !== undefined && value !== '') revealFilter(key)

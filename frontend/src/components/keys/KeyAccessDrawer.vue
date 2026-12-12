@@ -18,14 +18,14 @@ import ApiKeyCopyCell from './ApiKeyCopyCell.vue'
 import { maskApiKey } from '@/utils/maskApiKey'
 import { useClipboard } from '@/composables/useClipboard'
 
-const props = defineProps<{ apiKey: ApiKey; baseUrl: string; siteName: string; hideOneClick?: boolean }>()
+const props = defineProps<{ initialClient?: string; initialModel?: string; apiKey: ApiKey; baseUrl: string; siteName: string; hideOneClick?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const { copied, copyToClipboard } = useClipboard()
 const mode = shallowRef('manual')
 const app = shallowRef('ccswitch')
 const preferredClient = shallowRef<CcSwitchClientType>()
-const guideClient = shallowRef<string | null>(null)
+const guideClient = shallowRef<string | null>(props.initialClient ?? null)
 const guideMethod = shallowRef<KeyGuideMethod>('manual')
 const modes = computed(() => [
   { value: 'manual', label: t('keys.access.guide.title') },
@@ -36,7 +36,7 @@ const ccSwitchAvailable = computed(() => getCcSwitchClients(props.apiKey.group ?
 watch(() => props.apiKey.id, () => {
   mode.value = 'manual'
   app.value = 'ccswitch'
-  guideClient.value = null
+  guideClient.value = props.initialClient ?? null
   guideMethod.value = 'manual'
   preferredClient.value = undefined
 })
@@ -66,10 +66,14 @@ function openMagpieImport() {
       <AntSegmented v-if="apiKey.group && modes.length > 1" v-model:value="mode" class="keys-access-modes" data-tour="keys-connect-methods"
         :options="modes" :aria-label="t('keys.access.action')" block />
     </div>
+    <div v-if="initialModel" class="keys-access-identity">
+      <strong>{{ t('keys.modelName') }}</strong>
+      <ApiKeyCopyCell :preview="initialModel" show-copy @copy="copyToClipboard(initialModel, t('common.copied'))" />
+    </div>
     <div data-tour-dock="connect"></div>
     <AntAlert v-if="apiKey.status !== 'active'" type="warning" show-icon :message="t('keys.access.inactive')" class="keys-access-alert" />
     <AntAlert v-if="!apiKey.group" type="info" show-icon :message="t('keys.access.ungrouped')" class="keys-access-alert" />
-    <KeyAgentGuide v-else-if="mode === 'manual'" v-model:client-id="guideClient" v-model:method="guideMethod" :api-key="apiKey" :base-url="baseUrl"
+    <KeyAgentGuide v-else-if="mode === 'manual'" :initial-model="initialModel" v-model:client-id="guideClient" v-model:method="guideMethod" :api-key="apiKey" :base-url="baseUrl"
       :allow-import="!hideOneClick" @import="openClientImport" @magpie="openMagpieImport" />
     <template v-else>
       <AntTabs v-model:active-key="app" class="keys-import-apps">

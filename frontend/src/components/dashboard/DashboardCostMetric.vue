@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
   label: string
   today: Amounts
   total: Amounts
+  todayHref?: string
   showAccountCost?: boolean
   formatAmount?: (value: number) => string
 }>(), { formatAmount: formatCostFixed })
@@ -43,7 +44,8 @@ function formatProfit(value: number, full = false): string {
     <dd class="dash-cost-lines" :class="{ 'dash-cost-lines--pair': !showAccountCost }">
       <div v-for="row in rows" :key="row.period" class="dash-cost-row">
         <span class="dash-cost-period">{{ t(`dashboard.costPeriod.${row.period}`) }}</span>
-        <span class="dash-cost-amount dash-cost-actual" :title="`$${row.actual}`">${{ formatAmount(row.actual) }}</span>
+        <a v-if="todayHref && row.period === 'today'" :href="todayHref" class="dash-cost-amount dash-cost-actual hover:underline" :title="t('nav.usage')">${{ formatAmount(row.actual) }}</a>
+        <span v-else class="dash-cost-amount dash-cost-actual" :title="`$${row.actual}`">${{ formatAmount(row.actual) }}</span>
         <template v-if="showAccountCost">
           <span class="dash-cost-divider" aria-hidden="true">/</span>
           <span class="dash-cost-amount dash-cost-account" :title="row.account == null ? undefined : `$${row.account}`">

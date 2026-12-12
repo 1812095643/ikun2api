@@ -9,7 +9,7 @@ import AntTimePicker from 'ant-design-vue/es/time-picker'
 import dayjs, { type Dayjs } from 'dayjs'
 import 'dayjs/locale/zh-cn'
 import { getDateRangePresets } from '@/utils/dateInput'
-import { formatUsageRangeBound, usageRangeInstant, type UsageDateRangeValue } from '@/utils/usageDateRange'
+import { formatUsageRangeBound, last24Hours, usageRangeInstant, type UsageDateRangeValue } from '@/utils/usageDateRange'
 
 const props = defineProps<{ startDate: string; endDate: string; dateOnly?: boolean }>()
 const emit = defineEmits<{ change: [range: UsageDateRangeValue] }>()
@@ -129,8 +129,8 @@ function apply(range: [Dayjs, Dayjs], preset: string | null = null) {
 
 function selectPreset(preset: typeof presets[number]) {
   if (preset.value === 'last24Hours') {
-    const nextMinute = dayjs().startOf('minute').add(1, 'minute')
-    apply([nextMinute.subtract(24, 'hour'), nextMinute.subtract(1, 'minute')], preset.value)
+    const { start, end } = last24Hours()
+    apply([start, end.subtract(1, 'minute')], preset.value)
     return
   }
   const range = preset.getRange()

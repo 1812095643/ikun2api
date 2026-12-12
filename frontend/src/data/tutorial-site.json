@@ -72,6 +72,42 @@
       "body": "<section><h2 id=\"prepare\">导入前准备</h2><p>先在<a href=\"/keys\">API 密钥</a>创建 Key，并确认账户有可用余额或对应分组的订阅额度。本站不需要用户上传官方账号密码来创建 API Key；管理员的“账号授权”“失效重登”用于管理站点上游账号，与普通用户客户端接入不同。</p></section><section><h2 id=\"use-key\">方式一：按接入指南配置</h2><ol class=\"steps\"><li class=\"step\"><h3>打开对应密钥的配置</h3><p>在“API 密钥”列表找到目标 Key，点击该行“接入”。“接入指南”按当前分组显示可用客户端与配置。</p></li><li class=\"step\"><h3>选择客户端及操作系统</h3><p>选择准备使用的工具，再选择 Windows、PowerShell 或 macOS / Linux 等对应标签。按弹窗展示的文件路径和说明复制配置，保留自己原有的其他设置；涉及多份文件时逐份核对。</p></li><li class=\"step\"><h3>保存配置并重新启动工具</h3><p>按弹窗说明保存文件或设置环境变量。如果工具要求重新启动，应保存工作后完整退出，再重新打开。只关闭一个对话窗口可能不会重新加载配置。</p></li></ol></section><section><h2 id=\"ccs\">方式二：导入到 CC-Switch</h2><ol class=\"steps\"><li class=\"step\"><h3>安装并打开 CC-Switch</h3><p>在自己的电脑安装桌面版 CC-Switch，并至少打开一次。站内导入按钮通过本机应用协议唤起它，不能替代安装步骤。</p></li><li class=\"step\"><h3>从密钥列表发起导入</h3><p>点击目标 Key 所在行的“接入”，在“一键导入”中选择 CC Switch。在导入弹窗中选择目标客户端、接口格式与默认模型，再点击“打开 CCS 导入”。Claude Desktop 按弹窗提示在 CCS 内完成第二步。浏览器询问是否打开 CC-Switch 时，确认目标应用正确后继续。</p></li><li class=\"step\"><h3>在 CC-Switch 中确认并启用</h3><p>核对供应商名称、本站地址、API Key、目标应用和模型配置，再保存并启用该供应商。导入一条配置后，还需确认它已成为当前使用的供应商。</p></li><li class=\"step\"><h3>重新启动目标客户端并验证</h3><p>重新启动 Codex、Claude Code 或对应编辑器中的工具，发送简短消息，再在本站使用记录中核对。更完整的说明见<a href=\"#ccswitch\">CC-Switch 一键导入</a>。</p></li></ol><p>导入选项由站点与分组配置决定，也可按“接入指南”手动配置。浏览器无法唤起应用时，改用系统浏览器检查安装和应用协议注册，或按对应工具教程手动配置。</p></section><section><h2 id=\"manual\">方式三：在聊天或翻译工具中手动填写</h2><p>打开客户端的模型服务、供应商或自定义接口设置，新建与分组协议匹配的供应商，再填写以下信息：</p><div class=\"table-scroll\"><table><thead><tr><th>字段</th><th>填写内容</th></tr></thead><tbody><tr><td>名称</td><td>可填写 __IKUN_SITE_NAME__，便于区分其他供应商。</td></tr><tr><td>API 地址</td><td>以密钥的“接入指南”为准。本站根地址为 <code>__IKUN_API_BASE__</code>；OpenAI 兼容 Base URL 通常为 <code>__IKUN_API_BASE__/v1</code>，客户端会自动添加 /v1 时使用根地址，避免重复。</td></tr><tr><td>API Key</td><td>本站创建的完整密钥，不是邮箱密码或兑换码。</td></tr><tr><td>模型</td><td>当前分组实际支持的完整模型 ID，可通过客户端获取模型列表后选择。</td></tr></tbody></table></div><p>按所用工具继续阅读<a href=\"#cherry\">Cherry Studio</a>、<a href=\"#claude\">Claude Code</a>、<a href=\"#codex\">Codex 配置</a>或<a href=\"#immersive\">沉浸式翻译</a>。不同工具的输入字段不同，不要将一种配置原样填到所有客户端中。</p></section><section><h2 id=\"mobile-import\">在手机上手动接入</h2><ol class=\"steps\"><li class=\"step\"><h3>在 API 密钥页准备地址和模型</h3><p>建议为手机单独创建密钥。进入<a href=\"/keys\">API 密钥</a>，选择与目标模型对应的分组，点击“接入”，按“接入指南”复制地址、完整 Key 与模型 ID。下面以客户端的 OpenAI 兼容配置为例，所选分组须支持这个接口。</p></li><li class=\"step\"><h3>在客户端新增供应商</h3><div class=\"table-scroll\"><table><thead><tr><th>客户端</th><th>从哪里配置</th></tr></thead><tbody><tr><td>Chatbox</td><td>在设置的模型供应商中新增 OpenAI 兼容供应商。</td></tr><tr><td>Kelivo / RikkaHub</td><td>在设置的供应商列表中添加服务，选择 OpenAI 兼容类型。</td></tr><tr><td>Cherry Studio Mobile</td><td>在模型服务中添加或编辑供应商，启用后加入所需模型。</td></tr></tbody></table></div><p>填写弹窗给出的 Base URL、API Key 和模型。不同客户端可能会自动拼接 <code>/v1</code>，以最终地址不重复为准。若当前版本没有自定义供应商入口，请使用支持自定义接口的版本。</p></li><li class=\"step\"><h3>读取模型并发送一条消息</h3><p>客户端支持获取模型列表时可先读取。能列出模型只代表地址和密钥通过初步检查，建议新建对话发一条短消息，再到<a href=\"/usage\">使用记录</a>核对所用密钥和模型。对话测试按正常规则计费。</p></li></ol></section><section><h2 id=\"verify\">确认导入已经生效</h2><ul><li>客户端选中了本站对应供应商和正确模型。</li><li>短消息收到完整正文，而非仅有检测成功提示。</li><li>本站“使用记录”出现对应 Key、时间和模型的请求。</li></ul><p>未出现记录时，先检查客户端是否仍使用旧供应商。出现报错时，根据<a href=\"#errors\">错误排查</a>检查地址、分组、余额和密钥状态。</p></section>"
     },
     {
+      "id": "gemini-cli",
+      "category": "工具接入",
+      "title": "Gemini CLI",
+      "icon": "book",
+      "description": "为 Gemini CLI 选择可用分组，配置原生接口并验证。",
+      "minutes": 2,
+      "body": "<section><h2 id=\"prepare\">选择能使用 Gemini 原生接口的密钥</h2><p>在下方接入指南中选择 Gemini CLI。分组必须支持 Gemini 原生接口；如果当前密钥没有这一选项，请更换分组。</p></section><section><h2 id=\"configure\">选择当前终端的配置</h2><p>按使用的终端复制接入面板生成的地址和环境变量。请使用面板给出的地址，不要额外拼接其他客户端的路径。</p></section><section><h2 id=\"verify\">验证接入</h2><p>重新打开终端，运行 <code>gemini</code>，选择当前分组可用的模型，发一条短消息。 在<a href=\"/usage\">使用记录</a>核对请求时间、模型和费用。如未收到回复，请检查密钥状态、分组和额度。</p></section>"
+    },
+    {
+      "id": "opencode",
+      "category": "工具接入",
+      "title": "OpenCode",
+      "icon": "book",
+      "description": "将本站加入 OpenCode 的供应商列表，保留已有配置。",
+      "minutes": 2,
+      "body": "<section><h2 id=\"prepare\">选择密钥和模型</h2><p>在模型广场确认目标模型所在的分组，使用该分组的密钥。接入指南会按分组生成 OpenCode 的配置。</p></section><section><h2 id=\"configure\">合并供应商配置</h2><p>打开接入面板提示的 <code>opencode.json</code> 或 <code>opencode.jsonc</code>，把本站的供应商条目合并到已有配置中，保留其他供应商和项目设置。</p></section><section><h2 id=\"verify\">验证接入</h2><p>重启 <code>opencode</code>，选中刚添加的供应商及可用模型，发一条短消息。 在<a href=\"/usage\">使用记录</a>核对请求时间、模型和费用。如未收到回复，请检查密钥状态、分组和额度。</p></section>"
+    },
+    {
+      "id": "antigravity",
+      "category": "工具接入",
+      "title": "Antigravity CLI",
+      "icon": "book",
+      "description": "通过 CC Switch 选择供应商并启用 Antigravity CLI。",
+      "minutes": 2,
+      "body": "<section><h2 id=\"prepare\">准备客户端</h2><p>在已安装的 CC Switch 中打开「应用」，找到 Antigravity CLI 并启用侧栏入口。</p></section><section><h2 id=\"configure\">选择供应商和接口</h2><p>在本站接入指南选择 Antigravity CLI，按当前分组可用的方式配置接口和模型。使用 CC Switch 导入时，先确认目标应用和模型，再在本机确认导入。</p></section><section><h2 id=\"verify\">验证接入</h2><p>在 CC Switch 中启用对应供应商，重新打开 Antigravity CLI，选择该模型并发送一条短消息。 在<a href=\"/usage\">使用记录</a>核对请求时间、模型和费用。如未收到回复，请检查密钥状态、分组和额度。</p></section>"
+    },
+    {
+      "id": "grok-build",
+      "category": "工具接入",
+      "title": "Grok Build",
+      "icon": "book",
+      "description": "配置 Grok 终端环境和当前分组可用的模型。",
+      "minutes": 2,
+      "body": "<section><h2 id=\"prepare\">确认分组支持 Grok</h2><p>在接入指南中选择 Grok Build。若没有该选项，请核对当前密钥是否绑定了支持 Grok 的分组。</p></section><section><h2 id=\"configure\">配置终端和模型目录</h2><p>按接入指南选择终端类型，使用当前密钥对应的配置。已有配置时仅合并本站条目，确认模型 ID 与当前分组一致。</p></section><section><h2 id=\"verify\">验证接入</h2><p>重新打开终端，运行 <code>grok</code>，选中已配置的模型并发送一条短消息。 在<a href=\"/usage\">使用记录</a>核对请求时间、模型和费用。如未收到回复，请检查密钥状态、分组和额度。</p></section>"
+    },
+    {
       "id": "usage",
       "category": "账户与用量",
       "title": "查看用量与核对费用",

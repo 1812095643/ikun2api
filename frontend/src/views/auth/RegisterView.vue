@@ -99,6 +99,7 @@
 </template>
 
 <script setup lang="ts">
+import { redirectAfterAuth } from '@/components/auth/redirectAfterAuth'
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
 import { computed, ref, reactive, onMounted, onUnmounted, watch, toRef } from 'vue'
 import { useLoginAgreement } from '@/components/auth/useLoginAgreement'
@@ -729,8 +730,7 @@ async function handleRegister(event: SubmitEvent): Promise<void> {
     // Show success toast
     appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: siteName.value }))
 
-    // Redirect to dashboard
-    await router.push('/dashboard')
+    await router.push(redirectAfterAuth(route.query.redirect))
   } catch (error: unknown) {
     // Handle registration error
     errorMessage.value = buildRegistrationErrorMessage(error, t('auth.registrationFailed'))

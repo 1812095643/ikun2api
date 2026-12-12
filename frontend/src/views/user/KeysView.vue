@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, shallowRef } from 'vue'
+import { useRoute } from 'vue-router'
+import { getKeyAgentGuides } from '@/data/keyAgentGuides'
+import { getKeyManualClients } from '@/utils/keyManualClients'
+import { getCcSwitchFormats } from '@/utils/ccswitchImport'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { EditOutlined } from '@ant-design/icons-vue'
@@ -23,7 +27,7 @@ import { DEFAULT_SITE_NAME } from '@/utils/branding'
 import type { ApiKey, Group, PublicSettings } from '@/types'
 import '@/styles/keys-page.css'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const appStore = useAppStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard } = useClipboard()
@@ -61,6 +65,54 @@ let tourOpenedEditor = false
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 
+// 教程与模型广场仅传递选择条件，密钥及可用分组始终从当前用户的列表读取。
+const route = useRoute()
+const query = route?.query ?? {}
+const setup = shallowRef(query.setup === 'connect' || query.setup === 'create')
+const client = typeof query.client === 'string' ? getKeyAgentGuides(locale.value).find(item => item.id === query.client) : undefined
+const requestedGroup = Number(query.group)
+const requestedModel = typeof query.model === 'string' && query.model.length <= 200 ? query.model : ''
+const setupGroups = computed(() => groups.value.filter(item => {
+  if ((query.group != null || requestedModel) && item.id !== requestedGroup) return false
+  if (client?.manualClient) {
+    return getKeyManualClients(item.platform, item.claude_code_only, item.allow_messages_dispatch).includes(client.manualClient)
+  }
+  return !client?.importClient || getCcSwitchFormats(client.importClient, item).length > 0
+}))
+const setupTarget = computed(() => requestedModel || client?.name || '')
+const editorGroups = computed(() => setup.value && !editingKey.value ? setupGroups.value : groups.value)
+const initialGroup = computed(() => setup.value && setupGroups.value.length === 1 ? setupGroups.value[0].id : undefined)
+
+function compatibleGroup(key: ApiKey) {
+  return setupGroups.value.find(item => item.id === key.group_id)
+}
+
+function openAccess(key: ApiKey) {
+  if (!setup.value) {
+    accessKey.value = key
+    return
+  }
+  const match = compatibleGroup(key)
+  if (!match || key.status !== 'active') {
+    appStore.showWarning(t('keys.noMatchingGroup'))
+    return
+  }
+  accessKey.value = { ...key, group: key.group ?? match }
+}
+
+function startSetup() {
+  if (!setup.value || disposed || failed.value || groupsFailed.value || editorOpen.value || accessKey.value) return
+  if (!setupGroups.value.length) return
+  const eligible = rows.value.filter(key => key.status === 'active' && compatibleGroup(key))
+  if (query.setup === 'create' || (!eligible.length && paging.total <= rows.value.length)) createKey()
+  else if (eligible.length === 1 && paging.total <= rows.value.length) openAccess(eligible[0])
+}
+
+function finishSetup() {
+  accessKey.value = null
+  setup.value = false
+}
+
 async function loadGroupCatalog() {
   if (groupsLoading.value && groups.value.length) return
   groupsLoading.value = true
@@ -79,6 +131,10 @@ function openGroupCatalog() {
 }
 
 function createKey() {
+  if (setup.value && !setupGroups.value.length) {
+    appStore.showWarning(t('keys.noMatchingGroup'))
+    return
+  }
   tourOpenedEditor = onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')
   editingKey.value = null
   editorOpen.value = true
@@ -100,15 +156,15 @@ function updateEditedKey(key: ApiKey) {
   if (editingKey.value?.id === key.id) editingKey.value = key
 }
 
-function saved(createdKey?: ApiKey) {
+function saved(createdKey?: ApiKey, connect = true) {
   const guidedCreate = createdKey && tourOpenedEditor && onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')
   closeEditor()
   void load()
-  if (!guidedCreate) return
+  if (!createdKey || (!connect && !guidedCreate)) return
   // 创建响应可能只包含分组 ID，复用表单已加载的分组，直接接入刚创建的密钥。
   const group = createdKey.group ?? groups.value.find(item => item.id === createdKey.group_id)
-  if (group) accessKey.value = { ...createdKey, group }
-  void onboardingStore.nextStep()
+  accessKey.value = group ? { ...createdKey, group } : createdKey
+  if (guidedCreate) void onboardingStore.nextStep()
 }
 
 async function copyKey(key: ApiKey) {
@@ -171,8 +227,8 @@ onMounted(async () => {
     if (drawer === 'create' && tourOpenedEditor) closeEditor()
     if (drawer === 'connect') accessKey.value = null
   })
-  void load()
-  void loadGroupCatalog()
+  if (setup.value && Number.isSafeInteger(requestedGroup) && requestedGroup > 0) group.value = requestedGroup
+  void Promise.all([load(), loadGroupCatalog()]).then(startSetup)
   try {
     const settings = await authAPI.getPublicSettings()
     if (!disposed) publicSettings.value = settings
@@ -191,6 +247,12 @@ onUnmounted(() => {
   <AppLayout>
     <div class="keys-page">
       <section class="keys-surface" :aria-label="t('keys.title')">
+        <div v-if="setup && !groupsLoading && !failed && !groupsFailed" class="keys-bulk-bar">
+          <strong v-if="setupTarget">{{ setupTarget }}</strong>
+          <span>{{ t(setupGroups.length ? 'keys.chooseKey' : 'keys.noMatchingGroup') }}</span>
+          <AntButton v-if="!setupGroups.length" size="small" @click="openGroupCatalog">{{ t('keys.seeOptions') }}</AntButton>
+          <AntButton size="small" type="text" @click="finishSetup">{{ t('common.close') }}</AntButton>
+        </div>
         <KeyListToolbar
           v-model:search="search" :group-id="group" :status="status" :group-options="groupOptions"
           :status-options="statusOptions" :api-base-url="publicSettings?.api_base_url || ''"
@@ -212,7 +274,7 @@ onUnmounted(() => {
           :selected-ids="selectedIds" :usage="usage" :usage-loading="usageLoading" :copied-key-id="copiedKeyId"
           :groups="groups" :user-rates="userRates" :busy-ids="busyIds"
           @select="select" @sort="changeSort" @copy="copyKey" @change-group="changeKeyGroup"
-          @reset-usage="confirming = { kind: 'rate', key: $event }" @use="accessKey = $event"
+          @reset-usage="confirming = { kind: 'rate', key: $event }" @use="openAccess"
           @edit="editKey" @toggle="toggleKey" @delete="confirming = { kind: 'delete', key: $event }"
           @create="createKey" @clear="clearFilters" @refresh="load"
         />
@@ -226,7 +288,10 @@ onUnmounted(() => {
       </section>
     </div>
 
-    <KeyEditorDrawer v-if="editorOpen" :open="editorOpen" :api-key="editingKey" :groups="groups"
+    <KeyEditorDrawer v-if="editorOpen" :open="editorOpen" :api-key="editingKey"
+      :guided="tourOpenedEditor" :initial-group-id="initialGroup"
+      :initial-name="(!filtered && !loading && !failed && paging.total === 0) ? t('keys.firstKeyName') : (setup ? setupTarget : undefined)"
+      :groups="editorGroups"
       :user-rates="userRates" :groups-loading="groupsLoading" @close="closeEditor" @saved="saved" @updated="updateEditedKey" />
     <KeyGroupCatalogDrawer v-if="showGroupCatalog" :groups="groups" :user-rates="userRates"
       :loading="groupsLoading" :failed="groupsFailed" :rates-failed="ratesFailed"
@@ -234,8 +299,9 @@ onUnmounted(() => {
     <BulkEditKeysModal :show="showBulkEdit" :selected-keys="selectedKeys" :groups="groups"
       @close="showBulkEdit = false" @updated="bulkUpdated" />
     <KeyAccessDrawer v-if="accessKey" :api-key="accessKey" :base-url="baseUrl"
+      :initial-client="setup ? client?.id : undefined" :initial-model="setup ? requestedModel : undefined"
       :hide-one-click="publicSettings?.hide_ccs_import_button ?? false"
-      :site-name="publicSettings?.site_name || DEFAULT_SITE_NAME" @close="accessKey = null" />
+      :site-name="publicSettings?.site_name || DEFAULT_SITE_NAME" @close="finishSetup" />
     <AntModal :open="confirming !== null" :title="t(confirming?.kind === 'delete' ? 'keys.deleteKey' : 'keys.resetRateLimitTitle')"
       :confirm-loading="confirmingBusy" :ok-text="t(confirming?.kind === 'delete' ? 'common.delete' : 'keys.reset')"
       :cancel-text="t('common.cancel')" :cancel-button-props="{ disabled: confirmingBusy }"

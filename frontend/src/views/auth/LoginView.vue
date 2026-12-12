@@ -79,9 +79,22 @@
     <TotpLoginModal v-if="show2FAModal" ref="totpModalRef" :temp-token="totpTempToken"
       :user-email-masked="totpUserEmailMasked" @verify="handle2FAVerify" @cancel="handle2FACancel" />
   </AuthPanel>
+  <AntModal v-model:open="recoveryHelp" :title="t('auth.forgotPassword')" :width="420" centered :footer="null">
+    <p>{{ t('auth.passwordResetUnavailable') }}</p>
+    <div v-if="appStore.contactInfo?.trim()" class="mt-3 whitespace-pre-wrap break-words">
+      <strong>{{ t('common.contactSupport') }}</strong>
+      <p>{{ appStore.contactInfo.trim() }}</p>
+    </div>
+    <div class="mt-4 flex justify-end gap-2">
+      <AntButton @click="recoveryHelp = false">{{ t('common.close') }}</AntButton>
+      <AntButton type="primary" href="/tutorial/account" target="_blank" rel="noopener noreferrer">{{ t('auth.page.accountHelp') }}</AntButton>
+    </div>
+  </AntModal>
 </template>
 
 <script setup lang="ts">
+import { redirectAfterAuth } from '@/components/auth/redirectAfterAuth'
+import AntModal from 'ant-design-vue/es/modal'
 import { computed, ref, reactive, onMounted, nextTick, watch, useTemplateRef } from 'vue'
 import { useLoginAgreement } from '@/components/auth/useLoginAgreement'
 import { isValidEmail } from '@/components/auth/authFields'
@@ -161,6 +174,7 @@ const oidcOAuthEnabled = ref<boolean>(false)
 const oidcOAuthProviderName = ref<string>('OIDC')
 const githubOAuthEnabled = ref<boolean>(false)
 const googleOAuthEnabled = ref<boolean>(false)
+const recoveryHelp = ref(false)
 const passwordResetEnabled = ref<boolean>(false)
 const passkeyEnabled = ref(false)
 const { agreement, applyLoginAgreementSettings, requireAgreement, guardAlternatives, setAgreementAccepted } = useLoginAgreement()
@@ -355,7 +369,7 @@ function validateForm(): boolean {
 
 function handleRecovery() {
   if (passwordResetEnabled.value) emit('recover')
-  else appStore.showWarning(t('auth.passwordResetUnavailable'), 3500)
+  else recoveryHelp.value = true
 }
 
 function showLoginError(error: unknown, fallback: string) {
@@ -410,7 +424,7 @@ async function handleLogin(event: SubmitEvent): Promise<void> {
     appStore.showSuccess(t('auth.loginSuccess'))
 
     // Redirect to dashboard or intended route
-    const redirectTo = (router.currentRoute.value.query.redirect as string) || '/dashboard'
+    const redirectTo = redirectAfterAuth(router.currentRoute.value.query.redirect)
     await router.push(redirectTo)
   } catch (error: unknown) {
     showLoginError(error, t('auth.loginFailed'))
@@ -443,7 +457,7 @@ async function handlePasskeyLogin(): Promise<void> {
     rememberLoginMethod('passkey')
     clearAllAffiliateReferralCodes()
     appStore.showSuccess(t('auth.loginSuccess'))
-    const redirectTo = (router.currentRoute.value.query.redirect as string) || '/dashboard'
+    const redirectTo = redirectAfterAuth(router.currentRoute.value.query.redirect)
     await router.push(redirectTo)
   } catch (error: unknown) {
     const fallback = error instanceof DOMException && error.name === 'NotAllowedError'
@@ -510,7 +524,7 @@ async function handle2FAVerify(code: string): Promise<void> {
     appStore.showSuccess(t('auth.loginSuccess'))
 
     // Redirect to dashboard or intended route
-    const redirectTo = (router.currentRoute.value.query.redirect as string) || '/dashboard'
+    const redirectTo = redirectAfterAuth(router.currentRoute.value.query.redirect)
     await router.push(redirectTo)
   } catch (error: unknown) {
     const err = error as { message?: string; response?: { data?: { message?: string } } }

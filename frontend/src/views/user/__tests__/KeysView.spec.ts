@@ -620,6 +620,7 @@ describe('user KeysView column settings', () => {
       },
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     )
+    wrapper.unmount()
   })
 
   describe('create provider selection', () => {

@@ -1,76 +1,23 @@
 <template>
   <div class="space-y-4">
-    <!-- ═══ Terminal States: show result, user clicks to return ═══ -->
-
-    <!-- Success -->
-    <template v-if="outcome === 'success'">
-      <div class="card p-6">
-        <div class="flex flex-col items-center space-y-4 py-4">
-          <div class="flex h-16 w-16 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/30">
-            <Icon name="check" size="lg" class="text-green-500" />
-          </div>
-          <p class="text-lg font-bold text-gray-900 dark:text-white">{{ props.orderType === 'subscription' ? t('payment.result.subscriptionSuccess') : t('payment.result.success') }}</p>
-          <div v-if="paidOrder" class="w-full rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
-            <div class="space-y-2 text-sm">
-              <div class="flex justify-between">
-                <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</span>
-                <span class="font-medium text-gray-900 dark:text-white">#{{ paidOrder.id }}</span>
-              </div>
-              <div v-if="paidOrder.out_trade_no" class="flex justify-between">
-                <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</span>
-                <span class="font-medium text-gray-900 dark:text-white">{{ paidOrder.out_trade_no }}</span>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.amount') }}</span>
-                <span class="font-medium text-gray-900 dark:text-white">
-                  {{ creditedAmountSymbol }}{{ paidOrder.amount.toFixed(2) }}
-                  <span v-if="(paidOrder.bonus_amount ?? 0) > 0" class="ml-1 text-xs font-normal text-amber-600 dark:text-amber-400">
-                    ({{ t('payment.orders.bonusIncluded', { amount: creditedAmountSymbol + (paidOrder.bonus_amount ?? 0).toFixed(2) }) }})
-                  </span>
-                </span>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</span>
-                <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(paidOrder.pay_amount, paidOrder.currency) }}</span>
-              </div>
-            </div>
-          </div>
-          <button class="btn btn-primary" @click="handleDone">{{ t('common.confirm') }}</button>
-        </div>
+    <PaymentFeedback v-if="outcome || confirming" :state="outcome || confirming || 'unknown'"
+      :paused="paused" :title="outcome === 'success' && orderType === 'subscription' ? t('payment.result.subscriptionSuccess') : undefined">
+      <div class="payment-recap">
+        <span>{{ t('payment.orders.orderId') }} #{{ orderId }}</span>
+        <strong v-if="displayPaymentAmount">{{ displayPaymentAmount }}</strong>
       </div>
-    </template>
-
-    <!-- Cancelled -->
-    <template v-else-if="outcome === 'cancelled'">
-      <div class="card p-6">
-        <div class="flex flex-col items-center space-y-4 py-4">
-          <div class="flex h-16 w-16 items-center justify-center rounded-full bg-gray-100 dark:bg-dark-700">
-            <svg class="h-8 w-8 text-gray-400 dark:text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </div>
-          <p class="text-lg font-bold text-gray-900 dark:text-white">{{ t('payment.qr.cancelled') }}</p>
-          <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.qr.cancelledDesc') }}</p>
-          <button class="btn btn-primary" @click="handleDone">{{ t('common.confirm') }}</button>
-        </div>
+      <div v-if="outcome === 'success' && completedOrder && completedOrder.order_type !== 'invoice_fee'" class="payment-recap">
+        <span>{{ t('payment.orders.amount') }}</span>
+        <strong>{{ formatPaymentAmount(completedOrder.amount, 'USD', localeCode) }}</strong>
       </div>
-    </template>
-
-    <!-- Expired / Failed -->
-    <template v-else-if="outcome === 'expired'">
-      <div class="card p-6">
-        <div class="flex flex-col items-center space-y-4 py-4">
-          <div class="flex h-16 w-16 items-center justify-center rounded-full bg-orange-100 dark:bg-orange-900/30">
-            <svg class="h-8 w-8 text-orange-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </div>
-          <p class="text-lg font-bold text-gray-900 dark:text-white">{{ t('payment.qr.expired') }}</p>
-          <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.qr.expiredDesc') }}</p>
-          <button class="btn btn-primary" @click="handleDone">{{ t('common.confirm') }}</button>
-        </div>
-      </div>
-    </template>
+      <template #actions>
+        <AntButton v-if="outcome" type="primary" @click="handleDone">{{ t('common.confirm') }}</AntButton>
+        <template v-else>
+          <AntButton href="/orders">{{ t('payment.result.viewOrders') }}</AntButton>
+          <AntButton v-if="paused" type="primary" @click="retryStatus">{{ t('payment.result.retry') }}</AntButton>
+        </template>
+      </template>
+    </PaymentFeedback>
 
     <!-- ═══ Active States: QR or Popup waiting ═══ -->
 
@@ -223,6 +170,9 @@
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
+import PaymentFeedback from '@/components/payment/PaymentFeedback.vue'
+import { paymentState } from '@/components/payment/paymentOutcome'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePaymentStore } from '@/stores/payment'
@@ -230,7 +180,7 @@ import { useAppStore } from '@/stores'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
-import { currencySymbol, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
+import { formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import type { PaymentOrder } from '@/types/payment'
 import Icon from '@/components/icons/Icon.vue'
 import QRCode from 'qrcode'
@@ -257,7 +207,7 @@ const props = defineProps<{
   mobileAlipayDeepLink?: boolean
 }>()
 
-type PaymentOutcome = 'success' | 'cancelled' | 'expired'
+type PaymentOutcome = 'success' | 'cancelled' | 'expired' | 'failed' | 'refund'
 
 const emit = defineEmits<{ done: []; success: []; settled: [outcome: PaymentOutcome] }>()
 
@@ -270,11 +220,13 @@ const qrCanvas = ref<HTMLCanvasElement | null>(null)
 const qrUrl = ref('')
 const remainingSeconds = ref(0)
 const cancelling = ref(false)
-const paidOrder = ref<PaymentOrder | null>(null)
+const confirming = ref<'crediting' | 'unknown' | null>(null)
+const paused = ref(false)
+let checks = 0
+let disposed = false
 const deepLinkState = ref<AlipayDeepLinkState>('idle')
 const deepLinkFallbackVisible = ref(false)
 const paymentCurrency = computed(() => normalizePaymentCurrency(props.currency))
-const creditedAmountSymbol = currencySymbol('USD')
 const localeCode = computed(() => {
   const raw = i18n.locale as unknown
   if (typeof raw === 'string') return raw
@@ -284,7 +236,6 @@ const localeCode = computed(() => {
   return undefined
 })
 
-// Terminal outcome: null = still active, 'success' | 'cancelled' | 'expired'
 const outcome = ref<PaymentOutcome | null>(null)
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -337,15 +288,15 @@ const countdownDisplay = computed(() => {
   return m.toString().padStart(2, '0') + ':' + s.toString().padStart(2, '0')
 })
 
-const displayPaymentAmount = computed(() => formatGatewayAmount(props.payAmount || props.amount || 0))
+const completedOrder = ref<PaymentOrder | null>(null)
+const displayPaymentAmount = computed(() => {
+  const amount = completedOrder.value?.pay_amount ?? props.payAmount ?? props.amount
+  return amount == null ? '' : formatGatewayAmount(amount, completedOrder.value?.currency)
+})
 const displayOrderNumber = computed(() => props.outTradeNo || `#${props.orderId}`)
 
 function formatGatewayAmount(value: number, currency?: string | null): string {
   return formatPaymentAmount(value, currency || paymentCurrency.value, localeCode.value)
-}
-
-function isSuccessStatus(status: string | null | undefined): boolean {
-  return status === 'COMPLETED' || status === 'PAID' || status === 'RECHARGING'
 }
 
 function reopenPopup() {
@@ -425,35 +376,53 @@ async function pollStatus() {
   if (pollInFlight) return
   pollInFlight = true
   try {
+    if (confirming.value) checks++
     let order = await paymentStore.pollOrderStatus(props.orderId)
-    if (!order) return
-    // 已进入终态则不再处理迟到的响应。
-    if (outcome.value) return
+    if (disposed || outcome.value || !order) return
     order = await tryRecoverPendingOrder(order)
-    if (outcome.value) return
-    if (isSuccessStatus(order.status)) {
+    if (disposed || outcome.value) return
+    const state = paymentState(order.status)
+    if (state === 'crediting') {
+      stopPaymentActions()
+      confirming.value = 'crediting'
+    } else if (state !== 'pending' && state !== 'unknown') {
       cleanup()
-      paidOrder.value = order
-      setOutcome('success')
-      emit('success')
-    } else if (order.status === 'CANCELLED') {
-      cleanup()
-      setOutcome('cancelled')
-    } else if (order.status === 'EXPIRED' || order.status === 'FAILED') {
-      cleanup()
-      setOutcome('expired')
+      setOutcome(state)
+      if (state === 'success') {
+        completedOrder.value = order
+        emit('success')
+      }
     }
   } finally {
     pollInFlight = false
+    if (confirming.value && !outcome.value && checks >= 10) {
+      paused.value = true
+      cleanup()
+    }
   }
+}
+
+function retryStatus() {
+  if (!paused.value || disposed || outcome.value) return
+  checks = 0
+  paused.value = false
+  pollTimer = setInterval(pollStatus, 3000)
+  void pollStatus()
+}
+
+// 本地倒计时只能停止付款操作，最终结果以订单状态为准。
+function confirmExpiry() {
+  stopPaymentActions()
+  confirming.value = 'unknown'
+  void pollStatus()
 }
 
 function startCountdown(seconds: number) {
   remainingSeconds.value = Math.max(0, seconds)
-  if (remainingSeconds.value <= 0) { setOutcome('expired'); return }
+  if (remainingSeconds.value <= 0) { confirmExpiry(); return }
   countdownTimer = setInterval(() => {
     remainingSeconds.value--
-    if (remainingSeconds.value <= 0) { setOutcome('expired'); cleanup() }
+    if (remainingSeconds.value <= 0) confirmExpiry()
   }, 1000)
 }
 
@@ -462,6 +431,7 @@ async function handleCancel() {
   cancelling.value = true
   try {
     await paymentAPI.cancelOrder(props.orderId)
+    if (disposed || outcome.value || confirming.value) return
     cleanup()
     setOutcome('cancelled')
   } catch (err: unknown) {
@@ -475,6 +445,10 @@ function handleDone() { cleanup(); emit('done') }
 
 function cleanup() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+  stopPaymentActions()
+}
+
+function stopPaymentActions() {
   if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
   alipayLauncher?.dispose()
   alipayLauncher = null
@@ -488,13 +462,13 @@ let seconds = 30 * 60
 if (props.expiresAt) {
   seconds = Math.floor((new Date(props.expiresAt).getTime() - Date.now()) / 1000)
 }
-startCountdown(seconds)
 pollTimer = setInterval(pollStatus, 3000)
+startCountdown(Number.isFinite(seconds) ? seconds : 0)
 renderQR()
 
 watch([() => qrUrl.value, showQRCode], () => renderQR())
 onMounted(() => {
-  if (!isMobileAlipayDeepLink.value) return
+  if (confirming.value || !isMobileAlipayDeepLink.value) return
   alipayLauncher = createAlipayDeepLinkLauncher({
     qrCode: qrUrl.value,
     document,
@@ -505,5 +479,10 @@ onMounted(() => {
   })
   alipayLauncher.launch()
 })
-onUnmounted(() => cleanup())
+onUnmounted(() => { disposed = true; cleanup() })
 </script>
+
+<style scoped>
+.payment-recap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--ikun-line); color: var(--ikun-muted); font-size: 13px; }
+.payment-recap strong { font-size: 16px; color: var(--ikun-text); font-variant-numeric: tabular-nums; }
+</style>

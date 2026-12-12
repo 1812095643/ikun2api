@@ -28,12 +28,20 @@ const themeLabel = computed(() => t(isDark.value ? 'nav.lightMode' : 'nav.darkMo
       <AntButton type="text" class="ikun-topbar-control" :title="themeLabel" :aria-label="themeLabel" @click="toggleTheme">
         <template #icon><Icon :name="isDark ? 'sun' : 'moon'" size="sm" aria-hidden="true" /></template>
       </AntButton>
-      <RouterLink :to="dashboard" custom v-slot="{ href, navigate }">
+      <RouterLink v-if="auth.isAuthenticated" :to="dashboard" custom v-slot="{ href, navigate }">
         <AntButton :href="href" class="tutorial-home-button" title="返回仪表盘" aria-label="返回仪表盘" @click="navigate">
           <template #icon><ArrowLeftOutlined aria-hidden="true" /></template>
           <span>返回仪表盘</span>
         </AntButton>
       </RouterLink>
+      <template v-else>
+        <AntButton type="text" href="/home" class="tutorial-home-button" title="返回首页" aria-label="返回首页">
+          <template #icon><ArrowLeftOutlined aria-hidden="true" /></template><span>返回首页</span>
+        </AntButton>
+        <RouterLink :to="{ path: '/login', query: { redirect: $route.fullPath } }" custom v-slot="{ href, navigate }">
+          <AntButton type="primary" :href="href" @click="navigate">登录</AntButton>
+        </RouterLink>
+      </template>
     </template>
   </AppHeader>
 </template>

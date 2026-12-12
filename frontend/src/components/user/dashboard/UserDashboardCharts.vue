@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import DashboardFilters from '@/components/dashboard/DashboardFilters.vue'
 import DashboardTrendPanel from '@/components/dashboard/DashboardTrendPanel.vue'
@@ -11,6 +12,10 @@ const granularity = defineModel<'day' | 'hour'>('granularity', { required: true 
 defineProps<{ loading: boolean; refreshing: boolean; failed: boolean; trend: TrendDataPoint[]; models: ModelStat[] }>()
 const emit = defineEmits<{ rangeChange: []; granularityChange: []; refresh: [] }>()
 const { t } = useI18n()
+const router = useRouter()
+function inspectModel(model: string) {
+  void router.push({ path: '/usage', query: { model, start: startDate.value, end: endDate.value } })
+}
 </script>
 
 <template>
@@ -23,7 +28,7 @@ const { t } = useI18n()
     </div>
     <div class="dash-main-grid dash-personal-charts">
       <DashboardTrendPanel :points="trend" :loading="loading" :failed="failed" />
-      <ModelDistributionChart class="dash-personal-models" dashboard="personal" :model-stats="models" :loading="loading"
+      <ModelDistributionChart class="dash-personal-models" dashboard="personal" :model-stats="models" :select-model="inspectModel" :loading="loading"
         :distribution-error="failed" :enable-breakdown="false" :show-account-cost="false" />
     </div>
   </section>

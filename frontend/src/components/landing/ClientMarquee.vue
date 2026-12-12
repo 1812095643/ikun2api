@@ -25,10 +25,10 @@ const clients = computed<Client[][]>(() => [
   [
     { name: 'Claude Code', icon: claudeCode, guide: 'claude' },
     { name: 'Codex', icon: codex, guide: 'codex' },
-    { name: 'Gemini CLI', icon: gemini, guide: 'import' },
-    { name: 'OpenCode', icon: opencode, darkIcon: opencodeDark, guide: 'import' },
-    { name: 'Antigravity CLI', icon: antigravity, guide: 'import' },
-    { name: 'Grok Build', icon: grok, guide: 'import' },
+    { name: 'Gemini CLI', icon: gemini, guide: 'gemini-cli' },
+    { name: 'OpenCode', icon: opencode, darkIcon: opencodeDark, guide: 'opencode' },
+    { name: 'Antigravity CLI', icon: antigravity, guide: 'antigravity' },
+    { name: 'Grok Build', icon: grok, guide: 'grok-build' },
   ],
   [
     { name: 'VS Code', icon: vscode, guide: 'codex' },

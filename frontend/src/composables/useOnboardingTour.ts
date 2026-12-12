@@ -174,7 +174,8 @@ export function useOnboardingTour(options: OnboardingOptions) {
 
   function scheduleAutoStart() {
     clearTimeout(autoTimer)
-    if (!options.autoStart || auth.user?.role !== 'user' || !canStart.value || !route.meta.requiresAuth || active.value || hasSeen()) return
+    if (route.path === '/keys' && (route.query?.setup === 'connect' || route.query?.setup === 'create')) return
+  if (!options.autoStart || auth.user?.role !== 'user' || !canStart.value || !route.meta.requiresAuth || active.value || hasSeen()) return
     autoTimer = setTimeout(openWelcome, 1000)
   }
 

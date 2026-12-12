@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { useI18n } from 'vue-i18n'
 import { CloseOutlined, CopyOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
@@ -16,6 +18,8 @@ import { modelGatewayProtocols } from './modelGatewayProtocols'
 const props = defineProps<{ entry: ModelEntry | null; groupId?: number; currency: ModelPlazaCurrency; creditsPerCny?: number }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, locale } = useI18n()
+const router = useRouter()
+const { menuVisible } = useMenuVisibility()
 const { copyToClipboard } = useClipboard()
 const selectedId = shallowRef<number>()
 const drawer = useTemplateRef<HTMLElement>('drawer')
@@ -109,6 +113,10 @@ const formatTokens = (value: number) => new Intl.NumberFormat(locale.value).form
           </div>
           <span v-else class="break-words font-medium">{{ offer.group.name }}</span>
           <span class="billing-chip">{{ t('modelPlaza.billingSections.' + (entry.billingMode || 'token')) }}</span>
+            <AntButton v-if="menuVisible('/keys')" type="primary" size="small"
+              @click="router.push({ path: '/keys', query: { setup: 'connect', group: String(offer.group.id), model: entry.name } })">
+              {{ t('keys.startWithModel') }}
+            </AntButton>
         </div>
 
         <section class="detail-section" aria-labelledby="model-detail-spec">

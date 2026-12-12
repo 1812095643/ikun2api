@@ -134,6 +134,7 @@ const { t } = useI18n()
 type DistributionMetric = 'tokens' | 'actual_cost'
 
 const props = withDefaults(defineProps<{
+  selectGroup?: (id: number) => void
   groupStats: GroupStat[]
   usageLayout?: boolean
   loading?: boolean
@@ -208,6 +209,7 @@ const displayGroupStats = computed(() => {
 
 const usageRows = computed<DistributionRow[]>(() => displayGroupStats.value.map((group, index) => ({
   id: group.group_id,
+  select: props.selectGroup && group.group_id > 0 ? () => props.selectGroup?.(group.group_id) : undefined,
   name: group.group_name || t('admin.dashboard.noGroup'),
   color: chartColors[index % chartColors.length],
   requests: formatNumber(group.requests),

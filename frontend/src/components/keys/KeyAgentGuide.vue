@@ -23,7 +23,7 @@ import { useClipboard } from '@/composables/useClipboard'
 import KeySetupSteps from './KeySetupSteps.vue'
 import UseKeyModal from './UseKeyModal.vue'
 
-const props = defineProps<{ apiKey: ApiKey; baseUrl: string; allowImport?: boolean }>()
+const props = defineProps<{ initialModel?: string; apiKey: ApiKey; baseUrl: string; allowImport?: boolean }>()
 const emit = defineEmits<{ import: [client: CcSwitchClientType]; magpie: [] }>()
 const selectedId = defineModel<string | null>('clientId', { default: null })
 const preferredMethod = defineModel<KeyGuideMethod>('method', { default: 'manual' })
@@ -110,7 +110,7 @@ watch([showParameters, () => props.apiKey.key, () => props.baseUrl, refreshVersi
     const result = await fetchCcSwitchModels(props.baseUrl, props.apiKey.key, platform, controller.signal)
     if (controller.signal.aborted) return
     models.value = result
-    const preferred = props.apiKey.group?.default_mapped_model
+    const preferred = props.initialModel && result.includes(props.initialModel) ? props.initialModel : props.apiKey.group?.default_mapped_model
     model.value = preferred && result.includes(preferred) ? preferred : result[0] ?? ''
     modelsState.value = 'ready'
   } catch {

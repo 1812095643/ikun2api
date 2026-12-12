@@ -6,6 +6,12 @@ export interface UsageDateRangeValue {
   preset: string | null
 }
 
+// 列表、重置和快捷选项共用同一个精确到分钟的左闭右开区间。
+export function last24Hours() {
+  const end = dayjs().startOf('minute').add(1, 'minute')
+  return { start: end.subtract(24, 'hour'), end }
+}
+
 export const isUsageCalendarDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
 
 export function usageRangeInstant(value: string | undefined, end = false): Dayjs | null {

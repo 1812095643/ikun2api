@@ -46,6 +46,8 @@ export function useKeyEditor(options: {
   open: MaybeRefOrGetter<boolean>
   apiKey: MaybeRefOrGetter<ApiKey | null>
   groups: MaybeRefOrGetter<Group[]>
+  initialGroupId?: number
+  initialName?: string
   onSaved: (createdKey?: ApiKey) => void
 }) {
   const { t } = useI18n()
@@ -76,7 +78,11 @@ export function useKeyEditor(options: {
   watch([() => toValue(options.open), () => toValue(options.apiKey)?.id], ([open]) => {
     if (!open) return
     draft.value = keyDraft(toValue(options.apiKey))
-    provider.value = providers.value.find(item => item.count > 0)?.value ?? 'anthropic'
+    const initial = !editing.value && toValue(options.groups).find(group => group.id === options.initialGroupId)
+    if (!editing.value) draft.value.name = options.initialName ?? ''
+    provider.value = initial ? getKeyGroupProvider(initial.platform) : providers.value.find(item => item.count > 0)?.value ?? 'anthropic'
+    if (initial) draft.value.group_id = initial.id
+    else if (!editing.value && toValue(options.groups).length === 1) draft.value.group_id = availableGroups.value[0]?.id ?? null
   }, { immediate: true })
   watch(providers, available => {
     if (!toValue(options.open) || editing.value) return
@@ -84,14 +90,14 @@ export function useKeyEditor(options: {
       changeProvider(available.find(item => item.count > 0)?.value ?? 'anthropic')
     }
     if (!draft.value.smart_routing && !availableGroups.value.some(group => group.id === draft.value.group_id)) {
-      draft.value.group_id = null
+      draft.value.group_id = toValue(options.groups).length === 1 ? availableGroups.value[0]?.id ?? null : null
     }
   })
 
   function changeProvider(value: KeyGroupProvider) {
     if (provider.value === value) return
     provider.value = value
-    draft.value.group_id = null
+    draft.value.group_id = availableGroups.value.length === 1 ? availableGroups.value[0]?.id ?? null : null
   }
 
   function setGroup(id: number) {

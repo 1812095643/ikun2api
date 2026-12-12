@@ -140,7 +140,8 @@
                   </button>
                   <span v-else-if="dashboard === 'personal'" class="dash-model-key">
                     <span v-if="hasModelChartValues" class="dash-series-dot" :style="{ backgroundColor: chartSeriesColor(index) }" aria-hidden="true" />
-                    <span class="dash-model-name">{{ model.model }}</span>
+                    <button v-if="selectModel" type="button" class="dash-model-name hover:underline" @click.stop="selectModel(model.model)">{{ model.model }}</button>
+                    <span v-else class="dash-model-name">{{ model.model }}</span>
                   </span>
                   <span v-else class="inline-flex items-center gap-1">
                     <svg v-if="enableBreakdown && expandedKey === `model-${model.model}`" class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
@@ -284,6 +285,7 @@ type RankingDisplayItem = UserSpendingRankingItem & { isOther?: boolean }
 const props = withDefaults(defineProps<{
   modelStats: ModelStat[]
   usageLayout?: boolean
+  selectModel?: (model: string) => void
   dashboard?: 'admin' | 'personal'
   distributionError?: boolean
   upstreamModelStats?: ModelStat[]
@@ -403,6 +405,7 @@ const displayModelStats = computed(() => {
 const usageRows = computed<DistributionRow[]>(() => displayModelStats.value.map((model, index) => ({
   id: model.model,
   name: model.model,
+  select: props.selectModel ? () => props.selectModel?.(model.model) : undefined,
   color: chartSeriesColor(index),
   requests: formatNumber(model.requests),
   tokens: formatTokens(model.total_tokens),

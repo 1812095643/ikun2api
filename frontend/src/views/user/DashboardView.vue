@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onMounted, shallowRef, useTemplateRef } from 'vue'
+import AntButton from 'ant-design-vue/es/button'
+import { ArrowRightOutlined, ApiOutlined, KeyOutlined } from '@ant-design/icons-vue'
+import { computed, nextTick, onMounted, shallowRef, useTemplateRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
@@ -24,6 +26,8 @@ const authStore = useAuthStore()
 const { menuVisible } = useMenuVisibility()
 const route = useRoute()
 const stats = shallowRef<UserStatsType | null>(null)
+const firstUse = computed(() => stats.value?.total_requests === 0 && menuVisible('/keys'))
+const hasActiveKey = computed(() => Boolean(stats.value?.active_api_keys))
 const loading = shallowRef(false)
 const loadingCharts = shallowRef(false)
 const chartsFailed = shallowRef(false)
@@ -113,7 +117,20 @@ onMounted(async () => {
           <span v-else role="status">{{ t('dashboard.dataUnavailable') }}</span>
         </div>
       </section>
-      <UserDashboardCharts v-model:start-date="startDate" v-model:end-date="endDate" v-model:granularity="granularity"
+      <section v-if="firstUse" class="first-setup dash-panel">
+        <div class="first-setup-title">
+          <ApiOutlined v-if="hasActiveKey" aria-hidden="true" /><KeyOutlined v-else aria-hidden="true" />
+          <h2>{{ t(hasActiveKey ? 'dashboard.firstSetup' : 'dashboard.firstCall') }}</h2>
+        </div>
+        <div class="first-setup-actions">
+          <AntButton v-if="menuVisible('/tutorial')" type="text" href="/tutorial/start" target="_blank" rel="noopener noreferrer">{{ t('dashboard.setupHelp') }}</AntButton>
+          <AntButton v-if="!authStore.isSimpleMode && menuVisible('/purchase') && (authStore.user?.balance ?? 0) <= 0" href="/purchase">{{ t('nav.buySubscription') }}</AntButton>
+          <RouterLink :to="{ path: '/keys', query: { setup: hasActiveKey ? 'connect' : 'create' } }" custom v-slot="{ href, navigate }">
+            <AntButton type="primary" :href="href" @click="navigate">{{ t(hasActiveKey ? 'keys.connectNow' : 'keys.createKey') }} <ArrowRightOutlined /></AntButton>
+          </RouterLink>
+        </div>
+      </section>
+      <UserDashboardCharts v-else v-model:start-date="startDate" v-model:end-date="endDate" v-model:granularity="granularity"
         :loading="loadingCharts" :refreshing="loading" :failed="chartsFailed" :trend="trendData" :models="modelStats"
         @range-change="loadCharts" @granularity-change="loadCharts" @refresh="refreshAll" />
       <div class="dash-community" :class="{ 'dash-community--paired': menuVisible('/announcements') }">
@@ -131,3 +148,11 @@ onMounted(async () => {
     </div>
   </AppLayout>
 </template>
+
+<style scoped>
+.first-setup, .first-setup-title, .first-setup-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.first-setup { padding: 16px; justify-content: space-between; }
+.first-setup-title { color: var(--ikun-accent); font-size: 18px; }
+.first-setup-title h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ikun-text); }
+.first-setup-actions { gap: 6px; }
+</style>

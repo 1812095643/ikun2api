@@ -44,7 +44,7 @@ const overview = computed(() => {
   <DashboardMetricStrip class="dash-metrics--with-costs" :class="{ 'dash-metrics--simple': isSimple }"
     :label="t('dashboard.accountOverview')" :items="overview">
     <template #append>
-      <DashboardCostMetric :label="t('dashboard.costBreakdown')"
+      <DashboardCostMetric today-href="/usage?period=today" :label="t('dashboard.costBreakdown')"
         :today="{ actual: stats.today_actual_cost, standard: stats.today_cost }"
         :total="{ actual: stats.total_actual_cost, standard: stats.total_cost }" />
     </template>

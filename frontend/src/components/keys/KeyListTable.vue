@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
 import { computed, shallowRef, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -20,6 +21,11 @@ import ApiKeyStatusBadge from './ApiKeyStatusBadge.vue'
 import KeyLimitMeter from './KeyLimitMeter.vue'
 import KeyRowActions from './KeyRowActions.vue'
 import KeyRowGroup from './KeyRowGroup.vue'
+
+const router = useRouter()
+function inspectUsage(keyId: number, period: 'today' | '30d') {
+  void router.push({ path: '/usage', query: { api_key_id: String(keyId), period } })
+}
 
 const props = defineProps<{
   columns: Column[]
@@ -102,9 +108,9 @@ function formatResetTime(at: string) {
         <AntSkeleton v-if="usageLoading" active :title="false" :paragraph="{ rows: 2 }" data-test="usage-pending" />
         <dl v-else class="keys-usage-values" :class="{ 'is-unavailable': !usage[row.id] }" :title="usage[row.id] ? undefined : t('usage.statsUnavailable')">
           <dt>{{ t('keys.today') }}</dt>
-          <dd class="keys-usage-today">{{ usage[row.id] ? '$' + usage[row.id].today_actual_cost.toFixed(4) : '—' }}</dd>
+          <dd class="keys-usage-today"><button type="button" :disabled="!usage[row.id]" class="usage-link" :title="t('nav.usage')" @click.stop="inspectUsage(row.id, 'today')">{{ usage[row.id] ? '$' + usage[row.id].today_actual_cost.toFixed(4) : '—' }}</button></dd>
           <dt>{{ t('keys.total') }}</dt>
-          <dd class="keys-usage-total">{{ usage[row.id] ? '$' + usage[row.id].total_actual_cost.toFixed(4) : '—' }}</dd>
+          <dd class="keys-usage-total"><button type="button" :disabled="!usage[row.id]" class="usage-link" :title="t('nav.usage')" @click.stop="inspectUsage(row.id, '30d')">{{ usage[row.id] ? '$' + usage[row.id].total_actual_cost.toFixed(4) : '—' }}</button></dd>
         </dl>
         <KeyLimitMeter v-if="row.quota > 0" :label="t('keys.quota')" :used="row.quota_used" :limit="row.quota" />
       </div>
@@ -188,6 +194,8 @@ function formatResetTime(at: string) {
 .keys-usage-values { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 8px; margin: 0; font-size: 12px; text-align: start; }
 .keys-usage-values dt { color: var(--ikun-muted); }
 .keys-usage-values dd { margin: 0; justify-self: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usage-link { color: inherit; font: inherit; }
+.usage-link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .keys-usage-today { color: var(--ikun-accent); }
 .keys-usage-total { color: var(--ikun-balance-text); }
 .keys-usage-values.is-unavailable dd { color: var(--ikun-muted); }

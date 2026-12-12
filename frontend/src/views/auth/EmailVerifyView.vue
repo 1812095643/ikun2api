@@ -87,6 +87,7 @@
 </template>
 
 <script setup lang="ts">
+import { redirectAfterAuth } from '@/components/auth/redirectAfterAuth'
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
 import { computed, ref, onMounted, nextTick, useTemplateRef, watch } from 'vue'
 import { useResendCountdown } from '@/components/auth/useResendCountdown'
@@ -686,7 +687,7 @@ async function handleVerify(event: SubmitEvent): Promise<void> {
     appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: siteName.value }))
 
     // Redirect to dashboard
-    await router.push(pendingRedirect.value || '/dashboard')
+    await router.push(redirectAfterAuth(pendingRedirect.value || router.currentRoute?.value?.query?.redirect))
   } catch (error: unknown) {
     errorMessage.value = buildRegistrationErrorMessage(error, t('auth.verifyFailed'))
 

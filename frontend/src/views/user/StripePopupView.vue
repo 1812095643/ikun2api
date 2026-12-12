@@ -1,61 +1,24 @@
 <template>
-  <div class="flex min-h-screen items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">
-    <div
-      class="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-900"
-    >
-      <!-- Amount + Order ID -->
-      <div v-if="amount" class="text-center">
-        <p class="text-3xl font-bold" :style="{ color: methodColor }">¥{{ amount }}</p>
-        <p v-if="orderId" class="mt-1 text-sm text-gray-500 dark:text-slate-400">
-          {{ t('payment.orders.orderId') }}: {{ orderId }}
-        </p>
-      </div>
-
-      <!-- Error -->
-      <div v-if="error" class="space-y-3">
-        <div
-          class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600 dark:border-red-700 dark:bg-red-900/30 dark:text-red-400"
-        >
-          {{ error }}
-        </div>
-        <button
-          class="w-full text-sm underline dark:text-blue-400 dark:hover:text-blue-300"
-          :style="{ color: methodColor }"
-          @click="closeWindow"
-        >
-          {{ t('common.close') }}
-        </button>
-      </div>
-
-      <!-- Success -->
-      <div v-else-if="success" class="space-y-3 py-4 text-center">
-        <div class="text-5xl text-green-600 dark:text-green-400">✓</div>
-        <p class="text-sm text-gray-500 dark:text-slate-400">{{ t('payment.result.success') }}</p>
-        <button
-          class="text-sm underline dark:text-blue-400 dark:hover:text-blue-300"
-          :style="{ color: methodColor }"
-          @click="closeWindow"
-        >
-          {{ t('common.close') }}
-        </button>
-      </div>
-
-      <!-- Loading / Redirecting -->
-      <div v-else class="flex items-center justify-center py-8">
-        <div
-          class="h-8 w-8 animate-spin rounded-full border-2 border-t-transparent"
-          :style="{ borderColor: methodColor, borderTopColor: 'transparent' }"
-        />
-        <span class="ml-3 text-sm text-gray-500 dark:text-slate-400">{{ hint }}</span>
-      </div>
-    </div>
-  </div>
+  <main class="payment-popup">
+    <PaymentFeedback :state="error ? 'unknown' : feedbackState" :title="error ? t('payment.result.unavailable') : undefined"
+      :hint="error || (feedbackState === 'pending' ? hint : undefined)">
+      <div v-if="orderId" class="popup-reference">{{ t('payment.orders.orderId') }} #{{ orderId }}</div>
+      <template #actions>
+        <AntButton v-if="error || feedbackState !== 'pending'" @click="closeWindow">{{ t('common.close') }}</AntButton>
+        <AntButton v-if="orderId && (error || feedbackState === 'unknown')" type="primary" @click="viewResult">{{ t('payment.result.retry') }}</AntButton>
+      </template>
+    </PaymentFeedback>
+  </main>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import AntButton from 'ant-design-vue/es/button'
+import PaymentFeedback from '@/components/payment/PaymentFeedback.vue'
+import { paymentState } from '@/components/payment/paymentOutcome'
+import type { PaymentState } from '@/components/payment/paymentOutcome'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { isMobileDevice } from '@/utils/device'
 import { buildApiUrl } from '@/api/client'
@@ -64,23 +27,20 @@ interface StripeWithWechatPay {
   confirmWechatPayPayment(clientSecret: string, options: Record<string, unknown>): Promise<{ error?: { message?: string }; paymentIntent?: { status: string } }>
 }
 
-const METHOD_COLORS: Record<string, string> = {
-  alipay: '#00AEEF',
-  wechat_pay: '#07C160',
-}
-const DEFAULT_METHOD_COLOR = '#635bff'
-
 const { t } = useI18n()
 const route = useRoute()
 
 const orderId = String(route.query.order_id || '')
 const method = String(route.query.method || 'alipay')
-const amount = String(route.query.amount || '')
-
-const methodColor = computed(() => METHOD_COLORS[method] || DEFAULT_METHOD_COLOR)
+const router = useRouter()
+function viewResult() {
+  void router.replace({ path: '/payment/result', query: { order_id: orderId } })
+}
 
 const error = ref('')
-const success = ref(false)
+const feedbackState = ref<PaymentState>('pending')
+let closeTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
 const hint = ref(t('payment.stripePopup.redirecting'))
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -116,13 +76,15 @@ onMounted(() => {
 
   // 仅兜底“父窗口始终未发 STRIPE_POPUP_INIT”的场景。
   initTimeoutTimer = setTimeout(() => {
-    if (!error.value && !success.value) {
+    if (!error.value && feedbackState.value === 'pending') {
       error.value = t('payment.stripePopup.timeout')
     }
   }, 15000)
 })
 
 onUnmounted(() => {
+  disposed = true
+  clearTimeout(closeTimer)
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
   clearInitTimeout()
   if (messageHandler) {
@@ -156,8 +118,8 @@ async function initStripe(clientSecret: string, publishableKey: string) {
       if (result.error) {
         error.value = result.error.message || t('payment.result.failed')
       } else if (result.paymentIntent?.status === 'succeeded') {
-        success.value = true
-        setTimeout(closeWindow, 2000)
+        feedbackState.value = 'crediting'
+        startPolling()
       } else {
         // Payment not completed (user closed QR dialog)
         startPolling()
@@ -169,7 +131,9 @@ async function initStripe(clientSecret: string, publishableKey: string) {
 }
 
 function startPolling() {
+  if (disposed || pollTimer) return
   let inFlight = false
+  let attempts = 0
   pollTimer = setInterval(async () => {
     // 防重入：接口响应慢于轮询间隔时避免并发重叠请求。
     if (inFlight) return
@@ -185,14 +149,29 @@ function startPolling() {
       if (!res.ok) return
       const data = await res.json()
       const status = data?.data?.status
-      if (status === 'COMPLETED' || status === 'PAID') {
-        if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
-        success.value = true
-        setTimeout(closeWindow, 2000)
+      if (disposed) return
+      const state = paymentState(status)
+      if (state !== 'pending' && state !== 'unknown') feedbackState.value = state
+      if (state !== 'pending' && state !== 'crediting' && state !== 'unknown') {
+        if (pollTimer) clearInterval(pollTimer)
+        pollTimer = null
+        if (state === 'success') closeTimer = setTimeout(closeWindow, 2000)
       }
-    } catch { /* ignore */ } finally {
+    } catch {
+      // 暂时查不到订单时等待下一轮确认。
+    } finally {
+      if (++attempts >= 20 && pollTimer) {
+        clearInterval(pollTimer)
+        pollTimer = null
+        if (!disposed) viewResult()
+      }
       inFlight = false
     }
   }, 3000)
 }
 </script>
+
+<style scoped>
+.payment-popup { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 100dvh; place-items: center; padding: 16px; background: var(--ikun-bg, Canvas); }
+.popup-reference { margin-top: 14px; text-align: center; font-size: 13px; color: var(--ikun-muted); }
+</style>
