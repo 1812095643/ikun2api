@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { nextTick, watch, computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue'
 import AntAlert from 'ant-design-vue/es/alert'
@@ -28,6 +28,30 @@ const { data, loading, error, search, platform, group, mode, billing, selected, 
 const { currency } = useModelPlazaCurrency(() => data.value?.credits_per_cny)
 const { t } = useI18n()
 const drawerGroup = shallowRef<number>()
+// 试聊返回时只恢复当前历史条目的视图，不把筛选内容写入网址或跨账号偏好。
+function rememberCatalog(groupId: number) {
+  const top = document.querySelector('.ikun-console-content')?.scrollTop || window.scrollY
+  const catalog = { search: search.value, platform: platform.value, group: group.value, mode: mode.value,
+    billing: billing.value, name: selected.value?.name, groupId, top }
+  window.history.replaceState({ ...window.history.state, chatReturnCatalog: catalog }, '')
+}
+const savedCatalog = window.history.state?.chatReturnCatalog
+if (savedCatalog) {
+  window.history.replaceState({ ...window.history.state, chatReturnCatalog: null }, '')
+  search.value = savedCatalog.search
+  platform.value = savedCatalog.platform
+  group.value = savedCatalog.group
+  mode.value = savedCatalog.mode
+  billing.value = savedCatalog.billing
+  watch(data, async () => {
+    await nextTick()
+    const entry = entries.value.find(e => e.name === savedCatalog.name && e.offers.some(o => o.group.id === savedCatalog.groupId))
+    const container = document.querySelector('.ikun-console-content')
+    if (container && container.scrollHeight > container.clientHeight) container.scrollTop = savedCatalog.top
+    else window.scrollTo(0, savedCatalog.top)
+    if (entry) openEntry(entry, savedCatalog.groupId)
+  }, { once: true })
+}
 const billingFilters: readonly ModelBillingFilter[] = ['all', 'usage', 'per_request']
 const billingOptions = computed(() => billingFilters.map(value => ({
   value, label: t('modelPlaza.workspace.billing.' + value),
@@ -165,7 +189,7 @@ function resetFilters() {
         <ModelPriceList v-else :groups="visibleGroups" :currency="currency" :credits-per-cny="data?.credits_per_cny" @detail="openOffer" />
       </section>
     </div>
-    <ModelDetailDrawer :entry="selected" :group-id="drawerGroup" :currency="currency" :credits-per-cny="data?.credits_per_cny" @close="selected = null" />
+    <ModelDetailDrawer :entry="selected" :group-id="drawerGroup" :currency="currency" :credits-per-cny="data?.credits_per_cny" @chat="rememberCatalog" @close="selected = null" />
   </WorkspaceShell>
 </template>
 

@@ -118,20 +118,24 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 			response.BadRequest(c, "Invalid api_key_id")
 			return nil, false
 		}
-		if h.apiKeyService == nil {
-			response.InternalError(c, "API key service not available")
-			return nil, false
+		if id == usagestats.WebChatKeyFilter {
+			apiKeyID = id
+		} else {
+			if h.apiKeyService == nil {
+				response.InternalError(c, "API key service not available")
+				return nil, false
+			}
+			apiKey, err := h.apiKeyService.GetByID(c.Request.Context(), id)
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return nil, false
+			}
+			if apiKey.UserID != subject.UserID {
+				response.Forbidden(c, "Not authorized to access this API key's usage records")
+				return nil, false
+			}
+			apiKeyID = id
 		}
-		apiKey, err := h.apiKeyService.GetByID(c.Request.Context(), id)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return nil, false
-		}
-		if apiKey.UserID != subject.UserID {
-			response.Forbidden(c, "Not authorized to access this API key's usage records")
-			return nil, false
-		}
-		apiKeyID = id
 	}
 
 	var groupID int64
@@ -226,6 +230,7 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 		Filters: usagestats.UsageLogFilters{
 			UserID:             subject.UserID,
 			APIKeyID:           apiKeyID,
+			RequestID:          strings.TrimSpace(c.Query("request_id")),
 			GroupID:            groupID,
 			Model:              strings.TrimSpace(c.Query("model")),
 			ModelFilterSource:  usagestats.ModelSourceRequested,

@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { describe, expect, it, vi } from 'vitest'
 import type { Group } from '@/types'
@@ -6,6 +7,7 @@ import dashboard from '@/i18n/locales/zh/dashboard'
 import KeyGroupCatalogDrawer from '../KeyGroupCatalogDrawer.vue'
 
 const { getWorkspaceModels } = vi.hoisted(() => ({ getWorkspaceModels: vi.fn().mockResolvedValue({ groups: [] }) }))
+vi.mock('@/api/chat', () => ({ chatCatalog: async () => ({ offers: [] }) }))
 vi.mock('@/api/modelPlaza', () => ({ getWorkspaceModels }))
 
 function group(id: number, name: string, platform: Group['platform'], rate: number, extra: Partial<Group> = {}) {
@@ -16,7 +18,7 @@ function render(groups: Group[], userRates: Record<number, number> = {}) {
   const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: { ...dashboard, common: { refresh: '刷新' } } } })
   return mount(KeyGroupCatalogDrawer, {
     props: { groups, userRates, loading: false, failed: false, ratesFailed: false },
-    global: { plugins: [i18n], stubs: { ADrawer: { template: '<div><slot /></div>' } } },
+    global: { plugins: [i18n, createPinia()], stubs: { RouterLink: true, ADrawer: { template: '<div><slot /></div>' } } },
   })
 }
 

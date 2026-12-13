@@ -141,6 +141,10 @@ export default defineConfig(({ mode }) => {
         manualChunks(id: string) {
           if (id.includes('node_modules')) {
             // The landing depth renderer loads on demand; console pages do not need it.
+            if (id.includes('/pdfjs-dist/')) return 'vendor-chat-pdf'
+            if (id.includes('/highlight.js/')) return 'vendor-chat-code'
+            if (id.includes('/katex/')) return 'vendor-chat-math'
+            if (id.includes('/idb/') || id.includes('/eventsource-parser/')) return 'vendor-chat-local'
             if (id.includes('/three/')) return 'vendor-three'
             // Vue 核心库
             if (
@@ -186,6 +190,7 @@ export default defineConfig(({ mode }) => {
       host: '0.0.0.0',
       port: devPort,
       proxy: {
+        '/api/v1/workspace/chat': { target: backendUrl, changeOrigin: false },
         '/api': {
           target: backendUrl,
           changeOrigin: true

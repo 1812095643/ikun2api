@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { chatCatalog } from '@/api/chat'
+import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 import { useRouter } from 'vue-router'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { useI18n } from 'vue-i18n'
@@ -16,11 +18,21 @@ import ModelOfferPricing from './ModelOfferPricing.vue'
 import { modelGatewayProtocols } from './modelGatewayProtocols'
 
 const props = defineProps<{ entry: ModelEntry | null; groupId?: number; currency: ModelPlazaCurrency; creditsPerCny?: number }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; chat: [groupId: number] }>()
 const { t, locale } = useI18n()
 const router = useRouter()
 const { menuVisible } = useMenuVisibility()
 const { copyToClipboard } = useClipboard()
+const chatModels = shallowRef(new Set<string>())
+watch(() => !!props.entry, (open, _, cleanup) => {
+  chatModels.value = new Set()
+  if (!open || !menuVisible('/chat')) return
+  const request = new AbortController()
+  cleanup(() => request.abort())
+  void chatCatalog(request.signal).then(({ offers }) => {
+    chatModels.value = new Set(offers.map(o => `${o.group.id}:${o.model.name}`))
+  }).catch(() => {})
+}, { immediate: true })
 const selectedId = shallowRef<number>()
 const drawer = useTemplateRef<HTMLElement>('drawer')
 const titleId = useId()
@@ -113,6 +125,9 @@ const formatTokens = (value: number) => new Intl.NumberFormat(locale.value).form
           </div>
           <span v-else class="break-words font-medium">{{ offer.group.name }}</span>
           <span class="billing-chip">{{ t('modelPlaza.billingSections.' + (entry.billingMode || 'token')) }}</span>
+          <InfiniteCanvasLink v-if="entry.billingMode === 'image' || offer.model.image_token_pricing" />
+          <AntButton v-else-if="chatModels.has(`${offer.group.id}:${entry.name}`)" size="small"
+            @click="emit('chat', offer.group.id); router.push({path:'/chat',query:{model:entry.name,group:offer.group.id}})">{{ t('nav.tryChat') }}</AntButton>
             <AntButton v-if="menuVisible('/keys')" type="primary" size="small"
               @click="router.push({ path: '/keys', query: { setup: 'connect', group: String(offer.group.id), model: entry.name } })">
               {{ t('keys.startWithModel') }}

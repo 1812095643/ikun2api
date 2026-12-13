@@ -139,3 +139,8 @@ func unavailablePromptDecision(code string) *PromptDecision {
 	}
 	return &PromptDecision{Kind: kind, ErrorCode: code, AllowNextStage: false}
 }
+
+// RequiresPromptStorage 用于在受理只在本机保存的会话前判断当前审核策略是否兼容。
+func (c *Coordinator) RequiresPromptStorage() bool {
+	return c != nil && c.prompt != nil && c.prompt.EffectiveMode() != ModeOff
+}

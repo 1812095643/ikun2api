@@ -477,6 +477,9 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				forwardBody = cappedBody
 			}
 		}
+		if !webChatCanForward(c, apiKey, account, accountReleaseFunc) {
+			return
+		}
 		var result *service.ForwardResult
 		// 池委派 OpenAI 网关链时的原始结果：按 OpenAI 口径入账（见 submitDelegatedOpenAIUsage）。
 		var delegatedResult *service.OpenAIForwardResult

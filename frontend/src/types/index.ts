@@ -2372,6 +2372,7 @@ export interface UserErrorListParams {
 }
 
 export interface UsageQueryParams {
+  request_id?: string
   page?: number
   page_size?: number
   api_key_id?: number

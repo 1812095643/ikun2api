@@ -19,14 +19,14 @@ export function isFixedUserMenuPath(path: string) {
 
 export const defaultUserMenuGroups: readonly DefaultUserMenuGroup[] = [
   { id: 'workspace', items: ['/keys', '/usage', '/teams', '/settings/mcp'] },
-  { id: 'tools', labelKey: 'onlineTools', items: ['/image-studio', '/batch-image', '/news'] },
+  { id: 'tools', labelKey: 'onlineTools', items: ['/chat', '/image-studio', '/batch-image', '/news'] },
   { id: 'status', items: ['/available-channels', '/monitor', '/pool', '/reset-monitor'] },
   { id: 'account', labelKey: 'accountServices', items: ['/purchase', '/orders', '/tickets', '/affiliate', '/lottery', '/profile'] },
 ]
 
 export const legacyUserMenuGroups: readonly DefaultUserMenuGroup[] = [
   { id: 'workspace', items: ['/dashboard', '/keys', '/usage', '/teams', '/pool'] },
-  { id: 'tools', items: ['/model-square', '/image-studio', '/batch-image', '/available-channels', '/monitor', '/reset-monitor', '/settings/mcp'] },
+  { id: 'tools', items: ['/chat', '/model-square', '/image-studio', '/batch-image', '/available-channels', '/monitor', '/reset-monitor', '/settings/mcp'] },
   { id: 'billing', items: ['/purchase', '/orders', '/affiliate'] },
   { id: 'account', items: ['/tickets', '/news', '/lottery', '/profile'] },
 ]
@@ -71,7 +71,9 @@ export function resolveUserMenuLayout(
   for (const path of available) {
     if (assigned.has(path)) continue
     const id = defaults.find(group => group.items.includes(path))?.id ?? 'account'
-    groups.get(id)?.items.push(path)
+    const target = groups.get(id)?.items
+    if (path === '/chat') target?.unshift(path)
+    else target?.push(path)
   }
   return [...groups.values()]
 }

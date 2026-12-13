@@ -322,6 +322,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			return
 		}
 
+		if !webChatCanForward(c, apiKey, account, accountReleaseFunc) {
+			return
+		}
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		forwardStart := time.Now()
 		observeGatewayForwardStart(c, forwardStart)
