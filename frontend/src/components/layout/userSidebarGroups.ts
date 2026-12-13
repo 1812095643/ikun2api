@@ -71,9 +71,7 @@ export function resolveUserMenuLayout(
   for (const path of available) {
     if (assigned.has(path)) continue
     const id = defaults.find(group => group.items.includes(path))?.id ?? 'account'
-    const target = groups.get(id)?.items
-    if (path === '/chat') target?.unshift(path)
-    else target?.push(path)
+    groups.get(id)?.items.push(path)
   }
   return [...groups.values()]
 }
