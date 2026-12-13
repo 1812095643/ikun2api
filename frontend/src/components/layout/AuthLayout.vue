@@ -35,9 +35,11 @@ onMounted(() => {
       <main class="auth-stage">
         <div v-if="title && accountMode !== 'login'" class="auth-account-scenery" aria-hidden="true"></div>
         <div class="auth-rail">
-          <p v-if="accountMode === 'login'" class="auth-hero-title">
-            {{ appStore.cachedPublicSettings?.site_subtitle?.trim() || t('auth.page.apiAccess') }}
-          </p>
+          <div v-if="accountMode === 'login'" class="auth-hero">
+            <p class="auth-hero-title">
+              {{ appStore.cachedPublicSettings?.site_subtitle?.trim() || t('auth.page.apiAccess') }}
+            </p>
+          </div>
           <div class="auth-card-slot">
             <div class="auth-content">
               <slot name="panel">

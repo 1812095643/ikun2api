@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AntButton from 'ant-design-vue/es/button'
+import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import TutorialLink from '@/components/common/TutorialLink.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -29,7 +30,7 @@ const brandPath = computed(() => app.backendModeEnabled ? '/login' : '/home')
       </RouterLink>
       <nav v-if="!app.backendModeEnabled" class="auth-masthead-links" :aria-label="t('nav.navigationMenu')">
         <RouterLink to="/home">{{ t('auth.page.homeLink') }}</RouterLink>
-        <slot name="links" />
+        <InfiniteCanvasLink />
         <TutorialLink><template #icon></template></TutorialLink>
       </nav>
       <div class="auth-masthead-actions">

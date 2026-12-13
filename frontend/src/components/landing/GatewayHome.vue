@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n'
 import { ApiOutlined, DownOutlined, LineChartOutlined, TeamOutlined, UpOutlined } from '@ant-design/icons-vue'
 import AuthMasthead from '@/components/auth/AuthMasthead.vue'
 import AuthSiteFooter from '@/components/auth/AuthSiteFooter.vue'
-import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 import GatewayActions from './GatewayActions.vue'
 import GatewayFlight from './GatewayFlight.vue'
 import { withAuthPreviewSettings } from '@/components/auth/authPreview'
@@ -76,9 +75,7 @@ function returnHome(event: MouseEvent) {
 
 <template>
   <div class="ikun-auth-page gateway-home">
-    <AuthMasthead :dark="isDark" @toggle-theme="$emit('theme')" @click="returnHome">
-      <template #links><InfiniteCanvasLink /></template>
-    </AuthMasthead>
+    <AuthMasthead :dark="isDark" @toggle-theme="$emit('theme')" @click="returnHome" />
     <nav class="gateway-chapters" :aria-label="t('home.gateway.chapters')">
       <button v-for="(label, index) in chapters" :key="index" type="button" :aria-label="label" :title="label"
         :aria-current="index === current ? 'step' : undefined" @click="goTo(index)" />
@@ -362,15 +359,10 @@ h1 {
   .gateway-main { padding-block: max(90px, 13svh) max(120px, 17svh); }
 }
 @media (max-width: 820px), (max-aspect-ratio: 6/5) {
-  .gateway-home :deep(.auth-masthead-links) { display: flex; gap: 16px; }
   .gateway-home :deep(.auth-masthead-links [aria-current='page']) { display: none; }
   h1 { font-size: 48px; }
 }
 @media (max-width: 620px) {
-  .gateway-home :deep(.auth-masthead-inner) { flex-wrap: wrap; gap: 0; padding-block-start: 8px; }
-  .gateway-home :deep(.auth-masthead-links) { order: 1; width: 100%; justify-content: center; gap: 24px; }
-  .gateway-home :deep(.auth-masthead-links a) { min-height: 34px; font-size: 13px; }
-  .gateway-home :deep(.auth-brand) { flex: 1; font-size: 16px; }
   .gateway-main { padding-inline: 12px; }
   h1 { font-size: 38px; }
   .gateway-subtitle { margin-top: 12px; font-size: 18px; }

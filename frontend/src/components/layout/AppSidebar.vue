@@ -679,10 +679,10 @@ onBeforeUnmount(() => {
       :inert="!desktop && !mobileOpen"
     >
       <div v-if="!desktop" class="ikun-drawer-heading">
-        <span class="ikun-drawer-brand">
+        <RouterLink to="/home" class="ikun-drawer-brand" :title="siteName" @click="closeMobile">
           <img :src="siteLogo || '/logo.svg'" alt="" />
           <strong>{{ siteName }}</strong>
-        </span>
+        </RouterLink>
         <AntButton type="text" class="ikun-sidebar-close" :aria-label="t('common.close')" @click="closeMobile">
           <template #icon><Icon name="x" size="md" aria-hidden="true" /></template>
         </AntButton>
