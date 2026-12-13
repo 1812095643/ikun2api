@@ -1,0 +1,205 @@
+.account-list.table-page-layout {
+  container-type: inline-size;
+  gap: 0;
+  min-width: 0;
+  background: var(--ikun-panel);
+  border: 1px solid var(--ikun-line);
+  border-radius: var(--ikun-radius);
+}
+.account-list :deep(.card.table-scroll-container) {
+  height: auto;
+  flex: 1;
+  border: 0;
+  border-radius: var(--ikun-radius) var(--ikun-radius) 0 0;
+  box-shadow: none;
+  background: transparent;
+}
+.account-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: none;
+  gap: 8px 12px;
+  min-height: 53px;
+  padding: 10px 14px;
+  border-block-end: 1px solid var(--ikun-line);
+}
+.account-toolbar.is-selecting {
+  background: color-mix(in srgb, var(--ikun-accent) 6%, var(--ikun-panel));
+}
+.account-table {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.account-table[aria-busy=true] { opacity: .65; }
+/* 浏览器按真实内容给指标列留足宽度。文字列允许收窄，所有列达到下限后才在表内横滚。 */
+.account-table :deep(.ant-table-content > table) { width: 100% !important; }
+.account-table :deep(.ant-table-thead > tr > th) {
+  padding: 8px 6px;
+  line-height: 18px;
+  white-space: nowrap;
+  font-size: 12px;
+  border-radius: 0 !important;
+}
+.account-table :deep(.ant-table-tbody > tr.ant-table-row > td) {
+  box-sizing: border-box;
+  height: 67px;
+  padding: 5px 6px;
+  vertical-align: middle;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.account-table :deep(.ant-table-column-sorter) { margin-inline-start: 3px; }
+.account-table :deep(.ant-table-cell.account-col-select) { width: 34px; min-width: 34px; text-align: center; }
+.account-table :deep(.ant-table-cell.account-col-name) { min-width: 170px; width: 18%; }
+.account-table :deep(.ant-table-cell.account-col-groups) { min-width: 96px; width: 9%; }
+.account-table :deep(.ant-table-cell.account-col-notes),
+.account-table :deep(.ant-table-cell.account-col-proxy) { min-width: 135px; width: 12%; }
+.account-table :deep(.ant-table-cell.account-col-actions),
+.account-table :deep(.ant-table-cell.account-col-priority) { width: 1px; text-align: center; }
+.account-table :deep(.account-col-priority .ant-table-column-title) { flex: none; }
+.account-table :deep(.ant-table-thead > tr > th:is(.account-col-id, .account-col-last_used_at, .account-col-created_at, .account-col-expires_at)),
+.account-table :deep(.ant-table-tbody > tr.ant-table-row > td:is(.account-col-id, .account-col-last_used_at, .account-col-created_at, .account-col-expires_at)) { padding-inline: 5px; }
+.account-table :deep(.account-col-priority [data-testid=account-priority-cell] > button:not([data-testid=account-priority-value])) { width: 18px; }
+.account-table :deep(.account-col-priority [data-testid=account-priority-cell] > input) { width: 36px; }
+.account-table :deep(td.account-col-upstream_billing_rate > div) { min-width: 0; }
+.account-table :deep(.account-col-upstream_billing_rate .ant-table-column-title) { flex: none; }
+.account-table :deep(.account-col-upstream_billing_rate .ant-table-column-sorters) { width: max-content; }
+.account-table :deep(th.account-col-upstream_billing_rate svg) { width: 13px; }
+.account-table :deep(.account-col-priority .ant-table-column-sorters) { justify-content: center; }
+.account-table :deep(.account-col-priority [data-testid=account-priority-value]) { min-width: 22px; }
+/* auto 布局中给不换行列最小的宽度请求，让实际最宽的表头或单元格决定列宽。 */
+.account-table :deep(:is(.account-col-platform_type, .account-col-capacity, .account-col-schedulable, .account-col-usage)) {
+  width: 1px;
+  white-space: nowrap;
+}
+.account-table :deep(.account-col-usage > div),
+.account-table :deep(.account-col-capacity > div),
+.account-platform, .account-scheduling { width: max-content; }
+.account-table :deep(.account-col-capacity > div) { align-items: flex-start; }
+.account-table :deep(.account-col-capacity > div:has(> :nth-child(4))) { display: grid; grid-template-columns: repeat(2, max-content); gap: 3px; }
+.account-table :deep(.account-col-usage .space-y-1),
+.account-table :deep(.account-col-usage .space-y-1 > *) { margin-block: 0; line-height: 14px; }
+.account-table :deep(.account-col-usage .flex) { gap: 3px; flex-wrap: nowrap; }
+.account-table :deep(.account-col-usage .flex > :is(span.rounded, button)) { padding: 0 3px; line-height: 14px; }
+.account-table :deep(.account-col-usage .flex > span) { line-height: 14px; }
+.account-table :deep(.account-col-usage .mt-1) { margin-top: 0; }
+.account-table :deep(.account-col-usage .mb-1) { margin-bottom: 0; }
+/* 两个周期都有统计时，让每个周期的数据跟在对应进度条后面，避免多占两行。 */
+.account-table :deep(.account-col-usage .usage-window-meter .text-right) { width: auto; min-width: 28px; }
+.account-table :deep(.account-col-usage .usage-window-stats) { margin-bottom: 0; }
+.account-table :deep(.account-col-usage .space-y-1:has(> .usage-window ~ .usage-window) > .usage-window:has(.usage-window-stats)) {
+  display: flex;
+  align-items: center;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.account-table :deep(.account-col-usage .space-y-1:has(> .usage-window:nth-of-type(4))) {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  column-gap: 8px;
+}
+.account-table :deep(.account-col-usage .space-y-1:has(> .usage-window:nth-of-type(4)) > :not(.usage-window)) { grid-column: 1 / -1; }
+.account-table :deep(.account-col-usage .usage-window:only-child .usage-window-meter) { margin-bottom: 4px; }
+.account-table :deep(.account-col-usage .text-xs.text-red-500) { max-width: 210px; white-space: normal; overflow-wrap: anywhere; }
+.account-table :deep(.account-col-status .break-all),
+.account-table :deep(.account-col-status .break-words) { white-space: normal; overflow-wrap: anywhere; }
+.account-table :deep(.ant-table-row:has(.account-col-select .ant-checkbox-checked) > td.ant-table-cell) {
+  background: color-mix(in srgb, var(--ikun-accent) 8%, var(--ikun-panel));
+}
+.account-identity, .account-notes, .account-proxy { min-width: 0; max-width: clamp(164px, 17cqi, 300px); }
+.account-name { display: flex; gap: 4px; align-items: center; }
+.account-link { margin: 0; min-width: 0; }
+.account-text, .account-email {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 16px;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.account-identity.has-email .account-text { -webkit-line-clamp: 2; }
+.account-email { margin-block-start: 2px; color: var(--ikun-muted); font-size: 12px; -webkit-line-clamp: 1; }
+.account-notes { font-size: 13px; color: var(--ikun-muted); }
+.account-platform { display: flex; flex-direction: column; gap: 2px; }
+.account-platform :deep(.inline-flex.items-center.overflow-hidden) { align-self: flex-start; }
+.account-platform :deep(.inline-flex.items-center.overflow-hidden > span) { padding: 0 4px; line-height: 16px; }
+.account-scheduling { display: flex; align-items: center; gap: 3px; }
+.account-scheduling .ant-switch { margin-inline-end: 3px; }
+.account-scheduling button.p-1 { padding: 2px; }
+.account-list :deep(.ant-btn-link), .account-list :deep(.ant-btn-text) { border-color: transparent; box-shadow: none; }
+.account-list :deep(.ant-btn-link:not(:disabled)) { color: var(--ikun-accent); }
+.account-list :deep(.ant-btn:has(> .anticon)) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.account-list :deep(.ant-btn > .anticon) { display: inline-flex; align-items: center; }
+.account-list :deep(.ant-btn > .anticon + span) { margin-inline-start: 0; }
+.account-row-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: max-content; margin-inline: auto; }
+.account-list .account-row-actions .ant-btn {
+  flex-direction: column;
+  gap: 3px;
+  min-width: 28px;
+  height: 44px;
+  padding: 0 1px;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.account-row-actions :deep(.anticon) { font-size: 16px; }
+.account-row-actions .ant-btn-text { color: var(--ikun-muted); }
+.account-row-actions .ant-btn-text:hover { color: var(--ikun-accent); }
+.account-proxy { display: grid; gap: 2px; }
+.account-date { display: block; width: max-content; color: var(--ikun-muted); font-size: 12px; line-height: 16px; white-space: pre; }
+.account-table :deep(.account-col-groups > div) { max-width: clamp(96px, 10cqi, 184px); }
+.account-table :deep(.account-col-groups > div > div > span) { padding-inline: 4px; gap: 4px; }
+.account-table :deep(.account-col-groups > div > div > span > span) {
+  display: -webkit-box;
+  line-height: 15px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.account-table :deep(.account-col-groups > div > div:has(> :nth-child(2)) > span > span) { -webkit-line-clamp: 1; }
+.account-table :deep(.account-col-today_stats .space-y-0\.5) { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 16px); gap: 2px 10px; }
+.account-table :deep(.account-col-today_stats .space-y-0\.5 > div) { margin: 0; }
+@media (max-width: 767px) {
+  .account-list.table-page-layout { background: transparent; border: none; }
+  .account-list :deep(.card.table-scroll-container) { overflow: visible; }
+  .account-list :deep(.account-filters), .account-toolbar, .account-list :deep(.usage-pagination) { background: var(--ikun-panel); }
+  :global(.ikun-console-content:has(.account-list)) { overflow-x: clip; }
+  .account-toolbar { padding: 10px; border-radius: var(--ikun-radius) var(--ikun-radius) 0 0; }
+  .account-toolbar.is-selecting { position: sticky; top: var(--ikun-header-height); z-index: 5; }
+  .account-list :deep(.account-filters) { border-radius: 0 0 var(--ikun-radius) var(--ikun-radius); }
+  .account-table { margin-block: 8px; }
+  .account-table :deep(.data-table-mobile-row .ant-card-body) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+  .account-table :deep(.data-table-mobile-field), .account-table :deep(.data-table-mobile-actions) { grid-column: 1 / -1; }
+  .account-table :deep(.data-table-mobile-field:is([data-field=id],[data-field=priority])) { grid-column: auto; align-items: center; flex-wrap: wrap; }
+  .account-table :deep(.data-table-mobile-field[data-field=id]) { grid-row: 2; grid-column: 1; }
+  .account-table :deep(.data-table-mobile-field[data-field=priority]) { grid-row: 2; grid-column: 2; }
+  .account-table :deep(.ant-card-body:not(:has([data-field=id])) > [data-field=priority]) { grid-column: 1 / -1; }
+  .account-table :deep(.data-table-mobile-field[data-field=priority] button) { opacity: 1; }
+  .account-table :deep(.data-table-mobile-field[data-field=priority] [data-testid=account-priority-value]) { min-width: 20px; }
+  .account-table :deep(.data-table-mobile-field[data-field=priority] button:not([data-testid=account-priority-value])) { width: 18px; }
+  .account-table :deep(.data-table-mobile-field[data-field=select]) { grid-row: 1; grid-column: 1; z-index: 1; align-self: center; width: 22px; }
+  .account-table :deep(.data-table-mobile-field[data-field=select] > span) { display: none; }
+  .account-table :deep(.data-table-mobile-field[data-field=name]) { grid-row: 1; padding-inline-start: 26px; align-items: center; }
+  .account-table :deep(.data-table-mobile-field[data-field=platform_type]),
+  .account-table :deep(.data-table-mobile-field[data-field=capacity]) { flex-wrap: wrap; }
+  .account-table :deep(.data-table-mobile-field > div) { margin-inline-start: auto; }
+  .account-table :deep(.data-table-mobile-field[data-field=usage]) { flex-wrap: wrap; }
+  .account-table :deep(.data-table-mobile-field[data-field=usage] > div) { max-width: 100%; overflow-x: auto; white-space: nowrap; }
+  .account-table :deep(.data-table-mobile-field[data-field=usage] .usage-window) { width: max-content; margin-inline-start: auto; }
+  .account-table :deep(.data-table-mobile-row:has(.ant-checkbox-checked)) { border-color: var(--ikun-accent); }
+  .account-identity, .account-notes, .account-proxy { max-width: none; }
+  .account-text, .account-email, .account-identity.has-email .account-text { display: block; }
+  .account-name { justify-content: end; }
+  .account-date { width: auto; white-space: normal; }
+  .account-platform { align-items: end; max-width: 100%; }
+  .account-list .account-row-actions .ant-btn { min-width: 44px; }
+}

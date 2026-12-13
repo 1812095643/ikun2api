@@ -1,9 +1,9 @@
 <template>
-  <div>
+  <div class="usage-window">
     <!-- Window stats row (above progress bar) -->
     <div
       v-if="windowStats && (windowStats.requests > 0 || windowStats.tokens > 0)"
-      class="mb-0.5 flex items-center"
+      class="usage-window-stats mb-0.5 flex items-center"
     >
       <div class="flex items-center gap-1.5 text-[9px] text-gray-500 dark:text-gray-400">
         <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800">
@@ -34,7 +34,7 @@
     </div>
 
     <!-- Progress bar row -->
-    <div class="flex items-center gap-1">
+    <div class="usage-window-meter flex items-center gap-1">
       <!-- Label badge: minimum width for compact labels, or capped/truncated auto mode. -->
       <span :class="[labelSizeClass, labelClass]">
         {{ label }}

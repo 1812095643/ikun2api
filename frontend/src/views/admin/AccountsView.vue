@@ -1,197 +1,72 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
-      <template #filters>
-        <div class="flex flex-wrap-reverse items-start justify-between gap-3">
-          <AccountTableFilters
-            v-model:searchQuery="params.search"
-            :filters="params"
-            :groups="groups"
-            @update:filters="(newFilters) => Object.assign(params, newFilters)"
-            @change="debouncedReload"
-            @update:searchQuery="debouncedReload"
+    <TablePageLayout class="account-list">
+      <template #table>
+        <header class="account-toolbar" :class="{ 'is-selecting': selIds.length > 0 }">
+          <AccountBulkActionsBar
+            :selected-ids="selIds"
+            :total-results="pagination.total"
+            :selecting-all="selectingAllResults"
+            :all-results-selected="allResultsSelected"
+            :page-selected="allVisibleSelected"
+            :loading="listBusy"
+            :pending="bulkPending"
+            :previewing="previewingBulkEdit"
+            :filtered="hasFilters"
+            @delete="runBulkAction(handleBulkDelete)"
+            @reset-status="runBulkAction(handleBulkResetStatus)"
+            @refresh-token="runBulkAction(handleBulkRefreshToken)"
+            @probe-upstream-billing="runBulkAction(handleBulkProbeUpstreamBilling)"
+            @edit-selected="openBulkEditSelected"
+            @edit-filtered="openBulkEditFiltered"
+            @export="openExportDataDialog"
+            @clear="clearSelection"
+            @select-page="selectCurrentPage"
+            @select-all-results="handleSelectAllResults"
+            @toggle-schedulable="(enabled) => runBulkAction(() => handleBulkToggleSchedulable(enabled))"
           />
           <AccountTableActions
-            :loading="loading"
+            v-if="!selIds.length"
+            v-model:show-refresh="showAutoRefreshDropdown"
+            v-model:show-tools="showAccountToolsDropdown"
+            :loading="listBusy"
+            :column-settings="columnSettings"
+            :intervals="autoRefreshIntervals"
+            :interval-label="autoRefreshIntervalLabel"
+            :refresh-interval="autoRefreshIntervalSeconds"
+            :auto-refresh="autoRefreshEnabled"
+            :countdown="autoRefreshCountdown"
+            @auto="setAutoRefresh"
+            @toggle-column="toggleColumn"
             @refresh="handleManualRefresh"
             @create="showCreate = true"
-          >
-            <template #after>
-              <!-- Auto Refresh Dropdown -->
-              <div class="relative" ref="autoRefreshDropdownRef">
-                <button
-                  @click="
-                    showAutoRefreshDropdown = !showAutoRefreshDropdown;
-                    showAccountToolsDropdown = false
-                  "
-                  class="btn btn-secondary px-2 md:px-3"
-                  :title="t('admin.accounts.autoRefresh')"
-                >
-                  <Icon name="refresh" size="sm" :class="[autoRefreshEnabled ? 'animate-spin' : '']" />
-                  <span class="hidden md:inline">
-                    {{
-                      autoRefreshEnabled
-                        ? t('admin.accounts.autoRefreshCountdown', { seconds: autoRefreshCountdown })
-                        : t('admin.accounts.autoRefresh')
-                    }}
-                  </span>
-                </button>
-                <div
-                  v-if="showAutoRefreshDropdown"
-                  class="absolute right-0 z-50 mt-2 w-56 origin-top-right rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
-                >
-                  <div class="p-2">
-                    <button
-                      @click="setAutoRefreshEnabled(!autoRefreshEnabled)"
-                      class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
-                    >
-                      <span>{{ t('admin.accounts.enableAutoRefresh') }}</span>
-                      <Icon v-if="autoRefreshEnabled" name="check" size="sm" class="text-primary-500" />
-                    </button>
-                    <div class="my-1 border-t border-gray-100 dark:border-dark-700"></div>
-                    <button
-                      v-for="sec in autoRefreshIntervals"
-                      :key="sec"
-                      @click="setAutoRefreshInterval(sec)"
-                      class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
-                    >
-                      <span>{{ autoRefreshIntervalLabel(sec) }}</span>
-                      <Icon v-if="autoRefreshIntervalSeconds === sec" name="check" size="sm" class="text-primary-500" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- More Tools Dropdown -->
-              <div class="relative" ref="accountToolsDropdownRef">
-                <button
-                  ref="accountToolsTriggerRef"
-                  @click="toggleAccountToolsDropdown"
-                  class="btn btn-secondary px-2 md:px-3"
-                  :title="t('admin.accounts.moreActions')"
-                  :aria-expanded="showAccountToolsDropdown"
-                >
-                  <Icon name="more" size="sm" class="md:mr-1.5" />
-                  <span class="hidden md:inline">{{ t('admin.accounts.moreActions') }}</span>
-                  <Icon name="chevronDown" size="xs" class="ml-1 hidden md:inline" />
-                </button>
-                <Teleport to="body">
-                  <div
-                    v-if="showAccountToolsDropdown"
-                    class="fixed z-[9999] origin-top-right overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl dark:border-dark-700 dark:bg-dark-800"
-                    :style="accountToolsDropdownStyle"
-                    @click.stop
-                  >
-                    <div class="overflow-y-auto p-2" :style="{ maxHeight: `${accountToolsDropdownPosition.maxHeight}px` }">
-                      <div class="px-2 py-2">
-                        <div class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
-                          {{ t('admin.accounts.dataActions') }}
-                        </div>
-                      </div>
-                      <button class="account-tools-menu-item" @click="openSyncFromCrs">
-                        <span class="account-tools-menu-icon bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-300">
-                          <Icon name="sync" size="sm" />
-                        </span>
-                        <span class="flex-1 text-left">{{ t('admin.accounts.syncFromCrs') }}</span>
-                      </button>
-                      <button class="account-tools-menu-item" @click="openImportData">
-                        <span class="account-tools-menu-icon bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300">
-                          <Icon name="upload" size="sm" />
-                        </span>
-                        <span class="flex-1 text-left">{{ t('admin.accounts.dataImport') }}</span>
-                      </button>
-                      <button class="account-tools-menu-item" @click="openExportDataDialogFromMenu">
-                        <span class="account-tools-menu-icon bg-violet-50 text-violet-600 dark:bg-violet-900/30 dark:text-violet-300">
-                          <Icon name="download" size="sm" />
-                        </span>
-                        <span class="flex-1 text-left">
-                          {{ selIds.length ? t('admin.accounts.dataExportSelected') : t('admin.accounts.dataExport') }}
-                        </span>
-                        <span
-                          v-if="selIds.length"
-                          class="rounded-full bg-primary-100 px-2 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-900/40 dark:text-primary-300"
-                        >
-                          {{ t('admin.accounts.selectedCount', { count: selIds.length }) }}
-                        </span>
-                      </button>
-
-                      <div class="my-2 border-t border-gray-100 dark:border-dark-700"></div>
-                      <div class="px-2 py-2">
-                        <div class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
-                          {{ t('admin.accounts.toolActions') }}
-                        </div>
-                      </div>
-                      <button class="account-tools-menu-item" @click="openErrorPassthrough">
-                        <span class="account-tools-menu-icon bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-300">
-                          <Icon name="shield" size="sm" />
-                        </span>
-                        <span class="flex-1 text-left">{{ t('admin.errorPassthrough.title') }}</span>
-                      </button>
-                      <button class="account-tools-menu-item" @click="openTLSFingerprintProfiles">
-                        <span class="account-tools-menu-icon bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-200">
-                          <Icon name="lock" size="sm" />
-                        </span>
-                        <span class="flex-1 text-left">{{ t('admin.tlsFingerprintProfiles.title') }}</span>
-                      </button>
-
-                      <div class="my-2 border-t border-gray-100 dark:border-dark-700"></div>
-                      <div class="px-2 py-2">
-                        <div class="flex items-center justify-between gap-3">
-                          <span class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
-                            {{ t('admin.accounts.viewColumns') }}
-                          </span>
-                          <Icon name="grid" size="sm" class="text-gray-400" />
-                        </div>
-                      </div>
-                      <div class="grid grid-cols-1 gap-1">
-                        <button
-                          v-for="col in toggleableColumns"
-                          :key="col.key"
-                          @click="toggleColumn(col.key)"
-                          class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
-                        >
-                          <span class="truncate">{{ col.label }}</span>
-                          <Icon v-if="isColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </Teleport>
-              </div>
-            </template>
-          </AccountTableActions>
-        </div>
-        <div
-          v-if="hasPendingListSync"
-          class="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/40 dark:bg-amber-900/20 dark:text-amber-200"
-        >
-          <span>{{ t('admin.accounts.listPendingSyncHint') }}</span>
-          <button
-            class="btn btn-secondary px-2 py-1 text-xs"
-            @click="syncPendingListChanges"
-          >
-            {{ t('admin.accounts.listPendingSyncAction') }}
-          </button>
-        </div>
-      </template>
-      <template #table>
-        <AccountBulkActionsBar
-          :selected-ids="selIds"
-          :total-results="pagination.total"
-          :selecting-all="selectingAllResults"
-          :all-results-selected="allResultsSelected"
-          @delete="handleBulkDelete"
-          @reset-status="handleBulkResetStatus"
-          @refresh-token="handleBulkRefreshToken"
-          @probe-upstream-billing="handleBulkProbeUpstreamBilling"
-          @edit-selected="openBulkEditSelected"
-          @edit-filtered="openBulkEditFiltered"
-          @clear="clearSelection"
-          @select-page="selectPage"
-          @select-all-results="handleSelectAllResults"
-          @toggle-schedulable="handleBulkToggleSchedulable"
+            @sync="showSync = true"
+            @import="showImportData = true"
+            @export="openExportDataDialog"
+            @error-rules="showErrorPassthrough = true"
+            @tls-profiles="showTLSFingerprintProfiles = true"
+          />
+        </header>
+        <AccountTableFilters
+          v-model:searchQuery="params.search"
+          :filters="params"
+          :groups="groups"
+          :can-reset="hasFilters"
+          :inert="bulkPending"
+          @update:filters="(newFilters) => Object.assign(params, newFilters)"
+          @change="debouncedReload"
+          @update:searchQuery="debouncedReload"
+          @reset="resetFilters"
         />
-        <div ref="accountTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden" :aria-busy="loading" :inert="loading && accounts.length > 0">
+        <AntAlert v-if="hasPendingListSync" type="warning" banner :message="t('admin.accounts.listPendingSyncHint')">
+          <template #action>
+            <AntButton type="link" size="small" @click="syncPendingListChanges">
+              {{ t('admin.accounts.listPendingSyncAction') }}
+            </AntButton>
+          </template>
+        </AntAlert>
+        <div ref="accountTableRef" class="account-table" :aria-busy="listBusy"
+          :inert="(listBusy && accounts.length > 0) || selectingAllResults || previewingBulkEdit">
         <DataTable
           ref="dataTableRef"
           :columns="cols"
@@ -203,46 +78,42 @@
           default-sort-key="name"
           default-sort-order="asc"
           :sort-storage-key="ACCOUNT_SORT_STORAGE_KEY"
-          :estimate-row-height="156"
+          :estimate-row-height="67"
           :overscan="5"
           :virtualize-threshold="50"
         >
           <template #header-select>
-            <input
-              type="checkbox"
-              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              :checked="allVisibleSelected"
-              @click.stop
-              @change="toggleSelectAllVisible($event)"
-            />
+            <AntCheckbox :checked="allVisibleSelected" :indeterminate="!allVisibleSelected && accounts.some(row => isSelected(row.id))"
+              :aria-label="t('admin.accounts.bulkActions.selectCurrentPage')" :title="t('admin.accounts.bulkActions.selectCurrentPage')"
+              :disabled="accounts.length === 0" @click.stop @update:checked="toggleVisible" />
           </template>
           <template #cell-select="{ row }">
-            <input type="checkbox" :checked="isSelected(row.id)" @change="toggleSel(row.id)" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+            <AntCheckbox :checked="isSelected(row.id)" :aria-label="row.name" @change="toggleSel(row.id)" />
           </template>
           <template #cell-id="{ value }">
             <span class="font-mono text-xs text-gray-500 dark:text-gray-400">#{{ value }}</span>
           </template>
           <template #cell-name="{ row, value }">
-            <div class="flex flex-col">
-              <div class="flex items-center gap-1">
+            <div class="account-identity" :class="{ 'has-email': secondaryEmail(row) }" :title="accountIdentityTitle(row)">
+              <div class="account-name">
                 <HelpTooltip
                   v-if="accountHomepageUrl(row)"
                   :content="accountHomepageUrl(row)"
                   width-class="w-max max-w-sm break-all"
-                  class="-ml-1"
+                  class="account-link"
                 >
                   <template #trigger>
                     <a
                       :href="accountHomepageUrl(row)"
                       target="_blank"
                       rel="noopener noreferrer"
-                      class="border-b border-dotted border-gray-300 font-medium text-gray-900 dark:border-dark-600 dark:text-white"
+                      class="account-text border-b border-dotted border-gray-300 font-medium text-gray-900 dark:border-dark-600 dark:text-white"
                     >
                       {{ value }}
                     </a>
                   </template>
                 </HelpTooltip>
-                <span v-else class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+                <span v-else class="account-text font-medium">{{ value }}</span>
                 <button
                   v-if="row.type === 'apikey' || (row.platform === 'antigravity' && row.type === 'upstream')"
                   type="button"
@@ -255,22 +126,15 @@
                   <Icon name="refresh" size="xs" :class="{ 'animate-spin': syncingUpstreamGroup.has(row.id) }" />
                 </button>
               </div>
-              <span
-                v-if="accountDisplayEmail(row)"
-                class="text-xs text-gray-500 dark:text-gray-400 truncate max-w-[200px]"
-                :title="accountDisplayEmail(row) + (row.parent_chatgpt_account_id ? ' · ' + row.parent_chatgpt_account_id : '')"
-              >
-                {{ accountDisplayEmail(row) }}
-              </span>
+              <span v-if="secondaryEmail(row)" class="account-email">{{ secondaryEmail(row) }}</span>
             </div>
           </template>
           <template #cell-notes="{ value }">
-            <span v-if="value" :title="value" class="block max-w-xs truncate text-sm text-gray-600 dark:text-gray-300">{{ value }}</span>
-            <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
+            <span class="account-text account-notes" :title="value">{{ value || '—' }}</span>
           </template>
           <template #cell-platform_type="{ row }">
-            <div class="flex min-w-0 flex-col gap-1">
-              <div class="flex flex-wrap items-center gap-1">
+            <div class="account-platform">
+              <div class="flex items-center gap-1">
                 <PlatformTypeBadge :platform="row.platform" :type="row.type"
                   :auth-mode="getOpenAIAuthMode(row)"
                   :plan-type="getAccountPlanType(row)"
@@ -315,15 +179,15 @@
             <span v-else class="text-gray-400">—</span>
           </template>
           <template #cell-schedulable="{ row }">
-            <div class="flex items-center gap-2">
-            <button @click="handleToggleSchedulable(row)" :disabled="togglingSchedulable === row.id" class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800" :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']" :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')">
-              <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out" :class="[row.schedulable ? 'translate-x-4' : 'translate-x-0']" />
-            </button>
-            <span v-if="isRateGuardPaused(row)"
-              class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">{{ t('admin.accounts.automation.paused') }}</span>
-            <button v-if="row.type === 'apikey'" type="button" class="rounded-md p-1 text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
-              :aria-label="t('admin.accounts.automation.title')" :title="t('admin.accounts.automation.title')" @click.stop="automationAccount = row"><Icon name="cog" size="sm" /></button>
-            <button type="button" class="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700" :aria-label="t('accountTimer.title')" :title="t('accountTimer.title')" @click.stop="timerAccount = row"><Icon name="clock" size="sm" /></button>
+            <div class="account-scheduling">
+              <AntSwitch size="small" :checked="row.schedulable" :loading="togglingSchedulable === row.id"
+                :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')"
+                :aria-label="`${row.name} ${t('admin.accounts.schedulable')}`" @change="handleToggleSchedulable(row)" />
+              <span v-if="isRateGuardPaused(row)"
+                class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">{{ t('admin.accounts.automation.paused') }}</span>
+              <button v-if="row.type === 'apikey'" type="button" class="rounded-md p-1 text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
+                :aria-label="t('admin.accounts.automation.title')" :title="t('admin.accounts.automation.title')" @click.stop="automationAccount = row"><Icon name="cog" size="sm" /></button>
+              <button type="button" class="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700" :aria-label="t('accountTimer.title')" :title="t('accountTimer.title')" @click.stop="timerAccount = row"><Icon name="clock" size="sm" /></button>
             </div>
           </template>
           <template #cell-today_stats="{ row }">
@@ -334,7 +198,7 @@
             />
           </template>
           <template #cell-groups="{ row }">
-            <AccountGroupsCell :groups="accountGroupsForRow(row)" :max-display="4" />
+            <AccountGroupsCell :groups="accountGroupsForRow(row)" :max-display="2" />
           </template>
           <template #header-usage="{ column }">
             <div class="flex items-center">
@@ -357,9 +221,9 @@
             />
           </template>
           <template #cell-proxy="{ row }">
-            <div class="flex flex-col gap-1">
-              <div v-if="row.proxy" class="flex items-center gap-2">
-                <span class="text-sm text-gray-700 dark:text-gray-300">{{ row.proxy.name }}</span>
+            <div class="account-proxy">
+              <div v-if="row.proxy" class="flex items-center gap-1">
+                <span class="account-text" :title="row.proxy.name">{{ row.proxy.name }}</span>
                 <span v-if="row.proxy.country_code" class="text-xs text-gray-500 dark:text-gray-400">
                   ({{ row.proxy.country_code }})
                 </span>
@@ -392,8 +256,8 @@
             </span>
           </template>
           <template #header-upstream_billing_rate="{ column }">
-            <div class="flex items-center gap-1">
-              <span>{{ column.label }}</span>
+            <div class="flex items-center">
+              <span class="whitespace-nowrap">{{ column.label }}</span>
               <span @click.stop>
                 <HelpTooltip :content="t('admin.accounts.upstreamBilling.trustWarning')" width-class="w-80" />
               </span>
@@ -442,11 +306,11 @@
             <span class="text-sm text-gray-500 dark:text-dark-400">{{ formatRelativeTime(value) }}</span>
           </template>
           <template #cell-created_at="{ value }">
-            <span class="text-sm text-gray-500 dark:text-dark-400">{{ formatDateTime(value) }}</span>
+            <span class="account-date">{{ formatDateTime(value).replace(' ', '\n') }}</span>
           </template>
           <template #cell-expires_at="{ row, value }">
             <div class="flex flex-col items-start gap-1">
-              <span class="text-sm text-gray-500 dark:text-dark-400">{{ formatExpiresAt(value) }}</span>
+              <span class="account-date">{{ formatExpiresAt(value).replace(' ', '\n') }}</span>
               <div v-if="isExpired(value) || (row.auto_pause_on_expired && value)" class="flex items-center gap-1">
                 <span
                   v-if="isExpired(value)"
@@ -464,25 +328,30 @@
             </div>
           </template>
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
-              <button @click="handleEdit(row)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400">
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" /></svg>
-                <span class="text-xs">{{ t('common.edit') }}</span>
-              </button>
-              <button @click="handleDelete(row)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400">
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" /></svg>
-                <span class="text-xs">{{ t('common.delete') }}</span>
-              </button>
-              <button @click="openMenu(row, $event)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-dark-700 dark:hover:text-white">
-                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM12.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM18.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" /></svg>
-                <span class="text-xs">{{ t('common.more') }}</span>
-              </button>
+            <div class="account-row-actions">
+              <AntButton type="link" size="small" @click="handleEdit(row)">
+                <template #icon><EditOutlined /></template>
+                <span>{{ t('common.edit') }}</span>
+              </AntButton>
+              <AntButton type="text" size="small" :title="t('admin.accounts.testConnection')"
+                :aria-label="t('admin.accounts.testConnection')" @click="handleTest(row)">
+                <template #icon><PlayCircleOutlined /></template>
+                <span>{{ t('admin.accounts.testShort') }}</span>
+              </AntButton>
+              <AntButton type="text" size="small" :title="t('common.more')" aria-haspopup="true"
+                :aria-expanded="menu.show && menu.acc?.id === row.id" @click="openMenu(row, $event)">
+                <template #icon><EllipsisOutlined /></template>
+                <span>{{ t('common.more') }}</span>
+              </AntButton>
             </div>
           </template>
         </DataTable>
         </div>
       </template>
-      <template #pagination><Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" /></template>
+      <template #pagination>
+        <Pagination :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size"
+          :loading="listBusy || selectingAllResults || previewingBulkEdit" @update:page="handlePageChange" @update:page-size="handlePageSizeChange" />
+      </template>
     </TablePageLayout>
     <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountsCreated" @test="handleTest" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" @codex-tickets="openEditCodexTickets" @test="handleTest" />
@@ -497,7 +366,7 @@
     <CodexTicketDashboard v-if="CODEX_TICKET_ENABLED" :show="showCodexTickets" :account="codexTicketAcc" @close="showCodexTickets = false" @updated="handleAccountUpdated" />
     <CodexDiagnosticModal :show="showCodexDiagnostic" :account="codexDiagnosticAcc" @close="showCodexDiagnostic = false" @completed="handleCodexDiagnosticCompleted" />
     <ClaudeCodeFlagsModal :show="!!claudeCodeFlagsAcc" :account="claudeCodeFlagsAcc" @close="closeClaudeCodeFlags" />
-    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @codex-diagnostic="openCodexDiagnostic" @claude-code-flags="claudeCodeFlagsAcc = $event" @web-sessions="webSessionAccount = $event" />
+    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @delete="handleDelete" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @codex-diagnostic="openCodexDiagnostic" @claude-code-flags="claudeCodeFlagsAcc = $event" @web-sessions="webSessionAccount = $event" />
     <ClaudeWebSessionsDialog v-if="webSessionAccount" :key="webSessionAccount.id" :account="webSessionAccount" @close="webSessionAccount = null" />
     <SyncFromCrsModal :show="showSync" @close="showSync = false" @synced="reload" />
     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
@@ -545,7 +414,12 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
-import Pagination from '@/components/common/Pagination.vue'
+import Pagination from '@/components/usage/UsagePagination.vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntSwitch from 'ant-design-vue/es/switch'
+import { EditOutlined, EllipsisOutlined, PlayCircleOutlined } from '@ant-design/icons-vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
@@ -583,7 +457,6 @@ import { formatDateTime, formatRelativeTime } from '@/utils/format'
 import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { sanitizeUrl } from '@/utils/url'
-import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 import { formatMultiplier } from '@/utils/formatters'
 import { claudeSubscriptionLabels, readClaudeSubscriptionLabel } from '@/utils/planType'
 import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, WindowStats, ClaudeModel, UpstreamBillingProbeSnapshot } from '@/types'
@@ -745,21 +618,6 @@ useIntervalFn(() => { upstreamBillingNow.value = Date.now() }, 60_000)
 
 // Account tools dropdown
 const showAccountToolsDropdown = ref(false)
-const accountToolsDropdownRef = ref<HTMLElement | null>(null)
-const accountToolsTriggerRef = ref<HTMLElement | null>(null)
-const accountToolsDropdownPosition = reactive({
-  top: null as number | null,
-  bottom: null as number | null,
-  left: 16,
-  width: 320,
-  maxHeight: 0
-})
-const accountToolsDropdownStyle = computed(() => ({
-  top: accountToolsDropdownPosition.top == null ? 'auto' : `${accountToolsDropdownPosition.top}px`,
-  bottom: accountToolsDropdownPosition.bottom == null ? 'auto' : `${accountToolsDropdownPosition.bottom}px`,
-  left: `${accountToolsDropdownPosition.left}px`,
-  width: `${accountToolsDropdownPosition.width}px`
-}))
 const hiddenColumns = reactive<Set<string>>(new Set())
 const DEFAULT_HIDDEN_COLUMNS = ['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']
 const HIDDEN_COLUMNS_KEY = 'account-hidden-columns'
@@ -831,7 +689,6 @@ const sortState = reactive<AccountSortState>(loadInitialAccountSortState())
 
 // Auto refresh settings
 const showAutoRefreshDropdown = ref(false)
-const autoRefreshDropdownRef = ref<HTMLElement | null>(null)
 const AUTO_REFRESH_STORAGE_KEY = 'account-auto-refresh'
 const autoRefreshIntervals = [5, 10, 15, 30] as const
 const autoRefreshEnabled = ref(false)
@@ -1161,24 +1018,14 @@ if (typeof window !== 'undefined') {
   loadSavedAutoRefresh()
 }
 
-const setAutoRefreshEnabled = (enabled: boolean) => {
-  autoRefreshEnabled.value = enabled
+const setAutoRefresh = (seconds: number) => {
+  const interval = autoRefreshIntervals.find(value => value === seconds)
+  if (interval) autoRefreshIntervalSeconds.value = interval
+  autoRefreshEnabled.value = !!interval
+  autoRefreshCountdown.value = interval ?? 0
   saveAutoRefreshToStorage()
-  if (enabled) {
-    autoRefreshCountdown.value = autoRefreshIntervalSeconds.value
-    resumeAutoRefresh()
-  } else {
-    pauseAutoRefresh()
-    autoRefreshCountdown.value = 0
-  }
-}
-
-const setAutoRefreshInterval = (seconds: (typeof autoRefreshIntervals)[number]) => {
-  autoRefreshIntervalSeconds.value = seconds
-  saveAutoRefreshToStorage()
-  if (autoRefreshEnabled.value) {
-    autoRefreshCountdown.value = seconds
-  }
+  if (interval) resumeAutoRefresh()
+  else pauseAutoRefresh()
 }
 
 const toggleColumn = (key: string) => {
@@ -1259,8 +1106,9 @@ const selectingAllResults = ref(false)
 const selectedAllResultIDs = ref<Set<number> | null>(null)
 const selectionRequestVersion = ref(0)
 const allResultsSelected = computed(() => {
+  if (allVisibleSelected.value && accounts.value.length === pagination.total && selIds.value.length === pagination.total) return true
   const snapshot = selectedAllResultIDs.value
-  if (!snapshot || snapshot.size === 0 || snapshot.size !== selectedSet.value.size) return false
+  if (!snapshot || !snapshot.size || snapshot.size !== pagination.total || snapshot.size !== selectedSet.value.size) return false
   return Array.from(snapshot).every(id => selectedSet.value.has(id))
 })
 
@@ -1271,8 +1119,15 @@ const clearSelection = () => {
   clearSelectedIds()
 }
 
-const selectPage = () => {
-  selectCurrentPage()
+const previewingBulkEdit = ref(false)
+const filtersPending = ref(false)
+let filterVersion = 0
+const bulkPending = ref(false)
+const listBusy = computed(() => loading.value || filtersPending.value || bulkPending.value)
+const hasFilters = computed(() => Boolean(params.platform || params.type || params.status || params.group || params.search || params.privacy_mode))
+function resetFilters() {
+  Object.assign(params, { platform: '', type: '', status: '', group: '', search: '', privacy_mode: '' })
+  debouncedReload()
 }
 
 const swipeVirtualContext: SwipeSelectVirtualContext = {
@@ -1449,7 +1304,16 @@ const debouncedReload = () => {
   hasPendingListSync.value = false
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
-  baseDebouncedReload()
+  // 等待搜索防抖期间旧结果仍可见，避免用新筛选条件批量操作旧列表。
+  filtersPending.value = true
+  const version = ++filterVersion
+  void baseDebouncedReload().then(() => {
+    if (version === filterVersion) scrollToFirstRow()
+  }).catch(() => {
+    if (version === filterVersion) appStore.showError(t('admin.accounts.failedToLoad'))
+  }).finally(() => {
+    if (version === filterVersion) filtersPending.value = false
+  })
 }
 
 const handlePageChange = (page: number) => {
@@ -1458,6 +1322,7 @@ const handlePageChange = (page: number) => {
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
   baseHandlePageChange(page)
+  scrollToFirstRow()
 }
 
 const handlePageSizeChange = (size: number) => {
@@ -1466,9 +1331,11 @@ const handlePageSizeChange = (size: number) => {
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
   baseHandlePageSizeChange(size)
+  scrollToFirstRow()
 }
 
 const handleSort = (key: string, order: AccountSortOrder) => {
+  scrollToFirstRow()
   sortState.sort_by = key
   sortState.sort_order = order
   const requestParams = params as any
@@ -1668,54 +1535,6 @@ const loadUpstreamBillingProbeGlobalState = async () => {
   }
 }
 
-const closeAccountToolsDropdown = () => {
-  showAccountToolsDropdown.value = false
-}
-
-const updateAccountToolsDropdownPosition = () => {
-  const trigger = accountToolsTriggerRef.value
-  if (!trigger) return
-
-  const position = getFloatingPanelPosition(
-    trigger.getBoundingClientRect(),
-    document.documentElement.clientWidth || window.innerWidth,
-    window.innerHeight
-  )
-  Object.assign(accountToolsDropdownPosition, position)
-}
-
-const toggleAccountToolsDropdown = () => {
-  const nextVisible = !showAccountToolsDropdown.value
-  showAutoRefreshDropdown.value = false
-  if (nextVisible) updateAccountToolsDropdownPosition()
-  showAccountToolsDropdown.value = nextVisible
-}
-
-const openSyncFromCrs = () => {
-  closeAccountToolsDropdown()
-  showSync.value = true
-}
-
-const openImportData = () => {
-  closeAccountToolsDropdown()
-  showImportData.value = true
-}
-
-const openExportDataDialogFromMenu = () => {
-  closeAccountToolsDropdown()
-  openExportDataDialog()
-}
-
-const openErrorPassthrough = () => {
-  closeAccountToolsDropdown()
-  showErrorPassthrough.value = true
-}
-
-const openTLSFingerprintProfiles = () => {
-  closeAccountToolsDropdown()
-  showTLSFingerprintProfiles.value = true
-}
-
 const syncPendingListChanges = async () => {
   hasPendingListSync.value = false
   await load()
@@ -1727,9 +1546,9 @@ const { pause: pauseAutoRefresh, resume: resumeAutoRefresh } = useIntervalFn(
   async () => {
     if (!autoRefreshEnabled.value) return
     if (document.hidden) return
-    if (loading.value || autoRefreshFetching.value) return
+    if (listBusy.value || autoRefreshFetching.value) return
     if (isAnyModalOpen.value) return
-    if (menu.show || showAccountToolsDropdown.value || showAutoRefreshDropdown.value) return
+    if (menu.show || showAccountToolsDropdown.value || showAutoRefreshDropdown.value || selectingAllResults.value || previewingBulkEdit.value) return
     if (inAutoRefreshSilentWindow()) {
       autoRefreshCountdown.value = Math.max(
         0,
@@ -1890,9 +1709,17 @@ function getAntigravityTierLabel(row: any): string | null {
 }
 
 // 账号显示邮箱:优先账号自身(extra/credentials),影子账号回退母账号 parent_email。
-// 供名称单元格 v-if/标题/文本三处共用,避免同一回退链在模板里重复三次。
-function accountDisplayEmail(row: any): string {
-  return row.extra?.email_address || row.extra?.email || row.credentials?.email || row.parent_email || ''
+function accountDisplayEmail(row: AccountListItem): string {
+  return firstNonBlankString(row.extra?.email_address, row.extra?.email, row.credentials?.email, row.parent_email) ?? ''
+}
+
+function secondaryEmail(row: AccountListItem) {
+  const email = accountDisplayEmail(row)
+  return email.trim().toLowerCase() === row.name.trim().toLowerCase() ? '' : email
+}
+
+function accountIdentityTitle(row: AccountListItem) {
+  return [row.name, secondaryEmail(row), row.parent_chatgpt_account_id].filter(Boolean).join('\n')
 }
 
 function accountHomepageUrl(row: Account): string {
@@ -1992,17 +1819,41 @@ const allColumns = computed(() => {
   return c
 })
 
-// Columns that can be toggled (exclude select, name, and actions)
-const toggleableColumns = computed(() =>
-  allColumns.value.filter(col => col.key !== 'select' && col.key !== 'name' && col.key !== 'actions')
+const pinnedColumns = new Set(['select', 'name', 'actions'])
+const columnSettings = computed(() => allColumns.value
+  .filter(column => !pinnedColumns.has(column.key))
+  .map(({ key, label }) => ({ key, label, checked: isColumnVisible(key) }))
+)
+const cols = computed(() => allColumns.value
+  .filter(column => pinnedColumns.has(column.key) || isColumnVisible(column.key))
+  .map(column => ({ ...column, class: `account-col-${column.key}` }))
 )
 
-// Filtered columns based on visibility
-const cols = computed(() =>
-  allColumns.value.filter(col =>
-    col.key === 'select' || col.key === 'name' || col.key === 'actions' || !hiddenColumns.has(col.key)
+const tableViewport = computed(() => dataTableRef.value?.tableWrapperEl)
+const rowIds = computed(() => accounts.value.map(row => row.id).join(','))
+function scrollToFirstRow() {
+  if (tableViewport.value) tableViewport.value.scrollTop = 0
+}
+
+// 虚拟滚动只保留视口附近的行。记住本页各指标列已呈现过的最大宽度，避免宽行卸载时列向左跳。
+watch([tableViewport, rowIds, cols], ([viewport], _, onCleanup) => {
+  if (!viewport || !dataTableRef.value?.shouldVirtualize || typeof ResizeObserver === 'undefined') return
+  const headers = viewport.querySelectorAll<HTMLElement>(
+    'th:is(.account-col-platform_type, .account-col-capacity, .account-col-schedulable, .account-col-usage, .account-col-status, .account-col-expires_at)'
   )
-)
+  const observer = new ResizeObserver(entries => {
+    for (const { target, borderBoxSize } of entries) {
+      const cell = target as HTMLElement
+      const width = Math.ceil(borderBoxSize?.[0]?.inlineSize ?? cell.offsetWidth)
+      if (width > (parseFloat(cell.style.minWidth) || 0)) cell.style.minWidth = `${width}px`
+    }
+  })
+  headers.forEach(cell => observer.observe(cell))
+  onCleanup(() => {
+    observer.disconnect()
+    headers.forEach(cell => cell.style.removeProperty('min-width'))
+  })
+}, { flush: 'post' })
 
 const accountRoute = useRoute()
 const accountDetailLoading = new Set<number>()
@@ -2043,13 +1894,18 @@ const openMenu = (a: Account, e: MouseEvent) => {
   menu.anchorRect = target.getBoundingClientRect()
   menu.show = true
 }
-const toggleSelectAllVisible = (event: Event) => {
-  const target = event.target as HTMLInputElement
-  toggleVisible(target.checked)
+async function runBulkAction(action: () => Promise<void>) {
+  if (!selIds.value.length || listBusy.value || selectingAllResults.value) return
+  bulkPending.value = true
+  try {
+    await action()
+  } finally {
+    bulkPending.value = false
+  }
 }
+
 const handleBulkDelete = async () => {
   const accountIds = [...selIds.value]
-  if (!confirm(t('admin.accounts.bulkActions.confirmDelete', { count: accountIds.length }))) return
   try {
     const result = await adminAPI.accounts.batchDelete(accountIds)
     if (result.failed > 0) {
@@ -2069,7 +1925,6 @@ const handleBulkDelete = async () => {
   }
 }
 const handleBulkResetStatus = async () => {
-  if (!confirm(t('common.confirm'))) return
   try {
     const result = await adminAPI.accounts.batchClearError(selIds.value)
     if (result.failed > 0) {
@@ -2085,7 +1940,6 @@ const handleBulkResetStatus = async () => {
   }
 }
 const handleBulkRefreshToken = async () => {
-  if (!confirm(t('common.confirm'))) return
   const accountIds = [...selIds.value]
   try {
     const result = await adminAPI.accounts.batchRefresh(accountIds)
@@ -2255,7 +2109,11 @@ const buildBulkEditFilterSnapshot = () => {
 }
 
 const handleSelectAllResults = async () => {
-  if (selectingAllResults.value || pagination.total === 0) return
+  if (selectingAllResults.value || pagination.total === 0 || listBusy.value) return
+  if (accounts.value.length === pagination.total) {
+    setSelectedIds(accounts.value.map(row => row.id))
+    return
+  }
 
   const requestVersion = ++selectionRequestVersion.value
   const filters = buildBulkEditFilterSnapshot()
@@ -2280,7 +2138,7 @@ const handleSelectAllResults = async () => {
   }
 }
 
-const collectSelectionMetadata = (rows: Account[]) => {
+const collectSelectionMetadata = (rows: AccountListItem[]) => {
   const selectedPlatforms = Array.from(new Set(rows.map(account => account.platform)))
   const selectedTypes = Array.from(new Set(rows.map(account => account.type)))
   return { selectedPlatforms, selectedTypes }
@@ -2297,17 +2155,27 @@ const openBulkEditSelected = () => {
 }
 
 const openBulkEditFiltered = async () => {
+  if (previewingBulkEdit.value || selectingAllResults.value || selIds.value.length) return
   const filters = buildBulkEditFilterSnapshot()
-  const preview = await adminAPI.accounts.list(1, 100, filters)
-  const { selectedPlatforms, selectedTypes } = collectSelectionMetadata(preview.items)
-  bulkEditTarget.value = {
-    mode: 'filtered',
-    filters,
-    previewCount: preview.total,
-    selectedPlatforms,
-    selectedTypes
+  const version = selectionRequestVersion.value
+  previewingBulkEdit.value = true
+  try {
+    const preview = await adminAPI.accounts.list(1, 100, { ...filters, lite: '1', include_scheduler_score: '0' })
+    // 筛选条件已经改变时，旧预览不能打开针对另一批账号的编辑框。
+    if (version !== selectionRequestVersion.value || selIds.value.length) return
+    if (!preview.total) {
+      appStore.showInfo(t('empty.noData'))
+      return
+    }
+    bulkEditTarget.value = {
+      mode: 'filtered', filters, previewCount: preview.total, ...collectSelectionMetadata(preview.items)
+    }
+    showBulkEdit.value = true
+  } catch {
+    if (version === selectionRequestVersion.value) appStore.showError(t('admin.accounts.failedToLoad'))
+  } finally {
+    previewingBulkEdit.value = false
   }
-  showBulkEdit.value = true
 }
 
 const handleBulkUpdated = () => {
@@ -2740,22 +2608,6 @@ const proxyExpiryText = (p: AccountProxy): string => {
 const handleScroll = (event: Event) => {
   if (event.target instanceof Element && event.target.closest('.action-menu-content')) return
   menu.show = false
-  if (showAccountToolsDropdown.value) updateAccountToolsDropdownPosition()
-}
-
-const handleViewportResize = () => {
-  if (showAccountToolsDropdown.value) updateAccountToolsDropdownPosition()
-}
-
-// 点击外部关闭顶部下拉菜单
-const handleClickOutside = (event: MouseEvent) => {
-  const target = event.target as HTMLElement
-  if (accountToolsDropdownRef.value && !accountToolsDropdownRef.value.contains(target)) {
-    showAccountToolsDropdown.value = false
-  }
-  if (autoRefreshDropdownRef.value && !autoRefreshDropdownRef.value.contains(target)) {
-    showAutoRefreshDropdown.value = false
-  }
 }
 
 onMounted(async () => {
@@ -2785,8 +2637,6 @@ onMounted(async () => {
     console.error('Failed to load groups:', groupsResult.reason)
   }
   window.addEventListener('scroll', handleScroll, true)
-  window.addEventListener('resize', handleViewportResize)
-  document.addEventListener('click', handleClickOutside)
 
   if (autoRefreshEnabled.value) {
     autoRefreshCountdown.value = autoRefreshIntervalSeconds.value
@@ -2805,8 +2655,6 @@ onUnmounted(() => {
   }
   pendingUsageBatchIds.clear()
   window.removeEventListener('scroll', handleScroll, true)
-  window.removeEventListener('resize', handleViewportResize)
-  document.removeEventListener('click', handleClickOutside)
   if (desktopViewportMediaQuery && desktopViewportListener) {
     if (typeof desktopViewportMediaQuery.removeEventListener === 'function') {
       desktopViewportMediaQuery.removeEventListener('change', desktopViewportListener)
@@ -2819,12 +2667,4 @@ onUnmounted(() => {
 })
 </script>
 
-<style scoped>
-.account-tools-menu-item {
-  @apply flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700;
-}
-
-.account-tools-menu-icon {
-  @apply inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md;
-}
-</style>
+<style scoped src="@/styles/accounts-page.css"></style>

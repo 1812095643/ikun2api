@@ -461,7 +461,7 @@ describe('admin AccountsView lite account list', () => {
     expect(wrapper.get('[data-test="edit-account"]').text()).toBe('compact row')
 
     const menu = wrapper.findComponent(AccountActionMenu)
-    menu.vm.$emit('test', listRow)
+    await wrapper.get('button[aria-label="admin.accounts.testConnection"]').trigger('click')
     await flushPromises()
     expect(getById).toHaveBeenCalledTimes(2)
     expect(wrapper.get('[data-test="test-account"]').text()).toBe('compact row')
@@ -513,7 +513,7 @@ describe('admin AccountsView lite account list', () => {
     getById.mockResolvedValue({ ...fullAccount, ...bps })
     const wrapper = mountView()
     await flushPromises()
-    wrapper.findComponent(AccountActionMenu).vm.$emit('test', bps)
+    await wrapper.get('button[aria-label="admin.accounts.testConnection"]').trigger('click')
     await flushPromises()
     const modal = wrapper.findComponent(AccountTestModalStub)
     expect(modal.props('show')).toBe(true)
