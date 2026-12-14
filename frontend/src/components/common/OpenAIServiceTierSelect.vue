@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Select from '@/components/common/Select.vue'
+import AntSelect from 'ant-design-vue/es/select'
 import type { ForcedOpenAIServiceTier } from '@/utils/openaiServiceTiers'
 
 defineProps<{ modelValue: ForcedOpenAIServiceTier }>()
@@ -12,11 +12,11 @@ const options = computed(() => [
   { value: 'priority', label: t('openaiServiceTiers.forceFast') },
   { value: 'ultrafast', label: t('openaiServiceTiers.forceUltrafast') },
 ])
-function update(value: string | number | boolean | null) {
+function update(value: unknown) {
   if (value === '' || value === 'priority' || value === 'ultrafast') emit('update:modelValue', value)
 }
 </script>
 
 <template>
-  <Select :model-value="modelValue" :options="options" :searchable="false" :aria-label="t('openaiServiceTiers.forcedTier')" @update:model-value="update" />
+  <AntSelect :value="modelValue" :options="options" :aria-label="t('openaiServiceTiers.forcedTier')" @update:value="update" />
 </template>

@@ -201,7 +201,7 @@ export default {
       editorSections: {
         navigation: '账号设置导航',
         general: '账号与接入',
-        scheduling: '分组与调度',
+        scheduling: '调度设置',
         limits: '额度与限制',
         advanced: '高级设置',
         models: '模型与接入',
@@ -448,8 +448,8 @@ export default {
         autoProbe: '自动探测上游声明倍率',
         autoProbeHint: '启用后按全局周期刷新上游声明倍率；此开关本身不会修改账号倍率。',
         syncRate: '同步上游声明倍率',
-        syncRateHint: '成功探测后自动更新账号倍率，同步的是不含高峰的基准倍率；探测失败或声明超出允许范围时保持不变。开启本项会同时打开“自动探测上游声明倍率”。',
-        syncRateManagedHint: '当前倍率由上游声明的基准倍率（不含高峰）自动维护。',
+        syncRateHint: '开启后自动探测并同步基准倍率。探测未通过时保留原值。',
+        syncRateManagedHint: '由上游基准倍率维护。',
         syncedRateTooltip: '该账号倍率由上游声明的基准倍率（不含高峰）自动同步',
         manualProbe: '立即探测上游倍率',
         stale: '已过期',
@@ -586,7 +586,7 @@ export default {
         minimax: 'MiniMax',
         opencode_go: 'OpenCode',
         typesafe: 'TypeSafe / Jev',
-        qwen: '千问 Qwen',
+        qwen: 'Qwen',
         ollama_cloud: 'Ollama Cloud',
       },
       cnProviders: {

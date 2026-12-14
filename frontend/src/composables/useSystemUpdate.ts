@@ -1,7 +1,9 @@
 import { computed, onUnmounted, shallowRef } from 'vue'
-import { getUpdateStatus, checkUpdates, performUpdate, rollback as rollbackAPI, restartService, getVersion, type VersionInfo } from '@/api/admin/system'
+import { getUpdateStatus, checkUpdates, performUpdate, rollback as rollbackAPI, restartService, getVersion, SYSTEM_UPDATE_WAIT_MS, type VersionInfo } from '@/api/admin/system'
 
 type UpdatePhase = 'idle' | 'checking' | 'interrupting' | 'updating' | 'restarting' | 'failed'
+const POLL_INTERVAL_MS = 2_000
+const RESTART_WAIT_MS = 4 * 60_000
 
 export function useSystemUpdate(options: { autoRestart?: boolean } = { autoRestart: false }) {
   const info = shallowRef<VersionInfo | null>(null)
@@ -27,79 +29,116 @@ export function useSystemUpdate(options: { autoRestart?: boolean } = { autoResta
       info.value = result
       const status = await getUpdateStatus()
       if (disposed) return
-      if (status.phase === 'failed') { error.value = status.error || '上次更新未完成，请查看服务器日志。'; phase.value = 'failed' }
-      else if (taskPhases.includes(status.phase)) {
+      needRestart.value = status.phase === 'ready'
+      if (status.phase === 'failed') {
+        fail(new Error(status.error || '上次更新未完成，请查看服务器日志。'))
+      } else if (taskPhases.includes(status.phase)) {
         phase.value = taskPhase(status.phase)
-        void watchUpdate().catch(fail)
-      } else if (status.phase === 'ready') { needRestart.value = true; phase.value = 'idle' }
-      else phase.value = 'idle'
+        void watchUpdate(Date.now() + SYSTEM_UPDATE_WAIT_MS).catch(e => { if (!disposed) fail(e) })
+      } else {
+        phase.value = 'idle'
+      }
     } catch (e) { if (!disposed) fail(e) }
   }
   async function restart() {
     if (disposed) return
     phase.value = 'restarting'; error.value = ''
+    const deadline = Date.now() + RESTART_WAIT_MS
     try {
       try { await restartService() } catch (e) {
-        if ((e as { response?: unknown }).response) throw e
-        // The restart can close this connection before the success body arrives.
+        // 重启可能先关闭连接，再由反代返回网关错误。
+        if (!isConnectionInterrupted(e)) throw e
       }
-      for (let i = 0; i < 90 && !disposed; i++) {
-        await new Promise(resolve => setTimeout(resolve, 2000))
+      while (!disposed && Date.now() < deadline) {
+        await waitForPoll(deadline)
+        if (disposed) return
+        let status: Awaited<ReturnType<typeof getUpdateStatus>>
         try {
-          const data = await getVersion()
-          const status = await getUpdateStatus()
-          if (data.version && !status.active && status.phase === 'idle') { window.location.reload(); return }
-          if (status.phase === 'failed') throw new Error(status.error || '重启失败，已保留恢复快照。')
-        } catch (e) {
-          if ((e as Error).message?.includes('恢复快照')) throw e
+          status = await getUpdateStatus()
+        } catch {
+          continue
+        }
+        if (disposed) return
+        if (status.phase === 'failed') {
+          needRestart.value = false
+          throw new Error(status.error || '重启未完成，请检查恢复快照。')
+        }
+        if (!status.active && status.phase === 'idle') {
+          window.location.reload()
+          return
         }
       }
       if (!disposed) throw new Error('服务未在预计时间内恢复，请检查服务器日志后刷新。')
     } catch (e) { if (!disposed) fail(e) }
   }
-  async function watchUpdate() {
+  async function watchUpdate(deadline: number) {
     const previous = info.value?.current_version
-    for (let i = 0; i < 630 && !disposed; i++) {
-      await new Promise(resolve => setTimeout(resolve, 2000))
+    while (!disposed && Date.now() < deadline) {
+      await waitForPoll(deadline)
       if (disposed) return
       try {
-        const version = await getVersion()
         const status = await getUpdateStatus()
         if (disposed) return
-        if (version.version && version.version !== previous && !status.active && status.phase === 'idle') { window.location.reload(); return }
         if (status.phase === 'failed') { error.value = status.error || '更新失败，现有程序仍保留。'; phase.value = 'failed'; return }
         if (status.phase === 'ready') { needRestart.value = true; phase.value = 'idle'; return }
         if (taskPhases.includes(status.phase)) phase.value = taskPhase(status.phase)
-        if (status.phase === 'idle' && !status.active) { phase.value = 'idle'; await check(true); return }
-      } catch { /* The supervisor can temporarily stop the listener while backing up. */ }
+        if (status.phase === 'idle' && !status.active) {
+          const version = await getVersion()
+          if (disposed) return
+          if (version.version && previous && version.version !== previous) window.location.reload()
+          else { phase.value = 'idle'; await check(true) }
+          return
+        }
+      } catch { /* 监护进程重启服务时，监听端口可能暂时不可用。 */ }
     }
     if (!disposed) throw new Error('更新状态等待超时，请刷新查看版本或检查日志。')
   }
   async function install(target?: string) {
     if (busy.value || disposed) return
     phase.value = 'updating'; error.value = ''; needRestart.value = false
+    const deadline = Date.now() + SYSTEM_UPDATE_WAIT_MS
     try {
       const result = target ? await rollbackAPI(target) : await performUpdate()
       if (disposed) return
-      if (result.started) { await watchUpdate(); return }
+      if (result.started) { await watchUpdate(deadline); return }
       needRestart.value = result.need_restart
       if (result.need_restart && options.autoRestart !== false) await restart()
       else if (result.need_restart) phase.value = 'idle'
       else { phase.value = 'idle'; await check(true) }
     } catch (e) {
       if (disposed) return
-      // A proxy/client timeout does not mean a detached server job was canceled.
-      if (!(e as { response?: unknown }).response) {
+      // 服务端任务独立于请求生命周期，连接超时后先确认后台状态。
+      if (isConnectionInterrupted(e)) {
         try {
           const status = await getUpdateStatus()
-          if (taskPhases.includes(status.phase)) { phase.value = taskPhase(status.phase); await watchUpdate(); return }
-        } catch { /* Preserve the original operation error. */ }
+          if (disposed) return
+          if (status.phase === 'failed') { fail(new Error(status.error || errorMessage(e))); return }
+          if (status.phase === 'ready') { needRestart.value = true; phase.value = 'idle'; return }
+          if (taskPhases.includes(status.phase)) {
+            phase.value = taskPhase(status.phase)
+            await watchUpdate(deadline)
+            return
+          }
+        } catch (statusError) {
+          if (!disposed && Date.now() >= deadline) { fail(statusError); return }
+        }
       }
-      fail(e)
+      if (!disposed) fail(e)
     }
   }
   return { info, phase, error, needRestart, busy, check, update: () => install(), rollback: (version: string) => install(version), restart }
 }
+function waitForPoll(deadline: number) {
+  return new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(POLL_INTERVAL_MS, deadline - Date.now()))))
+}
+
+function isConnectionInterrupted(error: unknown): boolean {
+  const err = error as { status?: number; response?: { status?: number }; code?: string }
+  const status = err.status ?? err.response?.status
+  return status === 0 || status === 502 || status === 503 || status === 504 || status === 524
+    || (!err.response && ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(err.code ?? ''))
+}
+
 function errorMessage(error: unknown): string {
   const e = error as { response?: { data?: { message?: string } }; message?: string }
   return e.response?.data?.message || e.message || '操作失败，请稍后重试。'

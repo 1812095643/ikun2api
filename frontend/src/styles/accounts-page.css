@@ -56,7 +56,7 @@
 .account-table :deep(.ant-table-column-sorter) { margin-inline-start: 3px; }
 .account-table :deep(.ant-table-cell.account-col-select) { width: 34px; min-width: 34px; text-align: center; }
 .account-table :deep(.ant-table-cell.account-col-name) { min-width: 170px; width: 18%; }
-.account-table :deep(.ant-table-cell.account-col-groups) { min-width: 96px; width: 9%; }
+.account-table :deep(.ant-table-cell.account-col-groups) { min-width: 136px; width: 12%; }
 .account-table :deep(.ant-table-cell.account-col-notes),
 .account-table :deep(.ant-table-cell.account-col-proxy) { min-width: 135px; width: 12%; }
 .account-table :deep(.ant-table-cell.account-col-actions),
@@ -156,7 +156,7 @@
 .account-row-actions .ant-btn-text:hover { color: var(--ikun-accent); }
 .account-proxy { display: grid; gap: 2px; }
 .account-date { display: block; width: max-content; color: var(--ikun-muted); font-size: 12px; line-height: 16px; white-space: pre; }
-.account-table :deep(.account-col-groups > div) { max-width: clamp(96px, 10cqi, 184px); }
+.account-table :deep(.account-col-groups > div) { max-width: clamp(124px, 13cqi, 212px); }
 .account-table :deep(.account-col-groups > div > div > span) { padding-inline: 4px; gap: 4px; }
 .account-table :deep(.account-col-groups > div > div > span > span) {
   display: -webkit-box;
@@ -165,7 +165,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.account-table :deep(.account-col-groups > div > div:has(> :nth-child(2)) > span > span) { -webkit-line-clamp: 1; }
+.account-table :deep(.account-col-groups > div > div:has(> span:nth-child(2)) > span > span) { -webkit-line-clamp: 1; }
 .account-table :deep(.account-col-today_stats .space-y-0\.5) { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 16px); gap: 2px 10px; }
 .account-table :deep(.account-col-today_stats .space-y-0\.5 > div) { margin: 0; }
 @media (max-width: 767px) {

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, shallowRef, ref, onMounted, onBeforeUnmount, useId } from 'vue'
 import { CloudDownloadOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntSegmented from 'ant-design-vue/es/segmented'
 import { onLayoutPageChange } from '@/components/layout/layoutShell'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
@@ -32,14 +35,15 @@ const entryLabel = computed(() => [
   hasUpdate.value ? t('version.updateAvailable') : '',
 ].filter(Boolean).join(' · '))
 const releaseInfo = computed(() => info.value?.release_info)
+const releaseUrl = computed(() => releaseInfo.value?.html_url === '#' ? '' : releaseInfo.value?.html_url || '')
 const isReleaseBuild = computed(() => info.value?.supports_self_update === true)
 const successKind = shallowRef<'update' | 'rollback'>('update')
-const updating = computed(() => busy.value && !loading.value && successKind.value === 'update')
-const restarting = computed(() => phase.value === 'restarting')
-const restartCountdown = shallowRef(0)
-const updateSuccess = computed(() => needRestart.value)
-const updateError = computed(() => successKind.value === 'update' ? error.value : '')
-const rollbackError = computed(() => successKind.value === 'rollback' ? error.value : '')
+const workingLabel = computed(() => {
+  if (phase.value === 'restarting') return t('version.restarting')
+  if (phase.value === 'interrupting') return t('version.interrupting')
+  if (phase.value === 'updating') return t(successKind.value === 'rollback' ? 'version.rollingBack' : 'version.updating')
+  return ''
+})
 const rollbackPanelOpen = shallowRef(false)
 const rollbackVersions = ref<RollbackVersionInfo[]>([])
 const rollbackVersionsLoading = shallowRef(false)
@@ -55,12 +59,11 @@ onLayoutPageChange(() => {
     void system.check(false)
   }
 })
-const rollingBack = computed(() => busy.value && successKind.value === 'rollback')
 const { copied, copyToClipboard } = useClipboard()
 const manualTab = shallowRef<'script' | 'docker'>('script')
 const manualTabs = computed(() => [
-  { key: 'script' as const, label: t('version.deployScript') },
-  { key: 'docker' as const, label: t('version.deployDocker') },
+  { value: 'script' as const, label: t('version.deployScript') },
+  { value: 'docker' as const, label: t('version.deployDocker') },
 ])
 const scriptRollbackCommand = computed(() => {
   if (!selectedRollbackVersion.value) return ''
@@ -73,7 +76,7 @@ const dockerRollbackCommand = computed(() => !selectedRollbackVersion.value ? ''
 const activeManualCommand = computed(() => manualTab.value === 'docker' ? dockerRollbackCommand.value : scriptRollbackCommand.value)
 
 function toggleDropdown() { dropdownOpen.value = !dropdownOpen.value }
-function closeDropdown() { if (!busy.value) dropdownOpen.value = false }
+function closeDropdown() { dropdownOpen.value = false }
 async function refreshVersion(force = true) {
   if (!isAdmin.value || busy.value) return
   selectedRollbackVersion.value = ''; rollbackVersionsError.value = ''; successKind.value = 'update'
@@ -122,7 +125,7 @@ function handleClickOutside(event: MouseEvent) {
   if (rootRef.value && !rootRef.value.contains(event.target as Node)) closeDropdown()
 }
 function handleEscape(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !dropdownOpen.value || busy.value) return
+  if (event.key !== 'Escape' || !dropdownOpen.value) return
   closeDropdown()
   if (rootRef.value?.contains(document.activeElement)) triggerRef.value?.focus()
 }
@@ -141,617 +144,126 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="version-entry" :class="{ 'is-rail': collapsed }">
-    <!-- Admin: Full version badge with dropdown -->
-    <template v-if="isAdmin">
-      <button
-        ref="triggerRef"
-        type="button"
-        @click="toggleDropdown"
-        class="ikun-sidebar-pinned-link version-trigger transition-colors"
-        :class="{ 'has-update': hasUpdate }"
-        :title="entryLabel"
-        :aria-label="entryLabel"
-        :aria-controls="dropdownOpen ? panelId : undefined"
-        :aria-expanded="dropdownOpen"
-        aria-haspopup="dialog"
-      >
-        <CloudDownloadOutlined class="ikun-nav-icon" aria-hidden="true" />
-        <span v-if="!collapsed" class="ikun-nav-label">{{ t('version.entryTitle') }}</span>
-        <span
-          v-if="!collapsed && currentVersion"
-          class="version-trigger-build"
-          aria-hidden="true"
-        >v{{ currentVersion }}</span>
-        <!-- Update indicator -->
-        <span v-if="hasUpdate" class="version-trigger-dot relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
-          <span
-            class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75 motion-reduce:animate-none"
-          ></span>
-          <span class="relative inline-flex h-full w-full rounded-full bg-amber-500"></span>
-        </span>
-      </button>
+  <div v-if="isAdmin" ref="rootRef" class="version-entry" :class="{ 'is-rail': collapsed }">
+    <button
+      ref="triggerRef"
+      type="button"
+      class="ikun-sidebar-pinned-link version-trigger"
+      :class="{ 'has-update': hasUpdate }"
+      :title="entryLabel"
+      :aria-label="entryLabel"
+      :aria-controls="dropdownOpen ? panelId : undefined"
+      :aria-expanded="dropdownOpen"
+      aria-haspopup="dialog"
+      @click="toggleDropdown"
+    >
+      <CloudDownloadOutlined class="ikun-nav-icon" aria-hidden="true" />
+      <span v-if="!collapsed" class="ikun-nav-label">{{ t('version.entryTitle') }}</span>
+      <span v-if="!collapsed && currentVersion" class="version-trigger-build">v{{ currentVersion }}</span>
+      <span v-if="hasUpdate" class="version-trigger-dot" aria-hidden="true">
+        <span class="animate-ping motion-reduce:animate-none"></span>
+      </span>
+    </button>
 
-      <!-- Dropdown -->
-      <transition name="dropdown">
-        <div
-          v-if="dropdownOpen"
-          :id="panelId"
-          role="dialog"
-          :aria-label="t('version.entryTitle')"
-          class="version-panel absolute z-50 whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
-          :class="rollbackPanelOpen && isReleaseBuild ? 'w-80' : 'w-64'"
-        >
-          <!-- Header with refresh button -->
-          <div
-            class="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-dark-700"
-          >
-            <span class="text-sm font-medium text-gray-700 dark:text-dark-300">{{
-              t('version.currentVersion')
-            }}</span>
-            <button
-              @click="refreshVersion(true)"
-              class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-dark-200"
-              :disabled="loading"
-              :title="t('version.refresh')"
-            >
-              <Icon
-                name="refresh"
-                size="sm"
-                :stroke-width="2"
-                :class="{ 'animate-spin': loading }"
-              />
-            </button>
+    <Transition name="version-panel">
+      <section v-if="dropdownOpen" :id="panelId" class="version-panel" role="dialog" :aria-label="t('version.entryTitle')">
+        <header class="version-panel-header">
+          <div class="version-current">
+            <span>{{ t('version.currentVersion') }}</span>
+            <span class="version-number">{{ currentVersion ? `v${currentVersion}` : '—' }}</span>
           </div>
+          <AntButton type="text" size="small" :loading="loading" :disabled="busy && !loading"
+            :title="t('version.refresh')" :aria-label="t('version.refresh')" @click="refreshVersion()">
+            <template v-if="!loading" #icon><Icon name="refresh" size="sm" /></template>
+          </AntButton>
+        </header>
 
-          <div class="p-4">
-            <!-- Loading state -->
-            <div v-if="loading" class="flex items-center justify-center py-6">
-              <svg class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
-                <circle
-                  class="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  stroke-width="4"
-                ></circle>
-                <path
-                  class="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                ></path>
-              </svg>
-            </div>
+        <div class="version-panel-body">
+          <p v-if="loading" class="version-meta" role="status">{{ t('common.loading') }}</p>
+          <AntAlert v-else-if="workingLabel" type="info" show-icon :message="workingLabel" role="status" />
+          <template v-else-if="needRestart">
+            <AntAlert v-if="error" type="error" show-icon :message="error" />
+            <AntAlert v-else type="success" show-icon :message="t(successKind === 'rollback' ? 'version.rollbackComplete' : 'version.updateComplete')"
+              :description="t('version.restartRequired')" />
+            <AntButton type="primary" size="small" block @click="handleRestart">{{ t('version.restartNow') }}</AntButton>
+          </template>
+          <template v-else>
+            <AntAlert v-if="error || info?.warning" :type="error ? 'error' : 'warning'"
+              :message="error || info?.warning" show-icon />
+            <template v-if="hasUpdate">
+              <p class="version-release-status">
+                {{ t('version.latestVersion') }} <span class="version-number">v{{ latestVersion }}</span>
+              </p>
+              <div v-if="isReleaseBuild || releaseUrl" class="version-actions">
+                <AntButton v-if="isReleaseBuild" type="primary" size="small" @click="handleUpdate">
+                  {{ t(error && successKind === 'update' ? 'version.retry' : 'version.updateNow') }}
+                </AntButton>
+                <AntButton v-if="releaseUrl" type="link" size="small"
+                  :href="releaseUrl" target="_blank" rel="noopener noreferrer">{{ t('version.viewChangelog') }}</AntButton>
+              </div>
+              <p v-if="!isReleaseBuild" class="version-meta">{{ t('version.sourceModeHint') }}</p>
+            </template>
+            <p v-else-if="info && !info.warning && !error" class="version-release-status is-current">
+              <Icon name="check" size="sm" aria-hidden="true" />{{ t('version.upToDate') }}
+            </p>
+          </template>
+        </div>
 
-            <!-- Content -->
+        <div v-if="!busy && !needRestart" class="version-rollback">
+          <AntButton type="text" size="small" class="version-rollback-trigger" :aria-expanded="rollbackPanelOpen" @click="toggleRollbackPanel">
+            <span><Icon name="clock" size="sm" aria-hidden="true" />{{ t('version.rollback') }}</span>
+            <Icon :name="rollbackPanelOpen ? 'chevronUp' : 'chevronDown'" size="xs" aria-hidden="true" />
+          </AntButton>
+
+          <div v-if="rollbackPanelOpen" class="version-rollback-content">
+            <p v-if="!isReleaseBuild" class="version-meta">{{ t('version.rollbackSourceHint') }}</p>
+            <p v-else-if="rollbackVersionsLoading" class="version-meta" role="status">{{ t('common.loading') }}</p>
+            <template v-else-if="rollbackVersionsError">
+              <AntAlert type="error" :message="rollbackVersionsError" show-icon />
+              <AntButton size="small" @click="loadRollbackVersions">{{ t('version.retry') }}</AntButton>
+            </template>
+            <p v-else-if="!rollbackVersions.length" class="version-meta">{{ t('version.noRollbackVersions') }}</p>
             <template v-else>
-              <p v-if="info?.warning" role="status" class="mb-3 break-words text-xs text-amber-600 dark:text-amber-400">{{ info.warning }}</p>
-              <!-- Version display - centered and prominent -->
-              <div class="mb-4 text-center">
-                <div class="inline-flex items-center gap-2">
-                  <span
-                    v-if="currentVersion"
-                    class="text-2xl font-bold text-gray-900 dark:text-white"
-                    >v{{ currentVersion }}</span
-                  >
-                  <span v-else class="text-2xl font-bold text-gray-400 dark:text-dark-500">--</span>
-                  <!-- Show check mark when up to date -->
-                  <span
-                    v-if="!hasUpdate"
-                    class="flex h-5 w-5 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/30"
-                  >
-                    <svg
-                      class="h-3 w-3 text-green-600 dark:text-green-400"
-                      fill="currentColor"
-                      viewBox="0 0 20 20"
-                    >
-                      <path
-                        fill-rule="evenodd"
-                        d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                        clip-rule="evenodd"
-                      />
-                    </svg>
-                  </span>
-                </div>
-                <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
-                  {{
-                    hasUpdate
-                      ? '→ v' + latestVersion
-                      : t('version.upToDate')
-                  }}
-                </p>
+              <p class="version-meta">{{ t('version.rollbackSelectVersion') }}</p>
+              <div class="version-options">
+                <AntButton v-for="item in rollbackVersions" :key="item.version" type="text" size="small"
+                  class="version-option" :aria-pressed="selectedRollbackVersion === item.version" @click="selectRollbackVersion(item.version)">
+                  <span class="version-number">v{{ item.version }}</span>
+                  <time v-if="item.published_at" :datetime="item.published_at">{{ formatPublishedAt(item.published_at) }}</time>
+                </AntButton>
               </div>
-
-              <!-- Priority 1: Update error (must check before hasUpdate) -->
-              <div v-if="updateError" class="space-y-2">
-                <div
-                  class="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-800/50 dark:bg-red-900/20"
-                >
-                  <div
-                    class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/50"
-                  >
-                    <Icon
-                      name="x"
-                      size="sm"
-                      :stroke-width="2"
-                      class="text-red-600 dark:text-red-400"
-                    />
+              <template v-if="selectedRollbackVersion">
+                <AntAlert type="warning" show-icon :message="t('version.rollbackWarning')" />
+                <AntButton danger size="small" block @click="handleRollback">
+                  {{ t('version.rollbackConfirm', { version: `v${selectedRollbackVersion}` }) }}
+                </AntButton>
+                <details class="version-manual">
+                  <summary>{{ t('version.manualRollbackCommand') }}</summary>
+                  <div class="version-manual-toolbar">
+                    <AntSegmented v-model:value="manualTab" size="small" :options="manualTabs" />
+                    <AntButton size="small" type="text" @click="copyToClipboard(activeManualCommand)">
+                      <template #icon><Icon :name="copied ? 'check' : 'copy'" size="xs" /></template>
+                      {{ t(copied ? 'version.copied' : 'version.copyCommand') }}
+                    </AntButton>
                   </div>
-                  <div class="min-w-0 flex-1">
-                    <p class="text-sm font-medium text-red-700 dark:text-red-300">
-                      {{ t('version.updateFailed') }}
-                    </p>
-                    <p class="truncate text-xs text-red-600/70 dark:text-red-400/70">
-                      {{ updateError }}
-                    </p>
-                  </div>
-                </div>
-
-                <!-- Retry button -->
-                <button
-                  @click="handleUpdate"
-                  :disabled="updating"
-                  class="flex w-full items-center justify-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {{ t('version.retry') }}
-                </button>
-              </div>
-
-              <!-- Priority 2: Update success - need restart -->
-              <div v-else-if="updateSuccess && needRestart" class="space-y-2">
-                <div
-                  class="flex items-center gap-3 rounded-lg border border-green-200 bg-green-50 p-3 dark:border-green-800/50 dark:bg-green-900/20"
-                >
-                  <div
-                    class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/50"
-                  >
-                    <svg
-                      class="h-4 w-4 text-green-600 dark:text-green-400"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      stroke-width="2"
-                    >
-                      <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <p class="text-sm font-medium text-green-700 dark:text-green-300">
-                      {{
-                        successKind === 'rollback'
-                          ? t('version.rollbackComplete')
-                          : t('version.updateComplete')
-                      }}
-                    </p>
-                    <p class="text-xs text-green-600/70 dark:text-green-400/70">
-                      {{ t('version.restartRequired') }}
-                    </p>
-                  </div>
-                </div>
-
-                <!-- Restart button with countdown -->
-                <button
-                  @click="handleRestart"
-                  :disabled="restarting"
-                  class="flex w-full items-center justify-center gap-2 rounded-lg bg-green-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-green-600 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <svg
-                    v-if="restarting"
-                    class="h-4 w-4 animate-spin"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      class="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      stroke-width="4"
-                    ></circle>
-                    <path
-                      class="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    ></path>
-                  </svg>
-                  <svg
-                    v-else
-                    class="h-4 w-4"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                    />
-                  </svg>
-                  <template v-if="restarting">
-                    <span>{{ t('version.restarting') }}</span>
-                    <span v-if="restartCountdown > 0" class="tabular-nums"
-                      >({{ restartCountdown }}s)</span
-                    >
-                  </template>
-                  <span v-else>{{ t('version.restartNow') }}</span>
-                </button>
-              </div>
-
-              <!-- Priority 3: Update available for source build - show git pull hint -->
-              <div v-else-if="hasUpdate && !isReleaseBuild" class="space-y-2">
-                <a
-                  v-if="releaseInfo?.html_url && releaseInfo.html_url !== '#'"
-                  :href="releaseInfo.html_url"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="group flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 transition-colors hover:bg-amber-100 dark:border-amber-800/50 dark:bg-amber-900/20 dark:hover:bg-amber-900/30"
-                >
-                  <div
-                    class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/50"
-                  >
-                    <Icon
-                      name="download"
-                      size="sm"
-                      :stroke-width="2"
-                      class="text-amber-600 dark:text-amber-400"
-                    />
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <p class="text-sm font-medium text-amber-700 dark:text-amber-300">
-                      {{ t('version.updateAvailable') }}
-                    </p>
-                    <p class="text-xs text-amber-600/70 dark:text-amber-400/70">
-                      v{{ latestVersion }}
-                    </p>
-                  </div>
-                  <svg
-                    class="h-4 w-4 text-amber-500 transition-transform group-hover:translate-x-0.5 dark:text-amber-400"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-                  </svg>
-                </a>
-                <!-- Source build hint -->
-                <div
-                  class="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 p-2 dark:border-blue-800/50 dark:bg-blue-900/20"
-                >
-                  <svg
-                    class="h-3.5 w-3.5 flex-shrink-0 text-blue-500 dark:text-blue-400"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                  <p class="text-xs text-blue-600 dark:text-blue-400">
-                    {{ t('version.sourceModeHint') }}
-                  </p>
-                </div>
-              </div>
-
-              <!-- Priority 4: Update available for release build - show update button -->
-              <div v-else-if="hasUpdate && isReleaseBuild" class="space-y-2">
-                <!-- Update button -->
-                <button
-                  @click="handleUpdate"
-                  :disabled="updating"
-                  class="flex w-full items-center justify-center gap-2 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <svg v-if="updating" class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle
-                      class="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      stroke-width="4"
-                    ></circle>
-                    <path
-                      class="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    ></path>
-                  </svg>
-                  <Icon v-else name="download" size="sm" :stroke-width="2" />
-                  {{ updating ? (phase === 'interrupting' ? t('version.interrupting') : t('version.updating')) : t('version.updateNow') }}
-                </button>
-
-                <!-- View release link -->
-                <a
-                  v-if="releaseInfo?.html_url && releaseInfo.html_url !== '#'"
-                  :href="releaseInfo.html_url"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="flex items-center justify-center gap-1 text-xs text-gray-500 transition-colors hover:text-gray-700 dark:text-dark-400 dark:hover:text-dark-200"
-                >
-                  {{ t('version.viewChangelog') }}
-                  <Icon name="externalLink" size="xs" :stroke-width="2" />
-                </a>
-              </div>
-
-              <!-- Priority 5: Up to date - version rollback -->
-              <div v-else class="space-y-2">
-                <!-- Version rollback entry -->
-                <div class="border-t border-gray-100 pt-2 dark:border-dark-700">
-                  <button
-                    @click="toggleRollbackPanel"
-                    class="group flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:text-dark-500 dark:hover:bg-dark-700/50 dark:hover:text-dark-300"
-                  >
-                    <span class="flex items-center gap-1.5">
-                      <Icon name="clock" size="xs" :stroke-width="2" />
-                      {{ t('version.rollback') }}
-                    </span>
-                    <Icon
-                      name="chevronDown"
-                      size="xs"
-                      :stroke-width="2"
-                      class="transition-transform duration-200"
-                      :class="{ 'rotate-180': rollbackPanelOpen }"
-                    />
-                  </button>
-
-                  <transition name="rollback">
-                    <div v-if="rollbackPanelOpen" class="mt-2 space-y-2">
-                      <!-- Source build: online rollback unavailable, use git instead -->
-                      <div
-                        v-if="!isReleaseBuild"
-                        class="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 p-2 dark:border-blue-800/50 dark:bg-blue-900/20"
-                      >
-                        <svg
-                          class="h-3.5 w-3.5 flex-shrink-0 text-blue-500 dark:text-blue-400"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          stroke-width="2"
-                        >
-                          <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                          />
-                        </svg>
-                        <p class="min-w-0 flex-1 text-xs leading-4 text-blue-600 dark:text-blue-400">
-                          {{ t('version.rollbackSourceHint') }}
-                        </p>
-                      </div>
-
-                      <!-- Loading versions -->
-                      <div
-                        v-else-if="rollbackVersionsLoading"
-                        class="flex items-center justify-center py-4"
-                      >
-                        <svg
-                          class="h-5 w-5 animate-spin text-primary-500"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                        >
-                          <circle
-                            class="opacity-25"
-                            cx="12"
-                            cy="12"
-                            r="10"
-                            stroke="currentColor"
-                            stroke-width="4"
-                          ></circle>
-                          <path
-                            class="opacity-75"
-                            fill="currentColor"
-                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                          ></path>
-                        </svg>
-                      </div>
-
-                      <!-- Load error + retry -->
-                      <div v-else-if="rollbackVersionsError" class="space-y-2">
-                        <p
-                          class="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-600 dark:border-red-800/50 dark:bg-red-900/20 dark:text-red-400"
-                        >
-                          {{ rollbackVersionsError }}
-                        </p>
-                        <button
-                          @click="loadRollbackVersions"
-                          class="w-full rounded-lg border border-gray-200 py-1.5 text-xs text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-700 dark:border-dark-700 dark:text-dark-400 dark:hover:bg-dark-700/50 dark:hover:text-dark-200"
-                        >
-                          {{ t('version.retry') }}
-                        </button>
-                      </div>
-
-                      <!-- No versions available -->
-                      <p
-                        v-else-if="rollbackVersions.length === 0"
-                        class="py-3 text-center text-xs text-gray-400 dark:text-dark-500"
-                      >
-                        {{ t('version.noRollbackVersions') }}
-                      </p>
-
-                      <!-- Version list -->
-                      <template v-else>
-                        <p class="px-0.5 text-[11px] text-gray-400 dark:text-dark-500">
-                          {{ t('version.rollbackSelectVersion') }}
-                        </p>
-
-                        <button
-                          v-for="item in rollbackVersions"
-                          :key="item.version"
-                          @click="selectRollbackVersion(item.version)"
-                          :disabled="rollingBack"
-                          class="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition-all disabled:cursor-not-allowed disabled:opacity-60"
-                          :class="
-                            selectedRollbackVersion === item.version
-                              ? 'border-amber-300 bg-amber-50 shadow-sm dark:border-amber-700 dark:bg-amber-900/20'
-                              : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50 dark:border-dark-700 dark:hover:border-dark-600 dark:hover:bg-dark-700/40'
-                          "
-                        >
-                          <span class="flex items-center gap-2">
-                            <span
-                              class="flex h-3.5 w-3.5 items-center justify-center rounded-full border transition-colors"
-                              :class="
-                                selectedRollbackVersion === item.version
-                                  ? 'border-amber-500'
-                                  : 'border-gray-300 dark:border-dark-500'
-                              "
-                            >
-                              <span
-                                v-if="selectedRollbackVersion === item.version"
-                                class="h-1.5 w-1.5 rounded-full bg-amber-500"
-                              ></span>
-                            </span>
-                            <span
-                              class="text-sm font-semibold"
-                              :class="
-                                selectedRollbackVersion === item.version
-                                  ? 'text-amber-700 dark:text-amber-300'
-                                  : 'text-gray-700 dark:text-dark-200'
-                              "
-                              >v{{ item.version }}</span
-                            >
-                          </span>
-                          <span class="text-[11px] tabular-nums text-gray-400 dark:text-dark-500">
-                            {{ formatPublishedAt(item.published_at) }}
-                          </span>
-                        </button>
-
-                        <!-- Selected version: manual command (per deploy method) + confirm -->
-                        <transition name="rollback">
-                          <div v-if="selectedRollbackVersion" class="space-y-2">
-                            <p class="px-0.5 text-[11px] text-gray-400 dark:text-dark-500">
-                              {{ t('version.manualRollbackCommand') }}
-                            </p>
-
-                            <!-- Terminal-style block with deploy-method tabs -->
-                            <div
-                              class="overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600"
-                            >
-                              <div
-                                class="flex items-center justify-between border-b border-gray-200 bg-gray-100 px-2 py-1.5 dark:border-dark-600 dark:bg-dark-700"
-                              >
-                                <div
-                                  class="flex items-center gap-0.5 rounded-md bg-gray-200/70 p-0.5 dark:bg-dark-600/70"
-                                >
-                                  <button
-                                    v-for="tab in manualTabs"
-                                    :key="tab.key"
-                                    @click="manualTab = tab.key"
-                                    class="rounded px-2 py-0.5 text-[11px] font-medium transition-colors"
-                                    :class="
-                                      manualTab === tab.key
-                                        ? 'bg-white text-gray-700 shadow-sm dark:bg-dark-800 dark:text-dark-100'
-                                        : 'text-gray-400 hover:text-gray-600 dark:text-dark-400 dark:hover:text-dark-200'
-                                    "
-                                  >
-                                    {{ tab.label }}
-                                  </button>
-                                </div>
-                                <button
-                                  @click="copyToClipboard(activeManualCommand)"
-                                  class="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 dark:text-dark-400 dark:hover:bg-dark-600 dark:hover:text-dark-200"
-                                >
-                                  <Icon
-                                    :name="copied ? 'check' : 'copy'"
-                                    size="xs"
-                                    :stroke-width="2"
-                                    :class="copied ? 'text-green-500' : ''"
-                                  />
-                                  {{ copied ? t('version.copied') : t('version.copyCommand') }}
-                                </button>
-                              </div>
-                              <code
-                                class="block select-all whitespace-pre-wrap break-all bg-gray-50 p-2.5 font-mono text-[10px] leading-relaxed text-gray-600 dark:bg-dark-900 dark:text-dark-300"
-                                >{{ activeManualCommand }}</code
-                              >
-                            </div>
-
-                            <p
-                              class="flex items-start gap-1.5 px-0.5 text-[11px] leading-4 text-amber-600 dark:text-amber-400"
-                            >
-                              <Icon
-                                name="exclamationTriangle"
-                                size="xs"
-                                :stroke-width="2"
-                                class="mt-px flex-shrink-0"
-                              />
-                              {{ t('version.rollbackWarning') }}
-                            </p>
-
-                            <p
-                              v-if="rollbackError"
-                              class="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-600 dark:border-red-800/50 dark:bg-red-900/20 dark:text-red-400"
-                            >
-                              {{ rollbackError }}
-                            </p>
-
-                            <button
-                              @click="handleRollback"
-                              :disabled="rollingBack"
-                              class="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              <svg
-                                v-if="rollingBack"
-                                class="h-4 w-4 animate-spin"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                              >
-                                <circle
-                                  class="opacity-25"
-                                  cx="12"
-                                  cy="12"
-                                  r="10"
-                                  stroke="currentColor"
-                                  stroke-width="4"
-                                ></circle>
-                                <path
-                                  class="opacity-75"
-                                  fill="currentColor"
-                                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                ></path>
-                              </svg>
-                              <Icon v-else name="clock" size="sm" :stroke-width="2" />
-                              <span>{{
-                                rollingBack
-                                  ? t('version.rollingBack')
-                                  : t('version.rollbackConfirm', {
-                                      version: 'v' + selectedRollbackVersion
-                                    })
-                              }}</span>
-                            </button>
-                          </div>
-                        </transition>
-                      </template>
-                    </div>
-                  </transition>
-                </div>
-              </div>
+                  <code>{{ activeManualCommand }}</code>
+                </details>
+              </template>
             </template>
           </div>
         </div>
-      </transition>
-    </template>
-
+      </section>
+    </Transition>
   </div>
 </template>
 
 <style scoped>
-.version-trigger { width: 100%; text-align: start; }
-.version-trigger.has-update {
-  @apply bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400;
-}
-.version-trigger.has-update:is(:hover, [aria-expanded="true"]) {
-  @apply bg-amber-200 dark:bg-amber-900/50;
-}
+.version-entry { position: relative; }
+.version-trigger { position: relative; width: 100%; text-align: start; }
+.version-trigger.has-update { color: var(--ikun-accent); }
 .version-trigger-build {
   flex: none;
-  max-width: 32%;
+  max-width: 38%;
   margin-inline-start: auto;
   overflow: hidden;
   color: var(--ikun-muted);
@@ -760,48 +272,56 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.has-update .version-trigger-build { color: inherit; }
-.is-rail .version-trigger-dot { position: absolute; inset-block-start: 7px; inset-inline-end: 6px; }
-
+.version-trigger-dot, .version-trigger-dot > span { width: 6px; height: 6px; flex: none; border-radius: 50%; background: #d98d1b; }
+.version-trigger-dot > span { display: block; }
+.is-rail .version-trigger-dot { position: absolute; inset-block-start: 7px; inset-inline-end: 7px; }
 .version-panel {
+  position: absolute;
+  z-index: 55;
   inset-block-end: calc(100% + 8px);
-  inset-inline-start: 12px;
-  max-width: calc(100vw - 24px);
-  max-height: min(36rem, calc(100dvh - 152px));
-  overflow-y: auto;
+  inset-inline-start: 0;
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(560px, calc(100dvh - 158px));
+  overflow: auto;
   overscroll-behavior: contain;
+  border-radius: var(--ikun-radius, 8px);
+  background: var(--ikun-panel, #fff);
+  color: var(--ikun-text, #171717);
+  box-shadow: 0 0 0 1px var(--ikun-line), 0 4px 12px #0002, 0 12px 24px #0002;
 }
-
+.version-panel-header, .version-current, .version-release-status, .version-actions, .version-manual-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.version-panel-header { justify-content: space-between; padding: 10px 12px; border-block-end: 1px solid var(--ikun-line); }
+.version-current { font-size: 13px; }
+.version-number { font-variant-numeric: tabular-nums; }
+.version-panel-header .version-number { font-size: 14px; }
+.version-panel-body, .version-rollback-content { display: grid; gap: 8px; padding: 10px 12px; }
+.version-meta, .version-release-status { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.version-meta, .version-option time { color: var(--ikun-muted); }
+.version-release-status.is-current { color: var(--ikun-healthy, #34834b); }
+:global(.dark .version-release-status.is-current) { color: #7bd791; }
+.version-actions { flex-wrap: wrap; }
+.version-rollback { padding: 5px 6px; border-block-start: 1px solid var(--ikun-line); }
+.version-rollback-trigger.ant-btn, .version-option.ant-btn { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 30px; }
+.version-rollback-trigger.ant-btn > span { display: flex; gap: 6px; align-items: center; }
+.version-rollback-content { padding: 6px; }
+.version-options { display: grid; gap: 2px; }
+.version-option.ant-btn[aria-pressed=true] { color: var(--ikun-accent); background: color-mix(in srgb, var(--ikun-accent) 12%, var(--ikun-panel)); }
+.version-option time { font-size: 11px; }
+.version-panel :deep(.ant-alert) { padding: 6px 8px; font-size: 12px; overflow-wrap: anywhere; }
+.version-manual { font-size: 12px; }
+.version-manual summary { cursor: pointer; color: var(--ikun-muted); }
+.version-manual-toolbar { justify-content: space-between; margin-block: 6px; }
+.version-manual code { display: block; padding: 7px; border-radius: 4px; background: var(--ikun-surface, #8881); white-space: pre-wrap; overflow-wrap: anywhere; }
+.version-panel-enter-active, .version-panel-leave-active { transition: opacity .16s ease, transform .16s ease; }
+.version-panel-enter-from, .version-panel-leave-to { opacity: 0; transform: translateY(4px); }
+@media (prefers-reduced-motion: reduce) {
+  .version-panel-enter-active, .version-panel-leave-active { transition: none; }
+}
 @media (max-width: 1023px) {
-  .version-panel { max-width: calc(100% - 24px); }
-}
-
-.dropdown-enter-active,
-.dropdown-leave-active {
-  transition: all 0.2s ease;
-}
-
-.dropdown-enter-from,
-.dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(4px);
-}
-
-.rollback-enter-active,
-.rollback-leave-active {
-  transition: all 0.2s ease;
-}
-
-.rollback-enter-from,
-.rollback-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-
-.line-clamp-3 {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  .version-panel { width: 100%; }
 }
 </style>

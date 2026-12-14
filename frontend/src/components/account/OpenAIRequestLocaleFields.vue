@@ -35,7 +35,7 @@ function selectCountry(value: unknown) {
 </script>
 
 <template>
-  <div class="space-y-4 border-t border-gray-200 pt-4 dark:border-dark-600">
+  <div class="request-locale-fields border-t border-gray-200 pt-4 dark:border-dark-600">
     <div>
       <label class="input-label">{{ t('admin.accounts.openai.requestCountry') }}</label>
       <AntSelect :value="modelValue.countryMode" :options="countryModes" :aria-label="t('admin.accounts.openai.requestCountry')" @update:value="selectCountry" class="w-full" />
@@ -44,7 +44,19 @@ function selectCountry(value: unknown) {
     <div>
       <label class="input-label">{{ t('admin.accounts.openai.requestTimezone') }}</label>
       <AntSelect :value="modelValue.timezoneMode" :options="zoneModes" :aria-label="t('admin.accounts.openai.requestTimezone')" @update:value="selectZone" class="w-full" />
-      <OpenAIRequestTimezoneField v-if="modelValue.timezoneMode === 'inherit' || modelValue.timezoneMode === 'override'" class="mt-2" :bordered="false" :model-value="modelValue.timezone" :allow-inherit="modelValue.timezoneMode === 'inherit'" :label="t('admin.accounts.openai.requestTimezoneValue')" @update:model-value="patch({ timezone: $event })" />
     </div>
+    <OpenAIRequestTimezoneField v-if="modelValue.timezoneMode === 'inherit' || modelValue.timezoneMode === 'override'"
+      :bordered="false" :model-value="modelValue.timezone" :allow-inherit="modelValue.timezoneMode === 'inherit'"
+      :label="t('admin.accounts.openai.requestTimezoneValue')" @update:model-value="patch({ timezone: $event })" />
   </div>
 </template>
+
+<style scoped>
+.request-locale-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 178px), 1fr));
+  align-items: start;
+  gap: 8px 12px;
+}
+.request-locale-fields > * { min-width: 0; }
+</style>

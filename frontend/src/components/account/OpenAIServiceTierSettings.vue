@@ -36,7 +36,7 @@ const filterModel = (input: string, option?: { value?: unknown }) =>
       <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('openaiServiceTiers.modelOverrides') }}</span>
       <AntButton type="link" size="small" @click="update({ models: [...modelValue.models, { model: '', fast: '', ultrafast: '' }] })">{{ t('common.add') }}</AntButton>
     </div>
-    <div class="space-y-2">
+    <div v-if="modelValue.models.length" class="space-y-2">
       <div class="grid grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,1fr)_1.5rem] gap-2 text-[11px] text-gray-500 dark:text-gray-400"><span>{{ t('openaiServiceTiers.model') }}</span><span>Fast ×</span><span>Ultrafast ×</span><span /></div>
       <div v-for="(row, index) in modelValue.models" :key="index" class="grid grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,1fr)_1.5rem] items-center gap-2">
         <AntAutoComplete :value="row.model" :options="options" :filter-option="filterModel"

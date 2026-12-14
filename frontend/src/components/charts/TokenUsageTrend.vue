@@ -39,8 +39,8 @@ import {
   Tooltip,
   Legend,
   Filler
-} from 'chart.js'
-import type { TooltipItem } from 'chart.js'
+} from '@/utils/siteChart'
+import type { TooltipItem } from '@/utils/siteChart'
 import { Line } from 'vue-chartjs'
 import type { TrendDataPoint } from '@/types'
 import { getUsageCacheHitRate } from '@/utils/formatters'

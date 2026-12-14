@@ -52,13 +52,14 @@
       </div>
 
       <!-- Remove button (always visible, stop propagation) -->
-      <button
-        type="button"
+      <AntButton
+        type="text" size="small" danger
         @click.stop="emit('remove')"
-        class="flex-shrink-0 rounded p-1 text-gray-400 hover:text-red-500"
+        class="shrink-0"
+        :aria-label="t('common.remove')"
       >
-        <Icon name="trash" size="sm" />
-      </button>
+        <template #icon><DeleteOutlined /></template>
+      </AntButton>
     </div>
 
     <!-- Expandable content with transition -->
@@ -85,9 +86,9 @@
             <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
               {{ t('admin.channels.form.billingMode') }}
             </label>
-            <Select
-              :modelValue="entry.billing_mode"
-              @update:modelValue="emit('update', {
+            <AntSelect
+              :value="entry.billing_mode"
+              @update:value="emit('update', {
                 ...entry,
                 billing_mode: $event as BillingMode,
                 pricing_options: entry.pricing_options && { ...entry.pricing_options, video: undefined },
@@ -95,7 +96,8 @@
                 time_pricing: { ...entry.time_pricing, periods: [] },
               })"
               :options="billingModeOptions"
-              class="mt-1"
+              class="mt-1 w-full"
+              :aria-label="t('admin.channels.form.billingMode')"
             />
           </div>
         </div>
@@ -178,9 +180,10 @@
                 {{ t('admin.channels.form.intervals') }}
                 <span class="ml-1 font-normal text-gray-400">(min, max]</span>
               </label>
-              <button type="button" @click="addInterval" class="text-xs text-primary-600 hover:text-primary-700">
-                + {{ t('admin.channels.form.addInterval') }}
-              </button>
+              <AntButton type="link" size="small" @click="addInterval">
+                <template #icon><PlusOutlined /></template>
+                {{ t('admin.channels.form.addInterval') }}
+              </AntButton>
             </div>
             <div v-if="!entry.pricing_options?.video && entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
               <IntervalRow
@@ -220,9 +223,10 @@
             <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
               {{ t('admin.channels.form.requestTiers') }}
             </label>
-            <button type="button" @click="addInterval" class="text-xs text-primary-600 hover:text-primary-700">
-              + {{ t('admin.channels.form.addTier') }}
-            </button>
+            <AntButton type="link" size="small" @click="addInterval">
+              <template #icon><PlusOutlined /></template>
+              {{ t('admin.channels.form.addTier') }}
+            </AntButton>
           </div>
           <div v-if="!entry.pricing_options?.video && entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
             <IntervalRow
@@ -256,9 +260,10 @@
             <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
               {{ entry.billing_mode === 'video' ? t('admin.channels.form.videoTiers') : t('admin.channels.form.imageTiers') }}
             </label>
-            <button type="button" @click="addMediaTier" class="text-xs text-primary-600 hover:text-primary-700">
-              + {{ t('admin.channels.form.addTier') }}
-            </button>
+            <AntButton type="link" size="small" @click="addMediaTier">
+              <template #icon><PlusOutlined /></template>
+              {{ t('admin.channels.form.addTier') }}
+            </AntButton>
           </div>
           <div v-if="!entry.pricing_options?.video && entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
             <IntervalRow
@@ -277,14 +282,13 @@
             <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
               {{ t('admin.channels.form.reasoningEffortMultipliers') }}
             </label>
-            <button
+            <AntButton
               v-if="Object.keys(entry.reasoning_effort_multipliers || {}).length"
-              type="button"
-              class="text-xs text-gray-500 hover:text-red-500"
+              type="text" size="small" danger
               @click="emit('update', { ...entry, reasoning_effort_multipliers: null })"
             >
               {{ t('admin.channels.form.clearReasoningEffortMultipliers') }}
-            </button>
+            </AntButton>
           </div>
           <p class="mt-1 text-xs text-gray-400">{{ t('admin.channels.form.reasoningEffortMultipliersHint') }}</p>
           <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
@@ -316,7 +320,9 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Select from '@/components/common/Select.vue'
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntSelect from 'ant-design-vue/es/select'
 import Icon from '@/components/icons/Icon.vue'
 import IntervalRow from './IntervalRow.vue'
 import ModelTagInput from './ModelTagInput.vue'

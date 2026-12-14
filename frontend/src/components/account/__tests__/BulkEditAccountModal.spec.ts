@@ -130,7 +130,8 @@ describe('BulkEditAccountModal', () => {
     const selector = wrapper.findComponent(ModelWhitelistSelector)
     expect(selector.exists()).toBe(true)
 
-    await selector.find('button.cursor-pointer').trigger('click')
+    await selector.get('[data-testid="open-model-picker"]').trigger('click')
+    await flushPromises()
 
     expect(wrapper.text()).toContain('gemini-3.1-flash-image')
     expect(wrapper.text()).toContain('gemini-2.5-flash-image')

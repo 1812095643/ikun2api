@@ -6,6 +6,7 @@ describe('OpenAI account service tiers', () => {
     const draft = readOpenAIServiceTierDraft()
     expect(draft.fastEnabled).toBe(true)
     expect(draft.ultrafastEnabled).toBe(true)
+    expect(draft.models).toEqual([])
     expect(serializeOpenAIServiceTierDraft(draft)).toEqual({ fast_enabled: true, ultrafast_enabled: true })
     expect(defaultUltrafastMultiplier('gpt-6-astra')).toBe(6)
     expect(defaultUltrafastMultiplier('gpt-6.1-sol')).toBe(8)

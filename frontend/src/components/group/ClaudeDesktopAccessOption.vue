@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import Toggle from '@/components/common/Toggle.vue'
+import AntSwitch from 'ant-design-vue/es/switch'
 
 defineProps<{ restricted: boolean }>()
 const allowed = defineModel<boolean>({ required: true })
@@ -13,6 +13,6 @@ const { t } = useI18n()
       <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.groups.claudeCode.allowDesktop') }}</span>
       <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.groups.claudeCode.allowDesktopHint') }}</p>
     </div>
-    <Toggle v-model="allowed" :aria-label="t('admin.groups.claudeCode.allowDesktop')" />
+    <AntSwitch size="small" v-model:checked="allowed" :aria-label="t('admin.groups.claudeCode.allowDesktop')" />
   </div>
 </template>

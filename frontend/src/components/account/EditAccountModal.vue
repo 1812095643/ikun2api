@@ -234,9 +234,26 @@
                 ? 'mb-4 flex gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-900'
                 : 'mb-4 flex gap-2'"
             >
-              <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">{{ t('admin.accounts.modelWhitelist') }}</AntButton>
-              <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">{{ t('admin.accounts.modelMapping') }}</AntButton>
+              <AntButton class="account-choice" :class="{ 'flex-1': account.platform !== 'grok' }" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">
+                <template v-if="account.platform !== 'grok'" #icon><CheckCircleOutlined /></template>
+                {{ t('admin.accounts.modelWhitelist') }}
+              </AntButton>
+              <AntButton class="account-choice" :class="{ 'flex-1': account.platform !== 'grok' }" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">
+                <template v-if="account.platform !== 'grok'" #icon><SwapOutlined /></template>
+                {{ t('admin.accounts.modelMapping') }}
+              </AntButton>
             </div>
+
+            <ModelWhitelistSelector
+              ref="grokApiKeyWhitelistRef"
+              v-show="modelRestrictionMode === 'whitelist'"
+              v-model="allowedModels"
+              :model-mappings="modelMappings"
+              :platform="account?.platform || 'anthropic'"
+              :account-id="account?.id"
+              :show-sync-button="account.platform !== 'grok' || !account.id"
+              @upstream-sync-finished="refreshGrokDiagnostics"
+            />
 
             <GrokModelDiagnosticsPanel
               v-if="account.platform === 'grok'"
@@ -248,17 +265,6 @@
               :can-sync="Boolean(account.id)"
               :syncing="isGrokCatalogSyncing"
               @sync="requestGrokCatalogSync"
-            />
-
-            <ModelWhitelistSelector
-              ref="grokApiKeyWhitelistRef"
-              v-show="modelRestrictionMode === 'whitelist'"
-              v-model="allowedModels"
-              :model-mappings="modelMappings"
-              :platform="account?.platform || 'anthropic'"
-              :account-id="account?.id"
-              :show-sync-button="account.platform !== 'grok' || !account.id"
-              @upstream-sync-finished="refreshGrokDiagnostics"
             />
 
             <!-- Whitelist Mode -->
@@ -391,158 +397,6 @@
             </div>
           </template>
         </div>
-
-        <!-- Pool Mode Section -->
-        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-          <div class="mb-3 flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.poolMode') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.poolModeHint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="poolModeEnabled" />
-          </div>
-          <div v-if="poolModeEnabled" class="account-option-panel">
-            <p class="text-xs text-blue-700 dark:text-blue-400">
-              <Icon name="exclamationCircle" size="sm" class="mr-1 inline" :stroke-width="2" />
-              {{ t('admin.accounts.poolModeInfo') }}
-            </p>
-          </div>
-          <div v-if="poolModeEnabled" class="mt-3">
-            <label class="input-label">{{ t('admin.accounts.poolModeRetryCount') }}</label>
-            <AntInput v-model:value.number="poolModeRetryCount"
-              type="number"
-              min="0"
-              :max="MAX_POOL_MODE_RETRY_COUNT"
-              step="1" />
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{
-                t('admin.accounts.poolModeRetryCountHint', {
-                  default: DEFAULT_POOL_MODE_RETRY_COUNT,
-                  max: MAX_POOL_MODE_RETRY_COUNT
-                })
-              }}
-            </p>
-          </div>
-          <div v-if="poolModeEnabled" class="mt-3">
-            <label class="input-label">{{ t('admin.accounts.poolModeRetryStatusCodes') }}</label>
-            <AntInput v-model:value="poolModeRetryStatusCodesInput"
-              type="text"
-              :placeholder="DEFAULT_POOL_MODE_RETRY_STATUS_CODES.join(', ')" />
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.poolModeRetryStatusCodesHint', { default: DEFAULT_POOL_MODE_RETRY_STATUS_CODES.join(', ') }) }}
-            </p>
-          </div>
-        </div>
-
-        <!-- Gemini 显式缓存上游开关：仅自定义地址的 Gemini API Key 账号 -->
-        <div
-          v-if="account.platform === 'gemini' && !isOfficialGeminiBaseUrl(editBaseUrl)"
-          class="border-t border-gray-200 pt-4 dark:border-dark-600"
-          data-testid="explicit-cache-upstream-section"
-        >
-          <div class="flex items-center justify-between gap-4">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.explicitCacheUpstream') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.explicitCacheUpstreamHint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="explicitCacheUpstreamEnabled"
-              data-testid="explicit-cache-upstream-toggle"
-              :aria-label="t('admin.accounts.explicitCacheUpstream')" />
-          </div>
-          <div v-if="explicitCacheUpstreamEnabled" class="mt-3 account-option-panel">
-            <p class="text-xs text-blue-700 dark:text-blue-400">
-              <Icon name="exclamationCircle" size="sm" class="mr-1 inline" :stroke-width="2" />
-              {{ t('admin.accounts.explicitCacheUpstreamInfo') }}
-            </p>
-          </div>
-          <div v-if="explicitCacheUpstreamEnabled" class="mt-3">
-            <label class="input-label">{{ t('admin.accounts.explicitCacheUpstreamMaxTTL') }}</label>
-            <AntInput v-model:value.number="explicitCacheUpstreamMaxTTL"
-              data-testid="explicit-cache-upstream-max-ttl"
-              type="number"
-              min="1"
-              step="1"
-              placeholder="86400" />
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.explicitCacheUpstreamMaxTTLHint') }}
-            </p>
-          </div>
-        </div>
-
-        <!-- Custom Error Codes Section -->
-        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-          <div class="mb-3 flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.customErrorCodes') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.customErrorCodesHint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="customErrorCodesEnabled" />
-          </div>
-
-          <div v-if="customErrorCodesEnabled" class="space-y-3">
-            <div class="rounded-lg bg-amber-50 p-3 dark:bg-amber-900/20">
-              <p class="text-xs text-amber-700 dark:text-amber-400">
-                <Icon name="exclamationTriangle" size="sm" class="mr-1 inline" :stroke-width="2" />
-                {{ t('admin.accounts.customErrorCodesWarning') }}
-              </p>
-            </div>
-
-            <!-- Error Code Buttons -->
-            <div class="flex flex-wrap gap-2">
-              <AntButton v-for="code in commonErrorCodes"
-                :key="code.value"
-                @click="toggleErrorCode(code.value)"
-               :aria-pressed="selectedErrorCodes.includes(code.value)" class="account-choice">
-                {{ code.value }} {{ code.label }}
-              </AntButton>
-            </div>
-
-            <!-- Manual input -->
-            <div class="flex items-center gap-2">
-              <AntInput :value="customErrorCodeInput ?? ''" @update:value="customErrorCodeInput = $event === '' ? null : Number($event)"
-                type="number"
-                min="100"
-                max="599"
-                class="flex-1"
-                :placeholder="t('admin.accounts.enterErrorCode')"
-                @keyup.enter="addCustomErrorCode" />
-              <AntButton @click="addCustomErrorCode">
-                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M12 4v16m8-8H4"
-                  />
-                </svg>
-              </AntButton>
-            </div>
-
-            <!-- Selected codes summary -->
-            <div class="flex flex-wrap gap-1.5">
-              <span
-                v-for="code in selectedErrorCodes.sort((a, b) => a - b)"
-                :key="code"
-                class="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-sm font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400"
-              >
-                {{ code }}
-                <AntButton type="text" size="small" danger @click="removeErrorCode(code)">
-                  <Icon name="x" size="sm" :stroke-width="2" />
-                </AntButton>
-              </span>
-              <span v-if="selectedErrorCodes.length === 0" class="text-xs text-gray-400">
-                {{ t('admin.accounts.noneSelectedUsesDefault') }}
-              </span>
-            </div>
-          </div>
-        </div>
-
       </div>
 
       <!-- Grok OAuth Custom Upstream URL (仅改写转发端点，OAuth 授权/刷新不受影响) -->
@@ -644,9 +498,15 @@
           <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
 
           <!-- Mode Toggle -->
-          <div class="mb-4 flex gap-2">
-            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">{{ t('admin.accounts.modelWhitelist') }}</AntButton>
-            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">{{ t('admin.accounts.modelMapping') }}</AntButton>
+          <div class="mb-3 flex flex-wrap gap-2">
+            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">
+              <template #icon><CheckCircleOutlined /></template>
+              {{ t('admin.accounts.modelWhitelist') }}
+            </AntButton>
+            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">
+              <template #icon><SwapOutlined /></template>
+              {{ t('admin.accounts.modelMapping') }}
+            </AntButton>
           </div>
 
           <!-- Whitelist Mode -->
@@ -813,9 +673,15 @@
           <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
 
           <!-- Mode Toggle -->
-          <div class="mb-4 flex gap-2">
-            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">{{ t('admin.accounts.modelWhitelist') }}</AntButton>
-            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">{{ t('admin.accounts.modelMapping') }}</AntButton>
+          <div class="mb-3 flex flex-wrap gap-2">
+            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">
+              <template #icon><CheckCircleOutlined /></template>
+              {{ t('admin.accounts.modelWhitelist') }}
+            </AntButton>
+            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">
+              <template #icon><SwapOutlined /></template>
+              {{ t('admin.accounts.modelMapping') }}
+            </AntButton>
           </div>
 
           <!-- Whitelist Mode -->
@@ -850,50 +716,6 @@
             </div>
           </div>
         </div>
-
-        <!-- Pool Mode Section for Bedrock -->
-        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-          <div class="mb-3 flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.poolMode') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.poolModeHint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="poolModeEnabled" />
-          </div>
-          <div v-if="poolModeEnabled" class="account-option-panel">
-            <p class="text-xs text-blue-700 dark:text-blue-400">
-              <Icon name="exclamationCircle" size="sm" class="mr-1 inline" :stroke-width="2" />
-              {{ t('admin.accounts.poolModeInfo') }}
-            </p>
-          </div>
-          <div v-if="poolModeEnabled" class="mt-3">
-            <label class="input-label">{{ t('admin.accounts.poolModeRetryCount') }}</label>
-            <AntInput v-model:value.number="poolModeRetryCount"
-              type="number"
-              min="0"
-              :max="MAX_POOL_MODE_RETRY_COUNT"
-              step="1" />
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{
-                t('admin.accounts.poolModeRetryCountHint', {
-                  default: DEFAULT_POOL_MODE_RETRY_COUNT,
-                  max: MAX_POOL_MODE_RETRY_COUNT
-                })
-              }}
-            </p>
-          </div>
-          <div v-if="poolModeEnabled" class="mt-3">
-            <label class="input-label">{{ t('admin.accounts.poolModeRetryStatusCodes') }}</label>
-            <AntInput v-model:value="poolModeRetryStatusCodesInput"
-              type="text"
-              :placeholder="DEFAULT_POOL_MODE_RETRY_STATUS_CODES.join(', ')" />
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.poolModeRetryStatusCodesHint', { default: DEFAULT_POOL_MODE_RETRY_STATUS_CODES.join(', ') }) }}
-            </p>
-          </div>
-        </div>
       </div>
 
       <div
@@ -921,6 +743,259 @@
             data-testid="claude-subscription-label" class="w-full" />
         </div>
       </div>
+
+      <!-- OAuth 与 Web 共用账号模型白名单、映射和同步入口。 -->
+      <div
+        v-if="((account.platform === 'openai' || account.platform === 'grok') && account.type === 'oauth') || isClaudeWeb"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+        :data-testid="account.platform === 'grok' ? 'grok-model-settings' : undefined"
+      >
+        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+
+        <div
+          v-if="isOpenAIModelRestrictionDisabled"
+          class="mb-3 rounded-lg bg-amber-50 p-3 dark:bg-amber-900/20"
+        >
+          <p class="text-xs text-amber-700 dark:text-amber-400">
+            {{ t('admin.accounts.openai.modelRestrictionDisabledByPassthrough') }}
+          </p>
+        </div>
+
+        <template v-else>
+          <!-- Mode Toggle -->
+          <div
+            :data-testid="account.platform === 'grok' ? 'grok-model-mode-tabs' : undefined"
+            :class="account.platform === 'grok'
+              ? 'mb-4 flex gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-900'
+              : 'mb-4 flex gap-2'"
+          >
+            <AntButton class="account-choice" :class="{ 'flex-1': account.platform !== 'grok' }" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">
+              <template v-if="account.platform !== 'grok'" #icon><CheckCircleOutlined /></template>
+              {{ t('admin.accounts.modelWhitelist') }}
+            </AntButton>
+            <AntButton class="account-choice" :class="{ 'flex-1': account.platform !== 'grok' }" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">
+              <template v-if="account.platform !== 'grok'" #icon><SwapOutlined /></template>
+              {{ t('admin.accounts.modelMapping') }}
+            </AntButton>
+          </div>
+
+          <ModelWhitelistSelector
+            ref="grokOAuthWhitelistRef"
+            v-show="modelRestrictionMode === 'whitelist'"
+            v-model="allowedModels"
+            :model-mappings="modelMappings"
+            :platform="account?.platform || 'anthropic'"
+            :account-id="account?.id"
+            :use-upstream-catalog="isClaudeWeb"
+            :show-sync-button="account.platform !== 'grok' || !account.id"
+            @upstream-sync-finished="refreshGrokDiagnostics"
+          />
+
+          <GrokModelDiagnosticsPanel
+            v-if="account.platform === 'grok'"
+            :key="'grok-diagnostics-' + account.id"
+            :diagnostics="grokDiagnostics"
+            :loading="diagnosticsLoading"
+            :dirty="grokDiagnosticsDirty"
+            :refresh-failed="diagnosticsRefreshFailed"
+            :can-sync="Boolean(account.id)"
+            :syncing="isGrokCatalogSyncing"
+            @sync="requestGrokCatalogSync"
+          />
+
+          <!-- Whitelist Mode -->
+          <div v-if="modelRestrictionMode === 'whitelist'">
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.selectedModels', { count: allowedModels.length }) }}
+              <span v-if="allowedModels.length === 0 && modelMappings.length === 0">{{
+                t('admin.accounts.supportsAllModels')
+              }}</span>
+            </p>
+          </div>
+
+          <!-- Mapping Mode -->
+          <div v-else :data-testid="account.platform === 'grok' ? 'grok-model-mapping-editor' : undefined">
+            <div :class="account.platform === 'grok' ? 'mb-3' : 'mb-3 account-option-panel'">
+              <p :class="account.platform === 'grok' ? 'text-xs text-gray-500 dark:text-dark-400' : 'text-xs text-purple-700 dark:text-purple-400'">
+                {{ t('admin.accounts.mapRequestModels') }}
+              </p>
+            </div>
+
+            <div
+              v-if="account.platform === 'grok'"
+              class="mb-1.5 grid grid-cols-[minmax(0,1fr)_1rem_minmax(0,1.2fr)_2rem] gap-1.5 text-xs text-gray-500 dark:text-dark-400 sm:gap-2"
+            >
+              <span>{{ t('admin.accounts.grokModelDiagnostics.requestColumn') }}</span>
+              <span></span>
+              <span>{{ t('admin.accounts.grokModelDiagnostics.targetColumn') }}</span>
+            </div>
+
+            <div v-if="modelMappings.length > 0" class="mb-3 space-y-2">
+              <div
+                v-for="(mapping, index) in modelMappings"
+                :key="'oauth-' + getModelMappingKey(mapping)"
+                :data-testid="account.platform === 'grok' ? 'grok-model-mapping-row' : undefined"
+                :class="account.platform === 'grok'
+                  ? 'grid grid-cols-[minmax(0,1fr)_1rem_minmax(0,1.2fr)_2rem] items-center gap-1.5 sm:gap-2'
+                  : 'flex items-center gap-2'"
+              >
+                <AntInput v-model:value="mapping.from"
+                  type="text"
+                  :aria-label="account.platform === 'grok' ? t('admin.accounts.grokModelDiagnostics.mappingFromAria', { index: index + 1 }) : undefined"
+                  :class="account.platform === 'grok' ? 'input min-w-0 w-full font-mono text-xs' : 'input flex-1'"
+                  :placeholder="t('admin.accounts.requestModel')" />
+                <Icon
+                  v-if="account.platform === 'grok'"
+                  name="arrowRight"
+                  size="sm"
+                  aria-hidden="true"
+                  class="w-4 shrink-0 text-gray-400"
+                />
+                <svg
+                  v-else
+                  class="h-4 w-4 flex-shrink-0 text-gray-400"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M14 5l7 7m0 0l-7 7m7-7H3"
+                  />
+                </svg>
+                <AntInput v-model:value="mapping.to"
+                  type="text"
+                  :aria-label="account.platform === 'grok' ? t('admin.accounts.grokModelDiagnostics.mappingTargetAria', { index: index + 1 }) : undefined"
+                  :class="account.platform === 'grok' ? 'input min-w-0 w-full font-mono text-xs' : 'input flex-1'"
+                  :placeholder="t('admin.accounts.actualModel')" />
+                <AntButton @click="removeModelMapping(index)"
+                  :aria-label="account.platform === 'grok' ? t('admin.accounts.grokModelDiagnostics.removeMappingAria', { index: index + 1 }) : undefined" :class="account.platform === 'grok'
+                    ? 'rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-gray-400 dark:hover:bg-dark-700'
+                    : 'rounded-lg p-2 text-red-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20'">
+                  <Icon v-if="account.platform === 'grok'" name="trash" size="sm" aria-hidden="true" />
+                  <svg v-else class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    />
+                  </svg>
+                </AntButton>
+              </div>
+            </div>
+
+            <AntButton @click="addModelMapping"
+              :data-testid="account.platform === 'grok' ? 'grok-model-mapping-add' : undefined" :class="account.platform === 'grok'
+                ? 'mb-3 inline-flex items-center gap-1 py-2 text-xs text-primary-700 dark:text-primary-300'
+                : 'mb-3 w-full rounded-lg border-2 border-dashed border-gray-300 px-4 py-2 text-gray-600 transition-colors hover:border-gray-400 hover:text-gray-700 dark:border-dark-500 dark:text-gray-400 dark:hover:border-dark-400 dark:hover:text-gray-300'">
+              + {{ t('admin.accounts.addMapping') }}
+            </AntButton>
+
+            <!-- Quick Add Buttons -->
+            <div class="flex flex-wrap gap-2">
+              <AntButton size="small" v-for="preset in presetMappings"
+                :key="'oauth-' + preset.label"
+                @click="addPresetMapping(preset.from, preset.to)">
+                + {{ preset.label }}
+              </AntButton>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Antigravity model restriction (applies to all antigravity types) -->
+      <!-- Antigravity 只支持模型映射模式，不支持白名单模式 -->
+      <div v-if="account.platform === 'antigravity'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+
+        <!-- Mapping Mode Only (no toggle for Antigravity) -->
+        <div>
+          <div class="mb-3 account-option-panel">
+            <p class="text-xs text-purple-700 dark:text-purple-400">{{ t('admin.accounts.mapRequestModels') }}</p>
+          </div>
+
+          <div v-if="antigravityModelMappings.length > 0" class="mb-3 space-y-2">
+            <div
+              v-for="(mapping, index) in antigravityModelMappings"
+              :key="getAntigravityModelMappingKey(mapping)"
+              class="space-y-1"
+            >
+              <div class="flex items-center gap-2">
+                <AntInput v-model:value="mapping.from"
+                  type="text"
+                  :class="[
+                    'input flex-1',
+                    !isValidWildcardPattern(mapping.from) ? 'border-red-500 dark:border-red-500' : '',
+                    mapping.to.includes('*') ? '' : ''
+                  ]"
+                  :placeholder="t('admin.accounts.requestModel')" />
+                <svg class="h-4 w-4 flex-shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                </svg>
+                <AntInput v-model:value="mapping.to"
+                  type="text"
+                  :class="[
+                    'input flex-1',
+                    mapping.to.includes('*') ? 'border-red-500 dark:border-red-500' : ''
+                  ]"
+                  :placeholder="t('admin.accounts.actualModel')" />
+                <AntButton type="text" size="small" danger @click="removeAntigravityModelMapping(index)">
+                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    />
+                  </svg>
+                </AntButton>
+              </div>
+              <!-- 校验错误提示 -->
+              <p v-if="!isValidWildcardPattern(mapping.from)" class="text-xs text-red-500">
+                {{ t('admin.accounts.wildcardOnlyAtEnd') }}
+              </p>
+              <p v-if="mapping.to.includes('*')" class="text-xs text-red-500">
+                {{ t('admin.accounts.targetNoWildcard') }}
+              </p>
+            </div>
+          </div>
+
+          <AntButton @click="addAntigravityModelMapping" class="w-full">
+            <svg class="mr-1 inline h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+            {{ t('admin.accounts.addMapping') }}
+          </AntButton>
+
+          <div class="flex flex-wrap gap-2">
+            <AntButton size="small" v-for="preset in antigravityPresetMappings"
+              :key="preset.label"
+              @click="addAntigravityPresetMapping(preset.from, preset.to)">
+              + {{ preset.label }}
+            </AntButton>
+          </div>
+          <div class="mt-2">
+            <AntButton size="small" class="account-model-upstream" @click="syncAntigravityUpstreamModels"
+              :disabled="isSyncingAntigravityUpstream || !account?.id">
+              {{ isSyncingAntigravityUpstream ? t('admin.accounts.syncUpstreamModelsLoading') : t('admin.accounts.syncUpstreamModels') }}
+            </AntButton>
+          </div>
+        </div>
+      </div>
+
+      <ClaudeModelAllowlistField v-if="customCnEndpointAccount || (hasClaudeSchedulingControls && !isClaudeWeb)"
+        v-model="claudeModelAllowlist" :key="account.id" :account-id="account.id" :platform="account.platform" />
+
+      <GroupSelector
+        v-model="form.group_ids"
+        :groups="selectableGroups"
+        :platform="account?.platform"
+        :mixed-scheduling="mixedScheduling"
+        data-tour="account-form-groups"
+      />
 
       <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.scheduling') }}</h3>
 
@@ -973,15 +1048,6 @@
         </div>
       </div>
 
-      <!-- Group Selection - 仅标准模式显示 -->
-      <GroupSelector
-        v-model="form.group_ids"
-        :groups="selectableGroups"
-        :platform="account?.platform"
-        :mixed-scheduling="mixedScheduling"
-        data-tour="account-form-groups"
-      />
-
       <div v-if="!isSparkShadow">
         <div class="mb-1 flex items-center gap-2">
           <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
@@ -1027,55 +1093,20 @@
               )
             }}
           </p>
-          <div
-            v-if="account?.type === 'apikey'"
-            class="mt-3 flex items-center justify-between gap-3"
-          >
-            <div class="min-w-0">
-              <p class="text-xs font-medium text-gray-700 dark:text-gray-200">
-                {{ t('admin.accounts.upstreamBilling.syncRate') }}
-              </p>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.upstreamBilling.syncRateHint') }}
-              </p>
-            </div>
+        </div>
+        <AccountSettingRow v-if="account.type === 'apikey'" class="account-rate-sync"
+          :label="t('admin.accounts.upstreamBilling.syncRate')" :hint="t('admin.accounts.upstreamBilling.syncRateHint')">
+          <template #action>
             <AntSwitch :checked="upstreamBillingRateSyncEnabled"
+              size="small"
               data-testid="upstream-billing-rate-sync"
               :aria-label="t('admin.accounts.upstreamBilling.syncRate')"
               @update:checked="handleUpstreamBillingRateSyncChange(Boolean($event))" />
-          </div>
-        </div>
+          </template>
+        </AccountSettingRow>
       </div>
-      <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-        <label class="input-label">{{ t('admin.accounts.expiresAt') }}</label>
-        <AntInput v-model:value="expiresAtInput" type="datetime-local" />
-        <div class="mt-2 flex gap-2">
-          <AntButton size="small" @click="form.expires_at = getAccountExpiryTimestamp(1)">
-            {{ t('payment.oneMonth') }}
-          </AntButton>
-          <AntButton size="small" @click="form.expires_at = getAccountExpiryTimestamp(12)">
-            {{ t('payment.oneYear') }}
-          </AntButton>
-        </div>
-        <p class="input-hint">
-          {{ t('admin.accounts.expiresAtHint') }}
-          {{ t('admin.accounts.expiresAtTimezoneHint', { timezone: browserTimeZone }) }}
-        </p>
-      </div>
-
-      <div>
-        <div class="flex items-center justify-between">
-          <div>
-            <label class="input-label mb-0">{{
-              t('admin.accounts.autoPauseOnExpired')
-            }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.autoPauseOnExpiredDesc') }}
-            </p>
-          </div>
-          <AntSwitch v-model:checked="autoPauseOnExpired" />
-        </div>
-      </div>
+      <AccountExpiryField v-model="form.expires_at" v-model:auto-pause="autoPauseOnExpired"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600" />
 
       <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.limits') }}</h3>
 
@@ -1305,227 +1336,155 @@
 
       <div
         v-if="hasClaudeSchedulingControls"
-        class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
-        <div class="mb-3">
-          <h3 class="input-label mb-0 text-base font-semibold">{{ t('admin.accounts.quotaControl.title') }}</h3>
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            {{ t('admin.accounts.quotaControl.hint') }}
-          </p>
-        </div>
-
-        <!-- Window Cost Limit -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="mb-3 flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.windowCost.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.windowCost.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="windowCostEnabled" />
-          </div>
-
-          <div v-if="windowCostEnabled" class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.windowCost.limit') }}</label>
-              <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">$</span>
-                <AntInput :value="windowCostLimit ?? ''" @update:value="windowCostLimit = $event === '' ? null : Number($event)"
-                  type="number"
-                  min="0"
-                  step="1"
-                  class="pl-7"
-                  :placeholder="t('admin.accounts.quotaControl.windowCost.limitPlaceholder')" />
+        <h3 class="account-quota-heading">{{ t('admin.accounts.quotaControl.title') }}</h3>
+        <div class="account-quota-list">
+          <!-- Window Cost Limit -->
+          <AccountSettingRow v-model="windowCostEnabled"
+            :label="t('admin.accounts.quotaControl.windowCost.label')" :hint="t('admin.accounts.quotaControl.windowCost.hint')">
+            <div v-if="windowCostEnabled" class="account-quota-fields">
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.windowCost.limit') }}</label>
+                <div class="relative">
+                  <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">$</span>
+                  <AntInput :value="windowCostLimit ?? ''" @update:value="windowCostLimit = $event === '' ? null : Number($event)"
+                    type="number"
+                    min="0"
+                    step="1"
+                    class="pl-7"
+                    :placeholder="t('admin.accounts.quotaControl.windowCost.limitPlaceholder')" />
+                </div>
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.windowCost.limitHint') }}</p>
               </div>
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.windowCost.limitHint') }}</p>
-            </div>
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.windowCost.stickyReserve') }}</label>
-              <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">$</span>
-                <AntInput :value="windowCostStickyReserve ?? ''" @update:value="windowCostStickyReserve = $event === '' ? null : Number($event)"
-                  type="number"
-                  min="0"
-                  step="1"
-                  class="pl-7"
-                  :placeholder="t('admin.accounts.quotaControl.windowCost.stickyReservePlaceholder')" />
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.windowCost.stickyReserve') }}</label>
+                <div class="relative">
+                  <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">$</span>
+                  <AntInput :value="windowCostStickyReserve ?? ''" @update:value="windowCostStickyReserve = $event === '' ? null : Number($event)"
+                    type="number"
+                    min="0"
+                    step="1"
+                    class="pl-7"
+                    :placeholder="t('admin.accounts.quotaControl.windowCost.stickyReservePlaceholder')" />
+                </div>
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.windowCost.stickyReserveHint') }}</p>
               </div>
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.windowCost.stickyReserveHint') }}</p>
             </div>
-          </div>
-        </div>
+          </AccountSettingRow>
 
-        <!-- Session Limit -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="mb-3 flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.sessionLimit.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.sessionLimit.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="sessionLimitEnabled" />
-          </div>
-
-          <div v-if="sessionLimitEnabled" class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.sessionLimit.maxSessions') }}</label>
-              <AntInput :value="maxSessions ?? ''" @update:value="maxSessions = $event === '' ? null : Number($event)"
-                type="number"
-                min="1"
-                step="1"
-                :placeholder="t('admin.accounts.quotaControl.sessionLimit.maxSessionsPlaceholder')" />
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.sessionLimit.maxSessionsHint') }}</p>
-            </div>
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.sessionLimit.idleTimeout') }}</label>
-              <div class="relative">
-                <AntInput :value="sessionIdleTimeout ?? ''" @update:value="sessionIdleTimeout = $event === '' ? null : Number($event)"
+          <!-- Session Limit -->
+          <AccountSettingRow v-model="sessionLimitEnabled"
+            :label="t('admin.accounts.quotaControl.sessionLimit.label')" :hint="t('admin.accounts.quotaControl.sessionLimit.hint')">
+            <div v-if="sessionLimitEnabled" class="account-quota-fields">
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.sessionLimit.maxSessions') }}</label>
+                <AntInput :value="maxSessions ?? ''" @update:value="maxSessions = $event === '' ? null : Number($event)"
                   type="number"
                   min="1"
                   step="1"
-                  class="pr-12"
-                  :placeholder="t('admin.accounts.quotaControl.sessionLimit.idleTimeoutPlaceholder')" />
-                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">{{ t('common.minutes') }}</span>
+                  :placeholder="t('admin.accounts.quotaControl.sessionLimit.maxSessionsPlaceholder')" />
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.sessionLimit.maxSessionsHint') }}</p>
               </div>
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.sessionLimit.idleTimeoutHint') }}</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- RPM Limit -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="mb-3 flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.rpmLimit.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.rpmLimit.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="rpmLimitEnabled" />
-          </div>
-
-          <div v-if="rpmLimitEnabled" class="space-y-4">
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpm') }}</label>
-              <AntInput :value="baseRpm ?? ''" @update:value="baseRpm = $event === '' ? null : Number($event)"
-                type="number"
-                min="1"
-                max="1000"
-                step="1"
-                :placeholder="t('admin.accounts.quotaControl.rpmLimit.baseRpmPlaceholder')" />
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpmHint') }}</p>
-            </div>
-
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.strategy') }}</label>
-              <div class="flex gap-2">
-                <AntButton class="account-choice" :aria-pressed="rpmStrategy === 'tiered'" :title="t('admin.accounts.quotaControl.rpmLimit.strategyTieredHint')" @click="rpmStrategy = 'tiered'">{{ t('admin.accounts.quotaControl.rpmLimit.strategyTiered') }}</AntButton>
-                <AntButton class="account-choice" :aria-pressed="rpmStrategy === 'sticky_exempt'" :title="t('admin.accounts.quotaControl.rpmLimit.strategyStickyExemptHint')" @click="rpmStrategy = 'sticky_exempt'">{{ t('admin.accounts.quotaControl.rpmLimit.strategyStickyExempt') }}</AntButton>
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.sessionLimit.idleTimeout') }}</label>
+                <div class="relative">
+                  <AntInput :value="sessionIdleTimeout ?? ''" @update:value="sessionIdleTimeout = $event === '' ? null : Number($event)"
+                    type="number"
+                    min="1"
+                    step="1"
+                    class="pr-12"
+                    :placeholder="t('admin.accounts.quotaControl.sessionLimit.idleTimeoutPlaceholder')" />
+                  <span class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">{{ t('common.minutes') }}</span>
+                </div>
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.sessionLimit.idleTimeoutHint') }}</p>
               </div>
             </div>
+          </AccountSettingRow>
 
-            <div v-if="rpmStrategy === 'tiered'">
-              <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.stickyBuffer') }}</label>
-              <AntInput :value="rpmStickyBuffer ?? ''" @update:value="rpmStickyBuffer = $event === '' ? null : Number($event)"
-                type="number"
-                min="1"
-                step="1"
-                :placeholder="t('admin.accounts.quotaControl.rpmLimit.stickyBufferPlaceholder')" />
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.stickyBufferHint') }}</p>
+          <!-- RPM Limit -->
+          <AccountSettingRow v-model="rpmLimitEnabled"
+            :label="t('admin.accounts.quotaControl.rpmLimit.label')" :hint="t('admin.accounts.quotaControl.rpmLimit.hint')">
+            <div v-if="rpmLimitEnabled" class="account-quota-fields">
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpm') }}</label>
+                <AntInput :value="baseRpm ?? ''" @update:value="baseRpm = $event === '' ? null : Number($event)"
+                  type="number"
+                  min="1"
+                  max="1000"
+                  step="1"
+                  :placeholder="t('admin.accounts.quotaControl.rpmLimit.baseRpmPlaceholder')" />
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpmHint') }}</p>
+              </div>
+
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.strategy') }}</label>
+                <div class="flex gap-2">
+                  <AntButton class="account-choice" :aria-pressed="rpmStrategy === 'tiered'" :title="t('admin.accounts.quotaControl.rpmLimit.strategyTieredHint')" @click="rpmStrategy = 'tiered'">{{ t('admin.accounts.quotaControl.rpmLimit.strategyTiered') }}</AntButton>
+                  <AntButton class="account-choice" :aria-pressed="rpmStrategy === 'sticky_exempt'" :title="t('admin.accounts.quotaControl.rpmLimit.strategyStickyExemptHint')" @click="rpmStrategy = 'sticky_exempt'">{{ t('admin.accounts.quotaControl.rpmLimit.strategyStickyExempt') }}</AntButton>
+                </div>
+              </div>
+
+              <div v-if="rpmStrategy === 'tiered'">
+                <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.stickyBuffer') }}</label>
+                <AntInput :value="rpmStickyBuffer ?? ''" @update:value="rpmStickyBuffer = $event === '' ? null : Number($event)"
+                  type="number"
+                  min="1"
+                  step="1"
+                  :placeholder="t('admin.accounts.quotaControl.rpmLimit.stickyBufferPlaceholder')" />
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.stickyBufferHint') }}</p>
+              </div>
+
             </div>
+          </AccountSettingRow>
+          <AccountSettingRow :label="t('admin.accounts.quotaControl.rpmLimit.userMsgQueue')"
+            :hint="t('admin.accounts.quotaControl.rpmLimit.userMsgQueueHint')">
+            <template #action>
+              <AntSegmented v-model:value="userMsgQueueMode" size="small" :options="umqModeOptions" />
+            </template>
+          </AccountSettingRow>
 
-          </div>
-
-          <!-- 用户消息限速模式（独立于 RPM 开关，始终可见） -->
-          <div class="mt-4">
-            <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.userMsgQueue') }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400 mb-2">
-              {{ t('admin.accounts.quotaControl.rpmLimit.userMsgQueueHint') }}
-            </p>
-            <div class="flex space-x-2">
-              <AntButton v-for="opt in umqModeOptions" :key="opt.value"
-                @click="userMsgQueueMode = opt.value" :aria-pressed="userMsgQueueMode === opt.value" class="account-choice">
-                {{ opt.label }}
-              </AntButton>
+          <!-- TLS Fingerprint -->
+          <AccountSettingRow v-if="!isClaudeWeb" v-model="tlsFingerprintEnabled"
+            :label="t('admin.accounts.quotaControl.tlsFingerprint.label')" :hint="t('admin.accounts.quotaControl.tlsFingerprint.hint')">
+            <!-- Profile selector -->
+            <div v-if="tlsFingerprintEnabled">
+              <AntSelect :value="tlsFingerprintProfileId ?? 0" @update:value="tlsFingerprintProfileId = Number($event) || null" class="w-full">
+                <AntSelectOption :value="0">{{ t('admin.accounts.quotaControl.tlsFingerprint.defaultProfile') }}</AntSelectOption>
+                <AntSelectOption v-if="tlsFingerprintProfiles.length > 0" :value="-1">{{ t('admin.accounts.quotaControl.tlsFingerprint.randomProfile') }}</AntSelectOption>
+                <AntSelectOption v-for="p in tlsFingerprintProfiles" :key="p.id" :value="p.id">{{ p.name }}</AntSelectOption>
+              </AntSelect>
             </div>
-          </div>
-        </div>
+          </AccountSettingRow>
 
-        <!-- TLS Fingerprint -->
-        <div v-if="!isClaudeWeb" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.tlsFingerprint.label') }}</label>
+          <!-- Session ID Masking -->
+          <AccountSettingRow v-if="!isClaudeWeb" v-model="sessionIdMaskingEnabled"
+            :label="t('admin.accounts.quotaControl.sessionIdMasking.label')" :hint="t('admin.accounts.quotaControl.sessionIdMasking.hint')" />
+
+          <!-- Cache TTL Override -->
+          <AccountSettingRow v-if="!isClaudeWeb" v-model="cacheTTLOverrideEnabled"
+            :label="t('admin.accounts.quotaControl.cacheTTLOverride.label')" :hint="t('admin.accounts.quotaControl.cacheTTLOverride.hint')">
+            <div v-if="cacheTTLOverrideEnabled">
+              <label class="input-label text-xs">{{ t('admin.accounts.quotaControl.cacheTTLOverride.target') }}</label>
+              <AntSelect v-model:value="cacheTTLOverrideTarget" class="w-full">
+                <AntSelectOption value="5m">5m</AntSelectOption>
+                <AntSelectOption value="1h">1h</AntSelectOption>
+              </AntSelect>
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.tlsFingerprint.hint') }}
+                {{ t('admin.accounts.quotaControl.cacheTTLOverride.targetHint') }}
               </p>
             </div>
-            <AntSwitch v-model:checked="tlsFingerprintEnabled" />
-          </div>
-          <!-- Profile selector -->
-          <div v-if="tlsFingerprintEnabled" class="mt-3">
-            <AntSelect :value="tlsFingerprintProfileId ?? 0" @update:value="tlsFingerprintProfileId = Number($event) || null" class="w-full">
-              <AntSelectOption :value="0">{{ t('admin.accounts.quotaControl.tlsFingerprint.defaultProfile') }}</AntSelectOption>
-              <AntSelectOption v-if="tlsFingerprintProfiles.length > 0" :value="-1">{{ t('admin.accounts.quotaControl.tlsFingerprint.randomProfile') }}</AntSelectOption>
-              <AntSelectOption v-for="p in tlsFingerprintProfiles" :key="p.id" :value="p.id">{{ p.name }}</AntSelectOption>
-            </AntSelect>
-          </div>
-        </div>
+          </AccountSettingRow>
 
-        <!-- Session ID Masking -->
-        <div v-if="!isClaudeWeb" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.sessionIdMasking.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.sessionIdMasking.hint') }}
-              </p>
+          <!-- Custom Base URL Relay -->
+          <AccountSettingRow v-if="!isClaudeWeb" v-model="customBaseUrlEnabled"
+            :label="t('admin.accounts.quotaControl.customBaseUrl.label')" :hint="t('admin.accounts.quotaControl.customBaseUrl.hint')">
+            <div v-if="customBaseUrlEnabled">
+              <AntInput v-model:value="customBaseUrl"
+                type="text"
+                :placeholder="t('admin.accounts.quotaControl.customBaseUrl.urlHint')" />
             </div>
-            <AntSwitch v-model:checked="sessionIdMaskingEnabled" />
-          </div>
-        </div>
-
-        <!-- Cache TTL Override -->
-        <div v-if="!isClaudeWeb" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.cacheTTLOverride.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.cacheTTLOverride.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="cacheTTLOverrideEnabled" />
-          </div>
-          <div v-if="cacheTTLOverrideEnabled" class="mt-3">
-            <label class="input-label text-xs">{{ t('admin.accounts.quotaControl.cacheTTLOverride.target') }}</label>
-            <AntSelect v-model:value="cacheTTLOverrideTarget" class="w-full">
-              <AntSelectOption value="5m">5m</AntSelectOption>
-              <AntSelectOption value="1h">1h</AntSelectOption>
-            </AntSelect>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.quotaControl.cacheTTLOverride.targetHint') }}
-            </p>
-          </div>
-        </div>
-
-        <!-- Custom Base URL Relay -->
-        <div v-if="!isClaudeWeb" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.customBaseUrl.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.customBaseUrl.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="customBaseUrlEnabled" />
-          </div>
-          <div v-if="customBaseUrlEnabled" class="mt-3">
-            <AntInput v-model:value="customBaseUrl"
-              type="text"
-              :placeholder="t('admin.accounts.quotaControl.customBaseUrl.urlHint')" />
-          </div>
+          </AccountSettingRow>
         </div>
       </div>
 
@@ -1667,6 +1626,205 @@
 
       <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.advanced') }}</h3>
 
+      <div v-if="account.type === 'apikey'" class="space-y-4">
+        <!-- Pool Mode Section -->
+        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+          <div class="mb-3 flex items-center justify-between">
+            <div>
+              <label class="input-label mb-0">{{ t('admin.accounts.poolMode') }}</label>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.accounts.poolModeHint') }}
+              </p>
+            </div>
+            <AntSwitch v-model:checked="poolModeEnabled" />
+          </div>
+          <div v-if="poolModeEnabled" class="account-option-panel">
+            <p class="text-xs text-blue-700 dark:text-blue-400">
+              <Icon name="exclamationCircle" size="sm" class="mr-1 inline" :stroke-width="2" />
+              {{ t('admin.accounts.poolModeInfo') }}
+            </p>
+          </div>
+          <div v-if="poolModeEnabled" class="mt-3">
+            <label class="input-label">{{ t('admin.accounts.poolModeRetryCount') }}</label>
+            <AntInput v-model:value.number="poolModeRetryCount"
+              type="number"
+              min="0"
+              :max="MAX_POOL_MODE_RETRY_COUNT"
+              step="1" />
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{
+                t('admin.accounts.poolModeRetryCountHint', {
+                  default: DEFAULT_POOL_MODE_RETRY_COUNT,
+                  max: MAX_POOL_MODE_RETRY_COUNT
+                })
+              }}
+            </p>
+          </div>
+          <div v-if="poolModeEnabled" class="mt-3">
+            <label class="input-label">{{ t('admin.accounts.poolModeRetryStatusCodes') }}</label>
+            <AntInput v-model:value="poolModeRetryStatusCodesInput"
+              type="text"
+              :placeholder="DEFAULT_POOL_MODE_RETRY_STATUS_CODES.join(', ')" />
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.poolModeRetryStatusCodesHint', { default: DEFAULT_POOL_MODE_RETRY_STATUS_CODES.join(', ') }) }}
+            </p>
+          </div>
+        </div>
+
+        <!-- Gemini 显式缓存上游开关：仅自定义地址的 Gemini API Key 账号 -->
+        <div
+          v-if="account.platform === 'gemini' && !isOfficialGeminiBaseUrl(editBaseUrl)"
+          class="border-t border-gray-200 pt-4 dark:border-dark-600"
+          data-testid="explicit-cache-upstream-section"
+        >
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <label class="input-label mb-0">{{ t('admin.accounts.explicitCacheUpstream') }}</label>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.accounts.explicitCacheUpstreamHint') }}
+              </p>
+            </div>
+            <AntSwitch v-model:checked="explicitCacheUpstreamEnabled"
+              data-testid="explicit-cache-upstream-toggle"
+              :aria-label="t('admin.accounts.explicitCacheUpstream')" />
+          </div>
+          <div v-if="explicitCacheUpstreamEnabled" class="mt-3 account-option-panel">
+            <p class="text-xs text-blue-700 dark:text-blue-400">
+              <Icon name="exclamationCircle" size="sm" class="mr-1 inline" :stroke-width="2" />
+              {{ t('admin.accounts.explicitCacheUpstreamInfo') }}
+            </p>
+          </div>
+          <div v-if="explicitCacheUpstreamEnabled" class="mt-3">
+            <label class="input-label">{{ t('admin.accounts.explicitCacheUpstreamMaxTTL') }}</label>
+            <AntInput v-model:value.number="explicitCacheUpstreamMaxTTL"
+              data-testid="explicit-cache-upstream-max-ttl"
+              type="number"
+              min="1"
+              step="1"
+              placeholder="86400" />
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.explicitCacheUpstreamMaxTTLHint') }}
+            </p>
+          </div>
+        </div>
+
+        <!-- Custom Error Codes Section -->
+        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+          <div class="mb-3 flex items-center justify-between">
+            <div>
+              <label class="input-label mb-0">{{ t('admin.accounts.customErrorCodes') }}</label>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.accounts.customErrorCodesHint') }}
+              </p>
+            </div>
+            <AntSwitch v-model:checked="customErrorCodesEnabled" />
+          </div>
+
+          <div v-if="customErrorCodesEnabled" class="space-y-3">
+            <div class="rounded-lg bg-amber-50 p-3 dark:bg-amber-900/20">
+              <p class="text-xs text-amber-700 dark:text-amber-400">
+                <Icon name="exclamationTriangle" size="sm" class="mr-1 inline" :stroke-width="2" />
+                {{ t('admin.accounts.customErrorCodesWarning') }}
+              </p>
+            </div>
+
+            <!-- Error Code Buttons -->
+            <div class="flex flex-wrap gap-2">
+              <AntButton v-for="code in commonErrorCodes"
+                :key="code.value"
+                @click="toggleErrorCode(code.value)"
+               :aria-pressed="selectedErrorCodes.includes(code.value)" class="account-choice">
+                {{ code.value }} {{ code.label }}
+              </AntButton>
+            </div>
+
+            <!-- Manual input -->
+            <div class="flex items-center gap-2">
+              <AntInput :value="customErrorCodeInput ?? ''" @update:value="customErrorCodeInput = $event === '' ? null : Number($event)"
+                type="number"
+                min="100"
+                max="599"
+                class="flex-1"
+                :placeholder="t('admin.accounts.enterErrorCode')"
+                @keyup.enter="addCustomErrorCode" />
+              <AntButton @click="addCustomErrorCode">
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M12 4v16m8-8H4"
+                  />
+                </svg>
+              </AntButton>
+            </div>
+
+            <!-- Selected codes summary -->
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-for="code in selectedErrorCodes.sort((a, b) => a - b)"
+                :key="code"
+                class="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-sm font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400"
+              >
+                {{ code }}
+                <AntButton type="text" size="small" danger @click="removeErrorCode(code)">
+                  <Icon name="x" size="sm" :stroke-width="2" />
+                </AntButton>
+              </span>
+              <span v-if="selectedErrorCodes.length === 0" class="text-xs text-gray-400">
+                {{ t('admin.accounts.noneSelectedUsesDefault') }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="account.type === 'bedrock'" class="space-y-4">
+        <!-- Pool Mode Section for Bedrock -->
+        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+          <div class="mb-3 flex items-center justify-between">
+            <div>
+              <label class="input-label mb-0">{{ t('admin.accounts.poolMode') }}</label>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.accounts.poolModeHint') }}
+              </p>
+            </div>
+            <AntSwitch v-model:checked="poolModeEnabled" />
+          </div>
+          <div v-if="poolModeEnabled" class="account-option-panel">
+            <p class="text-xs text-blue-700 dark:text-blue-400">
+              <Icon name="exclamationCircle" size="sm" class="mr-1 inline" :stroke-width="2" />
+              {{ t('admin.accounts.poolModeInfo') }}
+            </p>
+          </div>
+          <div v-if="poolModeEnabled" class="mt-3">
+            <label class="input-label">{{ t('admin.accounts.poolModeRetryCount') }}</label>
+            <AntInput v-model:value.number="poolModeRetryCount"
+              type="number"
+              min="0"
+              :max="MAX_POOL_MODE_RETRY_COUNT"
+              step="1" />
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{
+                t('admin.accounts.poolModeRetryCountHint', {
+                  default: DEFAULT_POOL_MODE_RETRY_COUNT,
+                  max: MAX_POOL_MODE_RETRY_COUNT
+                })
+              }}
+            </p>
+          </div>
+          <div v-if="poolModeEnabled" class="mt-3">
+            <label class="input-label">{{ t('admin.accounts.poolModeRetryStatusCodes') }}</label>
+            <AntInput v-model:value="poolModeRetryStatusCodesInput"
+              type="text"
+              :placeholder="DEFAULT_POOL_MODE_RETRY_STATUS_CODES.join(', ')" />
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.poolModeRetryStatusCodesHint', { default: DEFAULT_POOL_MODE_RETRY_STATUS_CODES.join(', ') }) }}
+            </p>
+          </div>
+        </div>
+      </div>
+
       <UpstreamRequestIdHeaderField
         v-model="upstreamRequestIdHeader"
         :platform="account.platform"
@@ -1764,243 +1922,6 @@
         </div>
       </div>
 
-      <!-- OAuth 与 Web 共用账号模型白名单、映射和同步入口。 -->
-      <div
-        v-if="((account.platform === 'openai' || account.platform === 'grok') && account.type === 'oauth') || isClaudeWeb"
-        class="border-t border-gray-200 pt-4 dark:border-dark-600"
-        :data-testid="account.platform === 'grok' ? 'grok-model-settings' : undefined"
-      >
-        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
-
-        <div
-          v-if="isOpenAIModelRestrictionDisabled"
-          class="mb-3 rounded-lg bg-amber-50 p-3 dark:bg-amber-900/20"
-        >
-          <p class="text-xs text-amber-700 dark:text-amber-400">
-            {{ t('admin.accounts.openai.modelRestrictionDisabledByPassthrough') }}
-          </p>
-        </div>
-
-        <template v-else>
-          <!-- Mode Toggle -->
-          <div
-            :data-testid="account.platform === 'grok' ? 'grok-model-mode-tabs' : undefined"
-            :class="account.platform === 'grok'
-              ? 'mb-4 flex gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-900'
-              : 'mb-4 flex gap-2'"
-          >
-            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">{{ t('admin.accounts.modelWhitelist') }}</AntButton>
-            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">{{ t('admin.accounts.modelMapping') }}</AntButton>
-          </div>
-
-          <GrokModelDiagnosticsPanel
-            v-if="account.platform === 'grok'"
-            :key="'grok-diagnostics-' + account.id"
-            :diagnostics="grokDiagnostics"
-            :loading="diagnosticsLoading"
-            :dirty="grokDiagnosticsDirty"
-            :refresh-failed="diagnosticsRefreshFailed"
-            :can-sync="Boolean(account.id)"
-            :syncing="isGrokCatalogSyncing"
-            @sync="requestGrokCatalogSync"
-          />
-
-          <ModelWhitelistSelector
-            ref="grokOAuthWhitelistRef"
-            v-show="modelRestrictionMode === 'whitelist'"
-            v-model="allowedModels"
-            :model-mappings="modelMappings"
-            :platform="account?.platform || 'anthropic'"
-            :account-id="account?.id"
-            :use-upstream-catalog="isClaudeWeb"
-            :show-sync-button="account.platform !== 'grok' || !account.id"
-            @upstream-sync-finished="refreshGrokDiagnostics"
-          />
-
-          <!-- Whitelist Mode -->
-          <div v-if="modelRestrictionMode === 'whitelist'">
-            <p class="text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.selectedModels', { count: allowedModels.length }) }}
-              <span v-if="allowedModels.length === 0 && modelMappings.length === 0">{{
-                t('admin.accounts.supportsAllModels')
-              }}</span>
-            </p>
-          </div>
-
-          <!-- Mapping Mode -->
-          <div v-else :data-testid="account.platform === 'grok' ? 'grok-model-mapping-editor' : undefined">
-            <div :class="account.platform === 'grok' ? 'mb-3' : 'mb-3 account-option-panel'">
-              <p :class="account.platform === 'grok' ? 'text-xs text-gray-500 dark:text-dark-400' : 'text-xs text-purple-700 dark:text-purple-400'">
-                {{ t('admin.accounts.mapRequestModels') }}
-              </p>
-            </div>
-
-            <div
-              v-if="account.platform === 'grok'"
-              class="mb-1.5 grid grid-cols-[minmax(0,1fr)_1rem_minmax(0,1.2fr)_2rem] gap-1.5 text-xs text-gray-500 dark:text-dark-400 sm:gap-2"
-            >
-              <span>{{ t('admin.accounts.grokModelDiagnostics.requestColumn') }}</span>
-              <span></span>
-              <span>{{ t('admin.accounts.grokModelDiagnostics.targetColumn') }}</span>
-            </div>
-
-            <div v-if="modelMappings.length > 0" class="mb-3 space-y-2">
-              <div
-                v-for="(mapping, index) in modelMappings"
-                :key="'oauth-' + getModelMappingKey(mapping)"
-                :data-testid="account.platform === 'grok' ? 'grok-model-mapping-row' : undefined"
-                :class="account.platform === 'grok'
-                  ? 'grid grid-cols-[minmax(0,1fr)_1rem_minmax(0,1.2fr)_2rem] items-center gap-1.5 sm:gap-2'
-                  : 'flex items-center gap-2'"
-              >
-                <AntInput v-model:value="mapping.from"
-                  type="text"
-                  :aria-label="account.platform === 'grok' ? t('admin.accounts.grokModelDiagnostics.mappingFromAria', { index: index + 1 }) : undefined"
-                  :class="account.platform === 'grok' ? 'input min-w-0 w-full font-mono text-xs' : 'input flex-1'"
-                  :placeholder="t('admin.accounts.requestModel')" />
-                <Icon
-                  v-if="account.platform === 'grok'"
-                  name="arrowRight"
-                  size="sm"
-                  aria-hidden="true"
-                  class="w-4 shrink-0 text-gray-400"
-                />
-                <svg
-                  v-else
-                  class="h-4 w-4 flex-shrink-0 text-gray-400"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M14 5l7 7m0 0l-7 7m7-7H3"
-                  />
-                </svg>
-                <AntInput v-model:value="mapping.to"
-                  type="text"
-                  :aria-label="account.platform === 'grok' ? t('admin.accounts.grokModelDiagnostics.mappingTargetAria', { index: index + 1 }) : undefined"
-                  :class="account.platform === 'grok' ? 'input min-w-0 w-full font-mono text-xs' : 'input flex-1'"
-                  :placeholder="t('admin.accounts.actualModel')" />
-                <AntButton @click="removeModelMapping(index)"
-                  :aria-label="account.platform === 'grok' ? t('admin.accounts.grokModelDiagnostics.removeMappingAria', { index: index + 1 }) : undefined" :class="account.platform === 'grok'
-                    ? 'rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-gray-400 dark:hover:bg-dark-700'
-                    : 'rounded-lg p-2 text-red-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20'">
-                  <Icon v-if="account.platform === 'grok'" name="trash" size="sm" aria-hidden="true" />
-                  <svg v-else class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                    />
-                  </svg>
-                </AntButton>
-              </div>
-            </div>
-
-            <AntButton @click="addModelMapping"
-              :data-testid="account.platform === 'grok' ? 'grok-model-mapping-add' : undefined" :class="account.platform === 'grok'
-                ? 'mb-3 inline-flex items-center gap-1 py-2 text-xs text-primary-700 dark:text-primary-300'
-                : 'mb-3 w-full rounded-lg border-2 border-dashed border-gray-300 px-4 py-2 text-gray-600 transition-colors hover:border-gray-400 hover:text-gray-700 dark:border-dark-500 dark:text-gray-400 dark:hover:border-dark-400 dark:hover:text-gray-300'">
-              + {{ t('admin.accounts.addMapping') }}
-            </AntButton>
-
-            <!-- Quick Add Buttons -->
-            <div class="flex flex-wrap gap-2">
-              <AntButton size="small" v-for="preset in presetMappings"
-                :key="'oauth-' + preset.label"
-                @click="addPresetMapping(preset.from, preset.to)">
-                + {{ preset.label }}
-              </AntButton>
-            </div>
-          </div>
-        </template>
-      </div>
-
-      <!-- Antigravity model restriction (applies to all antigravity types) -->
-      <!-- Antigravity 只支持模型映射模式，不支持白名单模式 -->
-      <div v-if="account.platform === 'antigravity'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
-        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
-
-        <!-- Mapping Mode Only (no toggle for Antigravity) -->
-        <div>
-          <div class="mb-3 account-option-panel">
-            <p class="text-xs text-purple-700 dark:text-purple-400">{{ t('admin.accounts.mapRequestModels') }}</p>
-          </div>
-
-          <div class="mb-3 flex flex-wrap gap-2">
-            <AntButton @click="syncAntigravityUpstreamModels"
-              :disabled="isSyncingAntigravityUpstream || !account?.id">
-              {{ isSyncingAntigravityUpstream ? t('admin.accounts.syncUpstreamModelsLoading') : t('admin.accounts.syncUpstreamModels') }}
-            </AntButton>
-          </div>
-
-          <div v-if="antigravityModelMappings.length > 0" class="mb-3 space-y-2">
-            <div
-              v-for="(mapping, index) in antigravityModelMappings"
-              :key="getAntigravityModelMappingKey(mapping)"
-              class="space-y-1"
-            >
-              <div class="flex items-center gap-2">
-                <AntInput v-model:value="mapping.from"
-                  type="text"
-                  :class="[
-                    'input flex-1',
-                    !isValidWildcardPattern(mapping.from) ? 'border-red-500 dark:border-red-500' : '',
-                    mapping.to.includes('*') ? '' : ''
-                  ]"
-                  :placeholder="t('admin.accounts.requestModel')" />
-                <svg class="h-4 w-4 flex-shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                </svg>
-                <AntInput v-model:value="mapping.to"
-                  type="text"
-                  :class="[
-                    'input flex-1',
-                    mapping.to.includes('*') ? 'border-red-500 dark:border-red-500' : ''
-                  ]"
-                  :placeholder="t('admin.accounts.actualModel')" />
-                <AntButton type="text" size="small" danger @click="removeAntigravityModelMapping(index)">
-                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                    />
-                  </svg>
-                </AntButton>
-              </div>
-              <!-- 校验错误提示 -->
-              <p v-if="!isValidWildcardPattern(mapping.from)" class="text-xs text-red-500">
-                {{ t('admin.accounts.wildcardOnlyAtEnd') }}
-              </p>
-              <p v-if="mapping.to.includes('*')" class="text-xs text-red-500">
-                {{ t('admin.accounts.targetNoWildcard') }}
-              </p>
-            </div>
-          </div>
-
-          <AntButton @click="addAntigravityModelMapping" class="w-full">
-            <svg class="mr-1 inline h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-            </svg>
-            {{ t('admin.accounts.addMapping') }}
-          </AntButton>
-
-          <div class="flex flex-wrap gap-2">
-            <AntButton size="small" v-for="preset in antigravityPresetMappings"
-              :key="preset.label"
-              @click="addAntigravityPresetMapping(preset.from, preset.to)">
-              + {{ preset.label }}
-            </AntButton>
-          </div>
-        </div>
-      </div>
-
       <div v-if="customCnEndpointAccount" class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600">
         <div>
           <p id="edit-cn-passthrough-label" class="input-label mb-0">{{ t('admin.accounts.cnProviders.passthrough') }}</p>
@@ -2008,9 +1929,6 @@
         </div>
         <AntSwitch v-model:checked="editCnPassthroughEnabled" aria-labelledby="edit-cn-passthrough-label" data-testid="edit-cn-passthrough" />
       </div>
-      <ClaudeModelAllowlistField v-if="customCnEndpointAccount || (hasClaudeSchedulingControls && !isClaudeWeb)"
-        v-model="claudeModelAllowlist" :key="account.id" :account-id="account.id" :platform="account.platform" />
-
       <!-- Intercept Warmup Requests (Anthropic/Antigravity) -->
       <div
         v-if="account?.platform === 'anthropic' || account?.platform === 'antigravity'"
@@ -2079,55 +1997,20 @@
         v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
-        <div class="overflow-hidden rounded-lg border border-sky-100 bg-sky-50/60 shadow-sm dark:border-sky-900/50 dark:bg-sky-950/20">
-          <div class="flex items-start gap-3 px-4 py-3">
-            <div class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-sky-600 shadow-sm ring-1 ring-sky-100 dark:bg-dark-800 dark:text-sky-300 dark:ring-sky-900/60">
-              <Icon name="sparkles" size="sm" />
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <label class="input-label mb-0">{{ t('admin.accounts.openai.codexImageTool') }}</label>
-                <span
-                  class="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                  :class="codexImageToolBadgeClass"
-                >
-                  {{ codexImageToolBadgeLabel }}
-                </span>
-              </div>
-              <p class="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">
-                {{ t('admin.accounts.openai.codexImageToolDesc') }}
-              </p>
-            </div>
-          </div>
-          <div class="border-t border-sky-100 bg-white/70 p-2 dark:border-sky-900/50 dark:bg-dark-800/70">
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <AntButton size="small" v-for="option in codexImageToolOptions"
-                :key="option.value"
-                :data-testid="`codex-image-tool-${option.value}`"
-                @click="codexImageToolMode = option.value" :class="[
-                  'group flex min-h-[62px] items-start gap-2 rounded-md border px-3 py-2 text-left transition-all',
-                  codexImageToolMode === option.value
-                    ? option.selectedCardClass
-                    : 'border-transparent bg-transparent text-slate-600 hover:border-gray-200 hover:bg-gray-50 dark:text-slate-300 dark:hover:border-dark-500 dark:hover:bg-dark-700'
-                ]">
-                <span
-                  :class="[
-                    'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
-                    codexImageToolMode === option.value
-                      ? option.selectedDotClass
-                      : 'border-gray-300 text-transparent group-hover:border-gray-400 dark:border-dark-500'
-                  ]"
-                >
-                  <Icon name="check" size="xs" :stroke-width="2" />
-                </span>
-                <span class="min-w-0">
-                  <span class="block text-sm font-medium">{{ option.label }}</span>
-                  <span class="mt-0.5 block text-xs leading-4 text-slate-500 dark:text-slate-400">{{ option.description }}</span>
-                </span>
-              </AntButton>
-            </div>
-          </div>
+        <div class="account-bridge-heading">
+          <span id="codex-image-bridge-label" class="input-label">{{ t('admin.accounts.openai.codexImageTool') }}</span>
+          <AntTooltip :title="t('admin.accounts.openai.codexImageToolDesc')" :trigger="['hover', 'focus', 'click']">
+            <button type="button" class="account-bridge-help" :aria-label="t('admin.accounts.openai.codexImageToolDesc')">
+              <InfoCircleOutlined aria-hidden="true" />
+            </button>
+          </AntTooltip>
         </div>
+        <AntRadioGroup v-model:value="codexImageToolMode" size="small" class="account-bridge-options"
+          aria-labelledby="codex-image-bridge-label" aria-describedby="codex-image-bridge-help">
+          <AntRadioButton v-for="option in codexImageToolOptions" :key="option.value" :value="option.value"
+            :data-testid="`codex-image-tool-${option.value}`">{{ option.label }}</AntRadioButton>
+        </AntRadioGroup>
+        <p id="codex-image-bridge-help" class="input-hint">{{ codexImageToolHint }}</p>
       </div>
 
       <!-- OpenAI WS Mode 三态（off/ctx_pool/passthrough） -->
@@ -2632,6 +2515,10 @@ import AntInput from 'ant-design-vue/es/input'
 import { Textarea as AntTextarea } from 'ant-design-vue/es/input'
 import AntSelect, { SelectOption as AntSelectOption, SelectOptGroup as AntSelectGroup } from 'ant-design-vue/es/select'
 import AntSwitch from 'ant-design-vue/es/switch'
+import AntSegmented from 'ant-design-vue/es/segmented'
+import { RadioButton as AntRadioButton, RadioGroup as AntRadioGroup } from 'ant-design-vue/es/radio'
+import AntTooltip from 'ant-design-vue/es/tooltip'
+import { CheckCircleOutlined, InfoCircleOutlined, SwapOutlined } from '@ant-design/icons-vue'
 import AntCheckbox from 'ant-design-vue/es/checkbox'
 import OpenAIBPSAccountFields from './OpenAIBPSAccountFields.vue'
 import { CODEX_TICKET_ENABLED } from '@/utils/featureFlags'
@@ -2743,17 +2630,13 @@ import {
   type OpenCodeAccountMode,
   type OpenCodeGoProtocolRule
 } from '@/components/account/credentialsBuilder'
-import {
-  formatDateTime,
-  formatDateTimeLocalInput,
-  getBrowserTimeZone,
-  parseDateTimeLocalInput
-} from '@/utils/format'
+import { formatDateTime } from '@/utils/format'
 import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 import { createStableObjectKeyResolver } from '@/utils/stableObjectKey'
 import { supportsWebSearchEmulation } from '@/utils/webSearchEmulation'
 import { supportsAccountQuota } from '@/utils/accountQuota'
-import { getAccountExpiryTimestamp } from '@/components/account/accountExpiry'
+import AccountExpiryField from './AccountExpiryField.vue'
+import AccountSettingRow from './AccountSettingRow.vue'
 import OpenAIServiceTierSettings from '@/components/account/OpenAIServiceTierSettings.vue'
 import { readOpenAIServiceTierDraft, serializeOpenAIServiceTierDraft } from '@/utils/openaiServiceTiers'
 import { allSelectedGroupsEnableLongContextPricing } from '@/components/account/longContextBilling'
@@ -2805,7 +2688,6 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const appStore = useAppStore()
-const browserTimeZone = getBrowserTimeZone()
 
 const selectableGroups = computed(() => {
   const groups = new Map<number, Group>(props.groups.map(group => [group.id, group]))
@@ -3608,62 +3490,31 @@ const codexImageToolOptions = computed<Array<{
   value: CodexImageToolMode
   label: string
   description: string
-  selectedCardClass: string
-  selectedDotClass: string
 }>>(() => [
   {
     value: 'inherit',
     label: t('admin.accounts.openai.codexImageToolInherit'),
-    description: t('admin.accounts.openai.codexImageToolInheritDesc'),
-    selectedCardClass: 'border-sky-300 bg-sky-50 text-sky-900 shadow-sm ring-1 ring-sky-200 dark:border-sky-700 dark:bg-sky-900/25 dark:text-sky-100 dark:ring-sky-800',
-    selectedDotClass: 'border-sky-500 bg-sky-500 text-white'
+    description: t('admin.accounts.openai.codexImageToolInheritDesc')
   },
   {
     value: 'enabled',
     label: t('admin.accounts.openai.codexImageToolEnabled'),
-    description: t('admin.accounts.openai.codexImageToolEnabledDesc'),
-    selectedCardClass: 'border-emerald-300 bg-emerald-50 text-emerald-900 shadow-sm ring-1 ring-emerald-200 dark:border-emerald-700 dark:bg-emerald-900/25 dark:text-emerald-100 dark:ring-emerald-800',
-    selectedDotClass: 'border-emerald-500 bg-emerald-500 text-white'
+    description: t('admin.accounts.openai.codexImageToolEnabledDesc')
   },
   {
     value: 'disabled',
     label: t('admin.accounts.openai.codexImageToolDisabled'),
-    description: t('admin.accounts.openai.codexImageToolDisabledDesc'),
-    selectedCardClass: 'border-amber-300 bg-amber-50 text-amber-900 shadow-sm ring-1 ring-amber-200 dark:border-amber-700 dark:bg-amber-900/25 dark:text-amber-100 dark:ring-amber-800',
-    selectedDotClass: 'border-amber-500 bg-amber-500 text-white'
+    description: t('admin.accounts.openai.codexImageToolDisabledDesc')
   },
   {
     value: 'block',
     label: t('admin.accounts.openai.codexImageToolBlock'),
-    description: t('admin.accounts.openai.codexImageToolBlockDesc'),
-    selectedCardClass: 'border-rose-300 bg-rose-50 text-rose-900 shadow-sm ring-1 ring-rose-200 dark:border-rose-700 dark:bg-rose-900/25 dark:text-rose-100 dark:ring-rose-800',
-    selectedDotClass: 'border-rose-500 bg-rose-500 text-white'
+    description: t('admin.accounts.openai.codexImageToolBlockDesc')
   }
 ])
-const codexImageToolBadgeLabel = computed(() => {
-  switch (codexImageToolMode.value) {
-    case 'enabled':
-      return t('admin.accounts.openai.codexImageToolBadgeEnabled')
-    case 'disabled':
-      return t('admin.accounts.openai.codexImageToolBadgeDisabled')
-    case 'block':
-      return t('admin.accounts.openai.codexImageToolBadgeBlock')
-    default:
-      return t('admin.accounts.openai.codexImageToolBadgeInherit')
-  }
-})
-const codexImageToolBadgeClass = computed(() => {
-  switch (codexImageToolMode.value) {
-    case 'enabled':
-      return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
-    case 'disabled':
-      return 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
-    case 'block':
-      return 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'
-    default:
-      return 'bg-slate-100 text-slate-600 dark:bg-dark-600 dark:text-slate-300'
-  }
-})
+const codexImageToolHint = computed(() =>
+  codexImageToolOptions.value.find(option => option.value === codexImageToolMode.value)?.description
+)
 const openAICompactModeOptions = computed(() => [
   { value: 'auto', label: t('admin.accounts.openai.compactModeAuto') },
   { value: 'force_on', label: t('admin.accounts.openai.compactModeForceOn') },
@@ -3929,13 +3780,6 @@ const statusOptions = computed(() => {
     options.push({ value: 'error', label: t('admin.accounts.status.error') })
   }
   return options
-})
-
-const expiresAtInput = computed({
-  get: () => formatDateTimeLocal(form.expires_at),
-  set: (value: string) => {
-    form.expires_at = parseDateTimeLocal(value)
-  }
 })
 
 // Watchers
@@ -5012,8 +4856,6 @@ const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<v
   }
 }
 
-const formatDateTimeLocal = formatDateTimeLocalInput
-const parseDateTimeLocal = parseDateTimeLocalInput
 
 // Methods
 watch(() => form.group_ids, () => { antigravityMixedChannelConfirmed.value = false }, { deep: true })

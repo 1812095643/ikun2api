@@ -1,12 +1,13 @@
 <template>
-  <div class="flex flex-wrap items-center gap-1.5">
-    <AntButton type="text" size="small" data-testid="referral-count"
+  <div class="referral-actions">
+    <AntButton type="text" size="small" class="referral-action" data-testid="referral-count"
       :disabled="loading || sending"
+      :aria-busy="loading"
       :title="countTitle"
       @click="refresh()">
       {{ t('admin.accounts.openaiReferral.available') }} {{ countDisplay }}
     </AntButton>
-    <AntButton type="link" size="small" data-testid="referral-open"
+    <AntButton type="link" size="small" class="referral-action" data-testid="referral-open"
       :disabled="sending || isShadow"
       :title="isShadow ? t('admin.accounts.openaiReferral.shadowHint') : undefined"
       @click="openDialog">
@@ -214,3 +215,15 @@ watch(() => props.account.id, () => {
   sentEmail.value = ''
 })
 </script>
+
+<style scoped>
+.referral-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.referral-action.ant-btn {
+  height: 18px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 16px;
+}
+.referral-action.ant-btn-text:not(:disabled) { color: var(--ikun-muted, #667085); }
+.referral-action.ant-btn-text:hover:not(:disabled) { color: var(--ikun-accent, #1677ff); }
+</style>

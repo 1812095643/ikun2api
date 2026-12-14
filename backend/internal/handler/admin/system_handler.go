@@ -27,7 +27,7 @@ type SystemHandler struct {
 // systemUpdateTimeout bounds a full in-place update or rollback: the release
 // manifest fetch, download and compatibility checks. There is no request-drain
 // stage; the explicit restart action exits the process as in the upstream UI.
-const systemUpdateTimeout = 20 * time.Minute
+const systemUpdateTimeout = 21 * time.Minute
 
 // systemUpdateContext detaches a long-running update/rollback from the HTTP
 // request lifetime. Browsers and reverse proxies commonly abort idle requests
@@ -184,12 +184,14 @@ func (h *SystemHandler) Rollback(c *gin.Context) {
 			// 指定版本回退同样要下载完整二进制，与更新一样和请求生命周期解耦。
 			rollbackCtx, cancel := systemUpdateContext(ctx)
 			defer cancel()
+			service.SetUpgradePhase("downloading", "")
 			err = h.updateSvc.RollbackToVersion(rollbackCtx, targetVersion)
 		} else {
 			err = h.updateSvc.Rollback()
 		}
 		if err != nil {
 			releaseReason = "SYSTEM_ROLLBACK_FAILED"
+			service.SetUpgradePhase("failed", err.Error())
 			return nil, err
 		}
 		succeeded = true

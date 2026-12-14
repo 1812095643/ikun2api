@@ -57,6 +57,8 @@ docker compose -f docker-compose.yml -f ikun2api.override.yml up -d
 
 ## 兼容边界
 
+IKUN2api 2.0.5 支持从现有 IKUN2api 2.0.4 原地升级。升级前请备份 PostgreSQL、配置和持久化目录。新版可在「版本与更新」中查看升级进度，程序就绪后按提示重启。
+
 IKUN2api 2.0.4 面向现有 IKUN2api 2.0.3 原地升级。本版不新增数据库迁移，升级前仍请备份 PostgreSQL、配置和持久化目录。网页对话的启用方式见 2.0.4 更新日志。
 
 IKUN2api 2.0.3 面向现有 IKUN2api 2.0.1 原地升级。升级前备份 PostgreSQL、配置和持久化目录。第 307 号迁移增加网页对话计费归属，网页对话默认关闭，启用方式见 2.0.3 更新日志。

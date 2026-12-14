@@ -116,16 +116,13 @@
         </template>
 
         <template #cell-endpoint="{ row }">
-          <div class="text-xs">
-            <div class="usage-log-text text-gray-700 dark:text-gray-300" :class="{ 'usage-log-two-lines': showUpstreamEndpoint }"
-              :title="row.inbound_endpoint?.trim()">
-              <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.inbound') }}:</span>
-              <span class="ml-1">{{ row.inbound_endpoint?.trim() || '-' }}</span>
-            </div>
-            <div v-if="showUpstreamEndpoint" class="usage-log-one-line text-gray-700 dark:text-gray-300" :title="row.upstream_endpoint?.trim()">
-              <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.upstream') }}:</span>
-              <span class="ml-1">{{ row.upstream_endpoint?.trim() || '-' }}</span>
-            </div>
+          <div class="usage-log-endpoints text-xs text-gray-700 dark:text-gray-300">
+            <span class="text-gray-500 dark:text-gray-400">{{ t('usage.inbound') }}:</span>
+            <span class="usage-log-one-line" :title="row.inbound_endpoint?.trim()">{{ row.inbound_endpoint?.trim() || '-' }}</span>
+            <template v-if="showUpstreamEndpoint">
+              <span class="text-gray-500 dark:text-gray-400">{{ t('usage.upstream') }}:</span>
+              <span class="usage-log-one-line" :title="row.upstream_endpoint?.trim()">{{ row.upstream_endpoint?.trim() || '-' }}</span>
+            </template>
           </div>
         </template>
 
@@ -254,10 +251,8 @@
 
         <template #cell-ip_address="{ row }">
           <div v-if="row.ip_address">
-            <span class="usage-log-ip-address font-mono text-xs text-gray-600 dark:text-gray-400" :title="row.ip_address">
-              <span v-for="(part, index) in usageIpParts(row.ip_address)" :key="index" class="usage-log-ip-part">{{ part }}</span>
-            </span>
-            <IpGeoCell class="usage-ip-geo" :ip="row.ip_address" />
+            <span class="usage-log-ip-address text-xs tabular-nums text-gray-600 dark:text-gray-400" :title="row.ip_address">{{ row.ip_address }}</span>
+            <IpGeoCell class="usage-ip-geo" :ip="row.ip_address" wrap-location />
           </div>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
@@ -288,7 +283,7 @@ import UsageDetailsTooltip from '@/components/usage/UsageDetailsTooltip.vue'
 import UsageLatencyCell from '@/components/usage/UsageLatencyCell.vue'
 import UsageServiceTierBadge from '@/components/usage/UsageServiceTierBadge.vue'
 import UsageUserMenu from './UsageUserMenu.vue'
-import { createUsageTextMeasurer, fitUsageColumns, measureUsageValueColumns, usageCostText, usageIpParts } from './usageColumnLayout'
+import { createUsageTextMeasurer, fitUsageColumns, measureUsageValueColumns, usageCostText } from './usageColumnLayout'
 import {
   getBillingModeLabel,
   getBillingModeBadgeClass,
@@ -352,14 +347,9 @@ useEventListener(document.fonts, 'loadingdone', refreshTextMeasurer)
 const protectedWidths = computed(() => measureUsageValueColumns(props.data, {
   columns: props.columns,
   showAccountBilling: props.showAccountBilling,
+  showUpstreamEndpoint: props.showUpstreamEndpoint,
   measure: textMeasurer.value,
   t,
-  ipRegionLabel: (ip) => {
-    const entry = getEntry(ip)
-    if (entry.status === 'success') return entry.label
-    const state = { idle: 'fetch', loading: 'fetching', error: 'failed', private: 'private' }[entry.status]
-    return t(`usage.ipGeo.${state}`)
-  },
 }))
 const columnLayout = computed(() =>
   fitUsageColumns(props.columns, viewportWidth.value, props.showUpstreamEndpoint, protectedWidths.value)
@@ -535,8 +525,8 @@ const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
   white-space: nowrap;
 }
 .usage-log-image-count { white-space: nowrap; }
-.usage-log-ip-address { display: block; line-height: 16px; }
-.usage-log-ip-part { display: inline-block; white-space: nowrap; }
+.usage-log-endpoints { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 5px; white-space: nowrap; }
+.usage-log-ip-address { display: block; line-height: 16px; white-space: nowrap; overflow-x: auto; }
 .usage-log-table :deep(.data-table-mobile-field .usage-token-line) {
   flex-wrap: wrap;
   height: auto;
@@ -566,14 +556,9 @@ const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
 }
 .usage-log-table :deep(.usage-ip-geo) {
   min-width: 0;
-  height: 16px;
   margin-block-start: 0;
-  overflow: hidden;
   line-height: 16px;
-  white-space: nowrap;
 }
-.usage-log-table :deep(.data-table-mobile-field .usage-ip-geo) { height: auto; white-space: normal; }
-.usage-log-table :deep(.data-table-mobile-field .usage-ip-geo > .truncate) { white-space: normal; }
 
 .usage-user-cell {
   display: grid;

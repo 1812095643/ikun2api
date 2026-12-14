@@ -26,6 +26,8 @@ type githubReleaseClientError struct {
 	err error
 }
 
+const releaseDownloadTimeout = 11 * time.Minute
+
 // NewGitHubReleaseClient 创建 GitHub Release 客户端
 // proxyURL 为空时直连 GitHub，支持 http/https/socks5/socks5h 协议
 // 代理配置失败时行为由 allowDirectOnProxyError 控制：
@@ -50,7 +52,7 @@ func NewGitHubReleaseClient(proxyURL string, allowDirectOnProxyError bool) servi
 
 	// 下载客户端需要更长的超时时间
 	downloadClient, err := httpclient.GetClient(httpclient.Options{
-		Timeout:  10 * time.Minute,
+		Timeout:  releaseDownloadTimeout,
 		ProxyURL: proxyURL,
 	})
 	if err != nil {
@@ -58,7 +60,7 @@ func NewGitHubReleaseClient(proxyURL string, allowDirectOnProxyError bool) servi
 			slog.Warn("proxy download client init failed, all requests will fail", "service", "github_release", "error", err)
 			return &githubReleaseClientError{err: fmt.Errorf("proxy client init failed and direct fallback is disabled; set security.proxy_fallback.allow_direct_on_error=true to allow fallback: %w", err)}
 		}
-		downloadClient = &http.Client{Timeout: 10 * time.Minute}
+		downloadClient = &http.Client{Timeout: releaseDownloadTimeout}
 	}
 	downloadClient = cloneHTTPClient(downloadClient)
 	downloadClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {

@@ -49,10 +49,10 @@ const mountField = (
 type Wrapper = ReturnType<typeof mountField>['wrapper']
 
 const trigger = (wrapper: Wrapper) => wrapper.get('[data-testid="group-i18n-menu"]')
-const menuItems = (wrapper: Wrapper) => wrapper.findAll('button[data-locale]')
+const menuItems = (wrapper: Wrapper) => wrapper.findAll('[role="menuitem"][data-locale]')
 const choose = async (wrapper: Wrapper, locale: string) => {
   await trigger(wrapper).trigger('click')
-  await wrapper.get(`button[data-locale="${locale}"]`).trigger('click')
+  await wrapper.get(`[role="menuitem"][data-locale="${locale}"]`).trigger('click')
 }
 
 describe('GroupI18nField', () => {
@@ -189,9 +189,7 @@ describe('GroupI18nField', () => {
     await trigger(wrapper).trigger('click')
     expect(menuItems(wrapper)).toHaveLength(3)
 
-    document.body.click()
-    await wrapper.vm.$nextTick()
-
-    expect(menuItems(wrapper)).toHaveLength(0)
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await vi.waitFor(() => expect(menuItems(wrapper)).toHaveLength(0))
   })
 })

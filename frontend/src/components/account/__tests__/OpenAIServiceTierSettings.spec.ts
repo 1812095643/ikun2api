@@ -13,6 +13,7 @@ describe('OpenAIServiceTierSettings', () => {
   it('edits capabilities and prices through independent updates', async () => {
     const modelValue = readOpenAIServiceTierDraft()
     const wrapper = mount(OpenAIServiceTierSettings, { props: { modelValue } })
+    expect(wrapper.findComponent(AntAutoComplete).exists()).toBe(false)
     const switches = wrapper.findAll('input[type="checkbox"]')
     expect(switches).toHaveLength(2)
     expect((switches[0].element as HTMLInputElement).checked).toBe(true)

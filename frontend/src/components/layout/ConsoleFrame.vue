@@ -84,7 +84,7 @@ const theme = computed(() => ({
   token: {
     colorPrimary: '#1677ff',
     borderRadius: 6,
-    ...(props.active || route.name === 'WorkspaceTutorial' ? { fontFamily: 'var(--ikun-font-ui)' } : {}),
+    fontFamily: 'var(--ikun-font-ui)',
   },
 }))
 

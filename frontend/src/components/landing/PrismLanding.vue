@@ -182,15 +182,10 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-@font-face { font-family: 'Prism Sans SC'; font-style: normal; font-weight: 400; font-display: swap; src: url('../../assets/landing/heading-sc-0.woff2') format('woff2'); }
-@font-face { font-family: 'Prism Sans SC'; font-style: normal; font-weight: 500; font-display: swap; src: url('../../assets/landing/heading-sc-1.woff2') format('woff2'); }
-@font-face { font-family: 'Prism Sans SC'; font-style: normal; font-weight: 600; font-display: swap; src: url('../../assets/landing/heading-sc-2.woff2') format('woff2'); }
-@font-face { font-family: 'Prism Sans SC'; font-style: normal; font-weight: 700; font-display: swap; src: url('../../assets/landing/heading-sc-3.woff2') format('woff2'); }
 .prism-landing {
   --landing-type-scale: .85;
   --landing-screen-height: 100svh;
   position: relative; isolation: isolate; color-scheme: dark; background: #0b192c; color: #f7f9ff;
-  font-family: 'Prism Sans SC', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   -webkit-font-smoothing: antialiased; overflow: clip;
 }
 @supports (height: 100dvh) {

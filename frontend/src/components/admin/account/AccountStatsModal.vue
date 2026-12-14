@@ -80,7 +80,7 @@ import {
   Tooltip,
   Legend,
   Filler
-} from 'chart.js'
+} from '@/utils/siteChart'
 import { Line } from 'vue-chartjs'
 import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'

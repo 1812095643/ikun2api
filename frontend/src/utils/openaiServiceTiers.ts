@@ -20,9 +20,6 @@ export function readOpenAIServiceTierDraft(extra?: Record<string, unknown> | nul
     model, fast: rates.fast_multiplier == null ? '' : String(rates.fast_multiplier),
     ultrafast: rates.ultrafast_multiplier == null ? '' : String(rates.ultrafast_multiplier),
   }))
-  for (const model of ['gpt-6-astra', 'gpt-6.1-sol']) {
-    if (!models.some(row => row.model === model)) models.push({ model, fast: '', ultrafast: '' })
-  }
   return {
     fastEnabled: config.fast_enabled !== false, ultrafastEnabled: config.ultrafast_enabled !== false,
     fast: config.fast_multiplier == null ? '' : String(config.fast_multiplier),

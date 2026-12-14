@@ -6,7 +6,7 @@ import {
   Chart as ChartJS, BarController, BarElement, LineController, CategoryScale, LinearScale,
   PointElement, LineElement, Tooltip, Legend, Filler,
   type ChartData, type ChartOptions, type Plugin, type ScriptableContext
-} from 'chart.js'
+} from '@/utils/siteChart'
 import { Chart } from 'vue-chartjs'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import DashboardSegmented from './DashboardSegmented.vue'

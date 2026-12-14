@@ -1821,10 +1821,10 @@ describe('EditAccountModal', () => {
     const wrapper = mountModal(account)
 
     expect(wrapper.text()).toContain('admin.accounts.openai.codexImageTool')
-    expect(wrapper.text()).toContain('admin.accounts.openai.codexImageToolDesc')
-    expect(wrapper.text()).toContain('admin.accounts.openai.codexImageToolEnabledDesc')
+    expect(wrapper.find('[aria-label="admin.accounts.openai.codexImageToolDesc"]').exists()).toBe(true)
 
-    await wrapper.get('button[data-testid="codex-image-tool-enabled"]').trigger('click')
+    await wrapper.get('[data-testid="codex-image-tool-enabled"] input[type="radio"]').setValue(true)
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexImageToolEnabledDesc')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
 
     expect(updateAccountMock).toHaveBeenCalledTimes(1)
@@ -1842,7 +1842,7 @@ describe('EditAccountModal', () => {
 
     const wrapper = mountModal(account)
 
-    await wrapper.get('button[data-testid="codex-image-tool-disabled"]').trigger('click')
+    await wrapper.get('[data-testid="codex-image-tool-disabled"] input[type="radio"]').setValue(true)
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
 
     expect(updateAccountMock).toHaveBeenCalledTimes(1)
@@ -1863,9 +1863,8 @@ describe('EditAccountModal', () => {
     const wrapper = mountModal(account)
 
     expect(wrapper.text()).toContain('admin.accounts.openai.codexImageToolBlock')
+    await wrapper.get('[data-testid="codex-image-tool-block"] input[type="radio"]').setValue(true)
     expect(wrapper.text()).toContain('admin.accounts.openai.codexImageToolBlockDesc')
-
-    await wrapper.get('button[data-testid="codex-image-tool-block"]').trigger('click')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
 
     expect(updateAccountMock).toHaveBeenCalledTimes(1)
@@ -1885,7 +1884,7 @@ describe('EditAccountModal', () => {
 
     const wrapper = mountModal(account)
 
-    await wrapper.get('button[data-testid="codex-image-tool-inherit"]').trigger('click')
+    await wrapper.get('[data-testid="codex-image-tool-inherit"] input[type="radio"]').setValue(true)
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
 
     expect(updateAccountMock).toHaveBeenCalledTimes(1)

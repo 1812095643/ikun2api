@@ -27,15 +27,16 @@
   <div v-else-if="entry.status === 'success'" class="mt-0.5 flex items-center gap-1 text-xs">
     <button
       type="button"
-      class="truncate text-gray-500 underline decoration-dotted underline-offset-2 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400"
-      :title="tooltipText"
+      class="text-gray-500 underline decoration-dotted underline-offset-2 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400"
+      :class="wrapLocation ? 'ip-geo-location' : 'truncate'"
+      :title="wrapLocation ? [entry.label, tooltipText].filter(Boolean).join('\n') : tooltipText"
       @click="handleOpenDetail"
     >
       {{ entry.label }}
     </button>
     <button
       type="button"
-      class="text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
+      class="shrink-0 text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
       :title="t('usage.ipGeo.refreshTitle')"
       @click="handleRefresh"
     >
@@ -64,7 +65,7 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { fetchOne, getEntry } from '@/utils/ipGeoLookup'
 
-const props = defineProps<{ ip: string }>()
+const props = defineProps<{ ip: string; wrapLocation?: boolean }>()
 const { t } = useI18n()
 
 const entry = computed(() => getEntry(props.ip))
@@ -99,3 +100,16 @@ const handleOpenDetail = () => {
   )
 }
 </script>
+
+<style scoped>
+.ip-geo-location {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+</style>

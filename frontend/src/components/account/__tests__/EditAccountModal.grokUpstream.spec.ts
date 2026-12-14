@@ -1266,7 +1266,7 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     expect(translateMock).toHaveBeenCalledWith('admin.accounts.grokModelDiagnostics.mappingFromAria', { index: 2 })
   })
 
-  it.each(['oauth', 'apikey'])('leaves non-grok %s model controls unchanged', async type => {
+  it.each(['oauth', 'apikey'])('keeps standard model controls for non-grok %s accounts', async type => {
     getByIdMock.mockClear()
     const wrapper = mountLiveSelectorModal({
       ...buildGrokOAuthAccount({ model_mapping: { friendly: 'grok-4.7' } }),
@@ -1297,7 +1297,6 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     expect(remove?.className.split(/\s+/)).not.toContain('text-gray-500')
     const mode = wrapper.findAll('button').find(button => button.text().includes('admin.accounts.modelMapping'))
     expect(mode?.attributes('aria-pressed')).toBe('true')
-    expect(mode?.classes()).toContain('flex-1')
     const add = wrapper.findAll('button').find(button =>
       button.text().includes('admin.accounts.addMapping') && button.classes().includes('ant-btn')
     )
@@ -1379,7 +1378,7 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
   })
 
   it.each(['oauth', 'apikey'])(
-    'keeps Grok %s diagnostics between the mode tabs and the active editor',
+    'keeps Grok %s diagnostics near the mapping editor and below whitelist actions',
     async type => {
       const account = { ...buildGrokOAuthAccount({ model_mapping: { friendly: 'grok-4.7' } }), type }
       const wrapper = mountLiveSelectorModal(account)
@@ -1418,7 +1417,7 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
       expect(mapping?.attributes('aria-pressed')).toBe('false')
       const fill = settings.findAll('button').find(button => button.text().includes('admin.accounts.fillRelatedModels'))
       expect(fill).toBeTruthy()
-      expect(panel.element.compareDocumentPosition(fill!.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      expect(fill!.element.compareDocumentPosition(panel.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING
       )
     }

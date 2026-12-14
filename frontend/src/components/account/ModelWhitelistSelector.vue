@@ -1,49 +1,70 @@
 <template>
   <div class="account-model-picker">
+    <div class="model-selection">
+      <AntPopover v-model:open="showDropdown" trigger="click" placement="bottomLeft" :arrow="false"
+        :overlay-style="{ width: '100%' }" :get-popup-container="popupContainer">
+        <div class="model-selection-field">
+          <div v-if="modelValue.length" class="model-tags">
+            <AntTag v-for="model in modelValue" :key="model">
+              <span class="model-tag-label">
+                <ModelIcon :model="model" size="15px" />
+                <span class="truncate" :title="model">{{ model }}</span>
+              </span>
+              <AntButton type="text" size="small" :aria-label="`${t('common.remove')} ${model}`" @click.stop="removeModel(model)">
+                <template #icon><CloseOutlined /></template>
+              </AntButton>
+            </AntTag>
+          </div>
+          <AntButton ref="pickerTrigger" type="text" class="model-picker-trigger" data-testid="open-model-picker" :aria-expanded="showDropdown">
+            {{ t('admin.accounts.modelCount', { count: modelValue.length }) }}
+            <DownOutlined :rotate="showDropdown ? 180 : 0" aria-hidden="true" />
+          </AntButton>
+        </div>
+        <template #content>
+          <div v-if="showDropdown" class="model-options" @keydown.esc.stop="closeModelPicker">
+            <AntInput v-model:value="searchQuery" allow-clear autofocus :placeholder="t('admin.accounts.searchModels')"
+              :aria-label="t('admin.accounts.searchModels')">
+              <template #prefix><SearchOutlined /></template>
+            </AntInput>
+            <div class="model-rows">
+              <div v-for="model in filteredModels" :key="model.value" class="model-row" data-testid="model-option">
+                <AntButton type="text" data-testid="select-model" :aria-pressed="modelValue.includes(model.value)" @click="toggleModel(model.value)">
+                  <CheckSquareFilled v-if="modelValue.includes(model.value)" class="model-checked" aria-hidden="true" />
+                  <BorderOutlined v-else class="model-unchecked" aria-hidden="true" />
+                  <ModelIcon :model="model.value" size="16px" />
+                  <span class="truncate" :title="model.value">{{ model.value }}</span>
+                </AntButton>
+                <AntButton type="text" size="small" data-testid="copy-model-id" :aria-label="`${t('common.copy')} ${model.value}`"
+                  :title="`${t('common.copy')} ${model.value}`" @click="copyModelId(model.value)"><CopyOutlined /></AntButton>
+              </div>
+              <p v-if="!filteredModels.length" class="input-hint">{{ t('admin.accounts.noMatchingModels') }}</p>
+            </div>
+          </div>
+        </template>
+      </AntPopover>
+    </div>
     <div class="model-tools">
-      <AntButton class="cursor-pointer" :aria-expanded="showDropdown" @click="toggleDropdown">
-        {{ t('admin.accounts.modelCount', { count: modelValue.length }) }}
-        <DownOutlined :rotate="showDropdown ? 180 : 0" />
-      </AntButton>
-      <AntButton size="small" type="link" @click="fillRelated">{{ t('admin.accounts.fillRelatedModels') }}</AntButton>
-      <AntButton v-if="canSyncUpstream && showSyncButton" size="small" type="link" data-testid="sync-upstream-models"
+      <AntButton class="model-action-catalog" @click="fillRelated">{{ t('admin.accounts.fillRelatedModels') }}</AntButton>
+      <AntButton v-if="canSyncUpstream && showSyncButton" class="model-action-upstream" data-testid="sync-upstream-models"
         :loading="isSyncingUpstream" :disabled="isSyncingUpstream" @click="syncUpstreamModels">
         {{ isSyncingUpstream ? t('admin.accounts.syncUpstreamModelsLoading') : t('admin.accounts.syncUpstreamModels') }}
       </AntButton>
-      <AntButton size="small" type="text" danger :disabled="!modelValue.length" @click="clearAll">{{ t('admin.accounts.clearAllModels') }}</AntButton>
+      <AntButton danger :disabled="!modelValue.length" @click="clearAll">{{ t('admin.accounts.clearAllModels') }}</AntButton>
     </div>
-    <div v-if="modelValue.length" class="model-selection">
-      <AntTag v-for="model in modelValue" :key="model" closable @close.prevent="removeModel(model)">
-        <ModelIcon :model="model" size="15px" /> {{ model }}
-      </AntTag>
-    </div>
-    <div v-if="showDropdown" class="model-options">
-      <AntInput v-model:value="searchQuery" allow-clear :placeholder="t('admin.accounts.searchModels')">
-        <template #prefix><SearchOutlined /></template>
-      </AntInput>
-      <div class="model-rows">
-        <div v-for="model in filteredModels" :key="model.value" class="model-row" data-testid="model-option">
-          <AntButton type="text" data-testid="select-model" :aria-pressed="modelValue.includes(model.value)" @click="toggleModel(model.value)">
-            <CheckOutlined :style="{ visibility: modelValue.includes(model.value) ? 'visible' : 'hidden' }" />
-            <ModelIcon :model="model.value" size="16px" /> {{ model.value }}
-          </AntButton>
-          <AntButton type="text" size="small" data-testid="copy-model-id" :aria-label="`${t('common.copy')} ${model.value}`"
-            :title="`${t('common.copy')} ${model.value}`" @click="copyModelId(model.value)"><CopyOutlined /></AntButton>
-        </div>
-        <p v-if="!filteredModels.length" class="input-hint">{{ t('admin.accounts.noMatchingModels') }}</p>
+    <div>
+      <label :for="customModelId" class="input-label">{{ t('admin.accounts.customModelName') }}</label>
+      <div class="model-custom">
+        <AntInput :id="customModelId" v-model:value="customModel"
+          :placeholder="t('admin.accounts.enterCustomModelName')" @keydown.enter.prevent="handleEnter"
+          @compositionstart="isComposing = true" @compositionend="isComposing = false" />
+        <AntButton @click="addCustom">{{ t('admin.accounts.addModel') }}</AntButton>
       </div>
-    </div>
-    <div class="flex gap-2">
-      <AntInput v-model:value="customModel" :aria-label="t('admin.accounts.customModelName')"
-        :placeholder="t('admin.accounts.enterCustomModelName')" @keydown.enter.prevent="handleEnter"
-        @compositionstart="isComposing = true" @compositionend="isComposing = false" />
-      <AntButton @click="addCustom">{{ t('admin.accounts.addModel') }}</AntButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from 'vue'
+import { ref, computed, watch, onUnmounted, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { accountsAPI } from '@/api/admin/accounts'
@@ -53,7 +74,8 @@ import ModelIcon from '@/components/common/ModelIcon.vue'
 import AntInput from 'ant-design-vue/es/input'
 import AntTag from 'ant-design-vue/es/tag'
 import AntButton from 'ant-design-vue/es/button'
-import { CopyOutlined, CheckOutlined, SearchOutlined, DownOutlined } from '@ant-design/icons-vue'
+import AntPopover from 'ant-design-vue/es/popover'
+import { BorderOutlined, CheckSquareFilled, CloseOutlined, CopyOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons-vue'
 import { allModels, getModelsByPlatform } from '@/composables/useModelWhitelist'
 import { supportsUpstreamModelSync } from '@/constants/platformCatalog'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -87,6 +109,8 @@ const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
 
 const showDropdown = ref(false)
+const pickerTrigger = ref<{ $el: HTMLButtonElement } | null>(null)
+const customModelId = useId()
 const searchQuery = ref('')
 const customModel = ref('')
 const isComposing = ref(false)
@@ -175,10 +199,16 @@ const filteredModels = computed(() => {
   )
 })
 
-const toggleDropdown = () => {
-  showDropdown.value = !showDropdown.value
-  if (!showDropdown.value) searchQuery.value = ''
+function popupContainer(trigger: HTMLElement) {
+  return trigger.parentElement ?? document.body
 }
+
+function closeModelPicker() {
+  showDropdown.value = false
+  pickerTrigger.value?.$el.focus()
+}
+
+watch(showDropdown, (open) => { if (!open) searchQuery.value = '' })
 
 const removeModel = (model: string) => {
   emit('update:modelValue', props.modelValue.filter(m => m !== model))
@@ -314,12 +344,53 @@ const clearAll = () => {
 </script>
 
 <style scoped>
-.account-model-picker { display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.model-options, .model-rows { display: grid; gap: 5px; }
-.model-selection, .model-rows { max-height: 200px; overflow-y: auto; }
-.model-selection:has(+ .model-options) { max-height: 74px; }
-.model-tools, .model-selection, .model-row { display: flex; align-items: center; gap: 6px; }
-.model-tools, .model-selection { flex-wrap: wrap; }
-.model-selection .ant-tag { margin: 0; white-space: normal; overflow-wrap: anywhere; display: inline-flex; gap: 5px; align-items: center; }
-.model-row .ant-btn:first-child { flex: 1; min-width: 0; justify-content: flex-start; text-align: left; }
+.account-model-picker { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); margin-block-end: 12px; }
+.model-options { display: grid; gap: 8px; }
+.model-selection { position: relative; min-width: 0; }
+.model-selection-field { border: 1px solid var(--ikun-line, #d9d9d9); border-radius: 6px; cursor: pointer; }
+.model-selection-field:hover, .model-selection-field:focus-within { border-color: var(--ikun-accent, #1677ff); }
+.account-model-picker .model-picker-trigger.ant-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  padding-inline: 12px;
+  color: var(--ikun-muted, #595959);
+}
+.model-tags, .model-rows { max-height: 208px; overflow-y: auto; }
+.model-tags {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 10px;
+  border-block-end: 1px solid var(--ikun-line, #d9d9d9);
+}
+.model-tags .ant-tag {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 0;
+  padding: 2px 3px 2px 8px;
+}
+.model-tag-label { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.model-tags .ant-btn { flex: none; }
+.model-row, .model-tools { display: flex; align-items: center; gap: 8px; }
+.model-tools { flex-wrap: wrap; }
+.model-row .ant-btn:first-child { flex: 1; min-width: 0; justify-content: flex-start; text-align: start; }
+.model-checked { color: var(--ikun-accent, #1677ff); }
+.model-unchecked { color: var(--ikun-muted, #595959); }
+.model-custom { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 8px; }
+.account-model-picker .model-custom .ant-btn { min-width: max-content; white-space: nowrap; }
+.model-action-catalog { --model-action-color: var(--ikun-accent, #0958d9); }
+.model-action-upstream { --model-action-color: var(--account-upstream-action, #137333); }
+.model-tools :is(.model-action-catalog, .model-action-upstream).ant-btn:not(:disabled) {
+  color: var(--model-action-color);
+  border-color: color-mix(in srgb, var(--model-action-color) 46%, var(--ikun-line, #d9d9d9));
+}
+.model-tools :is(.model-action-catalog, .model-action-upstream).ant-btn:not(:disabled):hover {
+  border-color: var(--model-action-color);
+  background: color-mix(in srgb, var(--model-action-color) 9%, transparent);
+}
 </style>

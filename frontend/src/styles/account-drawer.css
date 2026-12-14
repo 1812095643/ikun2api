@@ -38,9 +38,9 @@
 .account-drawer .ant-alert .ant-alert-message { font-size: inherit; }
 .account-editor .account-option-panel { background-color: var(--ikun-nav-hover); border-radius: 6px; padding: 12px; }
 .account-editor .account-option-panel :is(p, span, label):not([class*="ant-"]) { color: inherit; }
-.account-editor .account-identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.account-editor .account-identity { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .account-identity > div { min-width: 0; }
-.account-identity > div > .input-label { display: flex; align-items: center; min-height: 24px; margin-bottom: 4px; }
+.account-identity > div > .input-label { margin-bottom: 4px; }
 .account-identity > :is(.account-identity-sync, .input-hint) { grid-column: 1 / -1; margin-top: -4px; }
 .account-identity .account-identity-sync { justify-content: flex-start; flex-wrap: wrap; gap: 8px 20px; }
 .account-identity textarea { field-sizing: content; max-height: 160px; resize: vertical; }
@@ -70,6 +70,30 @@
 .account-editor .flex:has(> .account-choice) { flex-wrap: wrap; gap: 6px; }
 .account-drawer .account-editor .account-policy-grid { gap: 12px; }
 .account-editor .account-policy-grid > div { min-width: 0; }
+.account-policy-grid .account-rate-sync { grid-column: 1 / -1; padding: 4px 0 0; border-block-start: 1px solid var(--ikun-line); }
+.account-quota-heading { margin: 0 0 7px; color: var(--ikun-text); font-size: 14px; }
+.account-quota-list { border: 1px solid var(--ikun-line); border-radius: 6px; }
+.account-quota-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px; }
+.account-quota-fields > div { min-width: 0; }
+.account-quota-fields .input-hint { margin-top: 3px; }
+.account-drawer { --account-upstream-action: #137333; }
+.dark .account-drawer { --account-upstream-action: #78dca3; }
+.account-drawer .account-model-upstream.ant-btn:not(:disabled) {
+  color: var(--account-upstream-action);
+  border-color: color-mix(in srgb, var(--account-upstream-action) 46%, var(--ikun-line));
+}
+.account-drawer .account-model-upstream.ant-btn:not(:disabled):hover {
+  border-color: var(--account-upstream-action);
+  background: color-mix(in srgb, var(--account-upstream-action) 9%, transparent);
+}
+.account-bridge-heading { display: flex; align-items: center; gap: 4px; margin-block-end: 4px; }
+.account-bridge-heading .input-label { margin: 0; }
+.account-bridge-help { display: inline-grid; flex: none; place-items: center; width: 23px; height: 24px; color: var(--ikun-muted); }
+.account-bridge-help:is(:hover, :focus-visible) { color: var(--ikun-accent); }
+.account-bridge-options.ant-radio-group { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.account-bridge-options .ant-radio-button-wrapper { min-height: 28px; height: auto; line-height: 26px; white-space: normal; border: 1px solid var(--ikun-line); border-radius: 5px; }
+.account-bridge-options .ant-radio-button-wrapper::before { display: none; }
+.account-bridge-options .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) { border-color: var(--ikun-accent); color: var(--ikun-accent); background: color-mix(in srgb, var(--ikun-accent) 8%, var(--ikun-panel)); }
 .account-drawer-footer .account-form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .account-drawer-context { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-block-end: 1px solid var(--ikun-line); padding: 0 0 14px; }
 .account-drawer-context > span { flex: none; }
@@ -88,7 +112,6 @@
   .account-drawer .ant-drawer-header { padding-block: 12px; }
   .account-type-field .account-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .account-type-field .account-choices .ant-btn { padding-inline: 7px; }
-  .account-editor .account-identity { grid-template-columns: 1fr; gap: 8px; }
   .account-platform-choices { grid-template-columns: repeat(auto-fit, minmax(114px, 1fr)); }
   .account-drawer .account-platform-choices .ant-btn { font-size: 12px; padding: 5px 3px; gap: 3px; }
   .account-editor .grid-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

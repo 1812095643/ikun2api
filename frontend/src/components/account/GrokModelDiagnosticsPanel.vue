@@ -22,7 +22,7 @@
           </span>
         </p>
       </div>
-      <AntButton size="small" v-if="canSync"
+      <AntButton size="small" v-if="canSync" class="account-model-upstream"
         data-testid="grok-diagnostics-sync"
         :title="t('admin.accounts.grokModelDiagnostics.syncSavedConfig')"
         :aria-label="`${t('admin.accounts.grokModelDiagnostics.syncCatalog')} — ${t('admin.accounts.grokModelDiagnostics.syncSavedConfig')}`"

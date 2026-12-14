@@ -16,6 +16,17 @@ const { t } = useI18n()
 function close() {
   if (!props.submitting && !props.confirmationOpen) emit('close')
 }
+
+// 在下拉框处理 Esc 前记住展开状态，避免关闭分组草稿。
+let selectEscape: KeyboardEvent | undefined
+function rememberOpenSelect(event: KeyboardEvent) {
+  selectEscape = event.target instanceof Element && event.target.closest('.ant-select-open') ? event : undefined
+}
+
+function handleEscape(event: KeyboardEvent) {
+  if (selectEscape === event) event.stopPropagation()
+  selectEscape = undefined
+}
 </script>
 
 <template>
@@ -32,7 +43,9 @@ function close() {
     :footer-style="{ padding: '12px 20px max(12px, env(safe-area-inset-bottom))' }"
     @close="close"
   >
-    <slot />
+    <div @keydown.esc.capture="rememberOpenSelect" @keydown.esc="handleEscape">
+      <slot />
+    </div>
     <template #footer>
       <div class="group-drawer-footer">
         <slot name="notice" />

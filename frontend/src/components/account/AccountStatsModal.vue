@@ -496,7 +496,7 @@ import {
   Tooltip,
   Legend,
   Filler
-} from 'chart.js'
+} from '@/utils/siteChart'
 import { Line } from 'vue-chartjs'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'

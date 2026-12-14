@@ -118,7 +118,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
+import { Chart as ChartJS, ArcElement, Tooltip, Legend } from '@/utils/siteChart'
 import { Doughnut } from 'vue-chartjs'
 import UsageDistributionBody, { type DistributionRow } from '@/components/usage/UsageDistributionBody.vue'
 import { getConsoleFontFamily } from '@/utils/consoleTypography'

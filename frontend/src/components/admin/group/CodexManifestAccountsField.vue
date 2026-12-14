@@ -9,11 +9,11 @@
           {{ t("admin.groups.codexModelsManifest.hint") }}
         </p>
       </div>
-      <Toggle
+      <AntSwitch size="small"
         data-testid="codex-manifest-toggle"
         :aria-label="t('admin.groups.codexModelsManifest.enable')"
-        :model-value="config.enabled"
-        @update:model-value="emitUpdate({ enabled: $event })"
+        :checked="config.enabled"
+        @update:checked="emitUpdate({ enabled: Boolean($event) })"
       />
     </div>
 
@@ -25,72 +25,37 @@
         {{ t("admin.groups.codexModelsManifest.enabledHint") }}
       </p>
 
-      <label class="input-label">
+      <label :for="accountSelectId" class="input-label">
         {{ t("admin.groups.codexModelsManifest.accounts") }}
       </label>
 
-      <!-- 已选账号标签 -->
-      <div
-        v-if="config.account_ids.length > 0"
-        class="mb-2 flex flex-wrap gap-1.5"
-        data-testid="codex-manifest-selected-tags"
+      <AntSelect
+        :id="accountSelectId"
+        class="w-full"
+        mode="multiple"
+        label-in-value
+        show-search
+        :auto-clear-search-value="false"
+        :filter-option="false"
+        :value="selectedAccounts"
+        :search-value="searchKeyword"
+        :options="searchResults.map(({ id, name }) => ({ value: id, label: name }))"
+        :loading="searching"
+        :placeholder="t('admin.groups.codexModelsManifest.searchPlaceholder')"
+        :aria-label="t('admin.groups.codexModelsManifest.accounts')"
+        data-testid="codex-manifest-search"
+        @update:value="setAccounts"
+        @search="searchAccounts"
+        @dropdown-visible-change="onDropdownVisibleChange"
       >
-        <span
-          v-for="id in config.account_ids"
-          :key="id"
-          class="inline-flex items-center gap-1 rounded-full bg-primary-100 px-2.5 py-1 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
-        >
-          {{ accountLabel(id) }}
-          <button
-            type="button"
-            class="ml-0.5 text-primary-500 hover:text-primary-700 dark:hover:text-primary-200"
-            :aria-label="`remove account ${id}`"
-            @click="removeAccount(id)"
-          >
-            <Icon name="x" size="xs" />
-          </button>
-        </span>
-      </div>
-
-      <!-- 搜索输入 + 下拉 -->
-      <div class="relative" ref="searchContainerRef">
-        <input
-          v-model="searchKeyword"
-          type="text"
-          class="input text-sm"
-          data-testid="codex-manifest-search"
-          :placeholder="t('admin.groups.codexModelsManifest.searchPlaceholder')"
-          @input="searchAccounts"
-          @focus="onSearchFocus"
-        />
-        <div
-          v-if="showDropdown && (searchResults.length > 0 || searchKeyword.trim() !== '')"
-          class="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
-          data-testid="codex-manifest-dropdown"
-        >
-          <p
-            v-if="searchResults.length === 0"
-            class="px-3 py-2 text-sm text-gray-400"
-            data-testid="codex-manifest-search-empty"
-          >
-            {{ t("admin.groups.codexModelsManifest.searchEmpty") }}
-          </p>
-          <button
-            v-for="account in searchResults"
-            :key="account.id"
-            type="button"
-            class="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-dark-700"
-            :class="{
-              'opacity-50': config.account_ids.includes(account.id),
-            }"
-            :disabled="config.account_ids.includes(account.id)"
-            @click="selectAccount(account)"
-          >
-            <span>{{ account.name }}</span>
-            <span class="ml-2 text-xs text-gray-400">#{{ account.id }}</span>
-          </button>
-        </div>
-      </div>
+        <template #option="{ label, value }">
+          {{ label }} <span class="ml-2 text-xs opacity-70">#{{ value }}</span>
+        </template>
+        <template #notFoundContent>
+          <AntSpin v-if="searching" size="small" />
+          <span v-else data-testid="codex-manifest-search-empty">{{ t("admin.groups.codexModelsManifest.searchEmpty") }}</span>
+        </template>
+      </AntSelect>
 
       <!-- 回退子开关 -->
       <div class="mt-3 flex items-start justify-between gap-3">
@@ -102,11 +67,11 @@
             {{ t("admin.groups.codexModelsManifest.fallbackHint") }}
           </p>
         </div>
-        <Toggle
+        <AntSwitch size="small"
           data-testid="codex-manifest-fallback-toggle"
           :aria-label="t('admin.groups.codexModelsManifest.fallback')"
-          :model-value="config.fallback_to_scheduler"
-          @update:model-value="emitUpdate({ fallback_to_scheduler: $event })"
+          :checked="config.fallback_to_scheduler"
+          @update:checked="emitUpdate({ fallback_to_scheduler: Boolean($event) })"
         />
       </div>
 
@@ -133,21 +98,22 @@
           {{ t("admin.groups.codexModelsManifest.keepHiddenAutoModesHint") }}
         </p>
       </div>
-      <Toggle
+      <AntSwitch size="small"
         data-testid="codex-manifest-keep-hidden-auto-modes-toggle"
         :aria-label="t('admin.groups.codexModelsManifest.keepHiddenAutoModes')"
-        :model-value="config.keep_hidden_auto_modes ?? false"
-        @update:model-value="emitUpdate({ keep_hidden_auto_modes: $event })"
+        :checked="config.keep_hidden_auto_modes ?? false"
+        @update:checked="emitUpdate({ keep_hidden_auto_modes: Boolean($event) })"
       />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
-import Icon from "@/components/icons/Icon.vue";
-import Toggle from "@/components/common/Toggle.vue";
+import AntSelect from "ant-design-vue/es/select";
+import AntSpin from "ant-design-vue/es/spin";
+import AntSwitch from "ant-design-vue/es/switch";
 import { useKeyedDebouncedSearch } from "@/composables/useKeyedDebouncedSearch";
 import { adminAPI } from "@/api/admin";
 import type { CodexModelsManifestConfig } from "@/types";
@@ -169,6 +135,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const accountSelectId = useId();
 
 // 本次会话内新选账号的名称缓存：props.accountNames 只覆盖打开对话框时已存的
 // ID，搜索新选的账号名称由组件自己记住，避免标签闪现 #<id>。
@@ -185,23 +152,11 @@ const accountLabel = (id: number) =>
 
 const searchKeyword = ref("");
 const searchResults = ref<SimpleAccount[]>([]);
-const showDropdown = ref(false);
+const searching = ref(false);
 const showValidationError = ref(false);
-const searchContainerRef = ref<HTMLElement | null>(null);
-
-// 点击下拉容器外部时收起（与 GroupsView 模型路由下拉同一模式）。
-const handleDocumentClick = (event: MouseEvent) => {
-  const target = event.target as HTMLElement;
-  if (searchContainerRef.value && !searchContainerRef.value.contains(target)) {
-    showDropdown.value = false;
-  }
-};
-onMounted(() => {
-  document.addEventListener("click", handleDocumentClick);
-});
-onUnmounted(() => {
-  document.removeEventListener("click", handleDocumentClick);
-});
+const selectedAccounts = computed(() =>
+  config.value.account_ids.map(id => ({ value: id, label: accountLabel(id) })),
+);
 
 const searchRunner = useKeyedDebouncedSearch<SimpleAccount[]>({
   delay: 300,
@@ -223,40 +178,37 @@ const searchRunner = useKeyedDebouncedSearch<SimpleAccount[]>({
   },
   onSuccess: (_key, result) => {
     searchResults.value = result;
+    searching.value = false;
   },
   onError: () => {
     searchResults.value = [];
+    searching.value = false;
   },
 });
 
-const searchAccounts = () => {
-  searchRunner.trigger("codex-manifest", searchKeyword.value);
+const searchAccounts = (keyword: string) => {
+  searchKeyword.value = keyword;
+  searchResults.value = [];
+  searching.value = true;
+  searchRunner.trigger("codex-manifest", keyword);
 };
 
-const onSearchFocus = () => {
-  showDropdown.value = true;
-  if (searchResults.value.length === 0) {
-    searchAccounts();
+const onDropdownVisibleChange = (open: boolean) => {
+  if (open && !searchResults.value.length && !searching.value) {
+    searchAccounts(searchKeyword.value);
   }
 };
 
-const selectAccount = (account: SimpleAccount) => {
-  if (props.modelValue.account_ids.includes(account.id)) return;
-  localNames.value[account.id] = account.name;
-  emitUpdate({
-    account_ids: [...props.modelValue.account_ids, account.id],
-  });
-  searchKeyword.value = "";
-  showDropdown.value = false;
-  showValidationError.value = false;
-};
-
-const removeAccount = (id: number) => {
-  emitUpdate({
-    account_ids: props.modelValue.account_ids.filter(
-      (accountId) => accountId !== id,
-    ),
-  });
+const setAccounts = (value: unknown) => {
+  if (!Array.isArray(value)) return;
+  const ids: number[] = [];
+  for (const item of value) {
+    if (typeof item?.value !== "number") continue;
+    ids.push(item.value);
+    if (typeof item.label === "string") localNames.value[item.value] = item.label;
+  }
+  emitUpdate({ account_ids: ids });
+  if (ids.length > 0) showValidationError.value = false;
 };
 
 /** 校验：开启后至少一个账号。返回是否通过；不通过时展示错误提示。 */

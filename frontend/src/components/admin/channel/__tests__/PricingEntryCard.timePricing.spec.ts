@@ -1,5 +1,6 @@
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import AntSelect from 'ant-design-vue/es/select'
 import PricingEntryCard from '../PricingEntryCard.vue'
 import type { PricingFormEntry } from '../types'
 import channelsAPI from '@/api/admin/channels'
@@ -68,7 +69,7 @@ describe('PricingEntryCard time pricing visibility', () => {
       props: { entry, enableTimePricing: true },
     })
 
-    wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'image')
+    wrapper.getComponent(AntSelect).vm.$emit('update:value', 'image')
 
     expect(wrapper.emitted('update')?.[0]?.[0]).toEqual({
       ...entry,
@@ -101,7 +102,7 @@ describe('PricingEntryCard request multipliers', () => {
 
   it('edits levels independently, then clears individual and all overrides', async () => {
     const entry = { ...createEntry(), reasoning_effort_multipliers: { high: 1.5, max: 3 } }
-    const wrapper = shallowMount(PricingEntryCard, { props: { entry } })
+    const wrapper = mount(PricingEntryCard, { props: { entry } })
     const update = () => wrapper.emitted('update')!.at(-1)![0] as PricingFormEntry
 
     await wrapper.get('[data-reasoning-effort="high"]').setValue('0.75')

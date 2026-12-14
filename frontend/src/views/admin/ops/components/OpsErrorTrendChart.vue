@@ -11,7 +11,7 @@ import {
   PointElement,
   Title,
   Tooltip
-} from 'chart.js'
+} from '@/utils/siteChart'
 import { Line } from 'vue-chartjs'
 import type { OpsErrorTrendPoint } from '@/api/admin/ops'
 import type { ChartState } from '../types'

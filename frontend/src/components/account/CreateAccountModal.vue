@@ -502,9 +502,15 @@
 
           <template v-else>
             <!-- Mode Toggle -->
-            <div class="mb-4 flex gap-2">
-              <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">{{ t('admin.accounts.modelWhitelist') }}</AntButton>
-              <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">{{ t('admin.accounts.modelMapping') }}</AntButton>
+            <div class="mb-3 flex flex-wrap gap-2">
+              <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">
+                <template #icon><CheckCircleOutlined /></template>
+                {{ t('admin.accounts.modelWhitelist') }}
+              </AntButton>
+              <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">
+                <template #icon><SwapOutlined /></template>
+                {{ t('admin.accounts.modelMapping') }}
+              </AntButton>
             </div>
 
             <!-- Whitelist Mode -->
@@ -614,7 +620,891 @@
             </div>
           </template>
         </div>
+      </div>
 
+      <!-- Bedrock credentials (only for Anthropic Bedrock type) -->
+      <div v-if="form.platform === 'anthropic' && accountCategory === 'bedrock'" class="space-y-4">
+        <!-- Auth Mode Radio -->
+        <div>
+          <label class="input-label">{{ t('admin.accounts.bedrockAuthMode') }}</label>
+          <div class="account-radios">
+            <AntRadio :checked="bedrockAuthMode === 'sigv4'" @change="bedrockAuthMode = 'sigv4'">{{ t('admin.accounts.bedrockAuthModeSigv4') }}</AntRadio>
+            <AntRadio :checked="bedrockAuthMode === 'apikey'" @change="bedrockAuthMode = 'apikey'">{{ t('admin.accounts.bedrockAuthModeApikey') }}</AntRadio>
+          </div>
+        </div>
+
+        <!-- SigV4 fields -->
+        <template v-if="bedrockAuthMode === 'sigv4'">
+          <div>
+            <label class="input-label">{{ t('admin.accounts.bedrockAccessKeyId') }}</label>
+            <AntInput v-model:value="bedrockAccessKeyId"
+              type="text"
+              required
+              class="font-mono"
+              placeholder="AKIA..." />
+          </div>
+          <div>
+            <label class="input-label">{{ t('admin.accounts.bedrockSecretAccessKey') }}</label>
+            <AntInput v-model:value="bedrockSecretAccessKey"
+              type="password"
+              required
+              class="font-mono" />
+          </div>
+          <div>
+            <label class="input-label">{{ t('admin.accounts.bedrockSessionToken') }}</label>
+            <AntInput v-model:value="bedrockSessionToken"
+              type="password"
+              class="font-mono" />
+            <p class="input-hint">{{ t('admin.accounts.bedrockSessionTokenHint') }}</p>
+          </div>
+        </template>
+
+        <!-- API Key field -->
+        <div v-if="bedrockAuthMode === 'apikey'">
+          <label class="input-label">{{ t('admin.accounts.bedrockApiKeyInput') }}</label>
+          <AntInput v-model:value="bedrockApiKeyValue"
+            type="password"
+            required
+            class="font-mono" />
+        </div>
+
+        <!-- Shared: Region -->
+        <div>
+          <label class="input-label">{{ t('admin.accounts.bedrockRegion') }}</label>
+          <AntSelect v-model:value="bedrockRegion" class="w-full" show-search option-filter-prop="value">
+            <AntSelectGroup label="US">
+              <AntSelectOption value="us-east-1">us-east-1 (N. Virginia)</AntSelectOption>
+              <AntSelectOption value="us-east-2">us-east-2 (Ohio)</AntSelectOption>
+              <AntSelectOption value="us-west-1">us-west-1 (N. California)</AntSelectOption>
+              <AntSelectOption value="us-west-2">us-west-2 (Oregon)</AntSelectOption>
+              <AntSelectOption value="us-gov-east-1">us-gov-east-1 (GovCloud US-East)</AntSelectOption>
+              <AntSelectOption value="us-gov-west-1">us-gov-west-1 (GovCloud US-West)</AntSelectOption>
+            </AntSelectGroup>
+            <AntSelectGroup label="Europe">
+              <AntSelectOption value="eu-west-1">eu-west-1 (Ireland)</AntSelectOption>
+              <AntSelectOption value="eu-west-2">eu-west-2 (London)</AntSelectOption>
+              <AntSelectOption value="eu-west-3">eu-west-3 (Paris)</AntSelectOption>
+              <AntSelectOption value="eu-central-1">eu-central-1 (Frankfurt)</AntSelectOption>
+              <AntSelectOption value="eu-central-2">eu-central-2 (Zurich)</AntSelectOption>
+              <AntSelectOption value="eu-south-1">eu-south-1 (Milan)</AntSelectOption>
+              <AntSelectOption value="eu-south-2">eu-south-2 (Spain)</AntSelectOption>
+              <AntSelectOption value="eu-north-1">eu-north-1 (Stockholm)</AntSelectOption>
+            </AntSelectGroup>
+            <AntSelectGroup label="Asia Pacific">
+              <AntSelectOption value="ap-northeast-1">ap-northeast-1 (Tokyo)</AntSelectOption>
+              <AntSelectOption value="ap-northeast-2">ap-northeast-2 (Seoul)</AntSelectOption>
+              <AntSelectOption value="ap-northeast-3">ap-northeast-3 (Osaka)</AntSelectOption>
+              <AntSelectOption value="ap-south-1">ap-south-1 (Mumbai)</AntSelectOption>
+              <AntSelectOption value="ap-south-2">ap-south-2 (Hyderabad)</AntSelectOption>
+              <AntSelectOption value="ap-southeast-1">ap-southeast-1 (Singapore)</AntSelectOption>
+              <AntSelectOption value="ap-southeast-2">ap-southeast-2 (Sydney)</AntSelectOption>
+            </AntSelectGroup>
+            <AntSelectGroup label="Canada">
+              <AntSelectOption value="ca-central-1">ca-central-1 (Canada)</AntSelectOption>
+            </AntSelectGroup>
+            <AntSelectGroup label="South America">
+              <AntSelectOption value="sa-east-1">sa-east-1 (São Paulo)</AntSelectOption>
+            </AntSelectGroup>
+          </AntSelect>
+          <p class="input-hint">{{ t('admin.accounts.bedrockRegionHint') }}</p>
+        </div>
+
+        <!-- Shared: Force Global -->
+        <div>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <AntCheckbox v-model:checked="bedrockForceGlobal" />
+            <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('admin.accounts.bedrockForceGlobal') }}</span>
+          </label>
+          <p class="input-hint mt-1">{{ t('admin.accounts.bedrockForceGlobalHint') }}</p>
+        </div>
+
+        <!-- Model Restriction Section for Bedrock -->
+        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+          <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+
+          <!-- Mode Toggle -->
+          <div class="mb-3 flex flex-wrap gap-2">
+            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">
+              <template #icon><CheckCircleOutlined /></template>
+              {{ t('admin.accounts.modelWhitelist') }}
+            </AntButton>
+            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">
+              <template #icon><SwapOutlined /></template>
+              {{ t('admin.accounts.modelMapping') }}
+            </AntButton>
+          </div>
+
+          <!-- Whitelist Mode -->
+          <div v-if="modelRestrictionMode === 'whitelist'">
+            <ModelWhitelistSelector
+              v-model="allowedModels"
+              :model-mappings="modelMappings"
+              platform="anthropic"
+              :sync-credentials="syncPreviewCredentials"
+              @upstream-synced="upstreamModelsPreviewed = true"
+            />
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.selectedModels', { count: allowedModels.length }) }}
+              <span v-if="allowedModels.length === 0">{{ t('admin.accounts.supportsAllModels') }}</span>
+            </p>
+          </div>
+
+          <!-- Mapping Mode -->
+          <div v-else class="space-y-3">
+            <div v-for="(mapping, index) in modelMappings" :key="index" class="flex items-center gap-2">
+              <AntInput v-model:value="mapping.from" type="text" class="flex-1" :placeholder="t('admin.accounts.fromModel')" />
+              <span class="text-gray-400">→</span>
+              <AntInput v-model:value="mapping.to" type="text" class="flex-1" :placeholder="t('admin.accounts.toModel')" />
+              <AntButton type="text" size="small" danger @click="modelMappings.splice(index, 1)">
+                <Icon name="trash" size="sm" />
+              </AntButton>
+            </div>
+            <AntButton @click="modelMappings.push({ from: '', to: '' })">
+              + {{ t('admin.accounts.addMapping') }}
+            </AntButton>
+            <!-- Bedrock Preset Mappings -->
+            <div class="flex flex-wrap gap-2">
+              <AntButton size="small" v-for="preset in bedrockPresets"
+                :key="preset.from"
+                @click="addPresetMapping(preset.from, preset.to)">
+                + {{ preset.label }}
+              </AntButton>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Grok OAuth Custom Upstream URL (仅改写转发端点，OAuth 授权/刷新不受影响) -->
+      <div
+        v-if="form.platform === 'grok' && isOAuthFlow"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <div class="mb-3 flex items-center justify-between">
+          <div>
+            <label class="input-label mb-0">{{ t('admin.accounts.grokCustomBaseUrl.title') }}</label>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.grokCustomBaseUrl.hint') }}
+            </p>
+          </div>
+          <AntSwitch data-testid="grok-custom-base-url-toggle" v-model:checked="grokOAuthCustomBaseUrlEnabled" />
+        </div>
+        <div v-if="grokOAuthCustomBaseUrlEnabled" class="space-y-2">
+          <AntInput v-model:value="grokOAuthBaseUrl"
+            type="text"
+            data-testid="grok-custom-base-url-input"
+            :placeholder="t('admin.accounts.grokCustomBaseUrl.placeholder')" />
+          <GrokBaseUrlPresets @select="grokOAuthBaseUrl = $event" />
+        </div>
+      </div>
+
+      <!-- Antigravity model restriction (applies to OAuth + Upstream) -->
+      <!-- Antigravity 只支持模型映射模式，不支持白名单模式 -->
+      <div v-if="form.platform === 'antigravity'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+
+        <!-- Mapping Mode Only (no toggle for Antigravity) -->
+        <div>
+          <div class="mb-3 account-option-panel">
+            <p class="text-xs text-purple-700 dark:text-purple-400">
+              {{ t('admin.accounts.mapRequestModels') }}
+            </p>
+          </div>
+
+          <div v-if="antigravityModelMappings.length > 0" class="mb-3 space-y-2">
+            <div
+              v-for="(mapping, index) in antigravityModelMappings"
+              :key="getAntigravityModelMappingKey(mapping)"
+              class="space-y-1"
+            >
+              <div class="flex items-center gap-2">
+                <AntInput v-model:value="mapping.from"
+                  type="text"
+                  :class="[
+                    'input flex-1',
+                    !isValidWildcardPattern(mapping.from) ? 'border-red-500 dark:border-red-500' : ''
+                  ]"
+                  :placeholder="t('admin.accounts.requestModel')" />
+                <svg class="h-4 w-4 flex-shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                </svg>
+                <AntInput v-model:value="mapping.to"
+                  type="text"
+                  :class="[
+                    'input flex-1',
+                    mapping.to.includes('*') ? 'border-red-500 dark:border-red-500' : ''
+                  ]"
+                  :placeholder="t('admin.accounts.actualModel')" />
+                <AntButton type="text" size="small" danger @click="removeAntigravityModelMapping(index)">
+                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    />
+                  </svg>
+                </AntButton>
+              </div>
+              <!-- 校验错误提示 -->
+              <p v-if="!isValidWildcardPattern(mapping.from)" class="text-xs text-red-500">
+                {{ t('admin.accounts.wildcardOnlyAtEnd') }}
+              </p>
+              <p v-if="mapping.to.includes('*')" class="text-xs text-red-500">
+                {{ t('admin.accounts.targetNoWildcard') }}
+              </p>
+            </div>
+          </div>
+
+          <AntButton @click="addAntigravityModelMapping" class="w-full">
+            <svg class="mr-1 inline h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+            {{ t('admin.accounts.addMapping') }}
+          </AntButton>
+
+          <div class="flex flex-wrap gap-2">
+            <AntButton size="small" v-for="preset in antigravityPresetMappings"
+              :key="preset.label"
+              @click="addAntigravityPresetMapping(preset.from, preset.to)">
+              + {{ preset.label }}
+            </AntButton>
+          </div>
+        </div>
+      </div>
+
+      <!-- OpenAI OAuth Model Mapping (OAuth 类型没有 apikey 容器，需要独立的模型映射区域) -->
+      <div
+        v-if="(form.platform === 'openai' || form.platform === 'grok') && isOAuthFlow"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
+
+        <div
+          v-if="isOpenAIModelRestrictionDisabled"
+          class="mb-3 rounded-lg bg-amber-50 p-3 dark:bg-amber-900/20"
+        >
+          <p class="text-xs text-amber-700 dark:text-amber-400">
+            {{ t('admin.accounts.openai.modelRestrictionDisabledByPassthrough') }}
+          </p>
+        </div>
+
+        <template v-else>
+          <!-- Mode Toggle -->
+          <div class="mb-3 flex flex-wrap gap-2">
+            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">
+              <template #icon><CheckCircleOutlined /></template>
+              {{ t('admin.accounts.modelWhitelist') }}
+            </AntButton>
+            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">
+              <template #icon><SwapOutlined /></template>
+              {{ t('admin.accounts.modelMapping') }}
+            </AntButton>
+          </div>
+
+          <!-- Whitelist Mode -->
+          <div v-if="modelRestrictionMode === 'whitelist'">
+            <ModelWhitelistSelector
+              v-model="allowedModels"
+              :model-mappings="modelMappings"
+              :platform="form.platform"
+              :sync-credentials="syncPreviewCredentials"
+              @upstream-synced="upstreamModelsPreviewed = true"
+            />
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.selectedModels', { count: allowedModels.length }) }}
+              <span v-if="allowedModels.length === 0">{{
+                t('admin.accounts.supportsAllModels')
+              }}</span>
+            </p>
+          </div>
+
+          <!-- Mapping Mode -->
+          <div v-else>
+            <div class="mb-3 account-option-panel">
+              <p class="text-xs text-purple-700 dark:text-purple-400">
+                {{ t('admin.accounts.mapRequestModels') }}
+              </p>
+            </div>
+
+            <div v-if="modelMappings.length > 0" class="mb-3 space-y-2">
+              <div
+                v-for="(mapping, index) in modelMappings"
+                :key="'oauth-' + getModelMappingKey(mapping)"
+                class="flex items-center gap-2"
+              >
+                <AntInput v-model:value="mapping.from"
+                  type="text"
+                  class="flex-1"
+                  :placeholder="t('admin.accounts.requestModel')" />
+                <svg
+                  class="h-4 w-4 flex-shrink-0 text-gray-400"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M14 5l7 7m0 0l-7 7m7-7H3"
+                  />
+                </svg>
+                <AntInput v-model:value="mapping.to"
+                  type="text"
+                  class="flex-1"
+                  :placeholder="t('admin.accounts.actualModel')" />
+                <AntButton type="text" size="small" danger @click="removeModelMapping(index)">
+                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    />
+                  </svg>
+                </AntButton>
+              </div>
+            </div>
+
+            <AntButton @click="addModelMapping" class="w-full">
+              + {{ t('admin.accounts.addMapping') }}
+            </AntButton>
+
+            <!-- Quick Add Buttons -->
+            <div class="flex flex-wrap gap-2">
+              <AntButton size="small" v-for="preset in presetMappings"
+                :key="'oauth-' + preset.label"
+                @click="addPresetMapping(preset.from, preset.to)">
+                + {{ preset.label }}
+              </AntButton>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <ClaudeModelAllowlistField
+        v-if="(isCNPlatform && form.type === 'apikey') || (form.platform === 'anthropic' && (form.type === 'oauth' || form.type === 'setup-token'))"
+        v-model="claudeModelAllowlist"
+        :platform="form.platform"
+        :sync-credentials="isCNPlatform ? cnAllowlistSyncCredentials : undefined"
+      />
+
+      <GroupSelector
+        v-model="form.group_ids"
+        :groups="groups"
+        :platform="form.platform"
+        :mixed-scheduling="mixedScheduling"
+        data-tour="account-form-groups"
+      />
+
+      <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.scheduling') }}</h3>
+
+      <div v-if="form.platform === 'antigravity'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <!-- Antigravity 调度选项 -->
+        <div v-if="form.platform === 'antigravity'" class="flex items-center gap-2">
+          <label class="flex cursor-pointer items-center gap-2">
+            <AntCheckbox v-model:checked="mixedScheduling" />
+            <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
+              {{ t('admin.accounts.mixedScheduling') }}
+            </span>
+          </label>
+          <HelpTooltip :content="t('admin.accounts.mixedSchedulingTooltip')" width-class="w-72">
+            <template #trigger>
+              <span
+                class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-gray-200 text-xs text-gray-500 hover:bg-gray-300 dark:bg-dark-600 dark:text-gray-400 dark:hover:bg-dark-500"
+              >
+                ?
+              </span>
+            </template>
+          </HelpTooltip>
+        </div>
+        <label v-if="form.platform === 'antigravity' && form.type === 'oauth'" class="mt-3 flex cursor-pointer items-center gap-2 text-sm">
+          <AntCheckbox v-model:checked="geminiClientTools" data-testid="antigravity-gemini-client-tools" />
+          {{ t('admin.accounts.geminiClientTools') }}
+        </label>
+        <div v-if="form.platform === 'antigravity'" class="mt-3 flex items-center gap-2">
+          <label class="flex cursor-pointer items-center gap-2">
+            <AntCheckbox v-model:checked="allowOverages" />
+            <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
+              {{ t('admin.accounts.allowOverages') }}
+            </span>
+          </label>
+          <HelpTooltip :content="t('admin.accounts.allowOveragesTooltip')" width-class="w-72">
+            <template #trigger>
+              <span
+                class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-gray-200 text-xs text-gray-500 hover:bg-gray-300 dark:bg-dark-600 dark:text-gray-400 dark:hover:bg-dark-500"
+              >
+                ?
+              </span>
+            </template>
+          </HelpTooltip>
+        </div>
+      </div>
+
+      <div>
+        <div class="mb-1 flex items-center gap-2">
+          <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
+          <ProxyAdBanner />
+        </div>
+        <ProxySelector v-model="form.proxy_id" :proxies="proxies" :default-proxy-id="claudeDefaultProxyId" />
+      </div>
+
+      <div class="account-policy-grid grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div>
+          <label class="input-label">{{ t('admin.accounts.concurrency') }}</label>
+          <AntInput v-model:value.number="form.concurrency" type="number" min="1"
+            @input="form.concurrency = Math.max(1, form.concurrency || 1)" />
+        </div>
+        <div>
+          <label class="input-label">{{ t('admin.accounts.loadFactor') }}</label>
+          <AntInput :value="form.load_factor ?? ''" @update:value="form.load_factor = $event === '' ? null : Number($event)" type="number" min="1" :placeholder="String(form.concurrency || 1)"
+            @input="form.load_factor = (form.load_factor &amp;&amp; form.load_factor >= 1) ? form.load_factor : null" />
+          <p class="input-hint">{{ t('admin.accounts.loadFactorHint') }}</p>
+        </div>
+        <div>
+          <label class="input-label">{{ t('admin.accounts.priority') }}</label>
+          <AntInput v-model:value.number="form.priority"
+            type="number"
+            min="1"
+            data-tour="account-form-priority" />
+          <p class="input-hint">{{ t('admin.accounts.priorityHint') }}</p>
+        </div>
+        <div>
+          <label class="input-label">{{ t('admin.accounts.billingRateMultiplier') }}</label>
+          <AntInput v-model:value.number="form.rate_multiplier" type="number" min="0" step="0.001" />
+          <p class="input-hint">{{ t('admin.accounts.billingRateMultiplierHint') }}</p>
+        </div>
+      </div>
+      <AccountExpiryField v-model="form.expires_at" v-model:auto-pause="autoPauseOnExpired"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600" />
+
+      <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.limits') }}</h3>
+
+      <!-- 账号级自动停调阈值覆盖（可选）：留空/100 表示跟随系统平台阈值 -->
+      <div
+        v-if="supportsCreateSchedulingThresholdOverride"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+        data-testid="create-account-scheduling-threshold"
+      >
+        <div class="mb-2 flex items-center justify-between">
+          <div>
+            <label class="input-label mb-0">{{ t('admin.accounts.accountSchedulingThresholdOverride') }}</label>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.cnProviders.schedulingThresholdCreateHint') }}
+            </p>
+          </div>
+          <AntCheckbox v-model:checked="createSchedulingThresholdOverrideEnabled"
+            data-testid="create-account-scheduling-threshold-enabled" />
+        </div>
+        <div v-if="createSchedulingThresholdOverrideEnabled">
+          <label class="input-label">{{ t('admin.accounts.accountSchedulingThresholdOverrideValue') }}</label>
+          <AntInput v-model:value.number="createSchedulingThresholdOverrideValue"
+            data-testid="create-account-scheduling-threshold-value"
+            type="number"
+            min="1"
+            max="100" />
+          <p class="input-hint">{{ t('admin.accounts.accountSchedulingThresholdOverrideDisabledHint') }}</p>
+        </div>
+      </div>
+
+      <!-- 配额控制 (Anthropic apikey/bedrock: 配额限制 + 亲和) -->
+      <div
+        v-if="form.platform === 'anthropic' && (form.type === 'apikey' || form.type === 'bedrock')"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4"
+      >
+        <div class="mb-3">
+          <h3 class="input-label mb-0 text-base font-semibold">{{ t('admin.accounts.quotaControl.title') }}</h3>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.accounts.quotaControl.hint') }}
+          </p>
+        </div>
+        <QuotaLimitCard
+          :totalLimit="editQuotaLimit"
+          :dailyLimit="editQuotaDailyLimit"
+          :weeklyLimit="editQuotaWeeklyLimit"
+          :quotaNotifyGlobalEnabled="quotaNotifyGlobalEnabled"
+          :quotaNotifyDailyEnabled="quotaNotifyState.daily.enabled"
+          :quotaNotifyDailyThreshold="quotaNotifyState.daily.threshold"
+          :quotaNotifyDailyThresholdType="quotaNotifyState.daily.thresholdType"
+          :quotaNotifyWeeklyEnabled="quotaNotifyState.weekly.enabled"
+          :quotaNotifyWeeklyThreshold="quotaNotifyState.weekly.threshold"
+          :quotaNotifyWeeklyThresholdType="quotaNotifyState.weekly.thresholdType"
+          :quotaNotifyTotalEnabled="quotaNotifyState.total.enabled"
+          :quotaNotifyTotalThreshold="quotaNotifyState.total.threshold"
+          :quotaNotifyTotalThresholdType="quotaNotifyState.total.thresholdType"
+          :dailyResetMode="editDailyResetMode"
+          :dailyResetHour="editDailyResetHour"
+          :weeklyResetMode="editWeeklyResetMode"
+          :weeklyResetDay="editWeeklyResetDay"
+          :weeklyResetHour="editWeeklyResetHour"
+          :resetTimezone="editResetTimezone"
+          @update:totalLimit="editQuotaLimit = $event"
+          @update:dailyLimit="editQuotaDailyLimit = $event"
+          @update:weeklyLimit="editQuotaWeeklyLimit = $event"
+          @update:quotaNotifyDailyEnabled="quotaNotifyState.daily.enabled = $event"
+          @update:quotaNotifyDailyThreshold="quotaNotifyState.daily.threshold = $event"
+          @update:quotaNotifyDailyThresholdType="quotaNotifyState.daily.thresholdType = $event"
+          @update:quotaNotifyWeeklyEnabled="quotaNotifyState.weekly.enabled = $event"
+          @update:quotaNotifyWeeklyThreshold="quotaNotifyState.weekly.threshold = $event"
+          @update:quotaNotifyWeeklyThresholdType="quotaNotifyState.weekly.thresholdType = $event"
+          @update:quotaNotifyTotalEnabled="quotaNotifyState.total.enabled = $event"
+          @update:quotaNotifyTotalThreshold="quotaNotifyState.total.threshold = $event"
+          @update:quotaNotifyTotalThresholdType="quotaNotifyState.total.thresholdType = $event"
+          @update:dailyResetMode="editDailyResetMode = $event"
+          @update:dailyResetHour="editDailyResetHour = $event"
+          @update:weeklyResetMode="editWeeklyResetMode = $event"
+          @update:weeklyResetDay="editWeeklyResetDay = $event"
+          @update:weeklyResetHour="editWeeklyResetHour = $event"
+          @update:resetTimezone="editResetTimezone = $event"
+        />
+      </div>
+
+      <!-- 配额控制 (非 Anthropic apikey/bedrock，以及 Vertex service_account) -->
+      <div
+        v-else-if="supportsAccountQuota(form.type)"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4"
+      >
+        <div class="mb-3">
+          <h3 class="input-label mb-0 text-base font-semibold">{{ t('admin.accounts.quotaControl.title') }}</h3>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.accounts.quotaLimitHint') }}
+          </p>
+        </div>
+        <QuotaLimitCard
+          :totalLimit="editQuotaLimit"
+          :dailyLimit="editQuotaDailyLimit"
+          :weeklyLimit="editQuotaWeeklyLimit"
+          :quotaNotifyGlobalEnabled="quotaNotifyGlobalEnabled"
+          :quotaNotifyDailyEnabled="quotaNotifyState.daily.enabled"
+          :quotaNotifyDailyThreshold="quotaNotifyState.daily.threshold"
+          :quotaNotifyDailyThresholdType="quotaNotifyState.daily.thresholdType"
+          :quotaNotifyWeeklyEnabled="quotaNotifyState.weekly.enabled"
+          :quotaNotifyWeeklyThreshold="quotaNotifyState.weekly.threshold"
+          :quotaNotifyWeeklyThresholdType="quotaNotifyState.weekly.thresholdType"
+          :quotaNotifyTotalEnabled="quotaNotifyState.total.enabled"
+          :quotaNotifyTotalThreshold="quotaNotifyState.total.threshold"
+          :quotaNotifyTotalThresholdType="quotaNotifyState.total.thresholdType"
+          :dailyResetMode="editDailyResetMode"
+          :dailyResetHour="editDailyResetHour"
+          :weeklyResetMode="editWeeklyResetMode"
+          :weeklyResetDay="editWeeklyResetDay"
+          :weeklyResetHour="editWeeklyResetHour"
+          :resetTimezone="editResetTimezone"
+          @update:totalLimit="editQuotaLimit = $event"
+          @update:dailyLimit="editQuotaDailyLimit = $event"
+          @update:weeklyLimit="editQuotaWeeklyLimit = $event"
+          @update:quotaNotifyDailyEnabled="quotaNotifyState.daily.enabled = $event"
+          @update:quotaNotifyDailyThreshold="quotaNotifyState.daily.threshold = $event"
+          @update:quotaNotifyDailyThresholdType="quotaNotifyState.daily.thresholdType = $event"
+          @update:quotaNotifyWeeklyEnabled="quotaNotifyState.weekly.enabled = $event"
+          @update:quotaNotifyWeeklyThreshold="quotaNotifyState.weekly.threshold = $event"
+          @update:quotaNotifyWeeklyThresholdType="quotaNotifyState.weekly.thresholdType = $event"
+          @update:quotaNotifyTotalEnabled="quotaNotifyState.total.enabled = $event"
+          @update:quotaNotifyTotalThreshold="quotaNotifyState.total.threshold = $event"
+          @update:quotaNotifyTotalThresholdType="quotaNotifyState.total.thresholdType = $event"
+          @update:dailyResetMode="editDailyResetMode = $event"
+          @update:dailyResetHour="editDailyResetHour = $event"
+          @update:weeklyResetMode="editWeeklyResetMode = $event"
+          @update:weeklyResetDay="editWeeklyResetDay = $event"
+          @update:weeklyResetHour="editWeeklyResetHour = $event"
+          @update:resetTimezone="editResetTimezone = $event"
+        />
+      </div>
+
+      <!-- 配额控制 (Anthropic OAuth/SetupToken: 亲和 + 窗口费用 + 会话 + RPM 等) -->
+      <div
+        v-if="form.platform === 'anthropic' && accountCategory === 'oauth-based'"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <h3 class="account-quota-heading">{{ t('admin.accounts.quotaControl.title') }}</h3>
+        <div class="account-quota-list">
+          <!-- Window Cost Limit -->
+          <AccountSettingRow v-model="windowCostEnabled"
+            :label="t('admin.accounts.quotaControl.windowCost.label')" :hint="t('admin.accounts.quotaControl.windowCost.hint')">
+            <div v-if="windowCostEnabled" class="account-quota-fields">
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.windowCost.limit') }}</label>
+                <div class="relative">
+                  <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">$</span>
+                  <AntInput :value="windowCostLimit ?? ''" @update:value="windowCostLimit = $event === '' ? null : Number($event)"
+                    type="number"
+                    min="0"
+                    step="1"
+                    class="pl-7"
+                    :placeholder="t('admin.accounts.quotaControl.windowCost.limitPlaceholder')" />
+                </div>
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.windowCost.limitHint') }}</p>
+              </div>
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.windowCost.stickyReserve') }}</label>
+                <div class="relative">
+                  <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">$</span>
+                  <AntInput :value="windowCostStickyReserve ?? ''" @update:value="windowCostStickyReserve = $event === '' ? null : Number($event)"
+                    type="number"
+                    min="0"
+                    step="1"
+                    class="pl-7"
+                    :placeholder="t('admin.accounts.quotaControl.windowCost.stickyReservePlaceholder')" />
+                </div>
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.windowCost.stickyReserveHint') }}</p>
+              </div>
+            </div>
+          </AccountSettingRow>
+
+          <!-- Session Limit -->
+          <AccountSettingRow v-model="sessionLimitEnabled"
+            :label="t('admin.accounts.quotaControl.sessionLimit.label')" :hint="t('admin.accounts.quotaControl.sessionLimit.hint')">
+            <div v-if="sessionLimitEnabled" class="account-quota-fields">
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.sessionLimit.maxSessions') }}</label>
+                <AntInput :value="maxSessions ?? ''" @update:value="maxSessions = $event === '' ? null : Number($event)"
+                  type="number"
+                  min="1"
+                  step="1"
+                  :placeholder="t('admin.accounts.quotaControl.sessionLimit.maxSessionsPlaceholder')" />
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.sessionLimit.maxSessionsHint') }}</p>
+              </div>
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.sessionLimit.idleTimeout') }}</label>
+                <div class="relative">
+                  <AntInput :value="sessionIdleTimeout ?? ''" @update:value="sessionIdleTimeout = $event === '' ? null : Number($event)"
+                    type="number"
+                    min="1"
+                    step="1"
+                    class="pr-12"
+                    :placeholder="t('admin.accounts.quotaControl.sessionLimit.idleTimeoutPlaceholder')" />
+                  <span class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">{{ t('common.minutes') }}</span>
+                </div>
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.sessionLimit.idleTimeoutHint') }}</p>
+              </div>
+            </div>
+          </AccountSettingRow>
+
+          <!-- RPM Limit -->
+          <AccountSettingRow v-model="rpmLimitEnabled"
+            :label="t('admin.accounts.quotaControl.rpmLimit.label')" :hint="t('admin.accounts.quotaControl.rpmLimit.hint')">
+            <div v-if="rpmLimitEnabled" class="account-quota-fields">
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpm') }}</label>
+                <AntInput :value="baseRpm ?? ''" @update:value="baseRpm = $event === '' ? null : Number($event)"
+                  type="number"
+                  min="1"
+                  max="1000"
+                  step="1"
+                  :placeholder="t('admin.accounts.quotaControl.rpmLimit.baseRpmPlaceholder')" />
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpmHint') }}</p>
+              </div>
+
+              <div>
+                <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.strategy') }}</label>
+                <div class="flex gap-2">
+                  <AntButton class="account-choice" :aria-pressed="rpmStrategy === 'tiered'" :title="t('admin.accounts.quotaControl.rpmLimit.strategyTieredHint')" @click="rpmStrategy = 'tiered'">{{ t('admin.accounts.quotaControl.rpmLimit.strategyTiered') }}</AntButton>
+                  <AntButton class="account-choice" :aria-pressed="rpmStrategy === 'sticky_exempt'" :title="t('admin.accounts.quotaControl.rpmLimit.strategyStickyExemptHint')" @click="rpmStrategy = 'sticky_exempt'">{{ t('admin.accounts.quotaControl.rpmLimit.strategyStickyExempt') }}</AntButton>
+                </div>
+              </div>
+
+              <div v-if="rpmStrategy === 'tiered'">
+                <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.stickyBuffer') }}</label>
+                <AntInput :value="rpmStickyBuffer ?? ''" @update:value="rpmStickyBuffer = $event === '' ? null : Number($event)"
+                  type="number"
+                  min="1"
+                  step="1"
+                  :placeholder="t('admin.accounts.quotaControl.rpmLimit.stickyBufferPlaceholder')" />
+                <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.stickyBufferHint') }}</p>
+              </div>
+
+            </div>
+          </AccountSettingRow>
+          <AccountSettingRow :label="t('admin.accounts.quotaControl.rpmLimit.userMsgQueue')"
+            :hint="t('admin.accounts.quotaControl.rpmLimit.userMsgQueueHint')">
+            <template #action>
+              <AntSegmented v-model:value="userMsgQueueMode" size="small" :options="umqModeOptions" />
+            </template>
+          </AccountSettingRow>
+
+          <!-- TLS Fingerprint -->
+          <AccountSettingRow v-model="tlsFingerprintEnabled"
+            :label="t('admin.accounts.quotaControl.tlsFingerprint.label')" :hint="t('admin.accounts.quotaControl.tlsFingerprint.hint')">
+            <!-- Profile selector -->
+            <div v-if="tlsFingerprintEnabled">
+              <AntSelect :value="tlsFingerprintProfileId ?? 0" @update:value="tlsFingerprintProfileId = Number($event) || null" class="w-full">
+                <AntSelectOption :value="0">{{ t('admin.accounts.quotaControl.tlsFingerprint.defaultProfile') }}</AntSelectOption>
+                <AntSelectOption v-if="tlsFingerprintProfiles.length > 0" :value="-1">{{ t('admin.accounts.quotaControl.tlsFingerprint.randomProfile') }}</AntSelectOption>
+                <AntSelectOption v-for="p in tlsFingerprintProfiles" :key="p.id" :value="p.id">{{ p.name }}</AntSelectOption>
+              </AntSelect>
+            </div>
+          </AccountSettingRow>
+
+          <!-- Session ID Masking -->
+          <AccountSettingRow v-model="sessionIdMaskingEnabled"
+            :label="t('admin.accounts.quotaControl.sessionIdMasking.label')" :hint="t('admin.accounts.quotaControl.sessionIdMasking.hint')" />
+
+          <!-- Cache TTL Override -->
+          <AccountSettingRow v-model="cacheTTLOverrideEnabled"
+            :label="t('admin.accounts.quotaControl.cacheTTLOverride.label')" :hint="t('admin.accounts.quotaControl.cacheTTLOverride.hint')">
+            <div v-if="cacheTTLOverrideEnabled">
+              <label class="input-label text-xs">{{ t('admin.accounts.quotaControl.cacheTTLOverride.target') }}</label>
+              <AntSelect v-model:value="cacheTTLOverrideTarget" class="w-full">
+                <AntSelectOption value="5m">5m</AntSelectOption>
+                <AntSelectOption value="1h">1h</AntSelectOption>
+              </AntSelect>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.accounts.quotaControl.cacheTTLOverride.targetHint') }}
+              </p>
+            </div>
+          </AccountSettingRow>
+
+          <!-- Custom Base URL Relay -->
+          <AccountSettingRow v-model="customBaseUrlEnabled"
+            :label="t('admin.accounts.quotaControl.customBaseUrl.label')" :hint="t('admin.accounts.quotaControl.customBaseUrl.hint')">
+            <div v-if="customBaseUrlEnabled">
+              <AntInput v-model:value="customBaseUrl"
+                type="text"
+                :placeholder="t('admin.accounts.quotaControl.customBaseUrl.urlHint')" />
+            </div>
+          </AccountSettingRow>
+        </div>
+      </div>
+
+      <!-- Temp Unschedulable Rules -->
+      <div class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4">
+        <div class="mb-3 flex items-center justify-between">
+          <div>
+            <label class="input-label mb-0">{{ t('admin.accounts.tempUnschedulable.title') }}</label>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.tempUnschedulable.hint') }}
+            </p>
+          </div>
+          <AntSwitch v-model:checked="tempUnschedEnabled" />
+        </div>
+
+        <div v-if="tempUnschedEnabled" class="space-y-3">
+          <div class="account-option-panel">
+              <p class="text-xs text-blue-700 dark:text-blue-400">
+                <Icon name="exclamationTriangle" size="sm" class="mr-1 inline" :stroke-width="2" />
+                {{ t('admin.accounts.tempUnschedulable.notice') }}
+              </p>
+            </div>
+
+          <div class="flex flex-wrap gap-2">
+            <AntButton size="small" v-for="preset in tempUnschedPresets"
+              :key="preset.label"
+              @click="addTempUnschedRule(preset.rule)">
+              + {{ preset.label }}
+            </AntButton>
+          </div>
+
+          <div v-if="tempUnschedRules.length > 0" class="space-y-3">
+            <div
+              v-for="(rule, index) in tempUnschedRules"
+              :key="getTempUnschedRuleKey(rule)"
+              class="rounded-lg border border-gray-200 p-3 dark:border-dark-600"
+            >
+              <div class="mb-2 flex items-center justify-between">
+                <span class="text-xs font-medium text-gray-500 dark:text-gray-400">
+                  {{ t('admin.accounts.tempUnschedulable.ruleIndex', { index: index + 1 }) }}
+                </span>
+                <div class="flex items-center gap-2">
+                  <AntButton type="text" size="small" :disabled="index === 0"
+                    @click="moveTempUnschedRule(index, -1)">
+                    <Icon name="chevronUp" size="sm" :stroke-width="2" />
+                  </AntButton>
+                  <AntButton type="text" size="small" :disabled="index === tempUnschedRules.length - 1"
+                    @click="moveTempUnschedRule(index, 1)">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </AntButton>
+                  <AntButton type="text" size="small" danger @click="removeTempUnschedRule(index)">
+                    <Icon name="x" size="sm" :stroke-width="2" />
+                  </AntButton>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label class="input-label">{{ t('admin.accounts.tempUnschedulable.errorCode') }}</label>
+                  <AntInput :value="rule.error_code ?? ''" @update:value="rule.error_code = $event === '' ? null : Number($event)"
+                    type="number"
+                    min="100"
+                    max="599"
+                    :placeholder="t('admin.accounts.tempUnschedulable.errorCodePlaceholder')" />
+                </div>
+                <div>
+                  <label class="input-label">{{ t('admin.accounts.tempUnschedulable.durationMinutes') }}</label>
+                  <AntInput :value="rule.duration_minutes ?? ''" @update:value="rule.duration_minutes = $event === '' ? null : Number($event)"
+                    type="number"
+                    min="1"
+                    :placeholder="t('admin.accounts.tempUnschedulable.durationPlaceholder')" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="input-label">{{ t('admin.accounts.tempUnschedulable.scope') }}</label>
+                  <div
+                    class="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                    role="radiogroup"
+                    :aria-label="t('admin.accounts.tempUnschedulable.scope')"
+                  >
+                    <AntButton v-for="option in tempUnschedScopeOptions"
+                      :key="option.value"
+                      role="radio"
+                      :aria-checked="rule.scope === option.value"
+                      :data-testid="`temp-unsched-scope-${option.value}`"
+                      @click="rule.scope = option.value" :class="[
+                        'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
+                        rule.scope === option.value
+                          ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+                          : 'border-gray-200 hover:border-gray-400 dark:border-dark-600 dark:hover:border-gray-600'
+                      ]">
+                      <span
+                        :class="[
+                          'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2',
+                          rule.scope === option.value ? 'border-primary-500' : 'border-gray-300 dark:border-dark-500'
+                        ]"
+                      >
+                        <span v-if="rule.scope === option.value" class="h-1.5 w-1.5 rounded-full bg-primary-500" />
+                      </span>
+                      <span>
+                        <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ option.label }}</span>
+                        <span class="text-xs text-gray-500 dark:text-gray-400">{{ option.description }}</span>
+                      </span>
+                    </AntButton>
+                  </div>
+                  <p class="input-hint">{{ t('admin.accounts.tempUnschedulable.scopeHint') }}</p>
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="input-label">{{ t('admin.accounts.tempUnschedulable.keywords') }}</label>
+                  <AntInput v-model:value="rule.keywords"
+                    type="text"
+                    :placeholder="t('admin.accounts.tempUnschedulable.keywordsPlaceholder')" />
+                  <p class="input-hint">{{ t('admin.accounts.tempUnschedulable.keywordsHint') }}</p>
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="input-label">{{ t('admin.accounts.tempUnschedulable.description') }}</label>
+                  <AntInput v-model:value="rule.description"
+                    type="text"
+                    :placeholder="t('admin.accounts.tempUnschedulable.descriptionPlaceholder')" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <AntButton @click="addTempUnschedRule()" class="w-full">
+            <svg
+              class="mr-1 inline h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+            {{ t('admin.accounts.tempUnschedulable.addRule') }}
+          </AntButton>
+        </div>
+      </div>
+
+      <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.advanced') }}</h3>
+
+      <div v-if="form.type === 'apikey' && form.platform !== 'antigravity'" class="space-y-4">
         <!-- Pool Mode Section -->
         <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
           <div class="mb-3 flex items-center justify-between">
@@ -795,154 +1685,9 @@
             />
           </div>
         </div>
-
       </div>
 
-      <!-- Bedrock credentials (only for Anthropic Bedrock type) -->
       <div v-if="form.platform === 'anthropic' && accountCategory === 'bedrock'" class="space-y-4">
-        <!-- Auth Mode Radio -->
-        <div>
-          <label class="input-label">{{ t('admin.accounts.bedrockAuthMode') }}</label>
-          <div class="account-radios">
-            <AntRadio :checked="bedrockAuthMode === 'sigv4'" @change="bedrockAuthMode = 'sigv4'">{{ t('admin.accounts.bedrockAuthModeSigv4') }}</AntRadio>
-            <AntRadio :checked="bedrockAuthMode === 'apikey'" @change="bedrockAuthMode = 'apikey'">{{ t('admin.accounts.bedrockAuthModeApikey') }}</AntRadio>
-          </div>
-        </div>
-
-        <!-- SigV4 fields -->
-        <template v-if="bedrockAuthMode === 'sigv4'">
-          <div>
-            <label class="input-label">{{ t('admin.accounts.bedrockAccessKeyId') }}</label>
-            <AntInput v-model:value="bedrockAccessKeyId"
-              type="text"
-              required
-              class="font-mono"
-              placeholder="AKIA..." />
-          </div>
-          <div>
-            <label class="input-label">{{ t('admin.accounts.bedrockSecretAccessKey') }}</label>
-            <AntInput v-model:value="bedrockSecretAccessKey"
-              type="password"
-              required
-              class="font-mono" />
-          </div>
-          <div>
-            <label class="input-label">{{ t('admin.accounts.bedrockSessionToken') }}</label>
-            <AntInput v-model:value="bedrockSessionToken"
-              type="password"
-              class="font-mono" />
-            <p class="input-hint">{{ t('admin.accounts.bedrockSessionTokenHint') }}</p>
-          </div>
-        </template>
-
-        <!-- API Key field -->
-        <div v-if="bedrockAuthMode === 'apikey'">
-          <label class="input-label">{{ t('admin.accounts.bedrockApiKeyInput') }}</label>
-          <AntInput v-model:value="bedrockApiKeyValue"
-            type="password"
-            required
-            class="font-mono" />
-        </div>
-
-        <!-- Shared: Region -->
-        <div>
-          <label class="input-label">{{ t('admin.accounts.bedrockRegion') }}</label>
-          <AntSelect v-model:value="bedrockRegion" class="w-full" show-search option-filter-prop="value">
-            <AntSelectGroup label="US">
-              <AntSelectOption value="us-east-1">us-east-1 (N. Virginia)</AntSelectOption>
-              <AntSelectOption value="us-east-2">us-east-2 (Ohio)</AntSelectOption>
-              <AntSelectOption value="us-west-1">us-west-1 (N. California)</AntSelectOption>
-              <AntSelectOption value="us-west-2">us-west-2 (Oregon)</AntSelectOption>
-              <AntSelectOption value="us-gov-east-1">us-gov-east-1 (GovCloud US-East)</AntSelectOption>
-              <AntSelectOption value="us-gov-west-1">us-gov-west-1 (GovCloud US-West)</AntSelectOption>
-            </AntSelectGroup>
-            <AntSelectGroup label="Europe">
-              <AntSelectOption value="eu-west-1">eu-west-1 (Ireland)</AntSelectOption>
-              <AntSelectOption value="eu-west-2">eu-west-2 (London)</AntSelectOption>
-              <AntSelectOption value="eu-west-3">eu-west-3 (Paris)</AntSelectOption>
-              <AntSelectOption value="eu-central-1">eu-central-1 (Frankfurt)</AntSelectOption>
-              <AntSelectOption value="eu-central-2">eu-central-2 (Zurich)</AntSelectOption>
-              <AntSelectOption value="eu-south-1">eu-south-1 (Milan)</AntSelectOption>
-              <AntSelectOption value="eu-south-2">eu-south-2 (Spain)</AntSelectOption>
-              <AntSelectOption value="eu-north-1">eu-north-1 (Stockholm)</AntSelectOption>
-            </AntSelectGroup>
-            <AntSelectGroup label="Asia Pacific">
-              <AntSelectOption value="ap-northeast-1">ap-northeast-1 (Tokyo)</AntSelectOption>
-              <AntSelectOption value="ap-northeast-2">ap-northeast-2 (Seoul)</AntSelectOption>
-              <AntSelectOption value="ap-northeast-3">ap-northeast-3 (Osaka)</AntSelectOption>
-              <AntSelectOption value="ap-south-1">ap-south-1 (Mumbai)</AntSelectOption>
-              <AntSelectOption value="ap-south-2">ap-south-2 (Hyderabad)</AntSelectOption>
-              <AntSelectOption value="ap-southeast-1">ap-southeast-1 (Singapore)</AntSelectOption>
-              <AntSelectOption value="ap-southeast-2">ap-southeast-2 (Sydney)</AntSelectOption>
-            </AntSelectGroup>
-            <AntSelectGroup label="Canada">
-              <AntSelectOption value="ca-central-1">ca-central-1 (Canada)</AntSelectOption>
-            </AntSelectGroup>
-            <AntSelectGroup label="South America">
-              <AntSelectOption value="sa-east-1">sa-east-1 (São Paulo)</AntSelectOption>
-            </AntSelectGroup>
-          </AntSelect>
-          <p class="input-hint">{{ t('admin.accounts.bedrockRegionHint') }}</p>
-        </div>
-
-        <!-- Shared: Force Global -->
-        <div>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <AntCheckbox v-model:checked="bedrockForceGlobal" />
-            <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('admin.accounts.bedrockForceGlobal') }}</span>
-          </label>
-          <p class="input-hint mt-1">{{ t('admin.accounts.bedrockForceGlobalHint') }}</p>
-        </div>
-
-        <!-- Model Restriction Section for Bedrock -->
-        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-          <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
-
-          <!-- Mode Toggle -->
-          <div class="mb-4 flex gap-2">
-            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">{{ t('admin.accounts.modelWhitelist') }}</AntButton>
-            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">{{ t('admin.accounts.modelMapping') }}</AntButton>
-          </div>
-
-          <!-- Whitelist Mode -->
-          <div v-if="modelRestrictionMode === 'whitelist'">
-            <ModelWhitelistSelector
-              v-model="allowedModels"
-              :model-mappings="modelMappings"
-              platform="anthropic"
-              :sync-credentials="syncPreviewCredentials"
-              @upstream-synced="upstreamModelsPreviewed = true"
-            />
-            <p class="text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.selectedModels', { count: allowedModels.length }) }}
-              <span v-if="allowedModels.length === 0">{{ t('admin.accounts.supportsAllModels') }}</span>
-            </p>
-          </div>
-
-          <!-- Mapping Mode -->
-          <div v-else class="space-y-3">
-            <div v-for="(mapping, index) in modelMappings" :key="index" class="flex items-center gap-2">
-              <AntInput v-model:value="mapping.from" type="text" class="flex-1" :placeholder="t('admin.accounts.fromModel')" />
-              <span class="text-gray-400">→</span>
-              <AntInput v-model:value="mapping.to" type="text" class="flex-1" :placeholder="t('admin.accounts.toModel')" />
-              <AntButton type="text" size="small" danger @click="modelMappings.splice(index, 1)">
-                <Icon name="trash" size="sm" />
-              </AntButton>
-            </div>
-            <AntButton @click="modelMappings.push({ from: '', to: '' })">
-              + {{ t('admin.accounts.addMapping') }}
-            </AntButton>
-            <!-- Bedrock Preset Mappings -->
-            <div class="flex flex-wrap gap-2">
-              <AntButton size="small" v-for="preset in bedrockPresets"
-                :key="preset.from"
-                @click="addPresetMapping(preset.from, preset.to)">
-                + {{ preset.label }}
-              </AntButton>
-            </div>
-          </div>
-        </div>
-
         <!-- Pool Mode Section for Bedrock -->
         <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
           <div class="mb-3 flex items-center justify-between">
@@ -988,725 +1733,11 @@
         </div>
       </div>
 
-      <!-- Grok OAuth Custom Upstream URL (仅改写转发端点，OAuth 授权/刷新不受影响) -->
-      <div
-        v-if="form.platform === 'grok' && isOAuthFlow"
-        class="border-t border-gray-200 pt-4 dark:border-dark-600"
-      >
-        <div class="mb-3 flex items-center justify-between">
-          <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.grokCustomBaseUrl.title') }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.grokCustomBaseUrl.hint') }}
-            </p>
-          </div>
-          <AntSwitch data-testid="grok-custom-base-url-toggle" v-model:checked="grokOAuthCustomBaseUrlEnabled" />
-        </div>
-        <div v-if="grokOAuthCustomBaseUrlEnabled" class="space-y-2">
-          <AntInput v-model:value="grokOAuthBaseUrl"
-            type="text"
-            data-testid="grok-custom-base-url-input"
-            :placeholder="t('admin.accounts.grokCustomBaseUrl.placeholder')" />
-          <GrokBaseUrlPresets @select="grokOAuthBaseUrl = $event" />
-        </div>
-      </div>
-
-      <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.scheduling') }}</h3>
-
-      <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-        <!-- Mixed Scheduling (only for antigravity accounts) -->
-        <div v-if="form.platform === 'antigravity'" class="flex items-center gap-2">
-          <label class="flex cursor-pointer items-center gap-2">
-            <AntCheckbox v-model:checked="mixedScheduling" />
-            <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
-              {{ t('admin.accounts.mixedScheduling') }}
-            </span>
-          </label>
-          <HelpTooltip :content="t('admin.accounts.mixedSchedulingTooltip')" width-class="w-72">
-            <template #trigger>
-              <span
-                class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-gray-200 text-xs text-gray-500 hover:bg-gray-300 dark:bg-dark-600 dark:text-gray-400 dark:hover:bg-dark-500"
-              >
-                ?
-              </span>
-            </template>
-          </HelpTooltip>
-        </div>
-        <label v-if="form.platform === 'antigravity' && form.type === 'oauth'" class="mt-3 flex cursor-pointer items-center gap-2 text-sm">
-          <AntCheckbox v-model:checked="geminiClientTools" data-testid="antigravity-gemini-client-tools" />
-          {{ t('admin.accounts.geminiClientTools') }}
-        </label>
-        <div v-if="form.platform === 'antigravity'" class="mt-3 flex items-center gap-2">
-          <label class="flex cursor-pointer items-center gap-2">
-            <AntCheckbox v-model:checked="allowOverages" />
-            <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
-              {{ t('admin.accounts.allowOverages') }}
-            </span>
-          </label>
-          <HelpTooltip :content="t('admin.accounts.allowOveragesTooltip')" width-class="w-72">
-            <template #trigger>
-              <span
-                class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-gray-200 text-xs text-gray-500 hover:bg-gray-300 dark:bg-dark-600 dark:text-gray-400 dark:hover:bg-dark-500"
-              >
-                ?
-              </span>
-            </template>
-          </HelpTooltip>
-        </div>
-
-        <!-- Group Selection - 仅标准模式显示 -->
-        <GroupSelector
-          v-model="form.group_ids"
-          :groups="groups"
-          :platform="form.platform"
-          :mixed-scheduling="mixedScheduling"
-          data-tour="account-form-groups"
-        />
-      </div>
-
-      <div>
-        <div class="mb-1 flex items-center gap-2">
-          <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
-          <ProxyAdBanner />
-        </div>
-        <ProxySelector v-model="form.proxy_id" :proxies="proxies" :default-proxy-id="claudeDefaultProxyId" />
-      </div>
-
-      <div class="account-policy-grid grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div>
-          <label class="input-label">{{ t('admin.accounts.concurrency') }}</label>
-          <AntInput v-model:value.number="form.concurrency" type="number" min="1"
-            @input="form.concurrency = Math.max(1, form.concurrency || 1)" />
-        </div>
-        <div>
-          <label class="input-label">{{ t('admin.accounts.loadFactor') }}</label>
-          <AntInput :value="form.load_factor ?? ''" @update:value="form.load_factor = $event === '' ? null : Number($event)" type="number" min="1" :placeholder="String(form.concurrency || 1)"
-            @input="form.load_factor = (form.load_factor &amp;&amp; form.load_factor >= 1) ? form.load_factor : null" />
-          <p class="input-hint">{{ t('admin.accounts.loadFactorHint') }}</p>
-        </div>
-        <div>
-          <label class="input-label">{{ t('admin.accounts.priority') }}</label>
-          <AntInput v-model:value.number="form.priority"
-            type="number"
-            min="1"
-            data-tour="account-form-priority" />
-          <p class="input-hint">{{ t('admin.accounts.priorityHint') }}</p>
-        </div>
-        <div>
-          <label class="input-label">{{ t('admin.accounts.billingRateMultiplier') }}</label>
-          <AntInput v-model:value.number="form.rate_multiplier" type="number" min="0" step="0.001" />
-          <p class="input-hint">{{ t('admin.accounts.billingRateMultiplierHint') }}</p>
-        </div>
-      </div>
-      <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
-        <label class="input-label">{{ t('admin.accounts.expiresAt') }}</label>
-        <AntInput v-model:value="expiresAtInput" type="datetime-local" />
-        <div class="mt-2 flex gap-2">
-          <AntButton size="small" @click="form.expires_at = getAccountExpiryTimestamp(1)">
-            {{ t('payment.oneMonth') }}
-          </AntButton>
-          <AntButton size="small" @click="form.expires_at = getAccountExpiryTimestamp(12)">
-            {{ t('payment.oneYear') }}
-          </AntButton>
-        </div>
-        <p class="input-hint">
-          {{ t('admin.accounts.expiresAtHint') }}
-          {{ t('admin.accounts.expiresAtTimezoneHint', { timezone: browserTimeZone }) }}
-        </p>
-      </div>
-
-      <div>
-        <div class="flex items-center justify-between">
-          <div>
-            <label class="input-label mb-0">{{
-              t('admin.accounts.autoPauseOnExpired')
-            }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.autoPauseOnExpiredDesc') }}
-            </p>
-          </div>
-          <AntSwitch v-model:checked="autoPauseOnExpired" />
-        </div>
-      </div>
-
-      <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.limits') }}</h3>
-
-      <!-- 账号级自动停调阈值覆盖（可选）：留空/100 表示跟随系统平台阈值 -->
-      <div
-        v-if="supportsCreateSchedulingThresholdOverride"
-        class="border-t border-gray-200 pt-4 dark:border-dark-600"
-        data-testid="create-account-scheduling-threshold"
-      >
-        <div class="mb-2 flex items-center justify-between">
-          <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.accountSchedulingThresholdOverride') }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.cnProviders.schedulingThresholdCreateHint') }}
-            </p>
-          </div>
-          <AntCheckbox v-model:checked="createSchedulingThresholdOverrideEnabled"
-            data-testid="create-account-scheduling-threshold-enabled" />
-        </div>
-        <div v-if="createSchedulingThresholdOverrideEnabled">
-          <label class="input-label">{{ t('admin.accounts.accountSchedulingThresholdOverrideValue') }}</label>
-          <AntInput v-model:value.number="createSchedulingThresholdOverrideValue"
-            data-testid="create-account-scheduling-threshold-value"
-            type="number"
-            min="1"
-            max="100" />
-          <p class="input-hint">{{ t('admin.accounts.accountSchedulingThresholdOverrideDisabledHint') }}</p>
-        </div>
-      </div>
-
-      <!-- 配额控制 (Anthropic apikey/bedrock: 配额限制 + 亲和) -->
-      <div
-        v-if="form.platform === 'anthropic' && (form.type === 'apikey' || form.type === 'bedrock')"
-        class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4"
-      >
-        <div class="mb-3">
-          <h3 class="input-label mb-0 text-base font-semibold">{{ t('admin.accounts.quotaControl.title') }}</h3>
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            {{ t('admin.accounts.quotaControl.hint') }}
-          </p>
-        </div>
-        <QuotaLimitCard
-          :totalLimit="editQuotaLimit"
-          :dailyLimit="editQuotaDailyLimit"
-          :weeklyLimit="editQuotaWeeklyLimit"
-          :quotaNotifyGlobalEnabled="quotaNotifyGlobalEnabled"
-          :quotaNotifyDailyEnabled="quotaNotifyState.daily.enabled"
-          :quotaNotifyDailyThreshold="quotaNotifyState.daily.threshold"
-          :quotaNotifyDailyThresholdType="quotaNotifyState.daily.thresholdType"
-          :quotaNotifyWeeklyEnabled="quotaNotifyState.weekly.enabled"
-          :quotaNotifyWeeklyThreshold="quotaNotifyState.weekly.threshold"
-          :quotaNotifyWeeklyThresholdType="quotaNotifyState.weekly.thresholdType"
-          :quotaNotifyTotalEnabled="quotaNotifyState.total.enabled"
-          :quotaNotifyTotalThreshold="quotaNotifyState.total.threshold"
-          :quotaNotifyTotalThresholdType="quotaNotifyState.total.thresholdType"
-          :dailyResetMode="editDailyResetMode"
-          :dailyResetHour="editDailyResetHour"
-          :weeklyResetMode="editWeeklyResetMode"
-          :weeklyResetDay="editWeeklyResetDay"
-          :weeklyResetHour="editWeeklyResetHour"
-          :resetTimezone="editResetTimezone"
-          @update:totalLimit="editQuotaLimit = $event"
-          @update:dailyLimit="editQuotaDailyLimit = $event"
-          @update:weeklyLimit="editQuotaWeeklyLimit = $event"
-          @update:quotaNotifyDailyEnabled="quotaNotifyState.daily.enabled = $event"
-          @update:quotaNotifyDailyThreshold="quotaNotifyState.daily.threshold = $event"
-          @update:quotaNotifyDailyThresholdType="quotaNotifyState.daily.thresholdType = $event"
-          @update:quotaNotifyWeeklyEnabled="quotaNotifyState.weekly.enabled = $event"
-          @update:quotaNotifyWeeklyThreshold="quotaNotifyState.weekly.threshold = $event"
-          @update:quotaNotifyWeeklyThresholdType="quotaNotifyState.weekly.thresholdType = $event"
-          @update:quotaNotifyTotalEnabled="quotaNotifyState.total.enabled = $event"
-          @update:quotaNotifyTotalThreshold="quotaNotifyState.total.threshold = $event"
-          @update:quotaNotifyTotalThresholdType="quotaNotifyState.total.thresholdType = $event"
-          @update:dailyResetMode="editDailyResetMode = $event"
-          @update:dailyResetHour="editDailyResetHour = $event"
-          @update:weeklyResetMode="editWeeklyResetMode = $event"
-          @update:weeklyResetDay="editWeeklyResetDay = $event"
-          @update:weeklyResetHour="editWeeklyResetHour = $event"
-          @update:resetTimezone="editResetTimezone = $event"
-        />
-      </div>
-
-      <!-- 配额控制 (非 Anthropic apikey/bedrock，以及 Vertex service_account) -->
-      <div
-        v-else-if="supportsAccountQuota(form.type)"
-        class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4"
-      >
-        <div class="mb-3">
-          <h3 class="input-label mb-0 text-base font-semibold">{{ t('admin.accounts.quotaControl.title') }}</h3>
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            {{ t('admin.accounts.quotaLimitHint') }}
-          </p>
-        </div>
-        <QuotaLimitCard
-          :totalLimit="editQuotaLimit"
-          :dailyLimit="editQuotaDailyLimit"
-          :weeklyLimit="editQuotaWeeklyLimit"
-          :quotaNotifyGlobalEnabled="quotaNotifyGlobalEnabled"
-          :quotaNotifyDailyEnabled="quotaNotifyState.daily.enabled"
-          :quotaNotifyDailyThreshold="quotaNotifyState.daily.threshold"
-          :quotaNotifyDailyThresholdType="quotaNotifyState.daily.thresholdType"
-          :quotaNotifyWeeklyEnabled="quotaNotifyState.weekly.enabled"
-          :quotaNotifyWeeklyThreshold="quotaNotifyState.weekly.threshold"
-          :quotaNotifyWeeklyThresholdType="quotaNotifyState.weekly.thresholdType"
-          :quotaNotifyTotalEnabled="quotaNotifyState.total.enabled"
-          :quotaNotifyTotalThreshold="quotaNotifyState.total.threshold"
-          :quotaNotifyTotalThresholdType="quotaNotifyState.total.thresholdType"
-          :dailyResetMode="editDailyResetMode"
-          :dailyResetHour="editDailyResetHour"
-          :weeklyResetMode="editWeeklyResetMode"
-          :weeklyResetDay="editWeeklyResetDay"
-          :weeklyResetHour="editWeeklyResetHour"
-          :resetTimezone="editResetTimezone"
-          @update:totalLimit="editQuotaLimit = $event"
-          @update:dailyLimit="editQuotaDailyLimit = $event"
-          @update:weeklyLimit="editQuotaWeeklyLimit = $event"
-          @update:quotaNotifyDailyEnabled="quotaNotifyState.daily.enabled = $event"
-          @update:quotaNotifyDailyThreshold="quotaNotifyState.daily.threshold = $event"
-          @update:quotaNotifyDailyThresholdType="quotaNotifyState.daily.thresholdType = $event"
-          @update:quotaNotifyWeeklyEnabled="quotaNotifyState.weekly.enabled = $event"
-          @update:quotaNotifyWeeklyThreshold="quotaNotifyState.weekly.threshold = $event"
-          @update:quotaNotifyWeeklyThresholdType="quotaNotifyState.weekly.thresholdType = $event"
-          @update:quotaNotifyTotalEnabled="quotaNotifyState.total.enabled = $event"
-          @update:quotaNotifyTotalThreshold="quotaNotifyState.total.threshold = $event"
-          @update:quotaNotifyTotalThresholdType="quotaNotifyState.total.thresholdType = $event"
-          @update:dailyResetMode="editDailyResetMode = $event"
-          @update:dailyResetHour="editDailyResetHour = $event"
-          @update:weeklyResetMode="editWeeklyResetMode = $event"
-          @update:weeklyResetDay="editWeeklyResetDay = $event"
-          @update:weeklyResetHour="editWeeklyResetHour = $event"
-          @update:resetTimezone="editResetTimezone = $event"
-        />
-      </div>
-
-      <!-- 配额控制 (Anthropic OAuth/SetupToken: 亲和 + 窗口费用 + 会话 + RPM 等) -->
-      <div
-        v-if="form.platform === 'anthropic' && accountCategory === 'oauth-based'"
-        class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4"
-      >
-        <div class="mb-3">
-          <h3 class="input-label mb-0 text-base font-semibold">{{ t('admin.accounts.quotaControl.title') }}</h3>
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            {{ t('admin.accounts.quotaControl.hint') }}
-          </p>
-        </div>
-
-        <!-- Window Cost Limit -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="mb-3 flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.windowCost.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.windowCost.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="windowCostEnabled" />
-          </div>
-
-          <div v-if="windowCostEnabled" class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.windowCost.limit') }}</label>
-              <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">$</span>
-                <AntInput :value="windowCostLimit ?? ''" @update:value="windowCostLimit = $event === '' ? null : Number($event)"
-                  type="number"
-                  min="0"
-                  step="1"
-                  class="pl-7"
-                  :placeholder="t('admin.accounts.quotaControl.windowCost.limitPlaceholder')" />
-              </div>
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.windowCost.limitHint') }}</p>
-            </div>
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.windowCost.stickyReserve') }}</label>
-              <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">$</span>
-                <AntInput :value="windowCostStickyReserve ?? ''" @update:value="windowCostStickyReserve = $event === '' ? null : Number($event)"
-                  type="number"
-                  min="0"
-                  step="1"
-                  class="pl-7"
-                  :placeholder="t('admin.accounts.quotaControl.windowCost.stickyReservePlaceholder')" />
-              </div>
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.windowCost.stickyReserveHint') }}</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Session Limit -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="mb-3 flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.sessionLimit.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.sessionLimit.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="sessionLimitEnabled" />
-          </div>
-
-          <div v-if="sessionLimitEnabled" class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.sessionLimit.maxSessions') }}</label>
-              <AntInput :value="maxSessions ?? ''" @update:value="maxSessions = $event === '' ? null : Number($event)"
-                type="number"
-                min="1"
-                step="1"
-                :placeholder="t('admin.accounts.quotaControl.sessionLimit.maxSessionsPlaceholder')" />
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.sessionLimit.maxSessionsHint') }}</p>
-            </div>
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.sessionLimit.idleTimeout') }}</label>
-              <div class="relative">
-                <AntInput :value="sessionIdleTimeout ?? ''" @update:value="sessionIdleTimeout = $event === '' ? null : Number($event)"
-                  type="number"
-                  min="1"
-                  step="1"
-                  class="pr-12"
-                  :placeholder="t('admin.accounts.quotaControl.sessionLimit.idleTimeoutPlaceholder')" />
-                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">{{ t('common.minutes') }}</span>
-              </div>
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.sessionLimit.idleTimeoutHint') }}</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- RPM Limit -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="mb-3 flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.rpmLimit.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.rpmLimit.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="rpmLimitEnabled" />
-          </div>
-
-          <div v-if="rpmLimitEnabled" class="space-y-4">
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpm') }}</label>
-              <AntInput :value="baseRpm ?? ''" @update:value="baseRpm = $event === '' ? null : Number($event)"
-                type="number"
-                min="1"
-                max="1000"
-                step="1"
-                :placeholder="t('admin.accounts.quotaControl.rpmLimit.baseRpmPlaceholder')" />
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpmHint') }}</p>
-            </div>
-
-            <div>
-              <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.strategy') }}</label>
-              <div class="flex gap-2">
-                <AntButton class="account-choice" :aria-pressed="rpmStrategy === 'tiered'" :title="t('admin.accounts.quotaControl.rpmLimit.strategyTieredHint')" @click="rpmStrategy = 'tiered'">{{ t('admin.accounts.quotaControl.rpmLimit.strategyTiered') }}</AntButton>
-                <AntButton class="account-choice" :aria-pressed="rpmStrategy === 'sticky_exempt'" :title="t('admin.accounts.quotaControl.rpmLimit.strategyStickyExemptHint')" @click="rpmStrategy = 'sticky_exempt'">{{ t('admin.accounts.quotaControl.rpmLimit.strategyStickyExempt') }}</AntButton>
-              </div>
-            </div>
-
-            <div v-if="rpmStrategy === 'tiered'">
-              <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.stickyBuffer') }}</label>
-              <AntInput :value="rpmStickyBuffer ?? ''" @update:value="rpmStickyBuffer = $event === '' ? null : Number($event)"
-                type="number"
-                min="1"
-                step="1"
-                :placeholder="t('admin.accounts.quotaControl.rpmLimit.stickyBufferPlaceholder')" />
-              <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.stickyBufferHint') }}</p>
-            </div>
-
-          </div>
-
-          <!-- 用户消息限速模式（独立于 RPM 开关，始终可见） -->
-          <div class="mt-4">
-            <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.userMsgQueue') }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400 mb-2">
-              {{ t('admin.accounts.quotaControl.rpmLimit.userMsgQueueHint') }}
-            </p>
-            <div class="flex space-x-2">
-              <AntButton v-for="opt in umqModeOptions" :key="opt.value"
-                @click="userMsgQueueMode = opt.value" :aria-pressed="userMsgQueueMode === opt.value" class="account-choice">
-                {{ opt.label }}
-              </AntButton>
-            </div>
-          </div>
-        </div>
-
-        <!-- TLS Fingerprint -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.tlsFingerprint.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.tlsFingerprint.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="tlsFingerprintEnabled" />
-          </div>
-          <!-- Profile selector -->
-          <div v-if="tlsFingerprintEnabled" class="mt-3">
-            <AntSelect :value="tlsFingerprintProfileId ?? 0" @update:value="tlsFingerprintProfileId = Number($event) || null" class="w-full">
-              <AntSelectOption :value="0">{{ t('admin.accounts.quotaControl.tlsFingerprint.defaultProfile') }}</AntSelectOption>
-              <AntSelectOption v-if="tlsFingerprintProfiles.length > 0" :value="-1">{{ t('admin.accounts.quotaControl.tlsFingerprint.randomProfile') }}</AntSelectOption>
-              <AntSelectOption v-for="p in tlsFingerprintProfiles" :key="p.id" :value="p.id">{{ p.name }}</AntSelectOption>
-            </AntSelect>
-          </div>
-        </div>
-
-        <!-- Session ID Masking -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.sessionIdMasking.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.sessionIdMasking.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="sessionIdMaskingEnabled" />
-          </div>
-        </div>
-
-        <!-- Cache TTL Override -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.cacheTTLOverride.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.cacheTTLOverride.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="cacheTTLOverrideEnabled" />
-          </div>
-          <div v-if="cacheTTLOverrideEnabled" class="mt-3">
-            <label class="input-label text-xs">{{ t('admin.accounts.quotaControl.cacheTTLOverride.target') }}</label>
-            <AntSelect v-model:value="cacheTTLOverrideTarget" class="w-full">
-              <AntSelectOption value="5m">5m</AntSelectOption>
-              <AntSelectOption value="1h">1h</AntSelectOption>
-            </AntSelect>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.quotaControl.cacheTTLOverride.targetHint') }}
-            </p>
-          </div>
-        </div>
-
-        <!-- Custom Base URL Relay -->
-        <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
-          <div class="flex items-center justify-between">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.quotaControl.customBaseUrl.label') }}</label>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('admin.accounts.quotaControl.customBaseUrl.hint') }}
-              </p>
-            </div>
-            <AntSwitch v-model:checked="customBaseUrlEnabled" />
-          </div>
-          <div v-if="customBaseUrlEnabled" class="mt-3">
-            <AntInput v-model:value="customBaseUrl"
-              type="text"
-              :placeholder="t('admin.accounts.quotaControl.customBaseUrl.urlHint')" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Temp Unschedulable Rules -->
-      <div class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4">
-        <div class="mb-3 flex items-center justify-between">
-          <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.tempUnschedulable.title') }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.tempUnschedulable.hint') }}
-            </p>
-          </div>
-          <AntSwitch v-model:checked="tempUnschedEnabled" />
-        </div>
-
-        <div v-if="tempUnschedEnabled" class="space-y-3">
-          <div class="account-option-panel">
-              <p class="text-xs text-blue-700 dark:text-blue-400">
-                <Icon name="exclamationTriangle" size="sm" class="mr-1 inline" :stroke-width="2" />
-                {{ t('admin.accounts.tempUnschedulable.notice') }}
-              </p>
-            </div>
-
-          <div class="flex flex-wrap gap-2">
-            <AntButton size="small" v-for="preset in tempUnschedPresets"
-              :key="preset.label"
-              @click="addTempUnschedRule(preset.rule)">
-              + {{ preset.label }}
-            </AntButton>
-          </div>
-
-          <div v-if="tempUnschedRules.length > 0" class="space-y-3">
-            <div
-              v-for="(rule, index) in tempUnschedRules"
-              :key="getTempUnschedRuleKey(rule)"
-              class="rounded-lg border border-gray-200 p-3 dark:border-dark-600"
-            >
-              <div class="mb-2 flex items-center justify-between">
-                <span class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {{ t('admin.accounts.tempUnschedulable.ruleIndex', { index: index + 1 }) }}
-                </span>
-                <div class="flex items-center gap-2">
-                  <AntButton type="text" size="small" :disabled="index === 0"
-                    @click="moveTempUnschedRule(index, -1)">
-                    <Icon name="chevronUp" size="sm" :stroke-width="2" />
-                  </AntButton>
-                  <AntButton type="text" size="small" :disabled="index === tempUnschedRules.length - 1"
-                    @click="moveTempUnschedRule(index, 1)">
-                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </AntButton>
-                  <AntButton type="text" size="small" danger @click="removeTempUnschedRule(index)">
-                    <Icon name="x" size="sm" :stroke-width="2" />
-                  </AntButton>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label class="input-label">{{ t('admin.accounts.tempUnschedulable.errorCode') }}</label>
-                  <AntInput :value="rule.error_code ?? ''" @update:value="rule.error_code = $event === '' ? null : Number($event)"
-                    type="number"
-                    min="100"
-                    max="599"
-                    :placeholder="t('admin.accounts.tempUnschedulable.errorCodePlaceholder')" />
-                </div>
-                <div>
-                  <label class="input-label">{{ t('admin.accounts.tempUnschedulable.durationMinutes') }}</label>
-                  <AntInput :value="rule.duration_minutes ?? ''" @update:value="rule.duration_minutes = $event === '' ? null : Number($event)"
-                    type="number"
-                    min="1"
-                    :placeholder="t('admin.accounts.tempUnschedulable.durationPlaceholder')" />
-                </div>
-                <div class="sm:col-span-2">
-                  <label class="input-label">{{ t('admin.accounts.tempUnschedulable.scope') }}</label>
-                  <div
-                    class="grid grid-cols-1 gap-2 sm:grid-cols-2"
-                    role="radiogroup"
-                    :aria-label="t('admin.accounts.tempUnschedulable.scope')"
-                  >
-                    <AntButton v-for="option in tempUnschedScopeOptions"
-                      :key="option.value"
-                      role="radio"
-                      :aria-checked="rule.scope === option.value"
-                      :data-testid="`temp-unsched-scope-${option.value}`"
-                      @click="rule.scope = option.value" :class="[
-                        'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
-                        rule.scope === option.value
-                          ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
-                          : 'border-gray-200 hover:border-gray-400 dark:border-dark-600 dark:hover:border-gray-600'
-                      ]">
-                      <span
-                        :class="[
-                          'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2',
-                          rule.scope === option.value ? 'border-primary-500' : 'border-gray-300 dark:border-dark-500'
-                        ]"
-                      >
-                        <span v-if="rule.scope === option.value" class="h-1.5 w-1.5 rounded-full bg-primary-500" />
-                      </span>
-                      <span>
-                        <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ option.label }}</span>
-                        <span class="text-xs text-gray-500 dark:text-gray-400">{{ option.description }}</span>
-                      </span>
-                    </AntButton>
-                  </div>
-                  <p class="input-hint">{{ t('admin.accounts.tempUnschedulable.scopeHint') }}</p>
-                </div>
-                <div class="sm:col-span-2">
-                  <label class="input-label">{{ t('admin.accounts.tempUnschedulable.keywords') }}</label>
-                  <AntInput v-model:value="rule.keywords"
-                    type="text"
-                    :placeholder="t('admin.accounts.tempUnschedulable.keywordsPlaceholder')" />
-                  <p class="input-hint">{{ t('admin.accounts.tempUnschedulable.keywordsHint') }}</p>
-                </div>
-                <div class="sm:col-span-2">
-                  <label class="input-label">{{ t('admin.accounts.tempUnschedulable.description') }}</label>
-                  <AntInput v-model:value="rule.description"
-                    type="text"
-                    :placeholder="t('admin.accounts.tempUnschedulable.descriptionPlaceholder')" />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <AntButton @click="addTempUnschedRule()" class="w-full">
-            <svg
-              class="mr-1 inline h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-            </svg>
-            {{ t('admin.accounts.tempUnschedulable.addRule') }}
-          </AntButton>
-        </div>
-      </div>
-
-      <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.advanced') }}</h3>
-
       <UpstreamRequestIdHeaderField
         v-model="upstreamRequestIdHeader"
         :platform="form.platform"
         :type="form.type"
       />
-
-      <!-- Antigravity model restriction (applies to OAuth + Upstream) -->
-      <!-- Antigravity 只支持模型映射模式，不支持白名单模式 -->
-      <div v-if="form.platform === 'antigravity'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
-        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
-
-        <!-- Mapping Mode Only (no toggle for Antigravity) -->
-        <div>
-          <div class="mb-3 account-option-panel">
-            <p class="text-xs text-purple-700 dark:text-purple-400">
-              {{ t('admin.accounts.mapRequestModels') }}
-            </p>
-          </div>
-
-          <div v-if="antigravityModelMappings.length > 0" class="mb-3 space-y-2">
-            <div
-              v-for="(mapping, index) in antigravityModelMappings"
-              :key="getAntigravityModelMappingKey(mapping)"
-              class="space-y-1"
-            >
-              <div class="flex items-center gap-2">
-                <AntInput v-model:value="mapping.from"
-                  type="text"
-                  :class="[
-                    'input flex-1',
-                    !isValidWildcardPattern(mapping.from) ? 'border-red-500 dark:border-red-500' : ''
-                  ]"
-                  :placeholder="t('admin.accounts.requestModel')" />
-                <svg class="h-4 w-4 flex-shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                </svg>
-                <AntInput v-model:value="mapping.to"
-                  type="text"
-                  :class="[
-                    'input flex-1',
-                    mapping.to.includes('*') ? 'border-red-500 dark:border-red-500' : ''
-                  ]"
-                  :placeholder="t('admin.accounts.actualModel')" />
-                <AntButton type="text" size="small" danger @click="removeAntigravityModelMapping(index)">
-                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                    />
-                  </svg>
-                </AntButton>
-              </div>
-              <!-- 校验错误提示 -->
-              <p v-if="!isValidWildcardPattern(mapping.from)" class="text-xs text-red-500">
-                {{ t('admin.accounts.wildcardOnlyAtEnd') }}
-              </p>
-              <p v-if="mapping.to.includes('*')" class="text-xs text-red-500">
-                {{ t('admin.accounts.targetNoWildcard') }}
-              </p>
-            </div>
-          </div>
-
-          <AntButton @click="addAntigravityModelMapping" class="w-full">
-            <svg class="mr-1 inline h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-            </svg>
-            {{ t('admin.accounts.addMapping') }}
-          </AntButton>
-
-          <div class="flex flex-wrap gap-2">
-            <AntButton size="small" v-for="preset in antigravityPresetMappings"
-              :key="preset.label"
-              @click="addAntigravityPresetMapping(preset.from, preset.to)">
-              + {{ preset.label }}
-            </AntButton>
-          </div>
-        </div>
-      </div>
 
       <!-- Grok OAuth Header Override (OAuth 类型没有 apikey 容器，需要独立区域) -->
       <div
@@ -1739,110 +1770,6 @@
         </div>
       </div>
 
-      <!-- OpenAI OAuth Model Mapping (OAuth 类型没有 apikey 容器，需要独立的模型映射区域) -->
-      <div
-        v-if="(form.platform === 'openai' || form.platform === 'grok') && isOAuthFlow"
-        class="border-t border-gray-200 pt-4 dark:border-dark-600"
-      >
-        <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
-
-        <div
-          v-if="isOpenAIModelRestrictionDisabled"
-          class="mb-3 rounded-lg bg-amber-50 p-3 dark:bg-amber-900/20"
-        >
-          <p class="text-xs text-amber-700 dark:text-amber-400">
-            {{ t('admin.accounts.openai.modelRestrictionDisabledByPassthrough') }}
-          </p>
-        </div>
-
-        <template v-else>
-          <!-- Mode Toggle -->
-          <div class="mb-4 flex gap-2">
-            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'whitelist'" @click="modelRestrictionMode = 'whitelist'">{{ t('admin.accounts.modelWhitelist') }}</AntButton>
-            <AntButton class="account-choice flex-1" :aria-pressed="modelRestrictionMode === 'mapping'" @click="modelRestrictionMode = 'mapping'">{{ t('admin.accounts.modelMapping') }}</AntButton>
-          </div>
-
-          <!-- Whitelist Mode -->
-          <div v-if="modelRestrictionMode === 'whitelist'">
-            <ModelWhitelistSelector
-              v-model="allowedModels"
-              :model-mappings="modelMappings"
-              :platform="form.platform"
-              :sync-credentials="syncPreviewCredentials"
-              @upstream-synced="upstreamModelsPreviewed = true"
-            />
-            <p class="text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.selectedModels', { count: allowedModels.length }) }}
-              <span v-if="allowedModels.length === 0">{{
-                t('admin.accounts.supportsAllModels')
-              }}</span>
-            </p>
-          </div>
-
-          <!-- Mapping Mode -->
-          <div v-else>
-            <div class="mb-3 account-option-panel">
-              <p class="text-xs text-purple-700 dark:text-purple-400">
-                {{ t('admin.accounts.mapRequestModels') }}
-              </p>
-            </div>
-
-            <div v-if="modelMappings.length > 0" class="mb-3 space-y-2">
-              <div
-                v-for="(mapping, index) in modelMappings"
-                :key="'oauth-' + getModelMappingKey(mapping)"
-                class="flex items-center gap-2"
-              >
-                <AntInput v-model:value="mapping.from"
-                  type="text"
-                  class="flex-1"
-                  :placeholder="t('admin.accounts.requestModel')" />
-                <svg
-                  class="h-4 w-4 flex-shrink-0 text-gray-400"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M14 5l7 7m0 0l-7 7m7-7H3"
-                  />
-                </svg>
-                <AntInput v-model:value="mapping.to"
-                  type="text"
-                  class="flex-1"
-                  :placeholder="t('admin.accounts.actualModel')" />
-                <AntButton type="text" size="small" danger @click="removeModelMapping(index)">
-                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                    />
-                  </svg>
-                </AntButton>
-              </div>
-            </div>
-
-            <AntButton @click="addModelMapping" class="w-full">
-              + {{ t('admin.accounts.addMapping') }}
-            </AntButton>
-
-            <!-- Quick Add Buttons -->
-            <div class="flex flex-wrap gap-2">
-              <AntButton size="small" v-for="preset in presetMappings"
-                :key="'oauth-' + preset.label"
-                @click="addPresetMapping(preset.from, preset.to)">
-                + {{ preset.label }}
-              </AntButton>
-            </div>
-          </div>
-        </template>
-      </div>
-
       <div v-if="isCNPlatform && form.type === 'apikey'" class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600">
         <div>
           <p id="create-cn-passthrough-label" class="input-label mb-0">{{ t('admin.accounts.cnProviders.passthrough') }}</p>
@@ -1850,13 +1777,6 @@
         </div>
         <AntSwitch v-model:checked="cnPassthroughEnabled" aria-labelledby="create-cn-passthrough-label" data-testid="create-cn-passthrough" />
       </div>
-      <ClaudeModelAllowlistField
-        v-if="(isCNPlatform && form.type === 'apikey') || (form.platform === 'anthropic' && (form.type === 'oauth' || form.type === 'setup-token'))"
-        v-model="claudeModelAllowlist"
-        :platform="form.platform"
-        :sync-credentials="isCNPlatform ? cnAllowlistSyncCredentials : undefined"
-      />
-
       <!-- Intercept Warmup Requests (Anthropic/Antigravity) -->
       <div
         v-if="form.platform === 'anthropic' || form.platform === 'antigravity'"
@@ -2515,6 +2435,7 @@ import AntInput from 'ant-design-vue/es/input'
 import { Textarea as AntTextarea } from 'ant-design-vue/es/input'
 import AntSelect, { SelectOption as AntSelectOption, SelectOptGroup as AntSelectGroup } from 'ant-design-vue/es/select'
 import AntSwitch from 'ant-design-vue/es/switch'
+import AntSegmented from 'ant-design-vue/es/segmented'
 import AntCheckbox from 'ant-design-vue/es/checkbox'
 import AntRadio from 'ant-design-vue/es/radio'
 import ClaudeWebAccountFields, { type WebImportResult } from './ClaudeWebAccountFields.vue'
@@ -2557,7 +2478,7 @@ import type {
   TempUnschedulableScope
 } from '@/types'
 import AntAlert from 'ant-design-vue/es/alert'
-import { QuestionCircleOutlined } from '@ant-design/icons-vue'
+import { CheckCircleOutlined, QuestionCircleOutlined, SwapOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
 import { useErrorCodeConfirmation } from '@/components/admin/account/useErrorCodeConfirmation'
 import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
@@ -2629,15 +2550,11 @@ import {
   type OpenCodeGoProtocolRule
 } from '@/components/account/credentialsBuilder'
 import { listPlatforms } from '@/constants/platformCatalog'
-import {
-  formatDateTimeLocalInput,
-  getBrowserTimeZone,
-  parseDateTimeLocalInput
-} from '@/utils/format'
 import { createStableObjectKeyResolver } from '@/utils/stableObjectKey'
 import { supportsWebSearchEmulation } from '@/utils/webSearchEmulation'
 import { supportsAccountQuota } from '@/utils/accountQuota'
-import { getAccountExpiryTimestamp } from '@/components/account/accountExpiry'
+import AccountExpiryField from './AccountExpiryField.vue'
+import AccountSettingRow from './AccountSettingRow.vue'
 import { VERTEX_LOCATION_OPTIONS } from '@/constants/account'
 import {
   OPENAI_WS_MODE_CTX_POOL,
@@ -2667,7 +2584,6 @@ interface OAuthFlowExposed {
 }
 
 const { t } = useI18n()
-const browserTimeZone = getBrowserTimeZone()
 
 const oauthStepTitle = computed(() => {
   if (form.platform === 'openai') return t('admin.accounts.oauth.openai.title')
@@ -3638,13 +3554,6 @@ const isGrokSSOInputMethod = computed(() => form.platform === 'grok' && oauthFlo
 
 const isManualInputMethod = computed(() => {
   return oauthFlowRef.value?.inputMethod === 'manual'
-})
-
-const expiresAtInput = computed({
-  get: () => formatDateTimeLocal(form.expires_at),
-  set: (value: string) => {
-    form.expires_at = parseDateTimeLocal(value)
-  }
 })
 
 const canExchangeCode = computed(() => {
@@ -4975,8 +4884,6 @@ const handleValidateSessionToken = (_sessionToken: string) => {
   // Session token validation removed
 }
 
-const formatDateTimeLocal = formatDateTimeLocalInput
-const parseDateTimeLocal = parseDateTimeLocalInput
 
 // Create account and handle success/failure
 const createAccountAndFinish = async (

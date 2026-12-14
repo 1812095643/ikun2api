@@ -16,13 +16,11 @@ export interface DistributionRow {
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CaretDownOutlined, CaretRightOutlined } from '@ant-design/icons-vue'
-import AntButton from 'ant-design-vue/es/button'
 import AntEmpty from 'ant-design-vue/es/empty'
 import AntSpin from 'ant-design-vue/es/spin'
 import AntTable from 'ant-design-vue/es/table'
 import type { ColumnsType } from 'ant-design-vue/es/table'
-import type { ChartData, ChartOptions } from 'chart.js'
+import type { ChartData, ChartOptions } from '@/utils/siteChart'
 import { Doughnut } from 'vue-chartjs'
 
 const props = defineProps<{
@@ -38,13 +36,14 @@ const props = defineProps<{
 const emit = defineEmits<{ expand: [id: DistributionRow['id']] }>()
 const { t } = useI18n()
 const hasValues = computed(() => props.chartData?.datasets.some(dataset => dataset.data.some(value => value > 0)))
+const metricWidths = { requests: 50, tokens: 61, actual: 65, account: 65, standard: 65 }
+const metricWidthStyles = Object.fromEntries(Object.entries(metricWidths).map(([key, width]) => [`--usage-metric-${key}`, `${width}px`]))
 const columns = computed<ColumnsType<DistributionRow>>(() => [
   { key: 'name', title: props.nameLabel },
-  { key: 'requests', title: t('admin.dashboard.requests'), align: 'right', width: 50 },
-  { key: 'tokens', title: t('admin.dashboard.tokens'), align: 'right', width: 61 },
-  { key: 'actual', title: t('admin.dashboard.actual'), align: 'right', width: 64 },
-  ...(props.showAccountCost ? [{ key: 'account', title: t('admin.dashboard.accountCost'), align: 'right' as const, width: 68 }] : []),
-  { key: 'standard', title: t('admin.dashboard.standard'), align: 'right', width: 65 },
+  ...Object.entries(metricWidths).filter(([key]) => key !== 'account' || props.showAccountCost).map(([key, width]) => ({
+    key, width, title: t(`admin.dashboard.${key === 'account' ? 'accountCost' : key}`),
+    align: 'right' as const, className: 'usage-distribution-number',
+  })),
 ])
 function isExpandable(row: DistributionRow) {
   return row.expandable
@@ -66,23 +65,21 @@ function getRowClass(row: DistributionRow) {
         <div v-if="hasValues && chartData" class="usage-distribution-ring">
           <Doughnut :data="chartData" :options="chartOptions" />
         </div>
-        <div class="usage-distribution-data">
+        <div class="usage-distribution-data" :style="metricWidthStyles">
           <AntTable :columns="columns" :data-source="rows" row-key="id" table-layout="fixed"
-            :pagination="false" :scroll="{ x: showAccountCost ? 380 : 305 }" size="small"
+            :pagination="false" :scroll="{ x: showAccountCost ? 420 : 355 }" size="small"
             :show-expand-column="false" :expanded-row-keys="expandedId == null ? [] : [expandedId]"
             :row-expandable="isExpandable" :row-class-name="getRowClass" expand-row-by-click
             @expand="(_, row) => emit('expand', row.id)">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'name'">
-                <span v-if="hasValues" class="usage-distribution-dot" :style="{ backgroundColor: record.color }" aria-hidden="true" />
-                <AntButton v-if="record.expandable" type="link" size="small" class="usage-distribution-link"
-                  :title="record.name" :aria-expanded="expandedId === record.id" @click.stop="emit('expand', record.id)">
-                  <CaretDownOutlined v-if="expandedId === record.id" aria-hidden="true" class="text-blue-600 dark:text-blue-400" />
-                  <CaretRightOutlined v-else aria-hidden="true" class="text-blue-600 dark:text-blue-400" />
-                  <span class="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300">{{ record.name }}</span>
-                </AntButton>
-                <button v-else-if="record.select" type="button" class="font-medium hover:underline" :title="record.name" @click.stop="record.select()">{{ record.name }}</button>
-                <span v-else class="font-medium text-gray-900 dark:text-white" :title="record.name">{{ record.name }}</span>
+                <div class="usage-distribution-name">
+                  <span v-if="hasValues" class="usage-distribution-dot" :style="{ backgroundColor: record.color }" aria-hidden="true" />
+                  <button v-if="record.expandable" type="button" class="usage-distribution-link"
+                    :title="record.name" :aria-expanded="expandedId === record.id" @click.stop="emit('expand', record.id)">{{ record.name }}</button>
+                  <button v-else-if="record.select" type="button" class="usage-distribution-link" :title="record.name" @click.stop="record.select()">{{ record.name }}</button>
+                  <span v-else :title="record.name">{{ record.name }}</span>
+                </div>
               </template>
               <span v-else-if="column.key === 'requests'" class="text-gray-600 dark:text-gray-400">{{ record.requests }}</span>
               <span v-else-if="column.key === 'tokens'" class="text-gray-600 dark:text-gray-400">{{ record.tokens }}</span>
@@ -138,31 +135,37 @@ function getRowClass(row: DistributionRow) {
   padding: 5px;
   font-weight: 500;
 }
-.usage-distribution-data :deep(.ant-table-tbody > tr > td) { padding: 5px; overflow-wrap: anywhere; }
-.usage-distribution-data :deep(.usage-distribution-expandable) { cursor: pointer; }
-.usage-distribution-dot { display: inline-block; width: 6px; height: 6px; margin-inline-end: 5px; border-radius: 50%; vertical-align: middle; }
-.usage-distribution-link.ant-btn {
-  display: inline-flex;
-  align-items: center;
-  height: auto;
-  max-width: 100%;
-  gap: 3px;
+.usage-distribution-data :deep(.ant-table-tbody > tr > td) { padding: 5px; }
+.usage-distribution-data :deep(.ant-table-tbody > .ant-table-expanded-row > td.ant-table-cell) {
   padding: 0;
-  font: inherit;
-  text-align: start;
-  white-space: normal;
+  background: color-mix(in srgb, var(--ikun-accent) 5%, var(--ikun-panel));
 }
-.usage-distribution-link.ant-btn .anticon { flex-shrink: 0; }
-@container (min-width: 436px) {
+.usage-distribution-data :deep(.usage-breakdown-table) { table-layout: fixed; }
+.usage-distribution-data :deep(.usage-breakdown-table td) { padding-inline: 8px; }
+.usage-distribution-data :deep(.ant-table-cell.usage-distribution-number) { white-space: nowrap; overflow-wrap: normal; }
+.usage-distribution-data :deep(.usage-distribution-expandable) { cursor: pointer; }
+.usage-distribution-name { display: flex; align-items: baseline; gap: 5px; overflow-wrap: anywhere; }
+.usage-distribution-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
+.usage-distribution-link {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ikun-accent);
+  text-align: start;
+}
+.usage-distribution-link:hover, .usage-distribution-link[aria-expanded=true] { text-decoration: underline; text-underline-offset: 2px; }
+.usage-distribution-link:focus-visible { outline: 2px solid var(--ikun-accent); outline-offset: 2px; }
+@container (min-width: 480px) {
   .usage-distribution-body.has-ring:not(.has-account-cost) {
-    --usage-ring-size: clamp(100px, 22cqw, 126px);
+    --usage-ring-size: clamp(100px, 20cqw, 126px);
     grid-template-columns: var(--usage-ring-size) minmax(0, 1fr);
     align-items: center;
   }
 }
-@container (min-width: 512px) {
+@container (min-width: 540px) {
   .usage-distribution-body.has-ring.has-account-cost {
-    --usage-ring-size: clamp(112px, 22cqw, 126px);
+    --usage-ring-size: clamp(100px, 19cqw, 126px);
     grid-template-columns: var(--usage-ring-size) minmax(0, 1fr);
     align-items: center;
   }

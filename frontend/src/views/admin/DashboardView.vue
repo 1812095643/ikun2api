@@ -38,7 +38,7 @@ import {
   Tooltip,
   Legend,
   Filler
-} from 'chart.js'
+} from '@/utils/siteChart'
 import { Line } from 'vue-chartjs'
 
 // Register Chart.js components

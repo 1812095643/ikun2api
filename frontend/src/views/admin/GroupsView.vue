@@ -214,9 +214,7 @@
         @submit.prevent="handleCreateGroup"
         class="group-editor-form"
       >
-        <GroupEditorNavigation v-if="!authStore.isSimpleMode" form-id="create-group" />
         <section class="group-editor-section">
-          <h4 id="create-group-general" class="group-editor-heading group-editor-start" tabindex="-1">{{ t("admin.groups.editorSections.general") }}</h4>
           <div class="group-editor-fields">
             <div>
               <GroupI18nField
@@ -234,18 +232,15 @@
               <label for="create-group-platform" class="input-label">{{
                 t("admin.groups.form.platform")
               }}</label>
-              <Select id="create-group-platform" v-model="createForm.platform"
+              <AntSelect class="w-full" option-label-prop="brandLabel" id="create-group-platform" v-model:value="createForm.platform"
                 :options="createPlatformOptions"
                 data-tour="group-form-platform"
                 @change="createForm.copy_accounts_from_group_ids = []"
               >
-                <template #selected>
-                  <span class="group-platform"><PlatformBrandIcon :platform="createForm.platform" :size="17" />{{ formatGroupPlatform(createForm.platform) }}</span>
+                <template #option="{ value, label }">
+                  <span class="group-platform"><PlatformBrandIcon :platform="String(value)" :size="17" />{{ label }}</span>
                 </template>
-                <template #option="{ option }">
-                  <span class="group-platform"><PlatformBrandIcon :platform="String(option.value)" :size="17" />{{ option.label }}</span>
-                </template>
-              </Select>
+              </AntSelect>
             </div>
           </div>
           <div>
@@ -263,18 +258,17 @@
         </section>
         <template v-if="!authStore.isSimpleMode">
           <section class="group-editor-section">
-            <h4 id="create-group-billing" class="group-editor-heading" tabindex="-1">{{ t("admin.groups.editorSections.billing") }}</h4>
+            <h4 class="group-editor-heading">{{ t("admin.groups.editorSections.billing") }}</h4>
             <div class="group-editor-fields">
               <div>
                 <label for="create-group-rate-multiplier" class="input-label">{{
                   t("admin.groups.form.rateMultiplier")
                 }}</label>
-                <input id="create-group-rate-multiplier" v-model.number="createForm.rate_multiplier"
-                  type="number"
-                  step="0.001"
-                  min="0.001"
+                <AntInputNumber id="create-group-rate-multiplier" v-model:value="createForm.rate_multiplier"
+                  :step="0.001"
+                  :min="0.001"
                   required
-                  class="input"
+                  class="w-full"
                   data-tour="group-form-multiplier"
                 />
                 <p class="input-hint">{{ t("admin.groups.rateMultiplierHint") }}</p>
@@ -285,7 +279,7 @@
                   <label for="create-group-subscription-type" class="input-label">{{
                     t("admin.groups.subscription.type")
                   }}</label>
-                  <Select id="create-group-subscription-type" v-model="createForm.subscription_type"
+                  <AntSelect class="w-full" id="create-group-subscription-type" v-model:value="createForm.subscription_type"
                     :options="subscriptionTypeOptions"
                   />
                   <p class="input-hint">
@@ -302,12 +296,12 @@
                     <label class="input-label">{{
                       t("admin.groups.subscription.dailyLimit")
                     }}</label>
-                    <input
-                      v-model.number="createForm.daily_limit_usd"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      class="input"
+                    <AntInputNumber
+                      :value="createForm.daily_limit_usd ?? undefined"
+                      @update:value="createForm.daily_limit_usd = $event == null ? null : Number($event)"
+                      :step="0.01"
+                      :min="0"
+                      class="w-full"
                       :placeholder="t('admin.groups.subscription.noLimit')"
                     />
                   </div>
@@ -315,12 +309,12 @@
                     <label class="input-label">{{
                       t("admin.groups.subscription.weeklyLimit")
                     }}</label>
-                    <input
-                      v-model.number="createForm.weekly_limit_usd"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      class="input"
+                    <AntInputNumber
+                      :value="createForm.weekly_limit_usd ?? undefined"
+                      @update:value="createForm.weekly_limit_usd = $event == null ? null : Number($event)"
+                      :step="0.01"
+                      :min="0"
+                      class="w-full"
                       :placeholder="t('admin.groups.subscription.noLimit')"
                     />
                   </div>
@@ -328,12 +322,12 @@
                     <label class="input-label">{{
                       t("admin.groups.subscription.monthlyLimit")
                     }}</label>
-                    <input
-                      v-model.number="createForm.monthly_limit_usd"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      class="input"
+                    <AntInputNumber
+                      :value="createForm.monthly_limit_usd ?? undefined"
+                      @update:value="createForm.monthly_limit_usd = $event == null ? null : Number($event)"
+                      :step="0.01"
+                      :min="0"
+                      class="w-full"
                       :placeholder="t('admin.groups.subscription.noLimit')"
                     />
                   </div>
@@ -354,36 +348,21 @@
                 {{ t(imagePricingI18nKey(createForm.platform, "description")) }}
               </p>
               <div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <input
-                    v-model="createForm.allow_image_generation"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="createForm.allow_image_generation">
                   {{ t(imagePricingI18nKey(createForm.platform, "allowImageGeneration")) }}
-                </label>
-                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <input
-                    v-model="createForm.image_rate_independent"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                </AntCheckbox>
+                <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="createForm.image_rate_independent">
                   {{ t(imagePricingI18nKey(createForm.platform, "independentMultiplier")) }}
-                </label>
-                <label
+                </AntCheckbox>
+                <AntCheckbox
                   v-if="
                     createForm.allow_image_generation &&
                     (createForm.platform === 'composite' || createForm.platform === 'openai')
                   "
                   class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
-                >
-                  <input
-                    v-model="createForm.image_count_billing"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                 v-model:checked="createForm.image_count_billing">
                   {{ t("admin.groups.imagePricing.perImageBilling") }}
-                </label>
+                </AntCheckbox>
               </div>
               <div
                 v-if="createForm.image_rate_independent"
@@ -392,46 +371,45 @@
                 <label class="input-label">{{
                   t(imagePricingI18nKey(createForm.platform, "imageMultiplier"))
                 }}</label>
-                <input
-                  v-model.number="createForm.image_rate_multiplier"
-                  type="number"
-                  step="0.0001"
-                  min="0"
-                  class="input"
+                <AntInputNumber
+                  v-model:value="createForm.image_rate_multiplier"
+                  :step="0.0001"
+                  :min="0"
+                  class="w-full"
                   placeholder="1"
                 />
               </div>
               <div class="grid grid-cols-3 gap-3">
                 <div>
                   <label class="input-label">1K ($)</label>
-                  <input
-                    v-model.number="createForm.image_price_1k"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="createForm.image_price_1k ?? undefined"
+                    @update:value="createForm.image_price_1k = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_1k')"
                   />
                 </div>
                 <div>
                   <label class="input-label">2K ($)</label>
-                  <input
-                    v-model.number="createForm.image_price_2k"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="createForm.image_price_2k ?? undefined"
+                    @update:value="createForm.image_price_2k = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_2k')"
                   />
                 </div>
                 <div>
                   <label class="input-label">4K ($)</label>
-                  <input
-                    v-model.number="createForm.image_price_4k"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="createForm.image_price_4k ?? undefined"
+                    @update:value="createForm.image_price_4k = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_4k')"
                   />
                 </div>
@@ -439,30 +417,13 @@
               <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
                 {{ t(imagePricingI18nKey(createForm.platform, "modeHint")) }}
               </p>
-              <div class="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                <div class="mb-1 font-medium">
-                  {{ t(imagePricingI18nKey(createForm.platform, "finalPricePreview")) }}
-                </div>
-                <div class="grid grid-cols-3 gap-2">
-                  <div
-                    v-for="item in createImageFinalPricePreview"
-                    :key="item.label"
-                  >
-                    {{ item.label }}: {{ item.value }}
-                  </div>
-                </div>
-              </div>
+              <GroupPricePreview :title="t(imagePricingI18nKey(createForm.platform, 'finalPricePreview'))" :prices="createImageFinalPricePreview" />
               <div v-if="createForm.platform === 'gemini' && createForm.allow_image_generation" class="mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-dark-700">
-                <label
+                <AntCheckbox
                   class="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"
-                >
-                  <input
-                    v-model="createForm.allow_batch_image_generation"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                 v-model:checked="createForm.allow_batch_image_generation">
                   {{ t("admin.groups.imagePricing.allowBatchImageGeneration") }}
-                </label>
+                </AntCheckbox>
                 <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
                   {{ t("admin.groups.imagePricing.batchSectionHint") }}
                 </p>
@@ -474,12 +435,11 @@
                     <label class="input-label">{{
                       t("admin.groups.imagePricing.batchDiscountMultiplier")
                     }}</label>
-                    <input
-                      v-model.number="createForm.batch_image_discount_multiplier"
-                      type="number"
-                      step="0.0001"
-                      min="0"
-                      class="input"
+                    <AntInputNumber
+                      v-model:value="createForm.batch_image_discount_multiplier"
+                      :step="0.0001"
+                      :min="0"
+                      class="w-full"
                       placeholder="0.5"
                     />
                   </div>
@@ -487,12 +447,11 @@
                     <label class="input-label">{{
                       t("admin.groups.imagePricing.batchHoldMultiplier")
                     }}</label>
-                    <input
-                      v-model.number="createForm.batch_image_hold_multiplier"
-                      type="number"
-                      step="0.0001"
-                      min="0"
-                      class="input"
+                    <AntInputNumber
+                      v-model:value="createForm.batch_image_hold_multiplier"
+                      :step="0.0001"
+                      :min="0"
+                      class="w-full"
                       placeholder="0.6"
                     />
                   </div>
@@ -519,14 +478,9 @@
                 {{ t(videoPricingI18nKey("description")) }}
               </p>
               <div class="mb-4">
-                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <input
-                    v-model="createForm.video_rate_independent"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="createForm.video_rate_independent">
                   {{ t(videoPricingI18nKey("independentMultiplier")) }}
-                </label>
+                </AntCheckbox>
               </div>
               <div
                 v-if="createForm.video_rate_independent"
@@ -535,46 +489,45 @@
                 <label class="input-label">{{
                   t(videoPricingI18nKey("videoMultiplier"))
                 }}</label>
-                <input
-                  v-model.number="createForm.video_rate_multiplier"
-                  type="number"
-                  step="0.0001"
-                  min="0"
-                  class="input"
+                <AntInputNumber
+                  v-model:value="createForm.video_rate_multiplier"
+                  :step="0.0001"
+                  :min="0"
+                  class="w-full"
                   placeholder="1"
                 />
               </div>
               <div class="grid grid-cols-3 gap-3">
                 <div>
                   <label class="input-label">480p ($/s)</label>
-                  <input
-                    v-model.number="createForm.video_price_480p"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="createForm.video_price_480p ?? undefined"
+                    @update:value="createForm.video_price_480p = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getVideoPricePlaceholder(createForm.platform, 'video_price_480p')"
                   />
                 </div>
                 <div>
                   <label class="input-label">720p ($/s)</label>
-                  <input
-                    v-model.number="createForm.video_price_720p"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="createForm.video_price_720p ?? undefined"
+                    @update:value="createForm.video_price_720p = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getVideoPricePlaceholder(createForm.platform, 'video_price_720p')"
                   />
                 </div>
                 <div>
                   <label class="input-label">1080p ($/s)</label>
-                  <input
-                    v-model.number="createForm.video_price_1080p"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="createForm.video_price_1080p ?? undefined"
+                    @update:value="createForm.video_price_1080p = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getVideoPricePlaceholder(createForm.platform, 'video_price_1080p')"
                   />
                 </div>
@@ -606,12 +559,12 @@
                       <span class="mb-1 block text-xs text-gray-500 dark:text-gray-400">
                         {{ resolution.label }} ($/s)
                       </span>
-                      <input
-                        v-model.number="createForm.video_model_prices[family.key][resolution.key]"
-                        type="number"
-                        step="0.001"
-                        min="0"
-                        class="input"
+                      <AntInputNumber
+                        :value="createForm.video_model_prices[family.key][resolution.key] ?? undefined"
+                        @update:value="createForm.video_model_prices[family.key][resolution.key] = $event == null ? null : Number($event)"
+                        :step="0.001"
+                        :min="0"
+                        class="w-full"
                         :data-testid="`create-grok-video-price-${family.key}-${resolution.key}`"
                       />
                     </label>
@@ -621,31 +574,14 @@
               <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
                 {{ t(videoPricingI18nKey("modeHint")) }}
               </p>
-              <div class="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                <div class="mb-1 font-medium">
-                  {{ t(videoPricingI18nKey("finalPricePreview")) }}
-                </div>
-                <div class="grid grid-cols-3 gap-2">
-                  <div
-                    v-for="item in createVideoFinalPricePreview"
-                    :key="item.label"
-                  >
-                    {{ item.label }}: {{ item.value }}
-                  </div>
-                </div>
-              </div>
+              <GroupPricePreview :title="t(videoPricingI18nKey('finalPricePreview'))" :prices="createVideoFinalPricePreview" />
             </div>
             <!-- 高峰时段倍率配置（仅订阅类型分组） -->
             <div v-if="createForm.subscription_type === 'subscription'" class="group-editor-block">
               <div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <input
-                    v-model="createForm.peak_rate_enabled"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="createForm.peak_rate_enabled">
                   <span>{{ t("admin.groups.peakRate.enable") }}</span>
-                </label>
+                </AntCheckbox>
               </div>
               <div
                 v-if="createForm.peak_rate_enabled"
@@ -653,28 +589,25 @@
               >
                 <div>
                   <label class="input-label">{{ t("admin.groups.peakRate.peakStart") }}</label>
-                  <input
-                    v-model="createForm.peak_start"
+                  <AntInput
+                    v-model:value="createForm.peak_start"
                     type="time"
-                    class="input"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.peakRate.peakEnd") }}</label>
-                  <input
-                    v-model="createForm.peak_end"
+                  <AntInput
+                    v-model:value="createForm.peak_end"
                     type="time"
-                    class="input"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.peakRate.peakMultiplier") }}</label>
-                  <input
-                    v-model.number="createForm.peak_rate_multiplier"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    v-model:value="createForm.peak_rate_multiplier"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     placeholder="1"
                     :title="t('admin.groups.peakRate.multiplierHint')"
                   />
@@ -683,14 +616,9 @@
             </div>
             <!-- 分组利润控制（五个平台 token 请求） -->
             <div v-if="isProfitControlPlatform(createForm.platform)" class="group-editor-block">
-              <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                <input
-                  v-model="createForm.profit_control_enabled"
-                  type="checkbox"
-                  class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
+              <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="createForm.profit_control_enabled">
                 <span>{{ t("admin.groups.profitControl.enable") }}</span>
-              </label>
+              </AntCheckbox>
               <p class="mb-3 mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                 {{
                   createForm.profit_control_enabled
@@ -704,26 +632,24 @@
               >
                 <div>
                   <label class="input-label">{{ t("admin.groups.profitControl.minMargin") }}</label>
-                  <input
-                    v-model.number="createForm.profit_min_margin_percent"
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="99.99"
-                    class="input"
+                  <AntInputNumber
+                    v-model:value="createForm.profit_min_margin_percent"
+                    :step="0.1"
+                    :min="0"
+                    :max="99.99"
+                    class="w-full"
                     placeholder="0"
                     :title="t('admin.groups.profitControl.minMarginHint')"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.profitControl.safetyBuffer") }}</label>
-                  <input
-                    v-model.number="createForm.profit_safety_buffer_percent"
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="99.99"
-                    class="input"
+                  <AntInputNumber
+                    v-model:value="createForm.profit_safety_buffer_percent"
+                    :step="0.1"
+                    :min="0"
+                    :max="99.99"
+                    class="w-full"
                     placeholder="0"
                     :title="t('admin.groups.profitControl.safetyBufferHint')"
                   />
@@ -742,13 +668,13 @@
                 <label class="input-label">{{
                   t("admin.groups.webSearchPricing.pricePerCall")
                 }}</label>
-                <input
-                  v-model.number="createForm.web_search_price_per_call"
-                  type="number"
-                  step="0.001"
-                  min="0"
+                <AntInputNumber
+                  :value="createForm.web_search_price_per_call ?? undefined"
+                  @update:value="createForm.web_search_price_per_call = $event == null ? null : Number($event)"
+                  :step="0.001"
+                  :min="0"
                   placeholder="0.01"
-                  class="input"
+                  class="w-full"
                 />
                 <p class="input-hint">
                   {{ t("admin.groups.webSearchPricing.pricePerCallHint") }}
@@ -770,14 +696,14 @@
                   <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.title") }}</h4>
                   <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t("admin.groups.modelPricing.description") }}</p>
                 </div>
-                <button type="button" class="btn btn-secondary shrink-0 whitespace-nowrap" @click="addGroupPricing(createForm.model_pricing)">
-                  <Icon name="plus" size="sm" class="mr-1" />{{ t("admin.groups.modelPricing.add") }}
-                </button>
+                <AntButton @click="addGroupPricing(createForm.model_pricing)">
+                  <template #icon><PlusOutlined /></template>
+                  {{ t("admin.groups.modelPricing.add") }}
+                </AntButton>
               </div>
-              <label class="mt-3 flex items-start gap-2">
-                <input v-model="createForm.long_context_pricing_enabled" type="checkbox" class="mt-0.5" />
+              <AntCheckbox class="mt-3 flex items-start gap-2" v-model:checked="createForm.long_context_pricing_enabled">
                 <span><span class="block text-sm text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.longContext") }}</span><span class="block text-xs text-gray-500">{{ t("admin.groups.modelPricing.longContextHint") }}</span></span>
-              </label>
+              </AntCheckbox>
               <div class="mt-3 space-y-2">
                 <PricingEntryCard v-for="(entry, index) in createForm.model_pricing" :key="index" :entry="entry" :platform="createForm.platform" hide-token-intervals @update="createForm.model_pricing[index] = $event" @remove="createForm.model_pricing.splice(index, 1)" />
               </div>
@@ -796,48 +722,48 @@
               <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
                 <div>
                   <label class="input-label">{{ t("admin.groups.explicitPricing.searchPricePer1k") }}</label>
-                  <input
-                    v-model.number="createForm.search_price_per_1k"
-                    type="number"
-                    step="0.000001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="createForm.search_price_per_1k ?? undefined"
+                    @update:value="createForm.search_price_per_1k = $event == null ? null : Number($event)"
+                    :step="0.000001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="t('admin.groups.explicitPricing.pricePlaceholder')"
                     data-testid="create-search-price"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.voicePricing.audioRealtimePerMin") }}</label>
-                  <input
-                    v-model.number="createForm.audio_realtime_price_per_min"
-                    type="number"
-                    step="0.000001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="createForm.audio_realtime_price_per_min ?? undefined"
+                    @update:value="createForm.audio_realtime_price_per_min = $event == null ? null : Number($event)"
+                    :step="0.000001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="t('admin.groups.voicePricing.pricePlaceholder')"
                     data-testid="create-audio-realtime-price"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.voicePricing.audioTtsPerMillionChars") }}</label>
-                  <input
-                    v-model.number="createForm.audio_tts_price_per_million_chars"
-                    type="number"
-                    step="0.000001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="createForm.audio_tts_price_per_million_chars ?? undefined"
+                    @update:value="createForm.audio_tts_price_per_million_chars = $event == null ? null : Number($event)"
+                    :step="0.000001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="t('admin.groups.voicePricing.pricePlaceholder')"
                     data-testid="create-audio-tts-price"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.voicePricing.audioSttPerHour") }}</label>
-                  <input
-                    v-model.number="createForm.audio_stt_price_per_hour"
-                    type="number"
-                    step="0.000001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="createForm.audio_stt_price_per_hour ?? undefined"
+                    @update:value="createForm.audio_stt_price_per_hour = $event == null ? null : Number($event)"
+                    :step="0.000001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="t('admin.groups.voicePricing.pricePlaceholder')"
                     data-testid="create-audio-stt-price"
                   />
@@ -846,7 +772,7 @@
             </div>
           </section>
           <section class="group-editor-section">
-            <h4 id="create-group-models" class="group-editor-heading" tabindex="-1">{{ t("admin.groups.editorSections.models") }}</h4>
+            <h4 class="group-editor-heading">{{ t("admin.groups.editorSections.models") }}</h4>
             <div class="group-editor-block">
               <div class="mb-3 flex items-center justify-between gap-3">
                 <div>
@@ -857,7 +783,7 @@
                     {{ t("admin.groups.modelAllowlist.hint") }}
                   </p>
                 </div>
-                <Toggle v-model="createModelAllowlistState.enabled" :aria-label="t('admin.groups.modelAllowlist.title')" />
+                <AntSwitch v-model:checked="createModelAllowlistState.enabled" :aria-label="t('admin.groups.modelAllowlist.title')" />
               </div>
               <div
                 v-if="createModelAllowlistState.enabled"
@@ -909,11 +835,7 @@
                     :key="item.id"
                     class="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 dark:border-dark-600 dark:bg-dark-800"
                   >
-                    <input
-                      v-model="item.selected"
-                      type="checkbox"
-                      class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                    />
+                    <AntCheckbox v-model:checked="item.selected" :aria-label="item.id" />
                     <span class="min-w-0 flex-1 break-all text-sm text-gray-700 dark:text-gray-300">
                       {{ item.id }}
                       <span
@@ -943,8 +865,8 @@
                 </div>
                 <div class="border-t border-gray-200 px-3 py-2 dark:border-dark-600">
                   <div class="flex items-center gap-2">
-                    <input
-                      v-model="createAllowlistCustomEntry"
+                    <AntInput
+                      v-model:value="createAllowlistCustomEntry"
                       type="text"
                       :placeholder="t('admin.groups.modelAllowlist.customPlaceholder')"
                       class="min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-700 focus:border-primary-500 focus:outline-none dark:border-dark-500 dark:bg-dark-700 dark:text-gray-200"
@@ -994,43 +916,21 @@
                 </HelpTooltip>
               </div>
               <div class="space-y-2">
-                <label class="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    :checked="createForm.supported_model_scopes.includes('claude')"
-                    @change="toggleCreateScope('claude')"
-                    class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-700"
-                  />
+                <AntCheckbox :checked="createForm.supported_model_scopes.includes('claude')" @update:checked="toggleCreateScope('claude')">
                   <span class="text-sm text-gray-700 dark:text-gray-300">{{
                     t("admin.groups.supportedScopes.claude")
                   }}</span>
-                </label>
-                <label class="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    :checked="
-                      createForm.supported_model_scopes.includes('gemini_text')
-                    "
-                    @change="toggleCreateScope('gemini_text')"
-                    class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-700"
-                  />
+                </AntCheckbox>
+                <AntCheckbox :checked="createForm.supported_model_scopes.includes('gemini_text')" @update:checked="toggleCreateScope('gemini_text')">
                   <span class="text-sm text-gray-700 dark:text-gray-300">{{
                     t("admin.groups.supportedScopes.geminiText")
                   }}</span>
-                </label>
-                <label class="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    :checked="
-                      createForm.supported_model_scopes.includes('gemini_image')
-                    "
-                    @change="toggleCreateScope('gemini_image')"
-                    class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-700"
-                  />
+                </AntCheckbox>
+                <AntCheckbox :checked="createForm.supported_model_scopes.includes('gemini_image')" @update:checked="toggleCreateScope('gemini_image')">
                   <span class="text-sm text-gray-700 dark:text-gray-300">{{
                     t("admin.groups.supportedScopes.geminiImage")
                   }}</span>
-                </label>
+                </AntCheckbox>
               </div>
               <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
                 {{ t("admin.groups.supportedScopes.hint") }}
@@ -1055,7 +955,7 @@
               </div>
               <!-- 启用开关 -->
               <div class="flex items-center gap-3 mb-3">
-                <Toggle v-model="createForm.model_routing_enabled" />
+                <AntSwitch v-model:checked="createForm.model_routing_enabled" />
                 <span class="text-sm text-gray-500 dark:text-gray-400">
                   {{
                     createForm.model_routing_enabled
@@ -1086,88 +986,45 @@
                         <label class="input-label text-xs">{{
                           t("admin.groups.modelRouting.modelPattern")
                         }}</label>
-                        <input
-                          v-model="rule.pattern"
+                        <AntInput
+                          v-model:value="rule.pattern"
                           type="text"
-                          class="input text-sm"
+                          class="text-sm"
                           :placeholder="
                             t('admin.groups.modelRouting.modelPatternPlaceholder')
                           "
                         />
                       </div>
                       <div>
-                        <label class="input-label text-xs">{{
+                        <label :for="getCreateRuleSearchKey(rule) + '-accounts'" class="input-label text-xs">{{
                           t("admin.groups.modelRouting.accounts")
                         }}</label>
-                        <!-- 已选账号标签 -->
-                        <div
-                          v-if="rule.accounts.length > 0"
-                          class="flex flex-wrap gap-1.5 mb-2"
+                        <AntSelect
+                          :id="getCreateRuleSearchKey(rule) + '-accounts'"
+                          class="w-full"
+                          mode="multiple"
+                          label-in-value
+                          show-search
+                          :auto-clear-search-value="false"
+                          :filter-option="false"
+                          :value="rule.accounts.map(({ id, name }) => ({ value: id, label: name }))"
+                          :options="accountSearchResults[getCreateRuleSearchKey(rule)]"
+                          :search-value="accountSearchKeyword[getCreateRuleSearchKey(rule)] ?? ''"
+                          :loading="searchingRuleAccounts[getCreateRuleSearchKey(rule)]"
+                          :placeholder="t('admin.groups.modelRouting.searchAccountPlaceholder')"
+                          :aria-label="t('admin.groups.modelRouting.accounts')"
+                          @search="keyword => searchRuleAccounts(rule, keyword)"
+                          @dropdown-visible-change="open => onRuleAccountDropdown(rule, open)"
+                          @update:value="value => setRuleAccounts(rule, value)"
                         >
-                          <span
-                            v-for="account in rule.accounts"
-                            :key="account.id"
-                            class="inline-flex items-center gap-1 rounded-full bg-primary-100 px-2.5 py-1 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
-                          >
-                            {{ account.name }}
-                            <button
-                              type="button"
-                              @click="removeSelectedAccount(rule, account.id)"
-                              class="ml-0.5 text-primary-500 hover:text-primary-700 dark:hover:text-primary-200"
-                            >
-                              <Icon name="x" size="xs" />
-                            </button>
-                          </span>
-                        </div>
-                        <!-- 账号搜索输入框 -->
-                        <div class="relative account-search-container">
-                          <input
-                            v-model="
-                              accountSearchKeyword[getCreateRuleSearchKey(rule)]
-                            "
-                            type="text"
-                            class="input text-sm"
-                            :placeholder="
-                              t(
-                                'admin.groups.modelRouting.searchAccountPlaceholder',
-                              )
-                            "
-                            @input="searchAccountsByRule(rule)"
-                            @focus="onAccountSearchFocus(rule)"
-                          />
-                          <!-- 搜索结果下拉框 -->
-                          <div
-                            v-if="
-                              showAccountDropdown[getCreateRuleSearchKey(rule)] &&
-                              accountSearchResults[getCreateRuleSearchKey(rule)]
-                                ?.length > 0
-                            "
-                            class="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
-                          >
-                            <button
-                              v-for="account in accountSearchResults[
-                                getCreateRuleSearchKey(rule)
-                              ]"
-                              :key="account.id"
-                              type="button"
-                              @click="selectAccount(rule, account)"
-                              class="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-dark-700"
-                              :class="{
-                                'opacity-50': rule.accounts.some(
-                                  (a) => a.id === account.id,
-                                ),
-                              }"
-                              :disabled="
-                                rule.accounts.some((a) => a.id === account.id)
-                              "
-                            >
-                              <span>{{ account.name }}</span>
-                              <span class="ml-2 text-xs text-gray-400"
-                                >#{{ account.id }}</span
-                              >
-                            </button>
-                          </div>
-                        </div>
+                          <template #option="{ label, value }">
+                            {{ label }} <span class="ml-2 text-xs opacity-70">#{{ value }}</span>
+                          </template>
+                          <template #notFoundContent>
+                            <AntSpin v-if="searchingRuleAccounts[getCreateRuleSearchKey(rule)]" size="small" />
+                            <span v-else>{{ t("common.noData") }}</span>
+                          </template>
+                        </AntSelect>
                         <p class="text-xs text-gray-400 mt-1">
                           {{ t("admin.groups.modelRouting.accountsHint") }}
                         </p>
@@ -1197,66 +1054,9 @@
             </div>
           </section>
           <section class="group-editor-section">
-            <h4 id="create-group-access" class="group-editor-heading" tabindex="-1">{{ t("admin.groups.editorSections.access") }}</h4>
-            <div class="group-editor-fields">
-              <div
-                v-if="createForm.subscription_type !== 'subscription'"
-                data-tour="group-form-exclusive"
-              >
-                <div class="mb-1.5 flex items-center gap-1">
-                  <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {{ t("admin.groups.form.exclusive") }}
-                  </label>
-                  <HelpTooltip width-class="w-72">
-                    <template #trigger>
-                      <Icon
-                        name="questionCircle"
-                        size="sm"
-                        :stroke-width="2"
-                        class="cursor-help text-gray-400 transition-colors hover:text-primary-500 dark:text-gray-500 dark:hover:text-primary-400"
-                      />
-                    </template>
-                    <p class="mb-2 text-xs font-medium">
-                      {{ t("admin.groups.exclusiveTooltip.title") }}
-                    </p>
-                    <p class="mb-2 text-xs leading-relaxed text-gray-300">
-                      {{ t("admin.groups.exclusiveTooltip.description") }}
-                    </p>
-                    <div class="rounded bg-gray-800 p-2 dark:bg-gray-700">
-                      <p class="text-xs leading-relaxed text-gray-300">
-                        <span
-                          class="inline-flex items-center gap-1 text-primary-400"
-                          ><Icon name="lightbulb" size="xs" />
-                          {{ t("admin.groups.exclusiveTooltip.example") }}</span
-                        >
-                        {{ t("admin.groups.exclusiveTooltip.exampleContent") }}
-                      </p>
-                    </div>
-                  </HelpTooltip>
-                </div>
-                <div class="flex items-center gap-3">
-                  <Toggle v-model="createForm.is_exclusive" :aria-label="t('admin.groups.form.exclusive')" />
-                  <span class="text-sm text-gray-500 dark:text-gray-400">
-                    {{
-                      createForm.is_exclusive
-                        ? t("admin.groups.exclusive")
-                        : t("admin.groups.public")
-                    }}
-                  </span>
-                </div>
-              </div>
-              <div>
-                <label for="create-group-rpm-limit" class="input-label">{{ t("admin.groups.form.rpmLimit") }}</label>
-                <input id="create-group-rpm-limit" v-model.number="createForm.rpm_limit"
-                  type="number"
-                  min="0"
-                  step="1"
-                  class="input"
-                  :placeholder="t('admin.groups.form.rpmLimitPlaceholder')"
-                />
-                <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
-              </div>
-            </div>
+            <h4 class="group-editor-heading">{{ t("admin.groups.editorSections.access") }}</h4>
+            <GroupAccessFields id="create-group-rpm-limit" v-model:exclusive="createForm.is_exclusive"
+              v-model:rpm="createForm.rpm_limit" :show-visibility="createForm.subscription_type !== 'subscription'" />
             <p v-if="groupOptionsLoading" class="group-editor-loading" role="status">{{ t("common.loading") }}</p>
             <!-- 从分组复制账号 -->
             <div v-if="copyAccountsGroupOptions.length" class="group-copy-accounts">
@@ -1284,7 +1084,7 @@
                 </HelpTooltip>
               </div>
               <div class="flex items-center gap-3">
-                <Toggle v-model="createForm.mcp_xml_inject" />
+                <AntSwitch v-model:checked="createForm.mcp_xml_inject" />
                 <span class="text-sm text-gray-500 dark:text-gray-400">
                   {{
                     createForm.mcp_xml_inject
@@ -1312,7 +1112,7 @@
                 </HelpTooltip>
               </div>
               <div class="flex items-center gap-3">
-                <Toggle v-model="createForm.claude_code_only" :aria-label="t('admin.groups.claudeCode.enabled')" />
+                <AntSwitch v-model:checked="createForm.claude_code_only" :aria-label="t('admin.groups.claudeCode.enabled')" />
                 <span class="text-sm text-gray-500 dark:text-gray-400">
                   {{
                     createForm.claude_code_only
@@ -1328,8 +1128,10 @@
                 <label class="input-label">{{
                   t("admin.groups.claudeCode.fallbackGroup")
                 }}</label>
-                <Select
-                  v-model="createForm.fallback_group_id"
+                <AntSelect class="w-full"
+                  :value="createForm.fallback_group_id ?? undefined"
+                  @update:value="createForm.fallback_group_id = $event == null ? null : Number($event)"
+                  allow-clear show-search option-filter-prop="label"
                   :options="fallbackGroupOptions"
                   :placeholder="t('admin.groups.claudeCode.noFallback')"
                 />
@@ -1361,10 +1163,10 @@
                 <label class="text-sm text-gray-600 dark:text-gray-400">
                   {{ t("admin.groups.openaiFast.free") }}
                 </label>
-                <Toggle
+                <AntSwitch
                   data-testid="create-free-openai-fast"
                   :aria-label="t('admin.groups.openaiFast.free')"
-                  v-model="createForm.free_openai_fast"
+                  v-model:checked="createForm.free_openai_fast"
                 />
               </div>
               <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -1383,7 +1185,7 @@
                 <label class="text-sm text-gray-600 dark:text-gray-400">{{
                   t("admin.groups.openaiLive.allow")
                 }}</label>
-                <Toggle
+                <AntSwitch
                   :aria-label="t('admin.groups.openaiLive.allow')"
                   :model-value="createForm.allow_live"
                   @update:model-value="toggleLive('create')"
@@ -1407,7 +1209,7 @@
                 <label class="text-sm text-gray-600 dark:text-gray-400">{{
                   t("admin.groups.openaiMessages.allowDispatch")
                 }}</label>
-                <Toggle v-model="createForm.allow_messages_dispatch" />
+                <AntSwitch v-model:checked="createForm.allow_messages_dispatch" />
               </div>
               <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 {{ t("admin.groups.openaiMessages.allowDispatchHint") }}
@@ -1445,39 +1247,36 @@
                         <label class="input-label">{{
                           t("admin.groups.openaiMessages.opusModel")
                         }}</label>
-                        <input
-                          v-model="createForm.opus_mapped_model"
+                        <AntInput
+                          v-model:value="createForm.opus_mapped_model"
                           type="text"
                           :placeholder="
                             t('admin.groups.openaiMessages.opusModelPlaceholder')
                           "
-                          class="input"
                         />
                       </div>
                       <div>
                         <label class="input-label">{{
                           t("admin.groups.openaiMessages.sonnetModel")
                         }}</label>
-                        <input
-                          v-model="createForm.sonnet_mapped_model"
+                        <AntInput
+                          v-model:value="createForm.sonnet_mapped_model"
                           type="text"
                           :placeholder="
                             t('admin.groups.openaiMessages.sonnetModelPlaceholder')
                           "
-                          class="input"
                         />
                       </div>
                       <div>
                         <label class="input-label">{{
                           t("admin.groups.openaiMessages.haikuModel")
                         }}</label>
-                        <input
-                          v-model="createForm.haiku_mapped_model"
+                        <AntInput
+                          v-model:value="createForm.haiku_mapped_model"
                           type="text"
                           :placeholder="
                             t('admin.groups.openaiMessages.haikuModelPlaceholder')
                           "
-                          class="input"
                         />
                       </div>
                     </div>
@@ -1542,8 +1341,8 @@
                               <label class="input-label">{{
                                 t("admin.groups.openaiMessages.claudeModel")
                               }}</label>
-                              <input
-                                v-model="row.claude_model"
+                              <AntInput
+                                v-model:value="row.claude_model"
                                 type="text"
                                 :placeholder="
                                   t(
@@ -1566,8 +1365,8 @@
                               <label class="input-label">{{
                                 t("admin.groups.openaiMessages.targetModel")
                               }}</label>
-                              <input
-                                v-model="row.target_model"
+                              <AntInput
+                                v-model:value="row.target_model"
                                 type="text"
                                 :placeholder="
                                   t(
@@ -1635,7 +1434,7 @@
                     }}
                   </p>
                 </div>
-                <Toggle v-model="createForm.require_oauth_only" />
+                <AntSwitch v-model:checked="createForm.require_oauth_only" />
               </div>
 
               <!-- 仅允许已设置隐私的账号 -->
@@ -1652,7 +1451,7 @@
                     }}
                   </p>
                 </div>
-                <Toggle v-model="createForm.require_privacy_set" />
+                <AntSwitch v-model:checked="createForm.require_privacy_set" />
               </div>
             </div>
             <!-- 无效请求兜底（仅 anthropic/antigravity 平台，且非订阅分组） -->
@@ -1666,8 +1465,10 @@
               <label class="input-label">{{
                 t("admin.groups.invalidRequestFallback.title")
               }}</label>
-              <Select
-                v-model="createForm.fallback_group_id_on_invalid_request"
+              <AntSelect class="w-full"
+                :value="createForm.fallback_group_id_on_invalid_request ?? undefined"
+                  @update:value="createForm.fallback_group_id_on_invalid_request = $event == null ? null : Number($event)"
+                  allow-clear show-search option-filter-prop="label"
                 :options="invalidRequestFallbackOptions"
                 :placeholder="t('admin.groups.invalidRequestFallback.noFallback')"
               />
@@ -1688,9 +1489,7 @@
         @submit.prevent="handleUpdateGroup"
         class="group-editor-form"
       >
-        <GroupEditorNavigation v-if="!authStore.isSimpleMode" form-id="edit-group" />
         <section class="group-editor-section">
-          <h4 id="edit-group-general" class="group-editor-heading group-editor-start" tabindex="-1">{{ t("admin.groups.editorSections.general") }}</h4>
           <div class="group-editor-fields" :class="{ 'group-editor-fields--identity': !authStore.isSimpleMode }">
             <div>
               <GroupI18nField
@@ -1707,19 +1506,16 @@
               <label for="edit-group-platform" class="input-label">{{
                 t("admin.groups.form.platform")
               }}</label>
-              <Select id="edit-group-platform" v-model="editForm.platform"
-                :options="platformOptions"
+              <AntSelect class="w-full" option-label-prop="brandLabel" id="edit-group-platform" v-model:value="editForm.platform"
+                :options="editorPlatformOptions"
                 :disabled="true"
                 data-tour="group-form-platform"
               >
-                <template #selected>
-                  <span class="group-platform"><PlatformBrandIcon :platform="editForm.platform" :size="17" />{{ formatGroupPlatform(editForm.platform) }}</span>
-                </template>
-              </Select>
+              </AntSelect>
             </div>
             <div v-if="!authStore.isSimpleMode">
               <label for="edit-group-status" class="input-label">{{ t("admin.groups.form.status") }}</label>
-              <Select id="edit-group-status" v-model="editForm.status" :options="editStatusOptions" />
+              <AntSelect class="w-full" id="edit-group-status" v-model:value="editForm.status" :options="editStatusOptions" />
             </div>
           </div>
           <div>
@@ -1736,18 +1532,17 @@
         </section>
         <template v-if="!authStore.isSimpleMode">
           <section class="group-editor-section">
-            <h4 id="edit-group-billing" class="group-editor-heading" tabindex="-1">{{ t("admin.groups.editorSections.billing") }}</h4>
+            <h4 class="group-editor-heading">{{ t("admin.groups.editorSections.billing") }}</h4>
             <div class="group-editor-fields">
               <div>
                 <label for="edit-group-rate-multiplier" class="input-label">{{
                   t("admin.groups.form.rateMultiplier")
                 }}</label>
-                <input id="edit-group-rate-multiplier" v-model.number="editForm.rate_multiplier"
-                  type="number"
-                  step="0.001"
-                  min="0.001"
+                <AntInputNumber id="edit-group-rate-multiplier" v-model:value="editForm.rate_multiplier"
+                  :step="0.001"
+                  :min="0.001"
                   required
-                  class="input"
+                  class="w-full"
                   data-tour="group-form-multiplier"
                 />
               </div>
@@ -1757,7 +1552,7 @@
                   <label for="edit-group-subscription-type" class="input-label">{{
                     t("admin.groups.subscription.type")
                   }}</label>
-                  <Select id="edit-group-subscription-type" v-model="editForm.subscription_type"
+                  <AntSelect class="w-full" id="edit-group-subscription-type" v-model:value="editForm.subscription_type"
                     :options="subscriptionTypeOptions"
                     :disabled="true"
                   />
@@ -1775,12 +1570,12 @@
                     <label class="input-label">{{
                       t("admin.groups.subscription.dailyLimit")
                     }}</label>
-                    <input
-                      v-model.number="editForm.daily_limit_usd"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      class="input"
+                    <AntInputNumber
+                      :value="editForm.daily_limit_usd ?? undefined"
+                      @update:value="editForm.daily_limit_usd = $event == null ? null : Number($event)"
+                      :step="0.01"
+                      :min="0"
+                      class="w-full"
                       :placeholder="t('admin.groups.subscription.noLimit')"
                     />
                   </div>
@@ -1788,12 +1583,12 @@
                     <label class="input-label">{{
                       t("admin.groups.subscription.weeklyLimit")
                     }}</label>
-                    <input
-                      v-model.number="editForm.weekly_limit_usd"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      class="input"
+                    <AntInputNumber
+                      :value="editForm.weekly_limit_usd ?? undefined"
+                      @update:value="editForm.weekly_limit_usd = $event == null ? null : Number($event)"
+                      :step="0.01"
+                      :min="0"
+                      class="w-full"
                       :placeholder="t('admin.groups.subscription.noLimit')"
                     />
                   </div>
@@ -1801,12 +1596,12 @@
                     <label class="input-label">{{
                       t("admin.groups.subscription.monthlyLimit")
                     }}</label>
-                    <input
-                      v-model.number="editForm.monthly_limit_usd"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      class="input"
+                    <AntInputNumber
+                      :value="editForm.monthly_limit_usd ?? undefined"
+                      @update:value="editForm.monthly_limit_usd = $event == null ? null : Number($event)"
+                      :step="0.01"
+                      :min="0"
+                      class="w-full"
                       :placeholder="t('admin.groups.subscription.noLimit')"
                     />
                   </div>
@@ -1827,36 +1622,21 @@
                 {{ t(imagePricingI18nKey(editForm.platform, "description")) }}
               </p>
               <div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <input
-                    v-model="editForm.allow_image_generation"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="editForm.allow_image_generation">
                   {{ t(imagePricingI18nKey(editForm.platform, "allowImageGeneration")) }}
-                </label>
-                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <input
-                    v-model="editForm.image_rate_independent"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                </AntCheckbox>
+                <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="editForm.image_rate_independent">
                   {{ t(imagePricingI18nKey(editForm.platform, "independentMultiplier")) }}
-                </label>
-                <label
+                </AntCheckbox>
+                <AntCheckbox
                   v-if="
                     editForm.allow_image_generation &&
                     (editForm.platform === 'composite' || editForm.platform === 'openai')
                   "
                   class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
-                >
-                  <input
-                    v-model="editForm.image_count_billing"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                 v-model:checked="editForm.image_count_billing">
                   {{ t("admin.groups.imagePricing.perImageBilling") }}
-                </label>
+                </AntCheckbox>
               </div>
               <div
                 v-if="editForm.image_rate_independent"
@@ -1865,46 +1645,45 @@
                 <label class="input-label">{{
                   t(imagePricingI18nKey(editForm.platform, "imageMultiplier"))
                 }}</label>
-                <input
-                  v-model.number="editForm.image_rate_multiplier"
-                  type="number"
-                  step="0.0001"
-                  min="0"
-                  class="input"
+                <AntInputNumber
+                  v-model:value="editForm.image_rate_multiplier"
+                  :step="0.0001"
+                  :min="0"
+                  class="w-full"
                   placeholder="1"
                 />
               </div>
               <div class="grid grid-cols-3 gap-3">
                 <div>
                   <label class="input-label">1K ($)</label>
-                  <input
-                    v-model.number="editForm.image_price_1k"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="editForm.image_price_1k ?? undefined"
+                    @update:value="editForm.image_price_1k = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_1k')"
                   />
                 </div>
                 <div>
                   <label class="input-label">2K ($)</label>
-                  <input
-                    v-model.number="editForm.image_price_2k"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="editForm.image_price_2k ?? undefined"
+                    @update:value="editForm.image_price_2k = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_2k')"
                   />
                 </div>
                 <div>
                   <label class="input-label">4K ($)</label>
-                  <input
-                    v-model.number="editForm.image_price_4k"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="editForm.image_price_4k ?? undefined"
+                    @update:value="editForm.image_price_4k = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_4k')"
                   />
                 </div>
@@ -1912,30 +1691,13 @@
               <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
                 {{ t(imagePricingI18nKey(editForm.platform, "modeHint")) }}
               </p>
-              <div class="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                <div class="mb-1 font-medium">
-                  {{ t(imagePricingI18nKey(editForm.platform, "finalPricePreview")) }}
-                </div>
-                <div class="grid grid-cols-3 gap-2">
-                  <div
-                    v-for="item in editImageFinalPricePreview"
-                    :key="item.label"
-                  >
-                    {{ item.label }}: {{ item.value }}
-                  </div>
-                </div>
-              </div>
+              <GroupPricePreview :title="t(imagePricingI18nKey(editForm.platform, 'finalPricePreview'))" :prices="editImageFinalPricePreview" />
               <div v-if="editForm.platform === 'gemini' && editForm.allow_image_generation" class="mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-dark-700">
-                <label
+                <AntCheckbox
                   class="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"
-                >
-                  <input
-                    v-model="editForm.allow_batch_image_generation"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                 v-model:checked="editForm.allow_batch_image_generation">
                   {{ t("admin.groups.imagePricing.allowBatchImageGeneration") }}
-                </label>
+                </AntCheckbox>
                 <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
                   {{ t("admin.groups.imagePricing.batchSectionHint") }}
                 </p>
@@ -1947,12 +1709,11 @@
                     <label class="input-label">{{
                       t("admin.groups.imagePricing.batchDiscountMultiplier")
                     }}</label>
-                    <input
-                      v-model.number="editForm.batch_image_discount_multiplier"
-                      type="number"
-                      step="0.0001"
-                      min="0"
-                      class="input"
+                    <AntInputNumber
+                      v-model:value="editForm.batch_image_discount_multiplier"
+                      :step="0.0001"
+                      :min="0"
+                      class="w-full"
                       placeholder="0.5"
                     />
                   </div>
@@ -1960,12 +1721,11 @@
                     <label class="input-label">{{
                       t("admin.groups.imagePricing.batchHoldMultiplier")
                     }}</label>
-                    <input
-                      v-model.number="editForm.batch_image_hold_multiplier"
-                      type="number"
-                      step="0.0001"
-                      min="0"
-                      class="input"
+                    <AntInputNumber
+                      v-model:value="editForm.batch_image_hold_multiplier"
+                      :step="0.0001"
+                      :min="0"
+                      class="w-full"
                       placeholder="0.6"
                     />
                   </div>
@@ -1992,14 +1752,9 @@
                 {{ t(videoPricingI18nKey("description")) }}
               </p>
               <div class="mb-4">
-                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <input
-                    v-model="editForm.video_rate_independent"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="editForm.video_rate_independent">
                   {{ t(videoPricingI18nKey("independentMultiplier")) }}
-                </label>
+                </AntCheckbox>
               </div>
               <div
                 v-if="editForm.video_rate_independent"
@@ -2008,46 +1763,45 @@
                 <label class="input-label">{{
                   t(videoPricingI18nKey("videoMultiplier"))
                 }}</label>
-                <input
-                  v-model.number="editForm.video_rate_multiplier"
-                  type="number"
-                  step="0.0001"
-                  min="0"
-                  class="input"
+                <AntInputNumber
+                  v-model:value="editForm.video_rate_multiplier"
+                  :step="0.0001"
+                  :min="0"
+                  class="w-full"
                   placeholder="1"
                 />
               </div>
               <div class="grid grid-cols-3 gap-3">
                 <div>
                   <label class="input-label">480p ($/s)</label>
-                  <input
-                    v-model.number="editForm.video_price_480p"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="editForm.video_price_480p ?? undefined"
+                    @update:value="editForm.video_price_480p = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getVideoPricePlaceholder(editForm.platform, 'video_price_480p')"
                   />
                 </div>
                 <div>
                   <label class="input-label">720p ($/s)</label>
-                  <input
-                    v-model.number="editForm.video_price_720p"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="editForm.video_price_720p ?? undefined"
+                    @update:value="editForm.video_price_720p = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getVideoPricePlaceholder(editForm.platform, 'video_price_720p')"
                   />
                 </div>
                 <div>
                   <label class="input-label">1080p ($/s)</label>
-                  <input
-                    v-model.number="editForm.video_price_1080p"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="editForm.video_price_1080p ?? undefined"
+                    @update:value="editForm.video_price_1080p = $event == null ? null : Number($event)"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="getVideoPricePlaceholder(editForm.platform, 'video_price_1080p')"
                   />
                 </div>
@@ -2079,12 +1833,12 @@
                       <span class="mb-1 block text-xs text-gray-500 dark:text-gray-400">
                         {{ resolution.label }} ($/s)
                       </span>
-                      <input
-                        v-model.number="editForm.video_model_prices[family.key][resolution.key]"
-                        type="number"
-                        step="0.001"
-                        min="0"
-                        class="input"
+                      <AntInputNumber
+                        :value="editForm.video_model_prices[family.key][resolution.key] ?? undefined"
+                        @update:value="editForm.video_model_prices[family.key][resolution.key] = $event == null ? null : Number($event)"
+                        :step="0.001"
+                        :min="0"
+                        class="w-full"
                         :data-testid="`edit-grok-video-price-${family.key}-${resolution.key}`"
                       />
                     </label>
@@ -2094,31 +1848,14 @@
               <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
                 {{ t(videoPricingI18nKey("modeHint")) }}
               </p>
-              <div class="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                <div class="mb-1 font-medium">
-                  {{ t(videoPricingI18nKey("finalPricePreview")) }}
-                </div>
-                <div class="grid grid-cols-3 gap-2">
-                  <div
-                    v-for="item in editVideoFinalPricePreview"
-                    :key="item.label"
-                  >
-                    {{ item.label }}: {{ item.value }}
-                  </div>
-                </div>
-              </div>
+              <GroupPricePreview :title="t(videoPricingI18nKey('finalPricePreview'))" :prices="editVideoFinalPricePreview" />
             </div>
             <!-- 高峰时段倍率配置（仅订阅类型分组） -->
             <div v-if="editForm.subscription_type === 'subscription'" class="group-editor-block">
               <div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <input
-                    v-model="editForm.peak_rate_enabled"
-                    type="checkbox"
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
+                <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="editForm.peak_rate_enabled">
                   <span>{{ t("admin.groups.peakRate.enable") }}</span>
-                </label>
+                </AntCheckbox>
               </div>
               <div
                 v-if="editForm.peak_rate_enabled"
@@ -2126,28 +1863,25 @@
               >
                 <div>
                   <label class="input-label">{{ t("admin.groups.peakRate.peakStart") }}</label>
-                  <input
-                    v-model="editForm.peak_start"
+                  <AntInput
+                    v-model:value="editForm.peak_start"
                     type="time"
-                    class="input"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.peakRate.peakEnd") }}</label>
-                  <input
-                    v-model="editForm.peak_end"
+                  <AntInput
+                    v-model:value="editForm.peak_end"
                     type="time"
-                    class="input"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.peakRate.peakMultiplier") }}</label>
-                  <input
-                    v-model.number="editForm.peak_rate_multiplier"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    v-model:value="editForm.peak_rate_multiplier"
+                    :step="0.001"
+                    :min="0"
+                    class="w-full"
                     placeholder="1"
                     :title="t('admin.groups.peakRate.multiplierHint')"
                   />
@@ -2156,14 +1890,9 @@
             </div>
             <!-- 分组利润控制（五个平台 token 请求） -->
             <div v-if="isProfitControlPlatform(editForm.platform)" class="group-editor-block">
-              <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                <input
-                  v-model="editForm.profit_control_enabled"
-                  type="checkbox"
-                  class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
+              <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="editForm.profit_control_enabled">
                 <span>{{ t("admin.groups.profitControl.enable") }}</span>
-              </label>
+              </AntCheckbox>
               <p class="mb-3 mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                 {{
                   editForm.profit_control_enabled
@@ -2177,26 +1906,24 @@
               >
                 <div>
                   <label class="input-label">{{ t("admin.groups.profitControl.minMargin") }}</label>
-                  <input
-                    v-model.number="editForm.profit_min_margin_percent"
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="99.99"
-                    class="input"
+                  <AntInputNumber
+                    v-model:value="editForm.profit_min_margin_percent"
+                    :step="0.1"
+                    :min="0"
+                    :max="99.99"
+                    class="w-full"
                     placeholder="0"
                     :title="t('admin.groups.profitControl.minMarginHint')"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.profitControl.safetyBuffer") }}</label>
-                  <input
-                    v-model.number="editForm.profit_safety_buffer_percent"
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="99.99"
-                    class="input"
+                  <AntInputNumber
+                    v-model:value="editForm.profit_safety_buffer_percent"
+                    :step="0.1"
+                    :min="0"
+                    :max="99.99"
+                    class="w-full"
                     placeholder="0"
                     :title="t('admin.groups.profitControl.safetyBufferHint')"
                   />
@@ -2215,13 +1942,13 @@
                 <label class="input-label">{{
                   t("admin.groups.webSearchPricing.pricePerCall")
                 }}</label>
-                <input
-                  v-model.number="editForm.web_search_price_per_call"
-                  type="number"
-                  step="0.001"
-                  min="0"
+                <AntInputNumber
+                  :value="editForm.web_search_price_per_call ?? undefined"
+                  @update:value="editForm.web_search_price_per_call = $event == null ? null : Number($event)"
+                  :step="0.001"
+                  :min="0"
                   placeholder="0.01"
-                  class="input"
+                  class="w-full"
                 />
                 <p class="input-hint">
                   {{ t("admin.groups.webSearchPricing.pricePerCallHint") }}
@@ -2243,14 +1970,14 @@
                   <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.title") }}</h4>
                   <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t("admin.groups.modelPricing.description") }}</p>
                 </div>
-                <button type="button" class="btn btn-secondary shrink-0 whitespace-nowrap" @click="addGroupPricing(editForm.model_pricing)">
-                  <Icon name="plus" size="sm" class="mr-1" />{{ t("admin.groups.modelPricing.add") }}
-                </button>
+                <AntButton @click="addGroupPricing(editForm.model_pricing)">
+                  <template #icon><PlusOutlined /></template>
+                  {{ t("admin.groups.modelPricing.add") }}
+                </AntButton>
               </div>
-              <label class="mt-3 flex items-start gap-2">
-                <input v-model="editForm.long_context_pricing_enabled" type="checkbox" class="mt-0.5" />
+              <AntCheckbox class="mt-3 flex items-start gap-2" v-model:checked="editForm.long_context_pricing_enabled">
                 <span><span class="block text-sm text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.longContext") }}</span><span class="block text-xs text-gray-500">{{ t("admin.groups.modelPricing.longContextHint") }}</span></span>
-              </label>
+              </AntCheckbox>
               <div class="mt-3 space-y-2">
                 <PricingEntryCard v-for="(entry, index) in editForm.model_pricing" :key="index" :entry="entry" :platform="editForm.platform" hide-token-intervals @update="editForm.model_pricing[index] = $event" @remove="editForm.model_pricing.splice(index, 1)" />
               </div>
@@ -2269,48 +1996,48 @@
               <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
                 <div>
                   <label class="input-label">{{ t("admin.groups.explicitPricing.searchPricePer1k") }}</label>
-                  <input
-                    v-model.number="editForm.search_price_per_1k"
-                    type="number"
-                    step="0.000001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="editForm.search_price_per_1k ?? undefined"
+                    @update:value="editForm.search_price_per_1k = $event == null ? null : Number($event)"
+                    :step="0.000001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="t('admin.groups.explicitPricing.pricePlaceholder')"
                     data-testid="edit-search-price"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.voicePricing.audioRealtimePerMin") }}</label>
-                  <input
-                    v-model.number="editForm.audio_realtime_price_per_min"
-                    type="number"
-                    step="0.000001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="editForm.audio_realtime_price_per_min ?? undefined"
+                    @update:value="editForm.audio_realtime_price_per_min = $event == null ? null : Number($event)"
+                    :step="0.000001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="t('admin.groups.voicePricing.pricePlaceholder')"
                     data-testid="edit-audio-realtime-price"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.voicePricing.audioTtsPerMillionChars") }}</label>
-                  <input
-                    v-model.number="editForm.audio_tts_price_per_million_chars"
-                    type="number"
-                    step="0.000001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="editForm.audio_tts_price_per_million_chars ?? undefined"
+                    @update:value="editForm.audio_tts_price_per_million_chars = $event == null ? null : Number($event)"
+                    :step="0.000001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="t('admin.groups.voicePricing.pricePlaceholder')"
                     data-testid="edit-audio-tts-price"
                   />
                 </div>
                 <div>
                   <label class="input-label">{{ t("admin.groups.voicePricing.audioSttPerHour") }}</label>
-                  <input
-                    v-model.number="editForm.audio_stt_price_per_hour"
-                    type="number"
-                    step="0.000001"
-                    min="0"
-                    class="input"
+                  <AntInputNumber
+                    :value="editForm.audio_stt_price_per_hour ?? undefined"
+                    @update:value="editForm.audio_stt_price_per_hour = $event == null ? null : Number($event)"
+                    :step="0.000001"
+                    :min="0"
+                    class="w-full"
                     :placeholder="t('admin.groups.voicePricing.pricePlaceholder')"
                     data-testid="edit-audio-stt-price"
                   />
@@ -2319,7 +2046,7 @@
             </div>
           </section>
           <section class="group-editor-section">
-            <h4 id="edit-group-models" class="group-editor-heading" tabindex="-1">{{ t("admin.groups.editorSections.models") }}</h4>
+            <h4 class="group-editor-heading">{{ t("admin.groups.editorSections.models") }}</h4>
             <div class="group-editor-block">
               <div class="mb-3 flex items-center justify-between gap-3">
                 <div>
@@ -2330,7 +2057,7 @@
                     {{ t("admin.groups.modelAllowlist.hint") }}
                   </p>
                 </div>
-                <Toggle v-model="editModelAllowlistState.enabled" :aria-label="t('admin.groups.modelAllowlist.title')" />
+                <AntSwitch v-model:checked="editModelAllowlistState.enabled" :aria-label="t('admin.groups.modelAllowlist.title')" />
               </div>
               <div
                 v-if="editModelAllowlistState.enabled"
@@ -2382,11 +2109,7 @@
                     :key="item.id"
                     class="flex items-center gap-2 rounded border border-gray-200 bg-white px-3 py-2 dark:border-dark-600 dark:bg-dark-800"
                   >
-                    <input
-                      v-model="item.selected"
-                      type="checkbox"
-                      class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                    />
+                    <AntCheckbox v-model:checked="item.selected" :aria-label="item.id" />
                     <span class="min-w-0 flex-1 break-all text-sm text-gray-700 dark:text-gray-300">
                       {{ item.id }}
                       <span
@@ -2416,8 +2139,8 @@
                 </div>
                 <div class="border-t border-gray-200 px-3 py-2 dark:border-dark-600">
                   <div class="flex items-center gap-2">
-                    <input
-                      v-model="editAllowlistCustomEntry"
+                    <AntInput
+                      v-model:value="editAllowlistCustomEntry"
                       type="text"
                       :placeholder="t('admin.groups.modelAllowlist.customPlaceholder')"
                       class="min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-700 focus:border-primary-500 focus:outline-none dark:border-dark-500 dark:bg-dark-700 dark:text-gray-200"
@@ -2467,43 +2190,21 @@
                 </HelpTooltip>
               </div>
               <div class="space-y-2">
-                <label class="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    :checked="editForm.supported_model_scopes.includes('claude')"
-                    @change="toggleEditScope('claude')"
-                    class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-700"
-                  />
+                <AntCheckbox :checked="editForm.supported_model_scopes.includes('claude')" @update:checked="toggleEditScope('claude')">
                   <span class="text-sm text-gray-700 dark:text-gray-300">{{
                     t("admin.groups.supportedScopes.claude")
                   }}</span>
-                </label>
-                <label class="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    :checked="
-                      editForm.supported_model_scopes.includes('gemini_text')
-                    "
-                    @change="toggleEditScope('gemini_text')"
-                    class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-700"
-                  />
+                </AntCheckbox>
+                <AntCheckbox :checked="editForm.supported_model_scopes.includes('gemini_text')" @update:checked="toggleEditScope('gemini_text')">
                   <span class="text-sm text-gray-700 dark:text-gray-300">{{
                     t("admin.groups.supportedScopes.geminiText")
                   }}</span>
-                </label>
-                <label class="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    :checked="
-                      editForm.supported_model_scopes.includes('gemini_image')
-                    "
-                    @change="toggleEditScope('gemini_image')"
-                    class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-700"
-                  />
+                </AntCheckbox>
+                <AntCheckbox :checked="editForm.supported_model_scopes.includes('gemini_image')" @update:checked="toggleEditScope('gemini_image')">
                   <span class="text-sm text-gray-700 dark:text-gray-300">{{
                     t("admin.groups.supportedScopes.geminiImage")
                   }}</span>
-                </label>
+                </AntCheckbox>
               </div>
               <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
                 {{ t("admin.groups.supportedScopes.hint") }}
@@ -2537,7 +2238,7 @@
               </div>
               <!-- 启用开关 -->
               <div class="flex items-center gap-3 mb-3">
-                <Toggle v-model="editForm.model_routing_enabled" />
+                <AntSwitch v-model:checked="editForm.model_routing_enabled" />
                 <span class="text-sm text-gray-500 dark:text-gray-400">
                   {{
                     editForm.model_routing_enabled
@@ -2568,88 +2269,45 @@
                         <label class="input-label text-xs">{{
                           t("admin.groups.modelRouting.modelPattern")
                         }}</label>
-                        <input
-                          v-model="rule.pattern"
+                        <AntInput
+                          v-model:value="rule.pattern"
                           type="text"
-                          class="input text-sm"
+                          class="text-sm"
                           :placeholder="
                             t('admin.groups.modelRouting.modelPatternPlaceholder')
                           "
                         />
                       </div>
                       <div>
-                        <label class="input-label text-xs">{{
+                        <label :for="getEditRuleSearchKey(rule) + '-accounts'" class="input-label text-xs">{{
                           t("admin.groups.modelRouting.accounts")
                         }}</label>
-                        <!-- 已选账号标签 -->
-                        <div
-                          v-if="rule.accounts.length > 0"
-                          class="flex flex-wrap gap-1.5 mb-2"
+                        <AntSelect
+                          :id="getEditRuleSearchKey(rule) + '-accounts'"
+                          class="w-full"
+                          mode="multiple"
+                          label-in-value
+                          show-search
+                          :auto-clear-search-value="false"
+                          :filter-option="false"
+                          :value="rule.accounts.map(({ id, name }) => ({ value: id, label: name }))"
+                          :options="accountSearchResults[getEditRuleSearchKey(rule)]"
+                          :search-value="accountSearchKeyword[getEditRuleSearchKey(rule)] ?? ''"
+                          :loading="searchingRuleAccounts[getEditRuleSearchKey(rule)]"
+                          :placeholder="t('admin.groups.modelRouting.searchAccountPlaceholder')"
+                          :aria-label="t('admin.groups.modelRouting.accounts')"
+                          @search="keyword => searchRuleAccounts(rule, keyword, true)"
+                          @dropdown-visible-change="open => onRuleAccountDropdown(rule, open, true)"
+                          @update:value="value => setRuleAccounts(rule, value)"
                         >
-                          <span
-                            v-for="account in rule.accounts"
-                            :key="account.id"
-                            class="inline-flex items-center gap-1 rounded-full bg-primary-100 px-2.5 py-1 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
-                          >
-                            {{ account.name }}
-                            <button
-                              type="button"
-                              @click="removeSelectedAccount(rule, account.id, true)"
-                              class="ml-0.5 text-primary-500 hover:text-primary-700 dark:hover:text-primary-200"
-                            >
-                              <Icon name="x" size="xs" />
-                            </button>
-                          </span>
-                        </div>
-                        <!-- 账号搜索输入框 -->
-                        <div class="relative account-search-container">
-                          <input
-                            v-model="
-                              accountSearchKeyword[getEditRuleSearchKey(rule)]
-                            "
-                            type="text"
-                            class="input text-sm"
-                            :placeholder="
-                              t(
-                                'admin.groups.modelRouting.searchAccountPlaceholder',
-                              )
-                            "
-                            @input="searchAccountsByRule(rule, true)"
-                            @focus="onAccountSearchFocus(rule, true)"
-                          />
-                          <!-- 搜索结果下拉框 -->
-                          <div
-                            v-if="
-                              showAccountDropdown[getEditRuleSearchKey(rule)] &&
-                              accountSearchResults[getEditRuleSearchKey(rule)]
-                                ?.length > 0
-                            "
-                            class="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
-                          >
-                            <button
-                              v-for="account in accountSearchResults[
-                                getEditRuleSearchKey(rule)
-                              ]"
-                              :key="account.id"
-                              type="button"
-                              @click="selectAccount(rule, account, true)"
-                              class="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-dark-700"
-                              :class="{
-                                'opacity-50': rule.accounts.some(
-                                  (a) => a.id === account.id,
-                                ),
-                              }"
-                              :disabled="
-                                rule.accounts.some((a) => a.id === account.id)
-                              "
-                            >
-                              <span>{{ account.name }}</span>
-                              <span class="ml-2 text-xs text-gray-400"
-                                >#{{ account.id }}</span
-                              >
-                            </button>
-                          </div>
-                        </div>
+                          <template #option="{ label, value }">
+                            {{ label }} <span class="ml-2 text-xs opacity-70">#{{ value }}</span>
+                          </template>
+                          <template #notFoundContent>
+                            <AntSpin v-if="searchingRuleAccounts[getEditRuleSearchKey(rule)]" size="small" />
+                            <span v-else>{{ t("common.noData") }}</span>
+                          </template>
+                        </AntSelect>
                         <p class="text-xs text-gray-400 mt-1">
                           {{ t("admin.groups.modelRouting.accountsHint") }}
                         </p>
@@ -2679,63 +2337,9 @@
             </div>
           </section>
           <section class="group-editor-section">
-            <h4 id="edit-group-access" class="group-editor-heading" tabindex="-1">{{ t("admin.groups.editorSections.access") }}</h4>
-            <div class="group-editor-fields">
-              <div v-if="editForm.subscription_type !== 'subscription'">
-                <div class="mb-1.5 flex items-center gap-1">
-                  <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {{ t("admin.groups.form.exclusive") }}
-                  </label>
-                  <HelpTooltip width-class="w-72">
-                    <template #trigger>
-                      <Icon
-                        name="questionCircle"
-                        size="sm"
-                        :stroke-width="2"
-                        class="cursor-help text-gray-400 transition-colors hover:text-primary-500 dark:text-gray-500 dark:hover:text-primary-400"
-                      />
-                    </template>
-                    <p class="mb-2 text-xs font-medium">
-                      {{ t("admin.groups.exclusiveTooltip.title") }}
-                    </p>
-                    <p class="mb-2 text-xs leading-relaxed text-gray-300">
-                      {{ t("admin.groups.exclusiveTooltip.description") }}
-                    </p>
-                    <div class="rounded bg-gray-800 p-2 dark:bg-gray-700">
-                      <p class="text-xs leading-relaxed text-gray-300">
-                        <span
-                          class="inline-flex items-center gap-1 text-primary-400"
-                          ><Icon name="lightbulb" size="xs" />
-                          {{ t("admin.groups.exclusiveTooltip.example") }}</span
-                        >
-                        {{ t("admin.groups.exclusiveTooltip.exampleContent") }}
-                      </p>
-                    </div>
-                  </HelpTooltip>
-                </div>
-                <div class="flex items-center gap-3">
-                  <Toggle v-model="editForm.is_exclusive" :aria-label="t('admin.groups.form.exclusive')" />
-                  <span class="text-sm text-gray-500 dark:text-gray-400">
-                    {{
-                      editForm.is_exclusive
-                        ? t("admin.groups.exclusive")
-                        : t("admin.groups.public")
-                    }}
-                  </span>
-                </div>
-              </div>
-              <div>
-                <label for="edit-group-rpm-limit" class="input-label">{{ t("admin.groups.form.rpmLimit") }}</label>
-                <input id="edit-group-rpm-limit" v-model.number="editForm.rpm_limit"
-                  type="number"
-                  min="0"
-                  step="1"
-                  class="input"
-                  :placeholder="t('admin.groups.form.rpmLimitPlaceholder')"
-                />
-                <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
-              </div>
-            </div>
+            <h4 class="group-editor-heading">{{ t("admin.groups.editorSections.access") }}</h4>
+            <GroupAccessFields id="edit-group-rpm-limit" v-model:exclusive="editForm.is_exclusive"
+              v-model:rpm="editForm.rpm_limit" :show-visibility="editForm.subscription_type !== 'subscription'" />
             <p v-if="groupOptionsLoading" class="group-editor-loading" role="status">{{ t("common.loading") }}</p>
             <!-- 从分组复制账号（编辑时） -->
             <div v-if="copyAccountsGroupOptionsForEdit.length" class="group-copy-accounts">
@@ -2765,7 +2369,7 @@
                 </HelpTooltip>
               </div>
               <div class="flex items-center gap-3">
-                <Toggle v-model="editForm.mcp_xml_inject" />
+                <AntSwitch v-model:checked="editForm.mcp_xml_inject" />
                 <span class="text-sm text-gray-500 dark:text-gray-400">
                   {{
                     editForm.mcp_xml_inject
@@ -2793,7 +2397,7 @@
                 </HelpTooltip>
               </div>
               <div class="flex items-center gap-3">
-                <Toggle v-model="editForm.claude_code_only" :aria-label="t('admin.groups.claudeCode.enabled')" />
+                <AntSwitch v-model:checked="editForm.claude_code_only" :aria-label="t('admin.groups.claudeCode.enabled')" />
                 <span class="text-sm text-gray-500 dark:text-gray-400">
                   {{
                     editForm.claude_code_only
@@ -2809,8 +2413,10 @@
                 <label class="input-label">{{
                   t("admin.groups.claudeCode.fallbackGroup")
                 }}</label>
-                <Select
-                  v-model="editForm.fallback_group_id"
+                <AntSelect class="w-full"
+                  :value="editForm.fallback_group_id ?? undefined"
+                  @update:value="editForm.fallback_group_id = $event == null ? null : Number($event)"
+                  allow-clear show-search option-filter-prop="label"
                   :options="fallbackGroupOptionsForEdit"
                   :placeholder="t('admin.groups.claudeCode.noFallback')"
                 />
@@ -2842,10 +2448,10 @@
                 <label class="text-sm text-gray-600 dark:text-gray-400">
                   {{ t("admin.groups.openaiFast.free") }}
                 </label>
-                <Toggle
+                <AntSwitch
                   data-testid="edit-free-openai-fast"
                   :aria-label="t('admin.groups.openaiFast.free')"
-                  v-model="editForm.free_openai_fast"
+                  v-model:checked="editForm.free_openai_fast"
                 />
               </div>
               <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -2864,7 +2470,7 @@
                 <label class="text-sm text-gray-600 dark:text-gray-400">{{
                   t("admin.groups.openaiLive.allow")
                 }}</label>
-                <Toggle
+                <AntSwitch
                   :aria-label="t('admin.groups.openaiLive.allow')"
                   :model-value="editForm.allow_live"
                   @update:model-value="toggleLive('edit')"
@@ -2888,7 +2494,7 @@
                 <label class="text-sm text-gray-600 dark:text-gray-400">{{
                   t("admin.groups.openaiMessages.allowDispatch")
                 }}</label>
-                <Toggle v-model="editForm.allow_messages_dispatch" />
+                <AntSwitch v-model:checked="editForm.allow_messages_dispatch" />
               </div>
               <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 {{ t("admin.groups.openaiMessages.allowDispatchHint") }}
@@ -2925,39 +2531,36 @@
                         <label class="input-label">{{
                           t("admin.groups.openaiMessages.opusModel")
                         }}</label>
-                        <input
-                          v-model="editForm.opus_mapped_model"
+                        <AntInput
+                          v-model:value="editForm.opus_mapped_model"
                           type="text"
                           :placeholder="
                             t('admin.groups.openaiMessages.opusModelPlaceholder')
                           "
-                          class="input"
                         />
                       </div>
                       <div>
                         <label class="input-label">{{
                           t("admin.groups.openaiMessages.sonnetModel")
                         }}</label>
-                        <input
-                          v-model="editForm.sonnet_mapped_model"
+                        <AntInput
+                          v-model:value="editForm.sonnet_mapped_model"
                           type="text"
                           :placeholder="
                             t('admin.groups.openaiMessages.sonnetModelPlaceholder')
                           "
-                          class="input"
                         />
                       </div>
                       <div>
                         <label class="input-label">{{
                           t("admin.groups.openaiMessages.haikuModel")
                         }}</label>
-                        <input
-                          v-model="editForm.haiku_mapped_model"
+                        <AntInput
+                          v-model:value="editForm.haiku_mapped_model"
                           type="text"
                           :placeholder="
                             t('admin.groups.openaiMessages.haikuModelPlaceholder')
                           "
-                          class="input"
                         />
                       </div>
                     </div>
@@ -3022,8 +2625,8 @@
                               <label class="input-label">{{
                                 t("admin.groups.openaiMessages.claudeModel")
                               }}</label>
-                              <input
-                                v-model="row.claude_model"
+                              <AntInput
+                                v-model:value="row.claude_model"
                                 type="text"
                                 :placeholder="
                                   t(
@@ -3046,8 +2649,8 @@
                               <label class="input-label">{{
                                 t("admin.groups.openaiMessages.targetModel")
                               }}</label>
-                              <input
-                                v-model="row.target_model"
+                              <AntInput
+                                v-model:value="row.target_model"
                                 type="text"
                                 :placeholder="
                                   t(
@@ -3115,7 +2718,7 @@
                     }}
                   </p>
                 </div>
-                <Toggle v-model="editForm.require_oauth_only" />
+                <AntSwitch v-model:checked="editForm.require_oauth_only" />
               </div>
 
               <!-- 仅允许已设置隐私的账号 -->
@@ -3132,7 +2735,7 @@
                     }}
                   </p>
                 </div>
-                <Toggle v-model="editForm.require_privacy_set" />
+                <AntSwitch v-model:checked="editForm.require_privacy_set" />
               </div>
             </div>
             <!-- 无效请求兜底（仅 anthropic/antigravity 平台，且非订阅分组） -->
@@ -3146,8 +2749,10 @@
               <label class="input-label">{{
                 t("admin.groups.invalidRequestFallback.title")
               }}</label>
-              <Select
-                v-model="editForm.fallback_group_id_on_invalid_request"
+              <AntSelect class="w-full"
+                :value="editForm.fallback_group_id_on_invalid_request ?? undefined"
+                  @update:value="editForm.fallback_group_id_on_invalid_request = $event == null ? null : Number($event)"
+                  allow-clear show-search option-filter-prop="label"
                 :options="invalidRequestFallbackOptionsForEdit"
                 :placeholder="t('admin.groups.invalidRequestFallback.noFallback')"
               />
@@ -3381,10 +2986,9 @@
               <label class="input-label">{{
                 t("admin.groups.compositeRoutes.publicModel")
               }}</label>
-              <input
-                v-model.trim="compositeRouteForm.public_model"
+              <AntInput
+                v-model:value.trim="compositeRouteForm.public_model"
                 type="text"
-                class="input"
                 required
                 placeholder="openrouter/gpt-5"
               />
@@ -3395,8 +2999,8 @@
                 <label class="input-label">{{
                   t("admin.groups.compositeRoutes.matchType")
                 }}</label>
-                <Select
-                  v-model="compositeRouteForm.match_type"
+                <AntSelect class="w-full"
+                  v-model:value="compositeRouteForm.match_type"
                   :options="compositeRouteMatchOptions"
                 />
               </div>
@@ -3404,8 +3008,8 @@
                 <label class="input-label">{{
                   t("admin.groups.compositeRoutes.endpoint")
                 }}</label>
-                <Select
-                  v-model="compositeRouteForm.endpoint"
+                <AntSelect class="w-full"
+                  v-model:value="compositeRouteForm.endpoint"
                   :options="compositeRouteEndpointOptions"
                 />
               </div>
@@ -3416,28 +3020,24 @@
                 <label class="input-label">{{
                   t("admin.groups.compositeRoutes.targetPlatform")
                 }}</label>
-                <Select
-                  v-model="compositeRouteForm.target_platform"
+                <AntSelect class="w-full" option-label-prop="brandLabel"
+                  v-model:value="compositeRouteForm.target_platform"
                   :options="compositeRoutePlatformOptions"
                 >
-                  <template #selected>
-                    <span class="group-platform"><PlatformBrandIcon :platform="compositeRouteForm.target_platform" :size="17" />{{ formatGroupPlatform(compositeRouteForm.target_platform) }}</span>
-                  </template>
-                  <template #option="{ option }">
-                    <span class="group-platform"><PlatformBrandIcon :platform="String(option.value)" :size="17" />{{ option.label }}</span>
-                  </template>
-                </Select>
+                  <template #option="{ value, label }">
+                  <span class="group-platform"><PlatformBrandIcon :platform="String(value)" :size="17" />{{ label }}</span>
+                </template>
+                </AntSelect>
               </div>
               <div>
                 <label class="input-label">{{
                   t("admin.groups.compositeRoutes.priority")
                 }}</label>
-                <input
-                  v-model.number="compositeRouteForm.priority"
-                  type="number"
-                  min="1"
-                  step="1"
-                  class="input"
+                <AntInputNumber
+                  v-model:value="compositeRouteForm.priority"
+                  :min="1"
+                  :step="1"
+                  class="w-full"
                 />
               </div>
             </div>
@@ -3446,10 +3046,9 @@
               <label class="input-label">{{
                 t("admin.groups.compositeRoutes.upstreamModel")
               }}</label>
-              <input
-                v-model.trim="compositeRouteForm.upstream_model"
+              <AntInput
+                v-model:value.trim="compositeRouteForm.upstream_model"
                 type="text"
-                class="input"
                 placeholder="gpt-5"
               />
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
@@ -3461,22 +3060,15 @@
               <label class="input-label">{{
                 t("admin.groups.compositeRoutes.notes")
               }}</label>
-              <textarea
+              <AntTextarea
                 v-model.trim="compositeRouteForm.notes"
-                rows="2"
-                class="input"
-              ></textarea>
+                :rows="2" />
             </div>
 
             <div class="flex items-center justify-between gap-3">
-              <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                <input
-                  v-model="compositeRouteForm.enabled"
-                  type="checkbox"
-                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-700"
-                />
+              <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="compositeRouteForm.enabled">
                 {{ t("admin.groups.compositeRoutes.enabled") }}
-              </label>
+              </AntCheckbox>
               <button
                 type="submit"
                 class="btn btn-primary"
@@ -3498,16 +3090,15 @@
               {{ t("admin.groups.compositeRoutes.preview") }}
             </h3>
             <div class="space-y-3">
-              <input
-                v-model.trim="compositePreviewModel"
+              <AntInput
+                v-model:value.trim="compositePreviewModel"
                 type="text"
-                class="input"
                 placeholder="openrouter/gpt-5"
                 @keyup.enter="previewCompositeRoute"
               />
               <div class="flex gap-2">
-                <Select
-                  v-model="compositePreviewEndpoint"
+                <AntSelect
+                  v-model:value="compositePreviewEndpoint"
                   :options="compositeRouteEndpointOptions"
                   class="min-w-0 flex-1"
                 />
@@ -3621,7 +3212,7 @@
 
 <script setup lang="ts">
 import OpenAIServiceTierSelect from "@/components/common/OpenAIServiceTierSelect.vue";
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
+import { ref, reactive, computed, h, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import {
@@ -3631,9 +3222,11 @@ import {
 } from "@ant-design/icons-vue";
 import AntBadge from "ant-design-vue/es/badge";
 import AntButton from "ant-design-vue/es/button";
+import AntCheckbox from "ant-design-vue/es/checkbox";
 import AntInput from "ant-design-vue/es/input";
 import AntModal from "ant-design-vue/es/modal";
 import AntSelect from "ant-design-vue/es/select";
+import AntSpin from "ant-design-vue/es/spin";
 import AntTag from "ant-design-vue/es/tag";
 import { useAppStore } from "@/stores/app";
 import { useAuthStore } from "@/stores/auth";
@@ -3661,15 +3254,17 @@ import TablePageLayout from "@/components/layout/TablePageLayout.vue";
 import DataTable from "@/components/common/DataTable.vue";
 import UsagePagination from "@/components/usage/UsagePagination.vue";
 import UsageSettingsMenu from "@/components/usage/UsageSettingsMenu.vue";
-import GroupEditorNavigation from "@/components/admin/group/GroupEditorNavigation.vue";
-import Toggle from "@/components/common/Toggle.vue";
+import AntSwitch from "ant-design-vue/es/switch";
 import ClaudeDesktopAccessOption from "@/components/group/ClaudeDesktopAccessOption.vue";
 import IkunBridgeAccessOption from "@/components/group/IkunBridgeAccessOption.vue";
 import ClaudeWeeklyResetPriorityOption from "@/components/group/ClaudeWeeklyResetPriorityOption.vue";
 import HelpTooltip from "@/components/common/HelpTooltip.vue";
 import BaseDialog from "@/components/common/BaseDialog.vue";
 import GroupEditorDrawer from "@/components/admin/group/GroupEditorDrawer.vue";
-import Select from "@/components/common/Select.vue";
+import GroupAccessFields from "@/components/admin/group/GroupAccessFields.vue";
+import GroupPricePreview from "@/components/admin/group/GroupPricePreview.vue";
+import AntInputNumber from "ant-design-vue/es/input-number";
+import AntTextarea from "ant-design-vue/es/input/TextArea";
 import PlatformBrandIcon from "@/components/common/PlatformBrandIcon.vue";
 import { platformLabel } from "@/utils/platformColors";
 import Icon from "@/components/icons/Icon.vue";
@@ -3995,11 +3590,22 @@ const platformOptions = computed(() => [...GROUP_PLATFORM_OPTIONS]
   .map(({ value, label }) => ({ value, label: t("admin.groups.platforms." + value, label) })),
 );
 
-const createPlatformOptions = computed(() => platformOptions.value.filter(option => option.value !== "openai_bps"));
+function withPlatformBrands<T extends string>(options: readonly { value: T; label: string }[]) {
+  return options.map(option => ({
+    ...option,
+    brandLabel: h("span", { class: "inline-flex items-center gap-1.5" }, [
+      h(PlatformBrandIcon, { platform: option.value, size: 17 }),
+      option.label,
+    ]),
+  }));
+}
 
-const compositeRoutePlatformOptions = computed(() => CONCRETE_PLATFORM_OPTIONS.filter(
+const editorPlatformOptions = computed(() => withPlatformBrands(platformOptions.value));
+const createPlatformOptions = computed(() => editorPlatformOptions.value.filter(option => option.value !== "openai_bps"));
+
+const compositeRoutePlatformOptions = computed(() => withPlatformBrands(CONCRETE_PLATFORM_OPTIONS.filter(
   ({ value }) => value !== "openai_bps" || (compositeRouteEditingId.value !== null && compositeRouteForm.target_platform === value),
-));
+)));
 
 const compositeRouteEndpointOptions = computed(() => [
   { value: "any", label: t("admin.groups.compositeRoutes.endpoints.any") },
@@ -4044,9 +3650,7 @@ const subscriptionTypeOptions = computed(() => [
 
 // 降级分组选项（创建时）- 仅包含 anthropic 平台且未启用 claude_code_only 的分组
 const fallbackGroupOptions = computed(() => {
-  const options: { value: number | null; label: string }[] = [
-    { value: null, label: t("admin.groups.claudeCode.noFallback") },
-  ];
+  const options: { value: number; label: string }[] = [];
   const eligibleGroups = editorGroupOptions.value.filter(
     (g) =>
       g.platform === "anthropic" &&
@@ -4061,9 +3665,7 @@ const fallbackGroupOptions = computed(() => {
 
 // 降级分组选项（编辑时）- 排除自身
 const fallbackGroupOptionsForEdit = computed(() => {
-  const options: { value: number | null; label: string }[] = [
-    { value: null, label: t("admin.groups.claudeCode.noFallback") },
-  ];
+  const options: { value: number; label: string }[] = [];
   const currentId = editingGroup.value?.id;
   const eligibleGroups = editorGroupOptions.value.filter(
     (g) =>
@@ -4080,9 +3682,7 @@ const fallbackGroupOptionsForEdit = computed(() => {
 
 // 无效请求兜底分组选项（创建时）- 仅包含 anthropic 平台、非订阅且未配置兜底的分组
 const invalidRequestFallbackOptions = computed(() => {
-  const options: { value: number | null; label: string }[] = [
-    { value: null, label: t("admin.groups.invalidRequestFallback.noFallback") },
-  ];
+  const options: { value: number; label: string }[] = [];
   const eligibleGroups = editorGroupOptions.value.filter(
     (g) =>
       g.platform === "anthropic" &&
@@ -4098,9 +3698,7 @@ const invalidRequestFallbackOptions = computed(() => {
 
 // 无效请求兜底分组选项（编辑时）- 排除自身
 const invalidRequestFallbackOptionsForEdit = computed(() => {
-  const options: { value: number | null; label: string }[] = [
-    { value: null, label: t("admin.groups.invalidRequestFallback.noFallback") },
-  ];
+  const options: { value: number; label: string }[] = [];
   const currentId = editingGroup.value?.id;
   const eligibleGroups = editorGroupOptions.value.filter(
     (g) =>
@@ -4459,19 +4057,19 @@ const getRuleSearchKey = (rule: ModelRoutingRule, isEdit: boolean = false) => {
 
 // 账号搜索相关状态
 const accountSearchKeyword = ref<Record<string, string>>({});
-const accountSearchResults = ref<Record<string, SimpleAccount[]>>({});
-const showAccountDropdown = ref<Record<string, boolean>>({});
+const accountSearchResults = ref<Record<string, { value: number; label: string }[]>>({});
+const searchingRuleAccounts = ref<Record<string, boolean>>({});
 
 const clearAccountSearchStateByKey = (key: string) => {
   delete accountSearchKeyword.value[key];
   delete accountSearchResults.value[key];
-  delete showAccountDropdown.value[key];
+  delete searchingRuleAccounts.value[key];
 };
 
 const clearAllAccountSearchState = () => {
   accountSearchKeyword.value = {};
   accountSearchResults.value = {};
-  showAccountDropdown.value = {};
+  searchingRuleAccounts.value = {};
 };
 
 const accountSearchRunner = useKeyedDebouncedSearch<SimpleAccount[]>({
@@ -4489,53 +4087,29 @@ const accountSearchRunner = useKeyedDebouncedSearch<SimpleAccount[]>({
     return res.items.map((account) => ({ id: account.id, name: account.name }));
   },
   onSuccess: (key, result) => {
-    accountSearchResults.value[key] = result;
+    accountSearchResults.value[key] = result.map(({ id, name }) => ({ value: id, label: name }));
+    searchingRuleAccounts.value[key] = false;
   },
   onError: (key) => {
     accountSearchResults.value[key] = [];
+    searchingRuleAccounts.value[key] = false;
   },
 });
 
 // 搜索账号（仅限 anthropic 平台）
-const searchAccounts = (key: string) => {
-  accountSearchRunner.trigger(key, accountSearchKeyword.value[key] || "");
-};
-
-const searchAccountsByRule = (
-  rule: ModelRoutingRule,
-  isEdit: boolean = false,
-) => {
-  searchAccounts(getRuleSearchKey(rule, isEdit));
-};
-
-// 选择账号
-const selectAccount = (
-  rule: ModelRoutingRule,
-  account: SimpleAccount,
-  isEdit: boolean = false,
-) => {
-  if (!rule) return;
-
-  // 检查是否已选择
-  if (!rule.accounts.some((a) => a.id === account.id)) {
-    rule.accounts.push(account);
-  }
-
-  // 清空搜索
+const searchRuleAccounts = (rule: ModelRoutingRule, keyword: string, isEdit = false) => {
   const key = getRuleSearchKey(rule, isEdit);
-  accountSearchKeyword.value[key] = "";
-  showAccountDropdown.value[key] = false;
+  accountSearchKeyword.value[key] = keyword;
+  accountSearchResults.value[key] = [];
+  searchingRuleAccounts.value[key] = true;
+  accountSearchRunner.trigger(key, keyword);
 };
 
-// 移除已选账号
-const removeSelectedAccount = (
-  rule: ModelRoutingRule,
-  accountId: number,
-  _isEdit: boolean = false,
-) => {
-  if (!rule) return;
-
-  rule.accounts = rule.accounts.filter((a) => a.id !== accountId);
+const setRuleAccounts = (rule: ModelRoutingRule, value: unknown) => {
+  if (!Array.isArray(value)) return;
+  rule.accounts = value
+    .filter((item) => typeof item?.value === "number" && typeof item.label === "string")
+    .map(({ value: id, label: name }) => ({ id, name }));
 };
 
 // 切换创建表单的模型系列选择
@@ -4558,16 +4132,10 @@ const toggleEditScope = (scope: string) => {
   }
 };
 
-// 处理账号搜索输入框聚焦
-const onAccountSearchFocus = (
-  rule: ModelRoutingRule,
-  isEdit: boolean = false,
-) => {
+const onRuleAccountDropdown = (rule: ModelRoutingRule, open: boolean, isEdit = false) => {
   const key = getRuleSearchKey(rule, isEdit);
-  showAccountDropdown.value[key] = true;
-  // 如果没有搜索结果，触发一次搜索
-  if (!accountSearchResults.value[key]?.length) {
-    searchAccounts(key);
+  if (open && !accountSearchResults.value[key]?.length && !searchingRuleAccounts.value[key]) {
+    searchRuleAccounts(rule, accountSearchKeyword.value[key] || "", isEdit);
   }
 };
 
@@ -6333,17 +5901,6 @@ watch(
   }
 )
 
-// 点击外部关闭账号搜索下拉框
-const handleClickOutside = (event: MouseEvent) => {
-  const target = event.target as HTMLElement;
-  // 检查是否点击在下拉框或输入框内
-  if (!target.closest(".account-search-container")) {
-    Object.keys(showAccountDropdown.value).forEach((key) => {
-      showAccountDropdown.value[key] = false;
-    });
-  }
-};
-
 const openSortModal = async () => {
   if (sortLoading.value) return;
   sortLoading.value = true;
@@ -6402,7 +5959,6 @@ const saveSortOrder = async () => {
 
 onMounted(() => {
   loadGroups();
-  document.addEventListener("click", handleClickOutside);
 });
 
 onUnmounted(() => {
@@ -6410,7 +5966,6 @@ onUnmounted(() => {
   editVersion++;
   stopPendingSearch();
   abortController?.abort();
-  document.removeEventListener("click", handleClickOutside);
   accountSearchRunner.clearAll();
   clearAllAccountSearchState();
 });

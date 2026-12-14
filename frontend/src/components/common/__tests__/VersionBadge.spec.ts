@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
   performUpdate: vi.fn(), restartService: vi.fn(), rollback: vi.fn(), getRollbackVersions: vi.fn(),
   auth: { isAdmin: true },
 }))
-vi.mock('@/api/admin/system', () => api)
+vi.mock('@/api/admin/system', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/api/admin/system')>()), ...api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => api.auth }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copied: ref(false), copyToClipboard: vi.fn() }) }))
 

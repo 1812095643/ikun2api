@@ -15,28 +15,28 @@ const COLUMN_SIZES: Record<string, ColumnSize> = {
   account: [94, 120],
   model: [108, 144],
   reasoning_effort: [68, 82],
-  endpoint: [78, 104],
-  group: [68, 88],
+  endpoint: [128, 152],
+  group: [136, 176],
   stream: [60, 72],
   billing_mode: [66, 82],
   tokens: [132, 144],
   cost: [114, 122],
   latency: [102, 108],
   created_at: [94, 112],
-  ip_address: [84, 100],
+  ip_address: [112, 128],
   request_id: [108, 144],
   upstream_request_id: [108, 144],
   user_agent: [110, 164],
 }
-const UPSTREAM_ENDPOINT_SIZE: ColumnSize = [110, 144]
+const UPSTREAM_ENDPOINT_SIZE: ColumnSize = [138, 168]
 const DEFAULT_SIZE: ColumnSize = [84, 112]
+const MAX_MEASURED_ENDPOINT_WIDTH = 178
 
-type ProtectedColumn = 'tokens' | 'cost' | 'ip_address'
+type ProtectedColumn = 'tokens' | 'cost' | 'ip_address' | 'endpoint'
 type MinimumWidths = Partial<Record<ProtectedColumn, number>>
-type TextStyle = 'tokens' | 'cost' | 'meta' | 'small' | 'badge' | 'ip'
+type TextStyle = 'tokens' | 'cost' | 'meta' | 'small' | 'badge'
 type MeasureText = (text: string, style: TextStyle) => number
-const FONT_SIZES: Record<TextStyle, number> = { tokens: 13, cost: 14, meta: 12, small: 11, badge: 10, ip: 12 }
-const FONT_WEIGHTS: Record<TextStyle, number> = { tokens: 500, cost: 500, meta: 400, small: 400, badge: 600, ip: 400 }
+const FONT_SIZES: Record<TextStyle, number> = { tokens: 13, cost: 14, meta: 12, small: 11, badge: 10 }
 const CELL_INSET = 22
 
 function fallbackMeasure(text: string, style: TextStyle): number {
@@ -49,12 +49,8 @@ export function createUsageTextMeasurer(viewport: HTMLElement): MeasureText | un
   const context = document.createElement('canvas').getContext('2d')
   if (!context) return
   const family = getComputedStyle(viewport).fontFamily || 'sans-serif'
-  const fonts = Object.fromEntries(Object.entries(FONT_SIZES).map(([name, size]) => {
-    const style = name as TextStyle
-    return [style, `${FONT_WEIGHTS[style]} ${size}px ${style === 'ip' ? 'ui-monospace, Consolas, monospace' : family}`]
-  })) as Record<TextStyle, string>
   return (text, style) => {
-    context.font = fonts[style]
+    context.font = `${FONT_SIZES[style]}px ${family}`
     return context.measureText(text).width
   }
 }
@@ -63,26 +59,12 @@ export function usageCostText(value?: number | null): string {
   return `$${(value ?? 0).toFixed(6)}`
 }
 
-export function usageIpParts(ip: string): string[] {
-  if (ip.length <= 20) return [ip]
-  const middle = Math.ceil(ip.length / 2)
-  // 尽量在 IPv6 分组边界拆分，两个片段拼起来仍是完整地址。
-  let cut = 0
-  for (const separator of ip.matchAll(/:+/g)) {
-    const end = (separator.index ?? 0) + separator[0].length
-    if (end >= ip.length) continue
-    if (!cut || Math.abs(end - middle) < Math.abs(cut - middle)) cut = end
-  }
-  cut = cut || middle
-  return [ip.slice(0, cut), ip.slice(cut)]
-}
-
 export function measureUsageValueColumns(rows: readonly AdminUsageLog[], options: {
   columns: readonly Column[]
   showAccountBilling: boolean
+  showUpstreamEndpoint: boolean
   t: (key: string) => string
   measure?: MeasureText
-  ipRegionLabel: (ip: string) => string | undefined
 }): MinimumWidths {
   const visible = new Set(options.columns.map(column => column.key))
   const { t } = options
@@ -101,6 +83,10 @@ export function measureUsageValueColumns(rows: readonly AdminUsageLog[], options
   function reserve(column: ProtectedColumn, width: number) {
     widths[column] = Math.max(widths[column] ?? 0, Math.ceil(width) + CELL_INSET)
   }
+  const endpointLabelWidth = visible.has('endpoint') ? Math.max(
+    measure(`${t('usage.inbound')}:`, 'meta'),
+    options.showUpstreamEndpoint ? measure(`${t('usage.upstream')}:`, 'meta') : 0,
+  ) : 0
   for (const row of rows) {
     if (visible.has('tokens')) {
       const token = (value?: number) => measure((value ?? 0).toLocaleString(), 'tokens')
@@ -136,10 +122,12 @@ export function measureUsageValueColumns(rows: readonly AdminUsageLog[], options
       reserve('cost', Math.max(actual, account, tier))
     }
     if (visible.has('ip_address') && row.ip_address) {
-      const parts = usageIpParts(row.ip_address)
-      const label = options.ipRegionLabel(row.ip_address)
-      const region = label ? measure(label, 'meta') + 16 : 0
-      reserve('ip_address', Math.max(region, ...parts.map(part => measure(part, 'ip'))))
+      reserve('ip_address', measure(row.ip_address, 'meta'))
+    }
+    if (endpointLabelWidth) {
+      const inboundWidth = measure(row.inbound_endpoint?.trim() || '-', 'meta')
+      const upstreamWidth = options.showUpstreamEndpoint ? measure(row.upstream_endpoint?.trim() || '-', 'meta') : 0
+      reserve('endpoint', Math.min(MAX_MEASURED_ENDPOINT_WIDTH, endpointLabelWidth + 5 + Math.max(inboundWidth, upstreamWidth)))
     }
   }
   return widths
