@@ -161,17 +161,24 @@ describe('失效重登设置标签', () => {
     wrapper.unmount()
   })
   it('白名单可以搜索勾选、添加自定义模型和移除标签', async () => {
-    const wrapper = mount(ReloginSettingsForm, { props: { settings, options, busy: false }, global: { plugins: [createPinia()] } })
+    const wrapper = mount(ReloginSettingsForm, {
+      attachTo: document.body,
+      props: { settings, options, busy: false },
+      global: { plugins: [createPinia()] }
+    })
+    await wrapper.get('#relogin-settings-tab-account').trigger('click')
     const selector = wrapper.getComponent(ModelWhitelistSelector)
-    await selector.get('.cursor-pointer').trigger('click')
-    await selector.get('input[placeholder="admin.accounts.searchModels"]').setValue('gpt-6.2-astra')
+    const searchField = 'input[aria-label="admin.accounts.searchModels"]'
+    await selector.get('[data-testid="open-model-picker"]').trigger('click')
+    await vi.waitFor(() => expect(selector.find(searchField).isVisible()).toBe(true))
+    await selector.get(searchField).setValue('gpt-6.2-astra')
     expect(selector.findAll('[data-testid="model-option"]')).toHaveLength(1)
     await selector.get('[data-testid="select-model"]').trigger('click')
     await selector.get('input[placeholder="admin.accounts.enterCustomModelName"]').setValue('custom-model')
     await selector.get('input[placeholder="admin.accounts.enterCustomModelName"]').trigger('keydown.enter')
     await wrapper.get('form').trigger('submit')
     expect((wrapper.emitted('save')?.[0][0] as ReloginSettings).template.model_mapping).toEqual({ 'gpt-6.2-astra': 'gpt-6.2-astra', 'custom-model': 'custom-model' })
-    await selector.get('.model-selection .ant-tag-close-icon').trigger('click')
+    await selector.get('button[aria-label="common.remove gpt-6.2-astra"]').trigger('click')
     await wrapper.get('form').trigger('submit')
     expect((wrapper.emitted('save')?.[1][0] as ReloginSettings).template.model_mapping).toEqual({ 'custom-model': 'custom-model' })
     wrapper.unmount()
