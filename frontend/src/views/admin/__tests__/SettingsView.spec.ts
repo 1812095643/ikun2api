@@ -2293,6 +2293,7 @@ describe("admin SettingsView platform quota matrix", () => {
     deepseek: { daily: null, weekly: 0, monthly: 70 },
     minimax: { daily: 6, weekly: 40, monthly: null },
     opencode_go: { daily: null, weekly: 35, monthly: 0 },
+    qwen: { daily: null, weekly: null, monthly: null },
     typesafe: { daily: 3, weekly: 0, monthly: null },
   };
   const authSources = ["email", "linuxdo", "oidc", "wechat", "github", "google", "dingtalk"] as const;
