@@ -89,6 +89,33 @@ func TestHandleChatStreamingResponse_ClassifiesHTTP2ReadError(t *testing.T) {
 	require.NotContains(t, message, "INTERNAL_ERROR")
 }
 
+func TestWebChatOnlyShowsPublicResponseSummary(t *testing.T) {
+	const stream = `data: {"type":"response.reasoning_text.delta","delta":"raw-only"}
+
+data: {"type":"response.reasoning_summary_text.delta","delta":"public-summary"}
+
+data: {"type":"response.output_text.delta","delta":"answer"}
+
+data: {"type":"response.completed","response":{"status":"completed"}}
+
+`
+	for _, status := range []string{StatusActive, WebChatStatus} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		c.Set("api_key", &APIKey{Status: status})
+		resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(stream))}
+		svc := &OpenAIGatewayService{cfg: &config.Config{}}
+		_, err := svc.handleChatStreamingResponse(resp, c, &Account{Platform: PlatformOpenAI}, "gpt-5", "gpt-5", "gpt-5", time.Now(), 0)
+		require.NoError(t, err)
+		body := rec.Body.String()
+		require.Equal(t, status == StatusActive, strings.Contains(body, "raw-only"))
+		require.Contains(t, body, "public-summary")
+		require.Contains(t, body, "answer")
+		require.NotContains(t, body, "event: thinking")
+	}
+}
+
 func TestNormalizeResponsesRequestServiceTier(t *testing.T) {
 	t.Parallel()
 

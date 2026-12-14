@@ -377,9 +377,18 @@ func TestGatewayModels_UnmappedOpenAIAccountsSupplementMappedModels(t *testing.T
 			accounts: append([]service.Account{{
 				ID: 5, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
 				Credentials: map[string]any{"model_mapping": map[string]any{"stale-model": "stale-model"}},
-				Extra:       map[string]any{"openai_passthrough": true},
+				Extra:       map[string]any{"openai_passthrough": true, "openai_passthrough_model_filter": false},
 			}}, accounts[1:]...),
 			want: append(append([]string{}, subscriptionDefaults...), alias),
+		},
+		{
+			name: "未设置筛选开关时保留旧版透传白名单",
+			accounts: append([]service.Account{{
+				ID: 5, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
+				Credentials: map[string]any{"model_mapping": map[string]any{"gpt-5.6-sol": "gpt-5.6-sol"}},
+				Extra:       map[string]any{"openai_passthrough": true},
+			}}, accounts[1:]...),
+			want: []string{"gpt-5.6-sol", sparkModel, alias},
 		},
 		{
 			name:     "unmapped accounts from another platform do not add defaults",

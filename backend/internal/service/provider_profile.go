@@ -91,6 +91,22 @@ func (p *ProviderProfile) SupportsProtocol(mode, protocol string) bool {
 // 上游协议分流方式、Responses 路径约定与 IsMultiProtocolAPIKeyProvider 归属。
 // 默认端点需与前端 credentialsBuilder.ts 的预设保持一致。
 var providerProfiles = map[string]*ProviderProfile{
+	PlatformQwen: {
+		Platform:           PlatformQwen,
+		DefaultMode:        AccountModePayG,
+		Routing:            ProviderRoutingByInbound,
+		DefaultAPIProtocol: APIProtocolResponses,
+		DefaultTestModel:   DefaultQwenTestModel,
+		Modes: map[string]ProviderEndpoints{
+			AccountModePayG: {
+				BaseURLs: map[string]string{
+					APIProtocolResponses:       DefaultQwenBaseURL,
+					APIProtocolChatCompletions: DefaultQwenBaseURL,
+					APIProtocolAnthropic:       DefaultQwenAnthropicBaseURL,
+				},
+			},
+		},
+	},
 	PlatformKimi: {
 		Platform:    PlatformKimi,
 		DefaultMode: AccountModePayG,

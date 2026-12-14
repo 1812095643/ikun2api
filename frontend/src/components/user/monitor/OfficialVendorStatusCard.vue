@@ -8,16 +8,20 @@ import AntTag from 'ant-design-vue/es/tag'
 import { useI18n } from 'vue-i18n'
 import type { VendorHealthStatus, VendorStatusItem } from '@/api/vendorStatusCatalog'
 import ModelIcon from '@/components/common/ModelIcon.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
+import { isKnownPlatform } from '@/constants/platformCatalog'
 import { sanitizeUrl } from '@/utils/url'
 
 const props = defineProps<{ vendor: VendorStatusItem; unconfirmed: boolean }>()
 const { t, locale } = useI18n()
 
+const platformAliases: Record<string, string> = {
+  google_ai_studio: 'gemini', google_vertex_ai: 'gemini', google_gemini_app: 'gemini',
+  xai: 'grok', moonshot: 'kimi',
+}
+const platform = computed(() => platformAliases[props.vendor.id] ?? props.vendor.id)
 const modelIcons: Record<string, string> = {
-  openai: 'gpt', anthropic: 'claude', google_ai_studio: 'gemini',
-  google_vertex_ai: 'gemini', google_gemini_app: 'gemini', xai: 'grok',
-  mistral: 'mistral', cohere: 'command', perplexity: 'perplexity', deepseek: 'deepseek',
-  moonshot: 'kimi', zhipu: 'glm', aliyun: 'qwen', baidu: 'ernie', openrouter: 'openrouter',
+  mistral: 'mistral', cohere: 'command', perplexity: 'perplexity', aliyun: 'qwen', baidu: 'ernie', openrouter: 'openrouter',
 }
 const statusColors: Partial<Record<VendorHealthStatus, string>> = {
   operational: 'success', degraded: 'warning', outage: 'error', maintenance: 'processing',
@@ -49,7 +53,8 @@ function officialUrl(value?: string) {
   <AntCard size="small" class="vendor-status-card" :data-attention="attention">
     <header class="vendor-card-heading">
       <span class="vendor-card-logo" :data-vendor="vendor.id" aria-hidden="true">
-        <ModelIcon v-if="modelIcons[vendor.id]" :model="modelIcons[vendor.id]" size="19px" />
+        <PlatformBrandIcon v-if="isKnownPlatform(platform)" :platform="platform" :size="19" />
+        <ModelIcon v-else-if="modelIcons[vendor.id]" :model="modelIcons[vendor.id]" size="19px" />
         <GlobalOutlined v-else />
       </span>
       <div class="vendor-card-name">

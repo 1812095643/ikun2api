@@ -234,8 +234,19 @@ func NewAccountService(accountRepo AccountRepository, groupRepo GroupRepository,
 	}
 }
 
+// 已有 BPS 账号保留原有读写和转发能力，关闭新建入口。
+func validateNewAccountPlatform(platform string) error {
+	if platform == PlatformOpenAIBPS {
+		return infraerrors.BadRequest("BPS_RETIRED", "OpenAI BPS 已停止新增账号")
+	}
+	return nil
+}
+
 // Create 创建账号
 func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (*Account, error) {
+	if err := validateNewAccountPlatform(req.Platform); err != nil {
+		return nil, err
+	}
 	if req.Type == AccountTypeWeb {
 		return nil, errors.New("请使用管理员账号添加入口验证 Web 凭据")
 	}
@@ -271,6 +282,9 @@ func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (
 		account.AutoPauseOnExpired = *req.AutoPauseOnExpired
 	} else {
 		account.AutoPauseOnExpired = true
+	}
+	if err := validateQwenAccount(account); err != nil {
+		return nil, err
 	}
 	if req.Platform == PlatformOllamaCloud && req.Type != AccountTypeAPIKey {
 		return nil, errors.New("ollama_cloud accounts only support apikey credentials")
@@ -369,6 +383,9 @@ func (s *AccountService) Update(ctx context.Context, id int64, req UpdateAccount
 
 	if req.Credentials != nil {
 		account.Credentials = SanitizeStoredCredentials(account.Platform, *req.Credentials)
+		if err := validateQwenAccount(account); err != nil {
+			return nil, err
+		}
 	}
 
 	if req.Extra != nil {

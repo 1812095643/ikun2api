@@ -57,9 +57,10 @@
             </div>
           </template>
           <template v-else>
-            <div v-if="isFilterVisible('api_key_id')" class="usage-filter-field" data-testid="usage-filter-field-api_key_id">
+            <div v-if="filters.request_id || isFilterVisible('api_key_id')" class="usage-filter-field" data-testid="usage-filter-field-api_key_id">
               <span class="usage-filter-label">{{ t('usage.apiKeyFilter') }}</span>
-              <UsageSelect v-model="filters.api_key_id" :options="apiKeyOptions" :label="t('usage.apiKeyFilter')" searchable @change="applyFilters" />
+              <button v-if="filters.request_id" type="button" class="text-xs text-blue-500" @click="filters.request_id = undefined; applyFilters()">{{ t('nav.onlyChatRequest') }} ×</button>
+              <UsageSelect v-model="filters.api_key_id" :options="apiKeyOptions" :label="t('usage.apiKeyFilter')" searchable @change="filters.request_id=undefined;applyFilters()" />
             </div>
             <div v-if="isFilterVisible('model')" class="usage-filter-field" data-testid="usage-filter-field-model">
               <span class="usage-filter-label">{{ t('usage.model') }}</span>
@@ -245,7 +246,8 @@ const detailTabs = computed(() => [
 ])
 
 const filters = ref<UsageQueryParams>({
-  api_key_id: Number.isSafeInteger(keyId) && keyId > 0 ? keyId : undefined,
+  api_key_id: keyId === -1 || (Number.isSafeInteger(keyId) && keyId > 0) ? keyId : undefined,
+  request_id: typeof query.request_id === 'string' && /^client:[0-9a-f-]{36}$/.test(query.request_id) ? query.request_id : undefined,
   model: typeof query.model === 'string' && query.model.length <= 200 ? query.model : undefined,
   start_date: startDate.value,
   end_date: endDate.value,
@@ -297,6 +299,7 @@ const modelOptionValues = ref<string[]>([])
 
 const apiKeyOptions = computed<SelectOption[]>(() => [
   { value: null, label: t('usage.allApiKeys') },
+  { value: -1, label: t('nav.webChat') },
   ...apiKeys.value.map((key) => ({ value: key.id, label: key.name })),
 ])
 const groupOptions = computed<SelectOption[]>(() => [
@@ -777,7 +780,7 @@ const loadErrors = async () => {
       end_date: endDate.value,
       model: (filters.value.model ?? '').trim() || undefined,
       category: errorFilter.value.category || undefined,
-      api_key_id: filters.value.api_key_id ?? undefined,
+      api_key_id: filters.value.api_key_id === -1 ? undefined : filters.value.api_key_id ?? undefined,
       status_code: errorFilter.value.status_code ?? undefined,
       sort_by: errorSortBy.value,
       sort_order: errorSortOrder.value,

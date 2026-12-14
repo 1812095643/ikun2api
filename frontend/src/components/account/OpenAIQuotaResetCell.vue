@@ -14,9 +14,7 @@
     <div class="flex flex-wrap items-center gap-1.5">
       <slot name="pre-actions" />
 
-      <button
-        type="button"
-        class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
+      <AntButton type="text" size="small" class="account-inline-btn"
         :disabled="loading || resetting"
         :title="countButtonTitle"
         @click="handleQuery()"
@@ -36,11 +34,9 @@
           />
         </svg>
         {{ t('admin.accounts.openaiQuotaReset.count') }}<span v-if="data"> {{ availableResetCount }}</span>
-      </button>
+      </AntButton>
 
-      <button
-        type="button"
-        class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-orange-600 transition-colors hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-orange-400 dark:hover:bg-orange-900/30"
+      <AntButton type="text" size="small" class="account-inline-btn"
         :disabled="resetting || loading || !canReset"
         :title="resetButtonTitle"
         @click="openResetConfirm"
@@ -60,19 +56,17 @@
           />
         </svg>
         {{ t('admin.accounts.openaiQuotaReset.reset') }}
-      </button>
+      </AntButton>
 
-      <button
-        type="button"
+      <AntButton type="text" size="small" class="account-inline-btn"
         data-testid="codex-credits"
-        class="inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-900/30"
         :disabled="loading || resetting"
         :title="creditsButtonTitle"
         @click="handleQuery()"
       >
         {{ t('admin.accounts.openaiQuotaReset.points') }}
         <span class="truncate tabular-nums">{{ creditsDisplay }}</span>
-      </button>
+      </AntButton>
       <OpenAIReferralCell :account="account" />
     </div>
 
@@ -114,18 +108,17 @@
         >
           {{ t('admin.accounts.openaiQuotaReset.expiresAt', { time: formatResetCreditExpiry(primaryResetCreditExpiry, 'short') }) }}
         </span>
-        <button
+        <AntButton type="text" size="small" class="account-inline-btn"
           v-if="hiddenResetCreditCount > 0"
-          type="button"
           data-testid="reset-credit-expiry-toggle"
-          class="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-gray-600 transition-colors hover:bg-gray-200 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700"
+
           :aria-expanded="showResetCreditDetails"
           :aria-label="resetCreditDetailsToggleLabel"
           :title="resetCreditDetailsTitle"
           @click="toggleResetCreditDetails"
         >
           +{{ hiddenResetCreditCount }}
-        </button>
+        </AntButton>
       </div>
 
       <div
@@ -181,6 +174,7 @@
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Account } from '@/types'
@@ -190,7 +184,7 @@ import {
   type OpenAIQuotaUsage,
   type OpenAIQuotaResetResult
 } from '@/api/admin/accounts'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import ConfirmDialog from '@/components/admin/account/AccountConfirmDialog.vue'
 import OpenAIReferralCell from '@/components/account/OpenAIReferralCell.vue'
 
 const props = defineProps<{

@@ -54,6 +54,7 @@ const messages: Record<string, string> = {
   'admin.usage.allGroups': 'All groups',
   'admin.usage.allModels': 'All models',
   'usage.allApiKeys': 'All API Keys',
+  'nav.webChat': 'Web chat',
   'usage.errors.allKeys': 'All API Keys',
   'usage.tabs.usage': 'Usage records',
   'usage.tabs.errors': 'Error records',
@@ -307,7 +308,7 @@ describe('user UsageView', () => {
     const usageKeySelect = wrapper.findAllComponents(UsageSelect).find((select) =>
       select.props('options').some((option: SelectOption) => option.label === 'All API Keys')
     )!
-    expect(usageKeySelect.props('options')).toHaveLength(102)
+    expect(usageKeySelect.props('options')).toHaveLength(103)
     expect(usageKeySelect.props('options')).toContainEqual({ value: laterKey.id, label: laterKey.name })
 
     query.mockClear()
@@ -351,7 +352,11 @@ describe('user UsageView', () => {
     const keySelect = wrapper.findAllComponents(UsageSelect).find((select) =>
       select.props('options').some((option: SelectOption) => option.label === 'All API Keys')
     )!
-    expect(keySelect.props('options')).toEqual([{ value: null, label: 'All API Keys' }])
+    expect(keySelect.props('options')).toEqual([{ value: null, label: 'All API Keys' }, { value: -1, label: 'Web chat' }])
+    keySelect.vm.$emit('update:modelValue', -1)
+    keySelect.vm.$emit('change', -1)
+    await flushPromises()
+    expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ api_key_id: -1 })
     expect(getAvailable).toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -372,7 +377,7 @@ describe('user UsageView', () => {
     const keySelect = wrapper.findAllComponents(UsageSelect).find((select) =>
       select.props('options').some((option: SelectOption) => option.label === 'All API Keys')
     )!
-    expect(keySelect.props('options')).toHaveLength(101)
+    expect(keySelect.props('options')).toHaveLength(102)
     expect(keySelect.props('options')).toContainEqual({ value: 100, label: 'key-100' })
     wrapper.unmount()
   })

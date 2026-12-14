@@ -302,6 +302,8 @@ func defaultModelsListCandidateIDs(platform string) []string {
 		return DefaultOpenCodeGoModelIDs()
 	case PlatformTypeSafe:
 		return []string{typesafe.JevLatestModel}
+	case PlatformQwen:
+		return DefaultQwenModelIDs()
 	case PlatformOllamaCloud:
 		return DefaultOllamaCloudModelIDs()
 	case PlatformComposite:
@@ -399,7 +401,12 @@ func normalizeUpdateGroupInputForSimpleMode(input *UpdateGroupInput) {
 	*input = UpdateGroupInput{Name: input.Name, Description: input.Description, I18n: input.I18n}
 }
 
+var errBPSGroupRetired = infraerrors.BadRequest("BPS_RETIRED", "OpenAI BPS 已停止新增分组")
+
 func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupInput) (*Group, error) {
+	if input.Platform == PlatformOpenAIBPS {
+		return nil, errBPSGroupRetired
+	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && NormalizeGroupPlatform(input.Platform) == PlatformComposite {
 		return nil, infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "composite groups are not supported in simple mode")
 	}
@@ -796,6 +803,9 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 
 	// 渠道缓存里存了 groupID → platform 的映射，改了平台要让它失效（见函数末尾）
 	previousPlatform := group.Platform
+	if input.Platform == PlatformOpenAIBPS && previousPlatform != PlatformOpenAIBPS {
+		return nil, errBPSGroupRetired
+	}
 
 	if input.Name != "" {
 		group.Name = input.Name

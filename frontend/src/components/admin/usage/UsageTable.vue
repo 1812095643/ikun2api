@@ -91,8 +91,8 @@
         </template>
 
         <template #cell-reasoning_effort="{ row }">
-          <div class="usage-log-reasoning">
-            <div v-if="hasReasoningEffortMapping(row)" data-testid="reasoning-effort-cell" class="min-w-0 text-xs"
+          <div class="usage-log-reasoning" data-testid="reasoning-effort-cell">
+            <div v-if="hasReasoningEffortMapping(row)" class="min-w-0 text-xs"
               :title="usesCodexUltraEffort(row.upstream_model || row.model, row.upstream_reasoning_effort) ? t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' }) : undefined">
               <div class="usage-log-one-line font-medium text-gray-900 dark:text-white">
                 {{ formatReasoningEffort(row.reasoning_effort) }}
@@ -101,7 +101,7 @@
                 <span class="mr-0.5">↳</span>{{ formatReasoningEffort(row.upstream_reasoning_effort) }}
               </div>
             </div>
-            <span v-else data-testid="reasoning-effort-cell" class="usage-log-text text-sm text-gray-900 dark:text-white"
+            <span v-else class="usage-log-text text-sm text-gray-900 dark:text-white"
               :title="usesCodexUltraEffort(row.upstream_model || row.model, row.reasoning_effort) ? t('openaiServiceTiers.ultraWorkflowHint', { effort: 'xhigh' }) : undefined">
               {{ formatReasoningEffort(row.reasoning_effort) }}
             </span>

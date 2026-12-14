@@ -764,9 +764,10 @@ const currentFiles = computed((): FileConfig[] => {
         return generateGrokCodexFiles(apiBase, apiKey)
       }
       return generateGrokFiles(apiBase, apiKey)
+    case 'qwen':
     case 'deepseek':
       if (activeClientTab.value === 'codex') {
-        return generateRoutedCodexFiles(apiBase, apiKey, 'deepseek')
+        return generateRoutedCodexFiles(apiBase, apiKey, props.platform)
       }
       return generateAnthropicFiles(baseRoot, apiKey)
     case 'minimax':
@@ -1276,6 +1277,7 @@ function generateRoutedCodexFiles(
     kimi: 'kimi-k2.5',
     zhipu: 'glm-4.7',
     deepseek: 'deepseek-v4-pro',
+    qwen: 'qwen3.5-flash',
     minimax: 'MiniMax-M3',
     opencode_go: 'glm-5.3',
     ollama_cloud: 'gpt-oss:120b',
@@ -1293,6 +1295,7 @@ function generateRoutedCodexFiles(
     kimi: 'Kimi',
     zhipu: 'Zhipu',
     deepseek: 'DeepSeek',
+    qwen: 'Qwen',
     minimax: 'MiniMax',
     opencode_go: 'OpenCode',
     typesafe: 'TypeSafe / Jev',

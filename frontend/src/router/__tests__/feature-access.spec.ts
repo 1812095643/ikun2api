@@ -29,6 +29,7 @@ const appStore = vi.hoisted(() => ({
   cachedPublicSettings: null as null | {
     payment_enabled?: boolean
     risk_control_enabled?: boolean
+    web_chat_enabled?: boolean
     subscription_enabled?: boolean
     custom_menu_items?: []
   },
@@ -125,6 +126,21 @@ describe('feature route guard', () => {
     appStore.publicSettingsLoaded = false
     appStore.cachedPublicSettings = null
     appStore.fetchPublicSettings.mockReset()
+  })
+
+  it.each([
+    [true, false, true], [false, false, false], [undefined, false, false], [true, true, false],
+  ])('网页对话按最新设置准入，开关 %s，简易模式 %s', async (enabled, simple, allow) => {
+    const chat = routerHarness.routes.find(route => route.path === '/chat')!
+    authStore.isSimpleMode = simple
+    appStore.publicSettingsLoaded = true
+    appStore.cachedPublicSettings = { web_chat_enabled: !enabled }
+    appStore.fetchPublicSettings.mockResolvedValue(enabled === undefined ? null : { web_chat_enabled: enabled })
+    const { navigation, next } = runGuard(chat.meta!, chat.path, {}, String(chat.name))
+    await navigation
+    if (allow) expect(next).toHaveBeenCalledWith()
+    else expect(next).toHaveBeenCalledWith('/dashboard')
+    expect(next).toHaveBeenCalledOnce()
   })
 
   it.each([false, true])('已登录可留在首页，登录和注册入口仍跳转到对应仪表盘，管理员：%s', async (admin) => {

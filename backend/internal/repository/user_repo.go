@@ -195,6 +195,31 @@ func (r *userRepository) GetByID(ctx context.Context, id int64) (*service.User, 
 	return out, nil
 }
 
+func (r *userRepository) GetOutstandingReceivable(ctx context.Context, userID int64) (string, error) {
+	if userID <= 0 {
+		return "", service.ErrUserNotFound
+	}
+	rows, err := r.sql.QueryContext(ctx, `SELECT COALESCE(SUM(CASE WHEN kind IN ('credit','manual_credit') THEN amount ELSE -amount END),0)::text FROM admin_receivable_entries WHERE user_id=$1`, userID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return "", err
+		}
+		return "0", nil
+	}
+	var outstanding string
+	if err := rows.Scan(&outstanding); err != nil {
+		return "", err
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return outstanding, nil
+}
+
 func (r *userRepository) GetByIDIncludeDeleted(ctx context.Context, id int64) (*service.User, error) {
 	ctx = mixins.SkipSoftDelete(ctx)
 	m, err := r.client.User.Query().Where(dbuser.IDEQ(id)).Only(ctx)

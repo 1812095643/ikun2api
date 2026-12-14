@@ -8,7 +8,7 @@ import { modelPlazaBillingUnit, modelPlazaOriginalPricing, modelPlazaUnitLevels,
 import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel } from '@/utils/peak-rate'
 import { modelOfferRate, modelOfferTokenLevels, modelTokenFields, offerPaidPrice, offerReferencePrice, type ModelOffer } from './modelOfferPricing'
 
-const props = defineProps<{ offer: ModelOffer; currency: ModelPlazaCurrency; creditsPerCny?: number }>()
+const props = defineProps<{ offer: ModelOffer; currency: ModelPlazaCurrency; creditsPerCny?: number; effectiveRate?: number }>()
 const { t, locale } = useI18n()
 const app = useAppStore()
 const controlsId = useId()
@@ -18,13 +18,18 @@ const model = computed(() => props.offer.model)
 const group = computed(() => props.offer.group)
 const mode = computed(() => model.value.pricing?.billing_mode || 'token')
 const unit = computed(() => t('modelPlaza.table.' + modelPlazaBillingUnit(mode.value).suffix))
-const rate = computed(() => modelOfferRate(props.offer))
+// 对话报价已包含高峰和分时倍率，保留计费规则说明，但不能再叠加一次时段倍率。
+const pricedOffer = computed(() => props.effectiveRate == null ? props.offer : {
+  ...props.offer, group: { ...group.value, user_rate_multiplier: props.effectiveRate },
+})
+const rate = computed(() => modelOfferRate(pricedOffer.value))
 const paidLevels = computed(() => mode.value === 'token' ? modelOfferTokenLevels(model.value) : [])
 const references = computed(() => mode.value === 'token' ? modelOfferTokenLevels(model.value, true) : [])
 const singlePrices = computed(() => mode.value === 'token' ? [] : modelPlazaUnitLevels(model.value))
 const hasQuality = computed(() => singlePrices.value.some(price => price.quality))
 const hasResolution = computed(() => singlePrices.value.some(price => price.resolution))
 const periods = computed(() => mode.value === 'token' ? model.value.time_pricing?.periods ?? [] : [])
+const previewPeriods = computed(() => props.effectiveRate == null && periods.value.length > 0)
 const peakWindow = computed(() => hasPeakRate(group.value) ? formatPeakRateWindow(group.value, serverTimezoneLabel(app.cachedPublicSettings?.server_utc_offset)) : '')
 const reasoning = computed(() => mode.value === 'image' && model.value.platform === 'openai' ? []
   : Object.entries(model.value.pricing?.reasoning_effort_multipliers ?? {})
@@ -49,7 +54,8 @@ const terms = computed(() => {
     .map(({ key, label }) => ({ label, paid: paid(image?.[key], 1_000_000), reference: offerReferencePrice(imageReference?.[key]) }))]
 })
 function paid(value: number | null | undefined, scale: number) {
-  return offerPaidPrice(props.offer, value, scale, props.currency, props.creditsPerCny, periods.value[timeIndex.value]?.multiplier)
+  const multiplier = previewPeriods.value ? periods.value[timeIndex.value]?.multiplier : undefined
+  return offerPaidPrice(pricedOffer.value, value, scale, props.currency, props.creditsPerCny, multiplier)
 }
 function tierLabel(tier?: UserPricingInterval, index = 0) {
   if (!tier) return t('modelPlaza.workspace.baseTier')
@@ -76,7 +82,7 @@ const hasRules = computed(() => peakWindow.value || periods.value.length || reas
     <div v-if="showTerms" class="offer-unit"><span>{{ unit.replace(/^\s*\/\s*/, '') }}</span><span>{{ t('modelPlaza.workspace.appliedRate', { rate }) }}</span></div>
 
     <div v-if="mode === 'token' && showTerms">
-      <div v-if="paidLevels.length > 1 || references.length > 1 || periods.length" class="pricing-controls">
+      <div v-if="paidLevels.length > 1 || references.length > 1 || previewPeriods" class="pricing-controls">
         <div v-if="paidLevels.length > 1">
           <label :for="controlsId + '-paid'">{{ t('modelPlaza.workspace.paidTier') }}</label>
           <AntSelect :id="controlsId + '-paid'" v-model:value="actualIndex" :options="paidOptions" />
@@ -85,7 +91,7 @@ const hasRules = computed(() => peakWindow.value || periods.value.length || reas
           <label :for="controlsId + '-reference'">{{ t('modelPlaza.workspace.referenceTier') }}</label>
           <AntSelect :id="controlsId + '-reference'" v-model:value="referenceIndex" :options="referenceOptions" />
         </div>
-        <div v-if="periods.length">
+        <div v-if="previewPeriods">
           <label :for="controlsId + '-time'">{{ t('modelPlaza.workspace.priceWindow') }}</label>
           <AntSelect :id="controlsId + '-time'" v-model:value="timeIndex" :options="timeOptions" />
         </div>

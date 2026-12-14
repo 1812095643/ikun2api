@@ -28,14 +28,13 @@
     <!-- Main Status Badge (shown when not rate limited/overloaded) -->
     <template v-else>
       <div v-if="isTempUnschedulable" class="flex flex-col items-center gap-1">
-        <button
-          type="button"
+        <AntButton type="text" size="small" class="account-inline-btn"
           :class="['badge text-xs', statusClass, 'cursor-pointer']"
           :title="t('admin.accounts.status.viewTempUnschedDetails')"
           @click="handleTempUnschedClick"
         >
           {{ statusText }}
-        </button>
+        </AntButton>
         <span
           v-for="(result, index) in autoDegradationProbeResults"
           :key="index"
@@ -182,6 +181,7 @@
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
 import { computed } from 'vue'
 import BPSCredentialStatus from './BPSCredentialStatus.vue'
 import ClaudeCodeRiskBadge from './ClaudeCodeRiskBadge.vue'

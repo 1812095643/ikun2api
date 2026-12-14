@@ -1330,9 +1330,10 @@ func (h *AccountHandler) Delete(c *gin.Context) {
 
 // TestAccountRequest represents the request body for testing an account
 type TestAccountRequest struct {
-	ModelID string `json:"model_id"`
-	Prompt  string `json:"prompt"`
-	Mode    string `json:"mode"`
+	ModelID  string `json:"model_id"`
+	Prompt   string `json:"prompt"`
+	Mode     string `json:"mode"`
+	Endpoint string `json:"endpoint"`
 	// Optional media for Grok (and future) real generation tests.
 	// ImageDataURL / AudioDataURL are data:<mime>;base64,... payloads.
 	ImageDataURL string `json:"image_data_url"`
@@ -1369,6 +1370,7 @@ func (h *AccountHandler) Test(c *gin.Context) {
 	opts := service.AccountTestOptions{
 		ImageDataURL: req.ImageDataURL,
 		AudioDataURL: req.AudioDataURL,
+		Endpoint:     req.Endpoint,
 	}
 
 	// Use AccountTestService to test the account with SSE streaming
@@ -2938,6 +2940,10 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 		return
 	}
 
+	if account.Platform == service.PlatformQwen {
+		response.Success(c, account.QwenTestModels())
+		return
+	}
 	if account.IsOpenAIBPS() {
 		ids := service.OpenAIBPSDefaultModels()
 		if mapping := account.GetModelMapping(); len(mapping) > 0 {

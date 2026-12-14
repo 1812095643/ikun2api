@@ -34,6 +34,7 @@ func RegisterUserRoutes(
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)
+			user.GET("/receivable-summary", h.User.GetMyReceivableSummary)
 			user.GET("/login-sessions", h.User.ListLoginSessions)
 			user.DELETE("/login-sessions/:id", h.User.RevokeLoginSession)
 			user.POST("/login-sessions/revoke-others", h.User.RevokeOtherLoginSessions)

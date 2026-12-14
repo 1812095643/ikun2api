@@ -76,13 +76,7 @@ function mountModal(account: Record<string, unknown> = {
     } as any,
     global: {
       stubs: {
-        BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
-        Select: { template: '<div class="select-stub"></div>' },
-        TextArea: {
-          props: ['modelValue'],
-          emits: ['update:modelValue'],
-          template: '<textarea class="textarea-stub" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
-        },
+        AccountDrawer: { template: '<div><slot /><slot name="footer" /></div>' },
         Icon: true
       }
     }
@@ -123,8 +117,10 @@ describe('AccountTestModal', () => {
     const wrapper = mountModal()
     await wrapper.setProps({ show: true })
     await flushPromises()
+    ;(wrapper.vm as any).testKind = 'image'
+    await flushPromises()
 
-    const promptInput = wrapper.find('textarea.textarea-stub')
+    const promptInput = wrapper.find('textarea#test-prompt')
     expect(promptInput.exists()).toBe(true)
     await promptInput.setValue('draw a tiny orange cat astronaut')
 
@@ -156,8 +152,10 @@ describe('AccountTestModal', () => {
     })
     await wrapper.setProps({ show: true })
     await flushPromises()
+    ;(wrapper.vm as any).testKind = 'image'
+    await flushPromises()
 
-    const promptInput = wrapper.get('textarea.textarea-stub')
+    const promptInput = wrapper.get('textarea#test-prompt')
     expect((promptInput.element as HTMLTextAreaElement).value).toContain('orange cat')
     const startButton = wrapper.findAll('button').find((button) => button.text().includes('admin.accounts.startTest'))
     await startButton!.trigger('click')
@@ -166,6 +164,75 @@ describe('AccountTestModal', () => {
     const [, request] = (global.fetch as any).mock.calls[0]
     expect(JSON.parse(request.body)).toMatchObject({ model_id: model, prompt: expect.stringContaining('orange cat') })
     expect(wrapper.find('img[alt="test-image-1"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('OpenAI OAuth 只显示可区分的 Responses 与 Compact 测试端点', async () => {
+    const wrapper = mountModal({ id: 42, name: 'OpenAI OAuth', platform: 'openai', type: 'oauth', status: 'active' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+
+    expect((wrapper.vm as any).testEndpoint).toBe('responses')
+    expect((wrapper.vm as any).testEndpointOptions.map((option: { value: string }) => option.value)).toEqual(['responses', 'compact'])
+    wrapper.unmount()
+  })
+  it('千问测试可单选三个文本端点，不提供 Compact 和生图', async () => {
+    getAvailableModels.mockResolvedValue([{ id: 'qwen3.5-flash', display_name: 'Qwen' }])
+    const wrapper = mountModal({ id: 13, name: '千问', platform: 'qwen', type: 'apikey', status: 'active' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    const vm = wrapper.vm as any
+    expect(vm.testEndpointOptions.map((option: { value: string }) => option.value)).toEqual(['auto', 'responses', 'chat_completions', 'anthropic'])
+    vm.testPrompt = 'hello'
+    vm.selectTestEndpoint('anthropic')
+    await vm.startTest()
+    await flushPromises()
+    expect(JSON.parse((global.fetch as any).mock.calls[0][1].body)).toEqual({
+      model_id: 'qwen3.5-flash', prompt: 'hello', endpoint: 'anthropic'
+    })
+    wrapper.unmount()
+  })
+
+  it('OpenAI 文本测试可切换 Chat Completions 端点并使用自定义提示词', async () => {
+    getAvailableModels.mockResolvedValue([
+      { id: 'gpt-5.4', display_name: 'GPT-5.4' },
+      { id: 'gpt-image-2', display_name: 'GPT Image 2' }
+    ])
+    const wrapper = mountModal({ id: 41, name: 'OpenAI Key', platform: 'openai', type: 'apikey', status: 'active' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    ;(wrapper.vm as any).testPrompt = 'Return exactly the word ready.'
+    ;(wrapper.vm as any).selectTestEndpoint('chat_completions')
+    await (wrapper.vm as any).startTest()
+    await flushPromises()
+
+    const [, request] = (global.fetch as any).mock.calls[0]
+    expect(JSON.parse(request.body)).toMatchObject({
+      model_id: 'gpt-5.4', prompt: 'Return exactly the word ready.', endpoint: 'chat_completions'
+    })
+    wrapper.unmount()
+  })
+
+  it('OpenAI 生图测试可手动切换模型类型并使用 Images API 端点', async () => {
+    getAvailableModels.mockResolvedValue([
+      { id: 'gpt-5.4', display_name: 'GPT-5.4' },
+      { id: 'gpt-image-2', display_name: 'GPT Image 2' }
+    ])
+    const wrapper = mountModal({ id: 41, name: 'OpenAI Key', platform: 'openai', type: 'apikey', status: 'active' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    ;(wrapper.vm as any).testKind = 'image'
+    await flushPromises()
+    expect((wrapper.vm as any).selectedModelId).toBe('gpt-image-2')
+    expect((wrapper.vm as any).testEndpoint).toBe('images')
+    ;(wrapper.vm as any).testPrompt = 'Draw a small red fox.'
+    await (wrapper.vm as any).startTest()
+    await flushPromises()
+
+    const [, request] = (global.fetch as any).mock.calls[0]
+    expect(JSON.parse(request.body)).toMatchObject({
+      model_id: 'gpt-image-2', prompt: 'Draw a small red fox.', endpoint: 'images'
+    })
     wrapper.unmount()
   })
 

@@ -724,7 +724,7 @@ func (s *OpenAIGatewayService) forwardWithoutHostedWebSearch(ctx context.Context
 		maxOutputTokens := requestView.MaxOutputTokens
 		if maxOutputTokens.Exists() {
 			switch account.Platform {
-			case PlatformOpenAI, PlatformDeepseek, PlatformOllamaCloud:
+			case PlatformOpenAI, PlatformQwen, PlatformDeepseek, PlatformOllamaCloud:
 				// Preserve Responses-native output limits unless the selected upstream
 				// explicitly rejects the field in the bounded HTTP retry loop below.
 				// Ollama Cloud over-cap values are clamped after this switch.
@@ -746,9 +746,9 @@ func (s *OpenAIGatewayService) forwardWithoutHostedWebSearch(ctx context.Context
 		}
 		// /v1/responses 的规范输出上限字段是 max_output_tokens；部分客户端仍按
 		// Chat Completions 习惯发送 max_tokens，兼容 Responses 上游会拒绝该字段（#4417）。
-		// 仅对 OpenAI 平台归一化：Anthropic 合法使用 max_tokens，其 max_output_tokens
+		// 仅对 OpenAI 和千问平台归一化：Anthropic 合法使用 max_tokens，其 max_output_tokens
 		// 反向转换已在上方 switch 中处理。
-		if account.Platform == PlatformOpenAI {
+		if account.Platform == PlatformOpenAI || account.Platform == PlatformQwen {
 			if maxTokens := requestView.MaxTokens; maxTokens.Exists() {
 				if !maxOutputTokens.Exists() {
 					markPatchSet("max_output_tokens", maxTokens.Value())
@@ -783,7 +783,7 @@ func (s *OpenAIGatewayService) forwardWithoutHostedWebSearch(ctx context.Context
 		}
 	}
 	if wsDecision.Transport != OpenAIUpstreamTransportResponsesWebsocketV2 &&
-		!account.IsOpenAIApiKey() && requestView.HasPreviousResponseID {
+		!account.IsOpenAIApiKey() && account.Platform != PlatformQwen && requestView.HasPreviousResponseID {
 		markPatchDelete("previous_response_id")
 	}
 	if openAIRequestBodyMayContainEmptyBase64InputImage(body) {

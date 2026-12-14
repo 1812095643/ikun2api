@@ -104,12 +104,12 @@ describe('channel monitor Grok provider', () => {
     // openai/anthropic/gemini/grok/antigravity/kimi/zhipu/deepseek/minimax/
     // opencode_go/ollama_cloud.
     const providerButtons = wrapper.findAll('[data-testid^="monitor-provider-"]')
-    expect(providerButtons).toHaveLength(11)
+    expect(providerButtons).toHaveLength(PROVIDERS.length)
     expect(providerButtons[0].element.parentElement?.className).toContain('grid-cols-2')
     expect(providerButtons[0].element.parentElement?.className).toContain('sm:grid-cols-4')
 
     const grokButton = wrapper.get('[data-testid="monitor-provider-grok"]')
-    expect(grokButton.find('svg').exists()).toBe(true)
+    expect(grokButton.find('svg').exists() || grokButton.find('img').exists()).toBe(true)
     expect(grokButton.text()).toContain('monitorCommon.providers.grok')
     await grokButton.trigger('click')
     expect(grokButton.classes().join(' ')).toContain('zinc')

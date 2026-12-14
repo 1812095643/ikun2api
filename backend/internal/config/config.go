@@ -2281,6 +2281,11 @@ func setDefaults() {
 		"api.kimi.ai",
 		"api.moonshot.ai",
 		"api.moonshot.cn",
+		"dashscope.aliyuncs.com",
+		"dashscope-intl.aliyuncs.com",
+		"dashscope-us.aliyuncs.com",
+		"cn-hongkong.dashscope.aliyuncs.com",
+		"*.maas.aliyuncs.com",
 		"open.bigmodel.cn",
 		"api.minimaxi.com", // MiniMax CN quota + inference
 		"api.minimax.io",   // MiniMax intl; frozen allowlists must add this host to use the intl site

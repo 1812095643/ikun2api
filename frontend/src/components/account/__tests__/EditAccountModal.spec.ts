@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import {
-  BUILTIN_PLATFORM_CATALOG,
-  resetPlatformCatalog,
-  setPlatformCatalog
-} from '@/constants/platformCatalog'
+import { resetPlatformCatalog } from '@/constants/platformCatalog'
 
 const { updateAccountMock, checkMixedChannelRiskMock, previewUpstreamGroup, authIsSimpleMode, loadModels, syncUpstreamModels } = vi.hoisted(() => ({
   updateAccountMock: vi.fn(),
@@ -67,8 +63,8 @@ vi.mock('vue-i18n', async () => {
 import EditAccountModal from '../EditAccountModal.vue'
 import ClaudeModelAllowlistField from '../ClaudeModelAllowlistField.vue'
 
-const BaseDialogStub = defineComponent({
-  name: 'BaseDialog',
+const AccountDrawerStub = defineComponent({
+  name: 'AccountDrawer',
   props: {
     show: {
       type: Boolean,
@@ -107,7 +103,7 @@ const ModelWhitelistSelectorStub = defineComponent({
 const SelectStub = defineComponent({
   name: 'SelectStub',
   props: {
-    modelValue: {
+    value: {
       type: [String, Number, Boolean, null],
       default: ''
     },
@@ -116,13 +112,14 @@ const SelectStub = defineComponent({
       default: () => []
     }
   },
-  emits: ['update:modelValue'],
+  emits: ['update:value'],
   template: `
     <select
       v-bind="$attrs"
-      :value="modelValue"
-      @change="$emit('update:modelValue', $event.target.value)"
+      :value="value"
+      @change="$emit('update:value', $event.target.value)"
     >
+      <slot />
       <option v-for="option in options" :key="option.value" :value="option.value">
         {{ option.label }}
       </option>
@@ -324,8 +321,9 @@ function mountModal(account = buildAccount(), renderGroupSelector = false) {
     },
     global: {
       stubs: {
-        BaseDialog: BaseDialogStub,
-        Select: SelectStub,
+        AccountDrawer: AccountDrawerStub,
+        ASelect: SelectStub,
+        Option: { template: '<option><slot /></option>' },
         Icon: true,
         ProxySelector: true,
         GroupSelector: renderGroupSelector ? false : GroupSelectorStub,
@@ -965,6 +963,25 @@ describe('EditAccountModal', () => {
       base_url: testCase.expectedBaseUrl,
       api_base_urls: testCase.expectedProtocolUrls
     })
+  })
+
+  it('千问缺省读取 Responses，切换协议保留百炼地域与现有密钥', async () => {
+    const account = buildAccount()
+    account.platform = 'qwen'
+    account.credentials = { api_key: 'sk-qwen', base_url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    await flushPromises()
+    const choice = (key: string) => wrapper.findAll('button').find(button => button.text() === `admin.accounts.cnProviders.apiProtocol.${key}`)!
+    expect(choice('responses').attributes('aria-pressed')).toBe('true')
+    await choice('anthropic').trigger('click')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="edit-account-base-url"]').element.value).toBe('https://dashscope-intl.aliyuncs.com/apps/anthropic')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]).toMatchObject({
+      credentials: { api_protocol: 'anthropic', base_url: 'https://dashscope-intl.aliyuncs.com/apps/anthropic' }
+    })
+    wrapper.unmount()
   })
 
   it('keeps a saved Kimi relay across fixed protocol switches and does not reset its allowlist', async () => {

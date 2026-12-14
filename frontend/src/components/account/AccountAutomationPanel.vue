@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import AntTag from 'ant-design-vue/es/tag'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
 import { computed, reactive, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Select from '@/components/common/Select.vue'
 import { saveAccountAutomation, syncAccountModelsNow } from '@/api/admin/accountAutomation'
 import type { AccountAutomationConfig, AccountAutomationState } from '@/api/admin/accountAutomation'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -26,8 +30,11 @@ const reasonKeys = {
 const canSync = computed(() => form.model_sync && JSON.stringify(form) === saved.value)
 const modes = computed(() => ['off', 'selling_price', 'custom', 'both'].map(value => ({ value, label: t('admin.accounts.automation.' + value) })))
 
+const emit = defineEmits<{ busy: [value: boolean] }>()
 async function apply(sync: boolean) {
+  if (busy.value) return
   busy.value = true
+  emit('busy', true)
   message.value = ''
   failed.value = false
   try {
@@ -41,6 +48,7 @@ async function apply(sync: boolean) {
     message.value = extractApiErrorMessage(err, t('admin.accounts.automation.failed'))
   } finally {
     busy.value = false
+    emit('busy', false)
   }
 }
 function time(stamp: number) {
@@ -49,29 +57,26 @@ function time(stamp: number) {
 </script>
 
 <template>
-  <section class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-600">
-    <div class="flex items-center justify-between gap-2">
-      <h3 class="text-sm font-semibold">{{ t('admin.accounts.automation.title') }}</h3>
-      <span v-if="state?.rate_paused" class="badge badge-warning">{{ t('admin.accounts.automation.paused') }}</span>
-    </div>
+  <section class="space-y-4">
+    <AntTag v-if="state?.rate_paused" color="warning">{{ t('admin.accounts.automation.paused') }}</AntTag>
     <p v-if="state?.rate_paused" class="text-xs text-amber-700 dark:text-amber-300">{{ t(reasonKeys[state.reason ?? 'manual_resume'], { rate: state.rate, threshold: state.threshold }) }}</p>
     <div class="grid gap-3 sm:grid-cols-2">
       <label><span class="input-label">{{ t('admin.accounts.automation.rateGuard') }}</span>
-        <Select v-model="form.rate_guard" :options="modes" :disabled="busy" />
+        <AntSelect v-model:value="form.rate_guard" :options="modes" :disabled="busy" class="w-full" />
       </label>
       <label v-if="form.rate_guard === 'custom' || form.rate_guard === 'both'">
         <span class="input-label">{{ t('admin.accounts.automation.maximum') }}</span>
-        <input v-model.number="form.max_rate" type="number" min="0.0001" max="1000000" step="any" class="input" :disabled="busy" />
+        <AntInput v-model:value.number="form.max_rate" type="number" min="0.0001" max="1000000" step="any" :disabled="busy" />
       </label>
     </div>
     <label v-if="form.rate_guard !== 'off'" class="flex items-center gap-2 text-sm">
-      <input v-model="form.auto_resume" type="checkbox" :disabled="busy" />{{ t('admin.accounts.automation.autoResume') }}
+      <AntCheckbox v-model:checked="form.auto_resume" :disabled="busy" />{{ t('admin.accounts.automation.autoResume') }}
     </label>
     <div class="grid gap-3 border-t border-gray-100 pt-3 sm:grid-cols-2 dark:border-dark-700">
-      <label class="flex items-center gap-2 text-sm"><input v-model="form.model_sync" type="checkbox" :disabled="busy" />{{ t('admin.accounts.automation.modelSync') }}</label>
+      <label class="flex items-center gap-2 text-sm"><AntCheckbox v-model:checked="form.model_sync" :disabled="busy" />{{ t('admin.accounts.automation.modelSync') }}</label>
       <label v-if="form.model_sync">
         <span class="input-label">{{ t('admin.accounts.automation.hours') }}</span>
-        <input v-model.number="form.interval_hours" type="number" min="0" max="720" step="1" class="input" :disabled="busy" />
+        <AntInput v-model:value.number="form.interval_hours" type="number" min="0" max="720" step="1" :disabled="busy" />
       </label>
     </div>
     <p v-if="form.model_sync" class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.automation.syncHint') }}</p>
@@ -82,8 +87,8 @@ function time(stamp: number) {
     </div>
     <div class="flex flex-wrap items-center justify-end gap-2">
       <p v-if="message" role="status" class="mr-auto text-xs" :class="failed ? 'text-red-600 dark:text-red-300' : 'text-primary-700 dark:text-primary-300'">{{ message }}</p>
-      <button v-if="form.model_sync" type="button" class="btn btn-secondary btn-sm" :disabled="busy || !canSync" @click="apply(true)">{{ t('admin.accounts.automation.syncNow') }}</button>
-      <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="apply(false)">{{ t('admin.accounts.automation.save') }}</button>
+      <AntButton v-if="form.model_sync" :disabled="busy || !canSync" @click="apply(true)">{{ t('admin.accounts.automation.syncNow') }}</AntButton>
+      <AntButton type="primary" :loading="busy" @click="apply(false)">{{ t('admin.accounts.automation.save') }}</AntButton>
     </div>
   </section>
 </template>

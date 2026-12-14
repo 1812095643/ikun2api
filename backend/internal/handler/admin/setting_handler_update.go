@@ -374,7 +374,8 @@ type UpdateSettingsRequest struct {
 	AvailableChannelsEnabled *bool `json:"available_channels_enabled"`
 
 	// Subscription feature switch (user-facing subscription surface; see SettingKeySubscriptionEnabled)
-	SubscriptionEnabled *bool `json:"subscription_enabled"`
+	SubscriptionEnabled *bool                    `json:"subscription_enabled"`
+	WebChat             *service.WebChatSettings `json:"web_chat"`
 
 	// Model Plaza feature switches + description
 	ModelPlazaEnabled       *bool    `json:"model_plaza_enabled"`
@@ -1629,6 +1630,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 
 	settings := &service.SystemSettings{
+		WebChat: req.WebChat,
 		// 系统全局 platform quota 默认值（整体替换语义）
 		DefaultPlatformQuotas:       req.DefaultPlatformQuotas,
 		AccountSchedulingThresholds: req.AccountSchedulingThresholds,
@@ -2632,6 +2634,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		SubscriptionEnabled:      updatedSettings.SubscriptionEnabled,
 
 		ModelPlazaEnabled:       updatedSettings.ModelPlazaEnabled,
+		WebChat:                 updatedSettings.WebChat,
+		WebChatRestriction:      h.settingService.WebChatRestriction(),
 		ModelPlazaRequireAuth:   updatedSettings.ModelPlazaRequireAuth,
 		ModelPlazaDescription:   updatedSettings.ModelPlazaDescription,
 		ModelPlazaCreditsPerCNY: updatedSettings.ModelPlazaCreditsPerCNY,

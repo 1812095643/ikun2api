@@ -18,7 +18,7 @@ const account = (overrides: Partial<Account> = {}) => ({
   ...overrides,
 }) as Account
 const mountCell = (value = account()) => mount(OpenAIReferralCell, {
-  props: { account: value }, global: { stubs: { teleport: true } },
+  props: { account: value }, global: { stubs: { AccountDrawer: { template: '<div><slot /><slot name="footer" /></div>' } } },
 })
 const open = async (wrapper: ReturnType<typeof mountCell>) => {
   await wrapper.get('[data-testid="referral-open"]').trigger('click')

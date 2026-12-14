@@ -222,7 +222,7 @@ func (h *ModelPlazaHandler) workspaceModelIDs(ctx context.Context, group *servic
 	// 未映射的多协议厂商只使用本厂商的目录，避免回落到 Claude 默认列表。
 	var defaults []string
 	switch group.Platform {
-	case service.PlatformDeepseek, service.PlatformMiniMax:
+	case service.PlatformDeepseek, service.PlatformMiniMax, service.PlatformQwen:
 		defaults = defaultCodexModelIDsForPlatform(group.Platform)
 	default:
 		if !service.IsMultiProtocolAPIKeyProvider(group.Platform) || group.Platform == service.PlatformOpenCodeGo {

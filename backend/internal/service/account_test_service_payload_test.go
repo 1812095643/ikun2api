@@ -3,6 +3,7 @@
 package service
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -52,4 +53,22 @@ func TestBuildBedrockTestPayload_Temperature(t *testing.T) {
 			require.Equal(t, tt.wantTemperature, present)
 		})
 	}
+}
+
+func TestAccountTestPayloadsUseCustomPrompt(t *testing.T) {
+	claudePayload, err := createTestPayload("claude-sonnet-4-6", "  custom Claude prompt  ")
+	require.NoError(t, err)
+	require.Equal(t, "custom Claude prompt", claudePayload["messages"].([]map[string]any)[0]["content"].([]map[string]any)[0]["text"])
+
+	bedrockPayload := buildBedrockTestPayload("anthropic.claude-sonnet-4-6", "custom Bedrock prompt")
+	require.Equal(t, "custom Bedrock prompt", bedrockPayload["messages"].([]map[string]any)[0]["content"].([]map[string]any)[0]["text"])
+
+	responsesPayload := createOpenAITestPayload("gpt-5.4", false, "custom Responses prompt")
+	require.Equal(t, "custom Responses prompt", responsesPayload["input"].([]map[string]any)[0]["content"].([]map[string]any)[0]["text"])
+
+	grokPayload, err := buildGrokQuotaProbeBody("grok-4.5", "custom Grok prompt")
+	require.NoError(t, err)
+	var grokRequest map[string]any
+	require.NoError(t, json.Unmarshal(grokPayload, &grokRequest))
+	require.Equal(t, "custom Grok prompt", grokRequest["input"])
 }

@@ -232,7 +232,8 @@ type SystemSettings struct {
 	// (sidebar entries, purchase-page subscription tab, header progress badge,
 	// usage billing-type filter, /subscriptions route). Pairs with PaymentBalanceDisabled
 	// to form the admin-facing "site billing mode" selector.
-	SubscriptionEnabled bool `json:"subscription_enabled"`
+	SubscriptionEnabled bool             `json:"subscription_enabled"`
+	WebChat             *WebChatSettings `json:"web_chat"`
 
 	// Model Plaza feature (public group/model pricing showcase)
 	ModelPlazaEnabled       bool    `json:"model_plaza_enabled"`
@@ -438,6 +439,7 @@ type PublicSettings struct {
 
 	// Subscription feature switch (see SystemSettings.SubscriptionEnabled)
 	SubscriptionEnabled bool `json:"subscription_enabled"`
+	WebChatEnabled      bool `json:"web_chat_enabled"`
 
 	// Model Plaza feature (public group/model pricing showcase)
 	ModelPlazaEnabled       bool `json:"model_plaza_enabled"`

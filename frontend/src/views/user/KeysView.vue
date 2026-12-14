@@ -41,7 +41,9 @@ const groupsLoading = shallowRef(true)
 const groupsFailed = shallowRef(false)
 const ratesFailed = shallowRef(false)
 const publicSettings = shallowRef<PublicSettings | null>(null)
-const showGroupCatalog = shallowRef(false)
+const returnGroup = Number(window.history.state?.chatReturnGroup) || undefined
+if (returnGroup) window.history.replaceState({ ...window.history.state, chatReturnGroup: null }, '')
+const showGroupCatalog = shallowRef(!!returnGroup)
 const showBulkEdit = shallowRef(false)
 const editorOpen = shallowRef(false)
 const editingKey = shallowRef<ApiKey | null>(null)
@@ -101,7 +103,7 @@ function openAccess(key: ApiKey) {
 }
 
 function startSetup() {
-  if (!setup.value || disposed || failed.value || groupsFailed.value || editorOpen.value || accessKey.value) return
+  if (returnGroup || !setup.value || disposed || failed.value || groupsFailed.value || editorOpen.value || accessKey.value) return
   if (!setupGroups.value.length) return
   const eligible = rows.value.filter(key => key.status === 'active' && compatibleGroup(key))
   if (query.setup === 'create' || (!eligible.length && paging.total <= rows.value.length)) createKey()
@@ -293,7 +295,7 @@ onUnmounted(() => {
       :initial-name="(!filtered && !loading && !failed && paging.total === 0) ? t('keys.firstKeyName') : (setup ? setupTarget : undefined)"
       :groups="editorGroups"
       :user-rates="userRates" :groups-loading="groupsLoading" @close="closeEditor" @saved="saved" @updated="updateEditedKey" />
-    <KeyGroupCatalogDrawer v-if="showGroupCatalog" :groups="groups" :user-rates="userRates"
+    <KeyGroupCatalogDrawer v-if="showGroupCatalog" :restore-group="returnGroup" :groups="groups" :user-rates="userRates"
       :loading="groupsLoading" :failed="groupsFailed" :rates-failed="ratesFailed"
       :utc-offset="publicSettings?.server_utc_offset" @close="showGroupCatalog = false" @retry="loadGroupCatalog" />
     <BulkEditKeysModal :show="showBulkEdit" :selected-keys="selectedKeys" :groups="groups"

@@ -16,8 +16,8 @@ vi.mock('vue-i18n', async () => {
 })
 
 const selectStub = {
-  props: ['modelValue', 'options', 'loading'],
-  template: '<div data-test="timezone-select">{{ modelValue }} / {{ options.length }}</div>'
+  props: ['value', 'options', 'loading'],
+  template: '<div data-test="timezone-select">{{ value }} / {{ options.length }}</div>'
 }
 
 const catalog = { default: 'Asia/Singapore', timezones: ['Asia/Singapore', 'Asia/Tokyo', 'Europe/London'] }
@@ -27,7 +27,7 @@ describe('OpenAIRequestTimezoneField', () => {
     getOpenAIRequestTimezones.mockResolvedValue(catalog)
     const wrapper = mount(OpenAIRequestTimezoneField, {
       props: { modelValue: 'Europe/Oslo' },
-      global: { stubs: { Select: selectStub } }
+      global: { stubs: { ASelect: selectStub } }
     })
     await flushPromises()
     expect(wrapper.get('[data-test="timezone-select"]').text()).toBe('Europe/Oslo / 5')
@@ -39,7 +39,7 @@ describe('OpenAIRequestTimezoneField', () => {
     getOpenAIRequestTimezones.mockResolvedValue(catalog)
     const wrapper = mount(OpenAIRequestTimezoneField, {
       props: { modelValue: 'Asia/Tokyo' },
-      global: { stubs: { Select: selectStub } }
+      global: { stubs: { ASelect: selectStub } }
     })
     await flushPromises()
     expect(wrapper.get('[data-test="timezone-select"]').text()).toBe('Asia/Tokyo / 4')
@@ -51,7 +51,7 @@ describe('OpenAIRequestTimezoneField', () => {
 
 it('retains automatic mode and fallback options if the catalog is unavailable', async () => {
   getOpenAIRequestTimezones.mockRejectedValue(new Error('offline'))
-  const wrapper = mount(OpenAIRequestTimezoneField, { props: { modelValue: '' }, global: { stubs: { Select: selectStub } } })
+  const wrapper = mount(OpenAIRequestTimezoneField, { props: { modelValue: '' }, global: { stubs: { ASelect: selectStub } } })
   await flushPromises()
   expect(wrapper.findComponent(selectStub).props('options')[0]).toEqual({ value: '', label: 'openaiServiceTiers.inheritTimezone' })
   expect(wrapper.emitted('update:modelValue')).toBeUndefined()
@@ -59,7 +59,7 @@ it('retains automatic mode and fallback options if the catalog is unavailable', 
 
 it('omits the inherited option for the system default timezone selector', async () => {
   getOpenAIRequestTimezones.mockResolvedValue(catalog)
-  const wrapper = mount(OpenAIRequestTimezoneField, { props: { modelValue: 'Asia/Singapore', allowInherit: false }, global: { stubs: { Select: selectStub } } })
+  const wrapper = mount(OpenAIRequestTimezoneField, { props: { modelValue: 'Asia/Singapore', allowInherit: false }, global: { stubs: { ASelect: selectStub } } })
   await flushPromises()
   expect(wrapper.findComponent(selectStub).props('options').every((option: { value: string }) => option.value !== '')).toBe(true)
 })

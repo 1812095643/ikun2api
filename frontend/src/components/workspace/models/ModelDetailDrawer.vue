@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { useChatModels } from '@/composables/workspace/chat/useChatModels'
+import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 import { useRouter } from 'vue-router'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
 import { useI18n } from 'vue-i18n'
@@ -16,16 +18,21 @@ import ModelOfferPricing from './ModelOfferPricing.vue'
 import { modelGatewayProtocols } from './modelGatewayProtocols'
 
 const props = defineProps<{ entry: ModelEntry | null; groupId?: number; currency: ModelPlazaCurrency; creditsPerCny?: number }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; chat: [groupId: number] }>()
 const { t, locale } = useI18n()
 const router = useRouter()
 const { menuVisible } = useMenuVisibility()
 const { copyToClipboard } = useClipboard()
+const chatModels = useChatModels(() => !!props.entry)
 const selectedId = shallowRef<number>()
 const drawer = useTemplateRef<HTMLElement>('drawer')
 const titleId = useId()
 const groupSelectId = useId()
-const offerOptions = computed(() => props.entry?.offers.map(({ group }) => ({ value: group.id, label: group.name })) ?? [])
+const offerOptions = computed(() => props.entry?.offers.map(({ group }) => ({
+  value: group.id,
+  label: group.name,
+  platform: group.platform,
+})) ?? [])
 let drawerTrigger: HTMLElement | undefined
 watch(() => !!props.entry, (open) => {
   if (open && document.activeElement instanceof HTMLElement) drawerTrigger = document.activeElement
@@ -109,10 +116,26 @@ const formatTokens = (value: number) => new Intl.NumberFormat(locale.value).form
         <div class="offer-selector">
           <div v-if="entry.offers.length > 1" class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
             <label :for="groupSelectId">{{ t('modelPlaza.filters.groupLabel') }}</label>
-            <AntSelect :id="groupSelectId" v-model:value="selectedId" class="offer-select" :options="offerOptions" />
+            <AntSelect :id="groupSelectId" v-model:value="selectedId" class="offer-select" :options="offerOptions">
+              <template #optionLabel>
+                <span class="offer-platform" :title="offer.group.name">
+                  <PlatformBrandIcon :platform="offer.group.platform" :size="15" />
+                  <span>{{ offer.group.name }}</span>
+                </span>
+              </template>
+              <template #option="option">
+                <span class="offer-platform" :title="option.label">
+                  <PlatformBrandIcon :platform="option.platform" :size="15" />
+                  <span>{{ option.label }}</span>
+                </span>
+              </template>
+            </AntSelect>
           </div>
           <span v-else class="break-words font-medium">{{ offer.group.name }}</span>
           <span class="billing-chip">{{ t('modelPlaza.billingSections.' + (entry.billingMode || 'token')) }}</span>
+          <InfiniteCanvasLink v-if="entry.billingMode === 'image' || offer.model.image_token_pricing" />
+          <AntButton v-else-if="chatModels.has(`${offer.group.id}:${entry.name}`)" size="small"
+            @click="emit('chat', offer.group.id); router.push({path:'/chat',query:{model:entry.name,group:offer.group.id}})">{{ t('nav.tryChat') }}</AntButton>
             <AntButton v-if="menuVisible('/keys')" type="primary" size="small"
               @click="router.push({ path: '/keys', query: { setup: 'connect', group: String(offer.group.id), model: entry.name } })">
               {{ t('keys.startWithModel') }}
@@ -174,6 +197,8 @@ const formatTokens = (value: number) => new Intl.NumberFormat(locale.value).form
 .copy-name { width: 36px; height: 36px; }
 .offer-selector { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin: 15px 0 0; padding: 9px 11px; border-radius: 8px; background: var(--ws-soft); font-size: 13px; }
 .offer-select { min-width: 100px; max-width: 100%; flex: 1; }
+.offer-platform { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.offer-platform > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .billing-chip { color: var(--ws-muted); font-size: 12px; white-space: nowrap; }
 .detail-section { border-top: 1px solid var(--ws-line); margin-top: 18px; padding-top: 15px; }
 .detail-section h3 { font-weight: 650; font-size: 14px; margin-bottom: 10px; }

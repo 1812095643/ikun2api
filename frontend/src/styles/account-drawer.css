@@ -1,0 +1,104 @@
+.account-drawer { font-family: var(--ikun-font-ui); color: var(--ikun-text); --drawer-gutter: 20px; }
+.account-drawer .ant-drawer-content { background: var(--ikun-panel); }
+.account-drawer .ant-drawer-content-wrapper { max-width: 100%; transition: transform var(--ikun-spring-motion); }
+.account-drawer .ant-drawer-header { gap: 8px; padding: 15px var(--drawer-gutter); border-color: var(--ikun-line); }
+.account-drawer .ant-drawer-header-title { flex-direction: row-reverse; min-width: 0; gap: 12px; }
+.account-drawer .ant-drawer-title { font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+.account-drawer .ant-drawer-close { margin: 0; }
+.account-drawer .ant-drawer-extra { order: -1; }
+.account-drawer .ant-drawer-body { min-width: 0; padding: 0; overscroll-behavior: contain; scroll-padding-top: 16px; }
+.account-drawer .ant-drawer-footer { padding: 12px var(--drawer-gutter) max(12px, env(safe-area-inset-bottom)); border-color: var(--ikun-line); }
+.account-drawer-footer, .account-drawer-footer > .flex { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.account-drawer-footer > .flex, .account-drawer-footer > .account-form-actions { width: 100%; }
+.account-drawer-footer .ant-btn { min-width: 80px; }
+.account-drawer-main { min-width: 0; padding: 16px var(--drawer-gutter) 20px; overflow-wrap: anywhere; }
+.account-drawer-flush { height: 100%; }
+.account-drawer .ant-select { max-width: 100%; min-width: 0; }
+.account-drawer .ant-switch { flex: none; }
+.account-drawer .ant-btn { display: inline-flex; justify-content: center; align-items: center; gap: 5px; max-width: 100%; }
+.account-drawer .ant-btn > .anticon + span, .account-drawer .ant-btn > span + .anticon { margin-inline: 0; }
+.account-drawer .ant-btn > svg { flex-shrink: 0; }
+.account-drawer :is(.grid, .flex) > :is(div, label, span) { min-width: 0; }
+.account-drawer :is(.ant-input, .ant-select, .ant-radio-wrapper, .ant-checkbox-wrapper, .ant-btn) { font-family: inherit; }
+.account-drawer .ant-drawer-body .ant-btn:not(.ant-btn-icon-only) { height: auto; min-height: 32px; white-space: normal; line-height: 20px; }
+.account-drawer .ant-drawer-body .ant-btn.ant-btn-sm { min-height: 24px; padding-block: 1px; font-size: 13px; }
+.account-drawer .ant-drawer-body .ant-btn:is(.ant-btn-link, .ant-btn-text) { padding-inline: 5px; }
+.account-drawer .input-label { display: block; margin-bottom: 5px; }
+.account-drawer .input-label { color: var(--ikun-text); font-weight: 500; font-size: 13px; }
+.account-drawer .input-hint { color: var(--ikun-muted); line-height: 18px; }
+.account-drawer-brand, .account-drawer-summary { display: inline-flex; min-width: 0; align-items: center; gap: 8px; color: var(--ikun-muted); font-size: 13px; }
+.account-drawer-summary { margin-inline-end: auto; font-variant-numeric: tabular-nums; }
+.account-editor { min-width: 0; }
+.account-editor > :not(:first-child) { margin-block-start: 12px; min-width: 0; }
+.account-editor > .border-t { border-color: var(--ikun-line); padding-top: 12px; }
+.account-editor :is(button, h3):focus-visible { outline: 2px solid var(--ikun-accent); outline-offset: 2px; }
+.account-editor > .account-editor-heading { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ikun-line); font-weight: 600; font-size: 14px; color: var(--ikun-text); }
+.account-editor-heading + .border-t { border-top: none; padding-top: 0; }
+.account-drawer .ant-alert { font-size: 13px; padding: 8px 12px; }
+.account-drawer .ant-alert .ant-alert-message { font-size: inherit; }
+.account-editor .account-option-panel { background-color: var(--ikun-nav-hover); border-radius: 6px; padding: 12px; }
+.account-editor .account-option-panel :is(p, span, label):not([class*="ant-"]) { color: inherit; }
+.account-editor .account-identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.account-identity > div { min-width: 0; }
+.account-identity > div > .input-label { display: flex; align-items: center; min-height: 24px; margin-bottom: 4px; }
+.account-identity > :is(.account-identity-sync, .input-hint) { grid-column: 1 / -1; margin-top: -4px; }
+.account-identity .account-identity-sync { justify-content: flex-start; flex-wrap: wrap; gap: 8px 20px; }
+.account-identity textarea { field-sizing: content; max-height: 160px; resize: vertical; }
+.account-platform-choices { display: grid; gap: 6px; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.account-platform-choices > div { display: contents; }
+.account-drawer .account-platform-choices .ant-btn {
+  justify-content: flex-start; padding: 5px 6px; min-width: 0; text-align: left; gap: 5px; font-size: 12px;
+}
+.account-platform-choices .ant-btn > :first-child { flex: none; }
+.account-label-row, .account-radios, .account-choices { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.account-label-row { justify-content: space-between; margin-block-end: 5px; }
+.account-label-row .input-label { margin: 0; }
+.account-type-field .account-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+.account-type-field .account-choices .ant-btn {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+  min-width: 0; min-height: 50px; padding: 5px 9px; text-align: left; white-space: normal;
+}
+.account-type-field .account-choice-label { font-size: 13px; font-weight: 500; line-height: 17px; }
+.account-type-field .account-choice-hint { display: block; color: var(--ikun-muted); font-size: 11px; font-weight: 400; line-height: 15px; overflow-wrap: anywhere; }
+.account-drawer .account-type-field .ant-btn[aria-pressed=true] .account-choice-hint { color: var(--ikun-muted); }
+.account-drawer .account-choices .ant-btn, .account-drawer .account-choice { padding: 4px 12px; font-size: 13px; }
+.account-drawer .ant-btn[aria-pressed=true]:not(:disabled) {
+  border-color: var(--ikun-accent); color: var(--ikun-accent); background: color-mix(in srgb, var(--ikun-accent) 7%, var(--ikun-panel));
+}
+.account-drawer .account-radios { gap: 6px 14px; }
+.account-drawer .account-radios .ant-radio-wrapper { margin: 0; }
+.account-editor .flex:has(> .account-choice) { flex-wrap: wrap; gap: 6px; }
+.account-drawer .account-editor .account-policy-grid { gap: 12px; }
+.account-editor .account-policy-grid > div { min-width: 0; }
+.account-drawer-footer .account-form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.account-drawer-context { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-block-end: 1px solid var(--ikun-line); padding: 0 0 14px; }
+.account-drawer-context > span { flex: none; }
+.account-drawer .account-bulk-scope { font-size: 13px; color: var(--ikun-muted); }
+.account-editor > .border-t:has([id^=bulk-edit-][id$=-enabled]) { padding-block-start: 10px; margin-block-start: 10px; }
+.account-editor > .border-t:has([id^=bulk-edit-][id$=-enabled]) > .mb-3:first-child { margin-bottom: 0; }
+.account-editor > .border-t:has([id^=bulk-edit-][id$=-enabled]:checked) > .mb-3:first-child { margin-block-end: 8px; }
+.account-editor [id^=bulk-edit-][id$=-enabled] { flex: none; width: 16px; height: 16px; cursor: pointer; }
+.account-editor [for^=bulk-edit-] { flex: 1; cursor: pointer; }
+.account-editor .grid.max-h-32 { max-height: 160px; }
+@media (max-width: 740px) {
+  .account-platform-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 580px) {
+  .account-drawer { --drawer-gutter: 14px; }
+  .account-drawer .ant-drawer-header { padding-block: 12px; }
+  .account-type-field .account-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-type-field .account-choices .ant-btn { padding-inline: 7px; }
+  .account-editor .account-identity { grid-template-columns: 1fr; gap: 8px; }
+  .account-platform-choices { grid-template-columns: repeat(auto-fit, minmax(114px, 1fr)); }
+  .account-drawer .account-platform-choices .ant-btn { font-size: 12px; padding: 5px 3px; gap: 3px; }
+  .account-editor .grid-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-editor .grid > *, .account-editor .flex > div { min-width: 0; }
+  .account-editor .input { max-width: 100%; }
+  .account-editor .grid.max-h-32 { grid-template-columns: minmax(0, 1fr); }
+  .account-editor .grid.max-h-32 .col-span-2 { grid-column: 1; }
+  .account-drawer-footer .ant-btn { min-width: 64px; padding-inline: 10px; }
+}
+@media (max-width: 375px) {
+  .account-platform-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-drawer-footer .ant-btn { padding-inline: 8px; }
+}

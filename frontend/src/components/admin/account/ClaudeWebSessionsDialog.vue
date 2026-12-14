@@ -1,18 +1,18 @@
 <template>
-  <BaseDialog :show="true" :title="t(label + 'title', { name: account.name })" width="extra-wide"
-    :close-on-escape="closeIds.length === 0" @close="emit('close')">
+  <AccountDrawer :show="true" :title="t(label + 'title', { name: account.name })" width="extra-wide"
+    :busy="working" :blocked="closeIds.length > 0" @close="emit('close')">
     <div class="space-y-4">
       <div v-if="detail" class="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" class="btn btn-secondary btn-sm" @click="showList">
+        <AntButton size="small" @click="showList">
           {{ t(label + 'back') }}
-        </button>
+        </AntButton>
         <div v-if="!detail.closed_at" class="flex flex-wrap gap-2">
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="working" @click="operate('verify', [detail.id])">
+          <AntButton size="small" :disabled="working" @click="operate('verify', [detail.id])">
             {{ t(label + 'verify') }}
-          </button>
-          <button type="button" class="btn btn-secondary btn-sm text-red-600 dark:text-red-400" :disabled="working" @click="confirmClose([detail.id])">
+          </AntButton>
+          <AntButton size="small" :disabled="working" @click="confirmClose([detail.id])">
             {{ t(label + 'close') }}
-          </button>
+          </AntButton>
         </div>
       </div>
       <template v-else>
@@ -21,28 +21,28 @@
         </p>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <form class="flex flex-wrap items-center gap-2" @submit.prevent="applyFilters">
-            <input v-model="searchInput" type="search" maxlength="36" class="input sm:w-56"
+            <AntInput v-model:value="searchInput" type="search" :maxlength="36"
               :aria-label="t(label + 'search')" :placeholder="t(label + 'search')" />
-            <select v-model="state" class="input w-auto" :aria-label="t(label + 'status')" @change="applyFilters">
-              <option value="">{{ t(label + 'all') }}</option>
-              <option value="open">{{ t(label + 'open') }}</option>
-              <option value="closed">{{ t(label + 'closed') }}</option>
-            </select>
-            <button type="submit" class="btn btn-secondary btn-sm">{{ t('common.search') }}</button>
+            <AntSelect v-model:value="state" :aria-label="t(label + 'status')" @change="applyFilters" class="w-auto">
+              <AntSelectOption value="">{{ t(label + 'all') }}</AntSelectOption>
+              <AntSelectOption value="open">{{ t(label + 'open') }}</AntSelectOption>
+              <AntSelectOption value="closed">{{ t(label + 'closed') }}</AntSelectOption>
+            </AntSelect>
+            <AntButton html-type="submit" size="small">{{ t('common.search') }}</AntButton>
           </form>
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="loading || working" @click="load">
+          <AntButton size="small" :disabled="loading || working" @click="load">
             <Icon name="refresh" size="sm" />
             {{ t('common.refresh') }}
-          </button>
+          </AntButton>
         </div>
         <div v-if="selected.length" class="flex flex-wrap items-center gap-2 rounded-lg bg-primary-50 px-3 py-2 dark:bg-primary-900/20">
           <span class="mr-1 text-sm">{{ t(label + 'selected', { count: selected.length }) }}</span>
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="working" @click="operate('verify', selected)">
+          <AntButton size="small" :disabled="working" @click="operate('verify', selected)">
             {{ t(label + 'verify') }}
-          </button>
-          <button type="button" class="btn btn-secondary btn-sm text-red-600 dark:text-red-400" :disabled="working" @click="confirmClose(selected)">
+          </AntButton>
+          <AntButton size="small" :disabled="working" @click="confirmClose(selected)">
             {{ t(label + 'close') }}
-          </button>
+          </AntButton>
         </div>
       </template>
       <dl v-if="detail" class="grid gap-x-6 gap-y-2 rounded-lg bg-gray-50 px-4 py-3 text-sm dark:bg-dark-700/50 sm:grid-cols-2">
@@ -68,7 +68,7 @@
       </p>
       <p v-if="loadError" role="alert" class="text-sm text-red-600 dark:text-red-400">
         {{ loadError }}
-        <button type="button" class="ml-2 underline" @click="load">{{ t('common.refresh') }}</button>
+        <AntButton type="text" size="small" @click="load">{{ t('common.refresh') }}</AntButton>
       </p>
       <p v-else-if="loading" role="status" class="py-8 text-center text-sm text-gray-500">{{ t('common.loading') }}</p>
       <p v-else-if="detail ? !turns.length : !sessions.length" class="py-8 text-center text-sm text-gray-500">
@@ -85,7 +85,7 @@
               </tr>
               <tr v-else>
                 <th scope="col" class="w-10 px-3 py-2">
-                  <input type="checkbox" :aria-label="t(label + 'selectPage')" :checked="allSelected"
+                  <AntCheckbox :aria-label="t(label + 'selectPage')" :checked="allSelected"
                     :indeterminate="selected.length > 0 && !allSelected" :disabled="!openIds.length || working" @change="togglePage" />
                 </th>
                 <th scope="col" class="px-3 py-2">{{ t(label + 'sessionId') }}</th>
@@ -106,12 +106,12 @@
               <template v-else>
                 <tr v-for="session in sessions" :key="session.id">
                   <td class="px-3 py-3">
-                    <input v-model="selected" type="checkbox" :value="session.id" :disabled="!!session.closed_at || working"
+                    <AntCheckbox :checked="selected.includes(session.id)"
+                      @update:checked="selected = $event ? [...selected, session.id] : selected.filter(id => id !== session.id)" :disabled="!!session.closed_at || working"
                       :aria-label="t(label + 'selectSession', { id: session.id })" />
                   </td>
                   <td class="px-3 py-3">
-                    <button type="button" class="font-mono text-primary-600 hover:underline dark:text-primary-400"
-                      :title="session.id" @click="showTurns(session)">{{ session.id }}</button>
+                    <AntButton type="link" size="small" :title="session.id" @click="showTurns(session)">{{ session.id }}</AntButton>
                   </td>
                   <td class="whitespace-nowrap px-3 py-3">{{ session.model || '—' }}</td>
                   <td class="whitespace-nowrap px-3 py-3">{{ statusLabel(session) }}</td>
@@ -128,15 +128,19 @@
     </div>
     <ConfirmDialog :show="closeIds.length > 0" :title="t(label + 'close')" :message="t(label + 'confirmClose', { count: closeIds.length })"
       :confirm-text="t(label + 'close')" danger @confirm="closeSelected" @cancel="closeIds = []" />
-  </BaseDialog>
+  </AccountDrawer>
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect, { SelectOption as AntSelectOption } from 'ant-design-vue/es/select'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { accountsAPI, type ClaudeWebIdlePolicy, type ClaudeWebSession, type ClaudeWebSessionAction, type ClaudeWebSessionTurn } from '@/api/admin/accounts'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
+import ConfirmDialog from '@/components/admin/account/AccountConfirmDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import { Icon } from '@/components/icons'
 import type { Account } from '@/types'

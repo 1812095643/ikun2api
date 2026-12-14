@@ -22,6 +22,10 @@ const aliases: Record<string, string> = {
   relogin: '/admin/relogin'
 }
 export const workspaceRoutes: RouteRecordRaw[] = [
+  {
+    path: '/chat', name: 'WorkspaceChat', component: () => import('@/views/workspace/ChatView.vue'),
+    meta: { requiresAuth: true, requiresWebChat: true, title: 'AI 对话', titleKey: 'nav.aiChat' }
+  },
   { path: '/checkin', name: 'WorkspaceCheckin', redirect: { name: 'Dashboard', hash: '#checkin' } },
   { path: '/admin/checkin', name: 'WorkspaceCheckinAdmin', component: () => import('@/views/workspace/CheckinAdminView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '签到管理' } },
   { path: '/lottery', name: 'WorkspaceLottery', component: () => import('@/views/workspace/LotteryView.vue'), meta: { requiresAuth: true, title: '幸运抽奖' } },

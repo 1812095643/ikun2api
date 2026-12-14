@@ -152,6 +152,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 	}
 	out := &AdminGroup{
 		Group:                       groupFromServiceBase(g),
+		WebChatEligible:             service.WebChatGroupAllowed(g),
 		PreferSoonestWeeklyReset:    g.PreferSoonestWeeklyReset,
 		ForceOpenAIFast:             g.ForceOpenAIFast,
 		ForceOpenAIUltrafast:        g.ForceOpenAIUltrafast,
@@ -1032,7 +1033,7 @@ func universalRedeemName(rc *service.RedeemCode) string {
 }
 
 func apiKeyPanelCredential(key *service.APIKey) string {
-	if key.TeamID > 0 {
+	if key.IsWebChat() || key.TeamID > 0 {
 		return ""
 	}
 	return key.Key

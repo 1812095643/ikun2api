@@ -5,6 +5,7 @@ import { ArrowRightOutlined, CheckOutlined, CopyOutlined } from '@ant-design/ico
 import AntButton from 'ant-design-vue/es/button'
 import AntCard from 'ant-design-vue/es/card'
 import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
+import openAiSymbol from '@/assets/icons/providers/openai-symbol.svg'
 import ModelCapabilities from '@/components/modelPlaza/ModelCapabilities.vue'
 import { modelPrice, modelOfficialPrice, mediaPriceRows, type ModelEntry } from '@/composables/workspace/useModelSquare'
 import { modelPlazaBillingUnit, modelPlazaImageLevelLabel, modelPlazaUnitLevelKey, type ModelPlazaCurrency, type ModelPlazaTokenPriceKey } from '@/utils/modelPlazaPricing'
@@ -12,6 +13,7 @@ import { platformLabel } from '@/utils/platformColors'
 const props = defineProps<{ entry: ModelEntry; currency?: ModelPlazaCurrency; creditsPerCny?: number }>()
 const emit = defineEmits<{ detail: [] }>()
 const copied = ref(false), copyError = ref(false)
+const isOpenAi = computed(() => props.entry.platform === 'openai' || props.entry.platform === 'openai_bps')
 const { t } = useI18n()
 const metadata = computed(() => props.entry.offers.find(offer => offer.model.metadata)?.model.metadata)
 const rules = computed(() => [...new Set(props.entry.offers.flatMap(({ group, model }) => [
@@ -53,7 +55,10 @@ async function copy() {
 <template>
   <AntCard class="model-card" role="article" :bordered="false" :data-platform="entry.platform">
     <header class="model-card-heading">
-      <div class="model-icon"><PlatformBrandIcon :platform="entry.platform" :size="29" /></div>
+      <div class="model-icon" :class="{ 'model-icon-openai': isOpenAi }">
+        <img v-if="isOpenAi" :src="openAiSymbol" alt="" width="30" height="30" />
+        <PlatformBrandIcon v-else :platform="entry.platform" :size="29" />
+      </div>
       <div class="model-identity"><span>{{ platformLabel(entry.platform) }}</span><button class="model-name" @click="emit('detail')">{{ entry.name }}</button></div>
       <AntButton class="copy-model" type="text" size="small" :aria-label="'复制模型名 ' + entry.name" @click="copy">
         <template #icon><CheckOutlined v-if="copied" /><CopyOutlined v-else /></template>
@@ -108,6 +113,8 @@ async function copy() {
 .model-card :deep(.capability-tag) { background: color-mix(in srgb, var(--ws-soft) 55%, var(--ws-surface)); }
 .model-card-heading { display: flex; align-items: center; gap: 13px; min-width: 0; }
 .model-icon { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; background: color-mix(in srgb, var(--model-accent) 10%, var(--ws-surface)); color: var(--model-accent); border-radius: 13px; }
+.model-icon-openai { border: 1px solid #1b1b1b; background: #fff; color: #111; border-radius: 13px; }
+.model-icon-openai img { display: block; }
 .model-identity { min-width: 0; flex: 1; }
 .model-identity > span { display: block; color: var(--ws-muted); font-size: 10px; margin-bottom: 4px; }
 .model-name { text-align: left; font-size: 17px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }

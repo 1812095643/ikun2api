@@ -92,7 +92,7 @@ func (cfg GroupModelAllowlist) allowsConfiguredAccountModel(model string) bool {
 // AccountAllowlistedModels reads current administrative policy for listing. Request scheduling
 // continues through the existing hot cache; a policy list never merges unrestricted fallbacks.
 func (s *GatewayService) AccountAllowlistedModels(ctx context.Context, groupID *int64, platform string) ([]string, bool) {
-	if s == nil || s.accountRepo == nil || (platform != PlatformAnthropic && !IsCNProvider(platform)) {
+	if s == nil || s.accountRepo == nil || (platform != PlatformAnthropic && platform != PlatformQwen && !IsCNProvider(platform)) {
 		return nil, false
 	}
 	var accounts []Account
@@ -138,6 +138,8 @@ func (s *GatewayService) AccountAllowlistedModels(ctx context.Context, groupID *
 		switch platform {
 		case PlatformAnthropic:
 			source = claude.DefaultModelIDs()
+		case PlatformQwen:
+			source = DefaultQwenModelIDs()
 		case PlatformDeepseek:
 			source = append([]string(nil), deepseekServableModels...)
 		}

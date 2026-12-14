@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import AntSelect from 'ant-design-vue/es/select'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import Select from '@/components/common/Select.vue'
 
 const props = withDefaults(defineProps<{ modelValue: string; allowInherit?: boolean; bordered?: boolean; label?: string }>(), { allowInherit: true, bordered: true, label: '' })
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -14,7 +14,7 @@ const options = computed(() => {
   const values = [...new Set([...names.value, ...(props.modelValue ? [props.modelValue] : [])])].sort()
   return [...(props.allowInherit ? [{ value: '', label: t('openaiServiceTiers.inheritTimezone') }] : []), ...values.map(value => ({ value, label: value }))]
 })
-function selectTimezone(value: string | number | boolean | null) {
+function selectTimezone(value: unknown) {
   if (typeof value === 'string') emit('update:modelValue', value)
 }
 onMounted(async () => {
@@ -31,7 +31,7 @@ onMounted(async () => {
 <template>
   <div :class="bordered ? 'border-t border-gray-200 pt-4 dark:border-dark-600' : ''">
     <label class="input-label">{{ label || t('admin.accounts.openai.requestTimezone') }}</label>
-    <Select :model-value="modelValue" :options="options" :loading="loading" searchable :aria-label="label || t('admin.accounts.openai.requestTimezone')" @update:model-value="selectTimezone" />
+    <AntSelect :value="modelValue" :options="options" :loading="loading" show-search :aria-label="label || t('admin.accounts.openai.requestTimezone')" @update:value="selectTimezone" class="w-full" option-filter-prop="label" />
     <p v-if="loadFailed" class="mt-1 text-xs text-amber-600 dark:text-amber-400">{{ t('openaiServiceTiers.timezoneLoadFailed') }}</p>
   </div>
 </template>

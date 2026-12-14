@@ -5,66 +5,65 @@
       <div class="fixed inset-0 z-[9998]" @click="emit('close')"></div>
       <div
         ref="menuRef"
-        class="action-menu-content fixed z-[9999] w-52 overflow-y-auto overscroll-contain rounded-xl bg-white shadow-lg ring-1 ring-black/5 dark:bg-dark-800"
+        class="action-menu-content account-action-popup fixed z-[9999] w-52 overflow-y-auto overscroll-contain"
         :style="menuStyle"
         @click.stop
       >
-        <div class="py-1">
+        <div class="account-menu-items">
           <template v-if="account">
-            <button v-if="account.platform === 'anthropic' && account.type === 'oauth' && account.parent_account_id == null" @click="$emit('claude-code-flags', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-dark-700">
-              <Icon name="sparkles" size="sm" class="text-violet-500" />
+            <AntButton type="text" v-if="account.platform === 'anthropic' && account.type === 'oauth' && account.parent_account_id == null" @click="$emit('claude-code-flags', account); $emit('close')">
+              <ExperimentOutlined />
               {{ t('admin.accounts.claudeCodeFlags.action') }}
-            </button>
-            <button v-if="account.platform === 'openai' && (account.type === 'oauth' || account.type === 'setup-token')" @click="$emit('codex-diagnostic', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-dark-700"><Icon name="sparkles" size="sm" class="text-violet-500" />{{ t('admin.accounts.openai.codexDiagnostic') }}</button>
-            <button @click="$emit('stats', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-dark-700">
-              <Icon name="chart" size="sm" class="text-indigo-500" />
+            </AntButton>
+            <AntButton type="text" v-if="account.platform === 'openai' && (account.type === 'oauth' || account.type === 'setup-token')" @click="$emit('codex-diagnostic', account); $emit('close')"><ExperimentOutlined />{{ t('admin.accounts.openai.codexDiagnostic') }}</AntButton>
+            <AntButton type="text" @click="$emit('stats', account); $emit('close')">
+              <BarChartOutlined />
               {{ t('admin.accounts.viewStats') }}
-            </button>
-            <button v-if="account.platform === 'anthropic' && account.type === 'web'" @click="$emit('web-sessions', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-dark-700">
-              <Icon name="chat" size="sm" class="text-primary-500" />
+            </AntButton>
+            <AntButton type="text" v-if="account.platform === 'anthropic' && account.type === 'web'" @click="$emit('web-sessions', account); $emit('close')">
+              <MessageOutlined />
               {{ t('admin.accounts.web.sessions.menu') }}
-            </button>
-            <button @click="$emit('schedule', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-dark-700">
-              <Icon name="clock" size="sm" class="text-orange-500" />
+            </AntButton>
+            <AntButton type="text" @click="$emit('schedule', account); $emit('close')">
+              <ClockCircleOutlined />
               {{ t('admin.scheduledTests.schedule') }}
-            </button>
-            <button v-if="canDuplicate" @click="$emit('duplicate', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-dark-700">
-              <Icon name="copy" size="sm" class="text-sky-500" />
+            </AntButton>
+            <AntButton type="text" v-if="canDuplicate" @click="$emit('duplicate', account); $emit('close')">
+              <CopyOutlined />
               {{ t('admin.accounts.duplicateAccount') }}
-            </button>
+            </AntButton>
             <!-- 影子账号不持凭据:重授权/刷新 token 对其无效(后端拒绝),故隐藏(外审 G4)。 -->
             <template v-if="(account.type === 'oauth' || account.type === 'setup-token') && !isShadow && account.platform !== 'openai_bps'">
-              <button @click="$emit('reauth', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm text-blue-600 hover:bg-gray-100 dark:hover:bg-dark-700">
-                <Icon name="link" size="sm" />
+              <AntButton type="text" @click="$emit('reauth', account); $emit('close')">
+                <LinkOutlined />
                 {{ t('admin.accounts.reAuthorize') }}
-              </button>
-              <button @click="$emit('refresh-token', account); $emit('close')" :title="t('admin.accounts.refreshTokenHint')" class="flex w-full items-center gap-2 px-4 py-2 text-sm text-purple-600 hover:bg-gray-100 dark:hover:bg-dark-700">
-                <Icon name="refresh" size="sm" />
+              </AntButton>
+              <AntButton type="text" @click="$emit('refresh-token', account); $emit('close')" :title="t('admin.accounts.refreshTokenHint')">
+                <ReloadOutlined />
                 {{ t('admin.accounts.refreshToken') }}
-              </button>
+              </AntButton>
             </template>
-            <button v-if="isOpenAIOAuthParent" @click="$emit('create-spark-shadow', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm text-amber-600 hover:bg-gray-100 dark:hover:bg-dark-700">
-              <Icon name="sparkles" size="sm" />
+            <AntButton type="text" v-if="isOpenAIOAuthParent" @click="$emit('create-spark-shadow', account); $emit('close')">
+              <ExperimentOutlined />
               {{ t('admin.accounts.createSparkShadow') }}
-            </button>
-            <button v-if="supportsPrivacy" @click="$emit('set-privacy', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm text-emerald-600 hover:bg-gray-100 dark:hover:bg-dark-700">
-              <Icon name="shield" size="sm" />
+            </AntButton>
+            <AntButton type="text" v-if="supportsPrivacy" @click="$emit('set-privacy', account); $emit('close')">
+              <SafetyOutlined />
               {{ t('admin.accounts.setPrivacy') }}
-            </button>
-            <div v-if="hasRecoverableState" class="my-1 border-t border-gray-100 dark:border-dark-700"></div>
-            <button v-if="hasRecoverableState" @click="$emit('recover-state', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm text-emerald-600 hover:bg-gray-100 dark:hover:bg-dark-700">
-              <Icon name="sync" size="sm" />
+            </AntButton>
+            <AntDivider v-if="hasRecoverableState || hasQuotaLimit" />
+            <AntButton type="text" v-if="hasRecoverableState" @click="$emit('recover-state', account); $emit('close')">
+              <SyncOutlined />
               {{ t('admin.accounts.recoverState') }}
-            </button>
-            <button v-if="hasQuotaLimit" @click="$emit('reset-quota', account); $emit('close')" class="flex w-full items-center gap-2 px-4 py-2 text-sm text-teal-600 hover:bg-gray-100 dark:hover:bg-dark-700">
-              <Icon name="refresh" size="sm" />
+            </AntButton>
+            <AntButton type="text" v-if="hasQuotaLimit" @click="$emit('reset-quota', account); $emit('close')">
+              <ReloadOutlined />
               {{ t('admin.accounts.resetQuota') }}
-            </button>
-            <div class="my-1 border-t border-gray-100 dark:border-dark-700"></div>
-            <button class="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
-              @click="$emit('delete', account); $emit('close')">
+            </AntButton>
+            <AntDivider />
+            <AntButton type="text" danger @click="$emit('delete', account); $emit('close')">
               <DeleteOutlined /> {{ t('common.delete') }}
-            </button>
+            </AntButton>
           </template>
         </div>
       </div>
@@ -76,8 +75,9 @@
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { useResizeObserver, useWindowSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { DeleteOutlined } from '@ant-design/icons-vue'
-import { Icon } from '@/components/icons'
+import AntButton from 'ant-design-vue/es/button'
+import AntDivider from 'ant-design-vue/es/divider'
+import { DeleteOutlined, ExperimentOutlined, BarChartOutlined, MessageOutlined, ClockCircleOutlined, CopyOutlined, LinkOutlined, ReloadOutlined, SafetyOutlined, SyncOutlined } from '@ant-design/icons-vue'
 import type { Account } from '@/types'
 import { supportsAccountQuota } from '@/utils/accountQuota'
 
@@ -174,3 +174,11 @@ onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
 })
 </script>
+
+<style scoped>
+.action-menu-content { background: var(--ikun-panel, #fff); color: var(--ikun-text); border-radius: 8px; border: 1px solid var(--ikun-line); box-shadow: 0 6px 20px #0002; }
+.account-menu-items { padding: 4px; }
+.account-menu-items .ant-btn.ant-btn-text { border: 0; box-shadow: none; display: flex; justify-content: flex-start; align-items: center; width: 100%; min-height: 32px; height: auto; text-align: left; padding: 5px 10px; font-size: 13px; white-space: normal; }
+.account-menu-items .ant-btn :deep(.anticon) { margin-right: 2px; }
+.account-menu-items .ant-divider { margin: 4px 0; }
+</style>

@@ -319,6 +319,7 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 
 	// Build filters and call GetStatsWithFilters
 	filters := usagestats.UsageLogFilters{
+		RequestID:             strings.TrimSpace(c.Query("request_id")),
 		UserID:                userID,
 		APIKeyID:              apiKeyID,
 		AccountID:             accountID,

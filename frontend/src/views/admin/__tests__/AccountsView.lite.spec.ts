@@ -424,7 +424,14 @@ describe('admin AccountsView lite account list', () => {
     await flushPromises()
     expect(wrapper.findComponent(AccountActionMenu).props('show')).toBe(true)
 
-    wrapper.getComponent(DataTableStub).element.dispatchEvent(new Event('scroll'))
+    const table = wrapper.getComponent(DataTableStub).element
+    // 固定操作列的横向滚动不会改变按钮位置。
+    table.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(wrapper.findComponent(AccountActionMenu).props('show')).toBe(true)
+
+    vi.spyOn(trigger.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 36, 30, 32))
+    table.dispatchEvent(new Event('scroll'))
     await flushPromises()
     expect(wrapper.findComponent(AccountActionMenu).props('show')).toBe(false)
     wrapper.unmount()

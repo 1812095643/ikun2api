@@ -171,7 +171,7 @@ describe('失效重登设置标签', () => {
     await selector.get('input[placeholder="admin.accounts.enterCustomModelName"]').trigger('keydown.enter')
     await wrapper.get('form').trigger('submit')
     expect((wrapper.emitted('save')?.[0][0] as ReloginSettings).template.model_mapping).toEqual({ 'gpt-6.2-astra': 'gpt-6.2-astra', 'custom-model': 'custom-model' })
-    await selector.get('.cursor-pointer .grid button').trigger('click')
+    await selector.get('.model-selection .ant-tag-close-icon').trigger('click')
     await wrapper.get('form').trigger('submit')
     expect((wrapper.emitted('save')?.[1][0] as ReloginSettings).template.model_mapping).toEqual({ 'custom-model': 'custom-model' })
     wrapper.unmount()

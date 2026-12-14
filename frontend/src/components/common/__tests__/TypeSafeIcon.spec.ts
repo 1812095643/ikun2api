@@ -11,10 +11,12 @@ describe('TypeSafe / Jev official icon', () => {
       mount(TypeSafeIcon),
       mount(ModelIcon, { props: { model: 'jev-latest' } }),
       mount(PlatformIcon, { props: { platform: 'typesafe' } }),
-      mount(ProviderIcon, { props: { provider: 'typesafe' } }),
     ]) {
       expect(wrapper.find('[data-brand="typesafe"] path').exists()).toBe(true)
       wrapper.unmount()
     }
+    const provider = mount(ProviderIcon, { props: { provider: 'typesafe' } })
+    expect(provider.find('[data-brand="typesafe"] img').exists()).toBe(true)
+    provider.unmount()
   })
 })

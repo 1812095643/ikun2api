@@ -1,29 +1,24 @@
 <template>
-  <BaseDialog
+  <AccountDrawer
     :show="show"
     :title="t('admin.scheduledTests.title')"
     width="wide"
-    @close="emit('close')"
+    :blocked="showDeleteConfirm" :busy="creating || updating" @close="emit('close')"
   >
     <div class="space-y-4">
-      <!-- Add Plan Button -->
-      <div class="flex items-center justify-between">
-        <p class="text-sm text-gray-500 dark:text-gray-400">
-          {{ t('admin.scheduledTests.title') }}
-        </p>
-        <button
-          @click="showAddForm = !showAddForm"
-          class="btn btn-primary flex items-center gap-1.5 text-sm"
-        >
-          <Icon name="plus" size="sm" :stroke-width="2" />
-          {{ t('admin.scheduledTests.addPlan') }}
-        </button>
+      <AntAlert v-if="loadFailed" type="error" show-icon :message="t('admin.accounts.planLoadFailed')">
+        <template #action><AntButton size="small" type="link" @click="loadPlans">{{ t('common.tryAgain') }}</AntButton></template>
+      </AntAlert>
+      <div v-if="!showAddForm && plans.length" class="flex justify-end">
+        <AntButton type="primary" :disabled="!!editingPlanId" @click="openNewPlan">
+          <PlusOutlined /> {{ t('admin.scheduledTests.addPlan') }}
+        </AntButton>
       </div>
 
       <!-- Add Plan Form -->
       <div
         v-if="showAddForm"
-        class="rounded-xl border border-primary-200 bg-primary-50/50 p-4 dark:border-primary-800 dark:bg-primary-900/20"
+        class="rounded-md border border-[var(--ikun-line)] p-4"
       >
         <div class="mb-3 text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('admin.scheduledTests.addPlan') }}
@@ -33,12 +28,10 @@
             <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
               {{ t('admin.scheduledTests.model') }}
             </label>
-            <Select
-              v-model="newPlan.model_id"
-              :options="modelOptions"
+            <AntSelect :value="newPlan.model_id || undefined" @update:value="newPlan.model_id = String($event)"
+              :options="modelChoices"
               :placeholder="t('admin.scheduledTests.model')"
-              :searchable="modelOptions.length > 5"
-            />
+              :show-search="modelOptions.length > 5" class="w-full" option-filter-prop="label" />
           </div>
           <div>
             <label class="mb-1 flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-400">
@@ -60,11 +53,13 @@
                 </div>
               </HelpTooltip>
             </label>
-            <Input
-              v-model="newPlan.cron_expression"
-              :placeholder="'*/30 * * * *'"
-              :hint="t('admin.scheduledTests.cronHelp')"
-            />
+            <AntInput v-model:value="newPlan.cron_expression"
+              :placeholder="'*/30 * * * *'" />
+            <div class="mt-1 flex flex-wrap gap-1">
+              <AntButton v-for="preset in cronPresets" :key="preset.cron" size="small" type="link"
+                :aria-pressed="newPlan.cron_expression === preset.cron" @click="newPlan.cron_expression = preset.cron">{{ preset.label }}</AntButton>
+            </div>
+            <p class="input-hint">{{ t('admin.scheduledTests.cronHelp') }}</p>
           </div>
           <div>
             <label class="mb-1 flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-400">
@@ -84,22 +79,20 @@
                 </div>
               </HelpTooltip>
             </label>
-            <Input
-              v-model="newPlan.max_results"
+            <AntInput v-model:value="newPlan.max_results"
               type="number"
-              placeholder="100"
-            />
+              placeholder="100" />
           </div>
           <div class="flex items-end">
             <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-              <Toggle v-model="newPlan.enabled" />
+              <AntSwitch v-model:checked="newPlan.enabled" />
               {{ t('admin.scheduledTests.enabled') }}
             </label>
           </div>
           <div class="flex items-end">
             <div>
               <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                <Toggle v-model="newPlan.auto_recover" />
+                <AntSwitch v-model:checked="newPlan.auto_recover" />
                 {{ t('admin.scheduledTests.autoRecover') }}
               </label>
               <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
@@ -109,39 +102,22 @@
           </div>
         </div>
         <div class="mt-3 flex justify-end gap-2">
-          <button
-            @click="showAddForm = false; resetNewPlan()"
-            class="rounded-lg bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-300 dark:hover:bg-dark-500"
-          >
+          <AntButton type="text" size="small" @click="showAddForm = false; resetNewPlan()">
             {{ t('common.cancel') }}
-          </button>
-          <button
-            @click="handleCreate"
-            :disabled="!newPlan.model_id || !newPlan.cron_expression || creating"
-            class="flex items-center gap-1.5 rounded-lg bg-primary-500 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
-          >
+          </AntButton>
+          <AntButton type="primary" @click="handleCreate"
+            :disabled="!newPlan.model_id || !newPlan.cron_expression || creating">
             <Icon v-if="creating" name="refresh" size="sm" class="animate-spin" :stroke-width="2" />
             {{ t('common.save') }}
-          </button>
+          </AntButton>
         </div>
       </div>
 
       <!-- Loading State -->
-      <div v-if="loading" class="flex items-center justify-center py-8">
-        <Icon name="refresh" size="md" class="animate-spin text-gray-400" :stroke-width="2" />
-        <span class="ml-2 text-sm text-gray-500">{{ t('common.loading') }}...</span>
-      </div>
-
-      <!-- Empty State -->
-      <div
-        v-else-if="plans.length === 0"
-        class="rounded-xl border border-dashed border-gray-300 py-10 text-center dark:border-dark-600"
-      >
-        <Icon name="calendar" size="lg" class="mx-auto mb-2 text-gray-400" :stroke-width="1.5" />
-        <p class="text-sm text-gray-500 dark:text-gray-400">
-          {{ t('admin.scheduledTests.noPlans') }}
-        </p>
-      </div>
+      <AntSpin v-if="loading" class="block py-10" />
+      <AntEmpty v-else-if="!plans.length && !showAddForm && !loadFailed" :description="t('admin.scheduledTests.noPlans')">
+        <AntButton type="primary" @click="openNewPlan"><PlusOutlined /> {{ t('admin.scheduledTests.addPlan') }}</AntButton>
+      </AntEmpty>
 
       <!-- Plans List -->
       <div v-else class="space-y-3">
@@ -168,10 +144,8 @@
 
               <!-- Enabled Toggle -->
               <div class="flex items-center gap-1.5" @click.stop>
-                <Toggle
-                  :model-value="plan.enabled"
-                  @update:model-value="(val: boolean) => handleToggleEnabled(plan, val)"
-                />
+                <AntSwitch :checked="plan.enabled"
+                  @update:checked="handleToggleEnabled(plan, Boolean($event))" />
                 <span class="text-xs text-gray-500 dark:text-gray-400">
                   {{ plan.enabled ? t('admin.scheduledTests.enabled') : '' }}
                 </span>
@@ -201,20 +175,14 @@
 
               <!-- Actions -->
               <div class="flex items-center gap-1" @click.stop>
-                <button
-                  @click="startEdit(plan)"
-                  class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-blue-50 hover:text-blue-500 dark:hover:bg-blue-900/20"
-                  :title="t('admin.scheduledTests.editPlan')"
-                >
+                <AntButton type="link" size="small" @click="startEdit(plan)" :disabled="showAddForm || updating"
+                  :title="t('admin.scheduledTests.editPlan')">
                   <Icon name="edit" size="sm" :stroke-width="2" />
-                </button>
-                <button
-                  @click="confirmDeletePlan(plan)"
-                  class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
-                  :title="t('admin.scheduledTests.deletePlan')"
-                >
+                </AntButton>
+                <AntButton type="text" size="small" danger @click="confirmDeletePlan(plan)"
+                  :title="t('admin.scheduledTests.deletePlan')">
                   <Icon name="trash" size="sm" :stroke-width="2" />
-                </button>
+                </AntButton>
               </div>
 
               <!-- Expand indicator -->
@@ -243,12 +211,10 @@
                 <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
                   {{ t('admin.scheduledTests.model') }}
                 </label>
-                <Select
-                  v-model="editForm.model_id"
-                  :options="modelOptions"
+                <AntSelect v-model:value="editForm.model_id"
+                  :options="modelChoices"
                   :placeholder="t('admin.scheduledTests.model')"
-                  :searchable="modelOptions.length > 5"
-                />
+                  :show-search="modelOptions.length > 5" class="w-full" option-filter-prop="label" />
               </div>
               <div>
                 <label class="mb-1 flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-400">
@@ -270,11 +236,13 @@
                     </div>
                   </HelpTooltip>
                 </label>
-                <Input
-                  v-model="editForm.cron_expression"
-                  :placeholder="'*/30 * * * *'"
-                  :hint="t('admin.scheduledTests.cronHelp')"
-                />
+                <AntInput v-model:value="editForm.cron_expression"
+                  :placeholder="'*/30 * * * *'" />
+            <div class="mt-1 flex flex-wrap gap-1">
+              <AntButton v-for="preset in cronPresets" :key="preset.cron" size="small" type="link"
+                :aria-pressed="editForm.cron_expression === preset.cron" @click="editForm.cron_expression = preset.cron">{{ preset.label }}</AntButton>
+            </div>
+            <p class="input-hint">{{ t('admin.scheduledTests.cronHelp') }}</p>
               </div>
               <div>
                 <label class="mb-1 flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-400">
@@ -294,22 +262,20 @@
                     </div>
                   </HelpTooltip>
                 </label>
-                <Input
-                  v-model="editForm.max_results"
+                <AntInput v-model:value="editForm.max_results"
                   type="number"
-                  placeholder="100"
-                />
+                  placeholder="100" />
               </div>
               <div class="flex items-end">
                 <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                  <Toggle v-model="editForm.enabled" />
+                  <AntSwitch v-model:checked="editForm.enabled" />
                   {{ t('admin.scheduledTests.enabled') }}
                 </label>
               </div>
               <div class="flex items-end">
                 <div>
                   <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                    <Toggle v-model="editForm.auto_recover" />
+                    <AntSwitch v-model:checked="editForm.auto_recover" />
                     {{ t('admin.scheduledTests.autoRecover') }}
                   </label>
                   <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
@@ -319,20 +285,14 @@
               </div>
             </div>
             <div class="mt-3 flex justify-end gap-2">
-              <button
-                @click="cancelEdit"
-                class="rounded-lg bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-300 dark:hover:bg-dark-500"
-              >
+              <AntButton type="text" size="small" @click="cancelEdit">
                 {{ t('common.cancel') }}
-              </button>
-              <button
-                @click="handleEdit"
-                :disabled="!editForm.model_id || !editForm.cron_expression || updating"
-                class="flex items-center gap-1.5 rounded-lg bg-primary-500 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
-              >
+              </AntButton>
+              <AntButton type="primary" @click="handleEdit"
+                :disabled="!editForm.model_id || !editForm.cron_expression || updating">
                 <Icon v-if="updating" name="refresh" size="sm" class="animate-spin" :stroke-width="2" />
                 {{ t('common.save') }}
-              </button>
+              </AntButton>
             </div>
           </div>
 
@@ -459,18 +419,24 @@
       @confirm="handleDelete"
       @cancel="showDeleteConfirm = false"
     />
-  </BaseDialog>
+  </AccountDrawer>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntSpin from 'ant-design-vue/es/spin'
+import { PlusOutlined } from '@ant-design/icons-vue'
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
+import AntSwitch from 'ant-design-vue/es/switch'
+import { ref, reactive, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
+import ConfirmDialog from '@/components/admin/account/AccountConfirmDialog.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
-import Select, { type SelectOption } from '@/components/common/Select.vue'
-import Input from '@/components/common/Input.vue'
-import Toggle from '@/components/common/Toggle.vue'
+import type { SelectOption } from '@/components/common/Select.vue'
 import { Icon } from '@/components/icons'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
@@ -498,7 +464,13 @@ const plans = ref<ScheduledTestPlan[]>([])
 const results = ref<ScheduledTestResult[]>([])
 const expandedPlanId = ref<number | null>(null)
 const expandedResultIds = reactive(new Set<number>())
+const cronPresets = computed(() => [
+  { cron: '*/30 * * * *', label: t('admin.accounts.planHalfHour') },
+  { cron: '0 * * * *', label: t('admin.accounts.planHourly') },
+  { cron: '0 0 * * *', label: t('admin.accounts.planDaily') }
+])
 const showAddForm = ref(false)
+const modelChoices = computed(() => props.modelOptions.map(option => ({ ...option, value: String(option.value) })))
 const showDeleteConfirm = ref(false)
 const deletingPlan = ref<ScheduledTestPlan | null>(null)
 const editingPlanId = ref<number | null>(null)
@@ -520,44 +492,57 @@ const newPlan = reactive({
 })
 
 const resetNewPlan = () => {
-  newPlan.model_id = ''
+  newPlan.model_id = modelChoices.value.length === 1 ? modelChoices.value[0].value : ''
   newPlan.cron_expression = ''
   newPlan.max_results = '100'
   newPlan.enabled = true
   newPlan.auto_recover = false
 }
 
-// Load plans when dialog opens
+function openNewPlan() {
+  resetNewPlan()
+  showAddForm.value = true
+}
+
+watch(modelChoices, options => {
+  if (showAddForm.value && !newPlan.model_id && options.length === 1) newPlan.model_id = options[0].value
+})
+const loadFailed = ref(false)
+let planVersion = 0
 watch(
-  () => props.show,
-  async (visible) => {
-    if (visible && props.accountId) {
-      await loadPlans()
-    } else {
-      plans.value = []
-      results.value = []
-      expandedPlanId.value = null
-      expandedResultIds.clear()
-      showAddForm.value = false
-      showDeleteConfirm.value = false
-    }
+  [() => props.show, () => props.accountId],
+  async ([visible]) => {
+    planVersion++
+    editingPlanId.value = null
+    showAddForm.value = false
+    plans.value = []
+    results.value = []
+    expandedPlanId.value = null
+    expandedResultIds.clear()
+    showDeleteConfirm.value = false
+    if (visible && props.accountId) await loadPlans()
   }
 )
 
 const loadPlans = async () => {
   if (!props.accountId) return
+  const version = ++planVersion
+  loadFailed.value = false
   loading.value = true
   try {
-    plans.value = await adminAPI.scheduledTests.listByAccount(props.accountId)
-  } catch (error: any) {
-    appStore.showError(error?.message || 'Failed to load plans')
+    const items = await adminAPI.scheduledTests.listByAccount(props.accountId)
+    if (version !== planVersion) return
+    plans.value = items
+    if (!items.length) openNewPlan()
+  } catch {
+    if (version === planVersion) loadFailed.value = true
   } finally {
-    loading.value = false
+    if (version === planVersion) loading.value = false
   }
 }
 
 const handleCreate = async () => {
-  if (!props.accountId || !newPlan.model_id || !newPlan.cron_expression) return
+  if (creating.value || !props.accountId || !newPlan.model_id || !newPlan.cron_expression) return
   creating.value = true
   try {
     const maxResults = Number(newPlan.max_results) || 100

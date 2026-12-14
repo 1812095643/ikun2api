@@ -50,6 +50,21 @@ func NewUserHandler(
 	}
 }
 
+// GetMyReceivableSummary 返回当前登录用户未结清的记账金额。
+func (h *UserHandler) GetMyReceivableSummary(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	outstanding, err := h.userService.GetOutstandingReceivable(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"outstanding": outstanding})
+}
+
 // GetMyPlatformQuotas GET /user/platform-quotas
 // 返回当前 JWT 用户的 platform quota 状态。
 // D14: 对每条记录逐档判断窗口过期，过期档位 usage=0、window_resets_at=null（不写 DB）

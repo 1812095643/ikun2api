@@ -6,7 +6,7 @@ import { useClipboard } from '@/composables/useClipboard'
 import Icon from '@/components/icons/Icon.vue'
 import type { CustomEndpoint } from '@/types'
 
-const props = defineProps<{ apiBaseUrl: string; customEndpoints: CustomEndpoint[] }>()
+const props = withDefaults(defineProps<{ apiBaseUrl: string; customEndpoints: CustomEndpoint[]; compact?: boolean }>(), { compact: false })
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 const copiedEndpoint = shallowRef<string | null>(null)
@@ -49,7 +49,7 @@ onBeforeUnmount(() => window.clearTimeout(copiedResetTimer))
 </script>
 
 <template>
-  <div v-if="primaryEndpoint" ref="endpointsMenu" class="endpoint-bar" @keydown.esc="closeEndpoints">
+  <div v-if="primaryEndpoint" ref="endpointsMenu" class="endpoint-bar" :class="{ 'has-extra-endpoints': extraCount > 0, 'is-compact': compact }" @keydown.esc="closeEndpoints">
     <button
       type="button" class="endpoint-copy endpoint-inline"
       :title="[primaryEndpoint.description, primaryEndpoint.endpoint, copyHint(primaryEndpoint.endpoint)].filter(Boolean).join(' · ')"
@@ -148,18 +148,16 @@ onBeforeUnmount(() => window.clearTimeout(copiedResetTimer))
   display: none;
 }
 
-@container key-toolbar (47rem < width <= 63rem) {
-  .endpoint-inline,
-  .endpoint-extra-count {
-    display: none;
-  }
+.endpoint-bar.is-compact { width: max-content; max-width: 100%; }
+.endpoint-bar.is-compact .endpoint-inline,
+.endpoint-bar.is-compact .endpoint-extra-count { display: none; }
+.endpoint-bar.is-compact .endpoint-compact-label { display: inline; }
+.endpoint-bar.is-compact .endpoint-more { @apply inline-flex gap-2 border-0 px-2.5 text-sm; }
 
-  .endpoint-compact-label {
-    display: inline;
-  }
-
-  .endpoint-more {
-    @apply inline-flex gap-2 border-0 px-2.5 text-sm;
-  }
+@container key-toolbar (max-width: 720px) {
+  .endpoint-bar.has-extra-endpoints .endpoint-inline { display: none; }
+  .endpoint-bar.has-extra-endpoints .endpoint-compact-label,
+  .endpoint-bar.has-extra-endpoints .endpoint-extra-count { display: inline; }
+  .endpoint-bar.has-extra-endpoints .endpoint-more { @apply inline-flex gap-2 border-0 px-2.5 text-sm; }
 }
 </style>

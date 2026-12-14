@@ -1,32 +1,14 @@
 <template>
-  <BaseDialog
+  <AccountDrawer
     :show="show && !!account"
-    :title="text('title')"
+    :title="`${text('title')} · ${account?.name ?? ''}`"
     width="wide"
-    content-class="h-[min(800px,92dvh)] overflow-hidden"
-    body-class="!p-0 !overflow-hidden"
-    :z-index="10000"
-    :close-on-escape="false"
+    flush :keyboard="false"
     @close="handleClose"
   >
-    <template #header="{ titleId }">
-      <div class="flex min-w-0 items-center gap-3">
-        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"><Icon name="sparkles" size="md" /></span>
-        <div class="min-w-0">
-          <h2 :id="titleId" class="text-lg font-semibold text-gray-900 dark:text-white">{{ text('title') }}</h2>
-          <p class="mt-1 break-words text-xs text-gray-500 dark:text-dark-400"><span class="font-medium text-gray-700 dark:text-dark-200">{{ account?.name }}</span> · OpenAI {{ account?.type === 'oauth' ? 'OAuth' : 'Setup Token' }}</p>
-        </div>
-      </div>
-      <div class="ml-3 flex shrink-0 items-center gap-4">
-        <div class="hidden items-center gap-2 text-xs text-gray-500 dark:text-dark-400 lg:flex" :aria-label="text('steps')">
-          <span :class="diagnosticStage === 'setup' ? 'font-medium text-primary-700 dark:text-primary-300' : ''">1 · {{ text('setup') }}</span>
-          <span class="h-px w-5 bg-gray-200 dark:bg-dark-600"></span>
-          <span :class="diagnosticStage === 'results' ? 'font-medium text-primary-700 dark:text-primary-300' : ''">2 · {{ text('viewResultsStep') }}</span>
-        </div>
-        <button type="button" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-700" :aria-label="text('close')" @click="handleClose"><Icon name="x" size="md" /></button>
-      </div>
+    <template #extra>
+      <PlatformBrandIcon platform="openai" :size="20" />
     </template>
-
     <div ref="scrollViewport" class="h-full overflow-y-auto overscroll-contain">
       <div v-if="diagnosticStage === 'setup'" class="grid min-h-full md:grid-cols-[250px_minmax(0,1fr)]">
         <aside class="border-b border-gray-200 bg-gray-50 px-5 pb-2 pt-4 dark:border-dark-700 dark:bg-dark-900/40 md:border-b-0 md:border-r md:px-6 md:py-6">
@@ -36,7 +18,7 @@
             <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-gray-700 dark:text-dark-200">{{ text('info') }}<Icon name="chevronDown" size="sm" /></summary>
             <p class="mb-3 leading-6">{{ text('templateHint') }}</p>
             <div class="mb-3 flex flex-wrap justify-between gap-2"><span>{{ text('fingerprint') }}</span><span class="break-all font-mono" :title="fingerprintCommit">{{ fingerprintCommit ? fingerprintCommit.slice(0, 12) : '—' }}</span></div>
-            <button type="button" class="btn btn-secondary min-h-9 !px-3 !py-1.5 !text-xs" :disabled="modelsLoading || diagnosing" @click="loadModels(true)">{{ text('updateBank') }}</button>
+            <AntButton :disabled="modelsLoading || diagnosing" @click="loadModels(true)">{{ text('updateBank') }}</AntButton>
           </details>
         </aside>
         <section class="min-w-0 px-5 py-6 sm:px-7" :aria-label="text('chooseModels')">
@@ -48,7 +30,7 @@
           <p v-if="modelsLoading" role="status" class="py-8 text-center text-sm text-gray-500 dark:text-dark-400">{{ text('loadingModels') }}</p>
           <div v-else-if="modelsError" role="alert" class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">
             <p>{{ text('modelsError') }}: {{ modelsError }}</p>
-            <button type="button" class="mt-2 min-h-11 font-medium underline underline-offset-4" @click="loadModels()">{{ text('retry') }}</button>
+            <AntButton type="text" size="small" @click="loadModels()">{{ text('retry') }}</AntButton>
           </div>
           <p v-else-if="!models.length" class="rounded-xl border border-gray-200 px-4 py-8 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-dark-400">{{ text('noModels') }}</p>
           <CodexDiagnosticModelPicker v-else v-model="selectedModels" :models="models" :disabled="diagnosing" />
@@ -86,7 +68,7 @@
               </span>
               <div class="diagnostic-result-model min-w-0 flex-1"><h4 class="font-mono text-[13px] font-medium leading-6 text-gray-900 [overflow-wrap:anywhere] dark:text-white">{{ entry.model }}</h4><p class="mt-0.5 text-xs leading-5 text-gray-500 dark:text-dark-400">{{ text('caption.' + entry.status) }}</p></div>
               <span class="diagnostic-result-badge shrink-0 rounded-md px-2 py-1 text-xs font-medium" :class="statusTone(entry.status)">{{ text('status.' + entry.status) }}</span>
-              <button v-if="entry.result" type="button" class="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-700" :aria-expanded="entry.expanded" :aria-controls="'codex-diagnostic-detail-' + index" :aria-label="text(entry.expanded ? 'hideDetails' : 'showDetails', { model: entry.model })" @click="entry.expanded = !entry.expanded"><Icon name="chevronDown" size="sm" :class="entry.expanded ? 'rotate-180' : ''" /></button>
+              <AntButton type="text" size="small" v-if="entry.result" :aria-expanded="entry.expanded" :aria-controls="'codex-diagnostic-detail-' + index" :aria-label="text(entry.expanded ? 'hideDetails' : 'showDetails', { model: entry.model })" @click="entry.expanded = !entry.expanded" class="shrink-0 ml-auto"><Icon name="chevronDown" size="sm" :class="entry.expanded ? 'rotate-180' : ''" /></AntButton>
               <span v-else class="ml-auto h-3 w-11 shrink-0 sm:h-11"></span>
             </div>
             <dl v-if="entry.result && entry.expanded" :id="'codex-diagnostic-detail-' + index" class="grid gap-4 border-t border-gray-200 bg-gray-50 p-4 text-xs dark:border-dark-700 dark:bg-dark-900/30 sm:grid-cols-2">
@@ -109,22 +91,24 @@
         <p class="flex min-w-0 items-center justify-center gap-2 text-xs leading-5 text-gray-500 dark:text-dark-400 sm:justify-start"><Icon name="infoCircle" size="sm" class="shrink-0" /><span>{{ text(diagnosticStage === 'setup' ? selectedModels.length ? 'paid' : 'selectFirst' : diagnosing ? 'cancelHint' : 'keepResults') }}</span></p>
         <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">
           <template v-if="diagnosticStage === 'setup'">
-            <button v-if="diagnosticRun" type="button" class="btn btn-ghost min-h-12 flex-1 sm:flex-none" data-action="view-results" @click="showDiagnosticStage('results')">{{ text('viewResults') }}</button>
-            <button type="button" class="btn btn-primary min-h-12 flex-1 sm:flex-none" data-action="start" :disabled="!canStart" @click="runDiagnostic">{{ text('start', { count: selectedModels.length }) }}<Icon name="arrowRight" size="sm" /></button>
+            <AntButton type="text" v-if="diagnosticRun" data-action="view-results" @click="showDiagnosticStage('results')" class="flex-1">{{ text('viewResults') }}</AntButton>
+            <AntButton type="primary" data-action="start" :disabled="!canStart" @click="runDiagnostic" class="flex-1">{{ text('start', { count: selectedModels.length }) }}<Icon name="arrowRight" size="sm" /></AntButton>
           </template>
-          <button v-else-if="diagnosing" type="button" class="btn btn-secondary min-h-12 flex-1 sm:flex-none" data-action="cancel" @click="cancelDiagnostic">{{ text('cancel') }}</button>
-          <button v-else type="button" class="btn btn-primary min-h-12 flex-1 sm:flex-none" data-action="retest" @click="showDiagnosticStage('setup')"><Icon name="arrowLeft" size="sm" />{{ text('retest') }}</button>
+          <AntButton v-else-if="diagnosing" data-action="cancel" @click="cancelDiagnostic" class="flex-1">{{ text('cancel') }}</AntButton>
+          <AntButton type="primary" v-else data-action="retest" @click="showDiagnosticStage('setup')" class="flex-1"><Icon name="arrowLeft" size="sm" />{{ text('retest') }}</AntButton>
         </div>
       </div>
     </template>
-  </BaseDialog>
+  </AccountDrawer>
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as tickets from '@/api/admin/codexTickets'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
 import Icon from '@/components/icons/Icon.vue'
 import CodexDiagnosticModelPicker from './CodexDiagnosticModelPicker.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'

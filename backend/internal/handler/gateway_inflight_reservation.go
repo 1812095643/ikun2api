@@ -154,6 +154,32 @@ func reserveInflightBalanceCtx(
 		}
 		return service.WithInflightReservation(ctx, hold), hold.HandlerDone, nil
 	}
+	if apiKey.IsWebChat() && !service.IsUniversalFunding(apiKey) {
+		// 网页仅使用已知价格，余额预留不可用时不能继续调用付费模型。
+		if billing == nil || estimator == nil || apiKey.User == nil {
+			return ctx, inflightNoop, service.ErrBillingServiceUnavailable
+		}
+		estimate, priced := estimator.EstimateInflightReservation(ctx, apiKey, req)
+		if !priced || estimate < 0 {
+			return ctx, inflightNoop, service.ErrBillingServiceUnavailable
+		}
+		if estimate == 0 {
+			return ctx, inflightNoop, nil
+		}
+		res, err := billing.ReserveInflight(ctx, apiKey.User, apiKey.Group, nil, estimate)
+		if err != nil {
+			return ctx, inflightNoop, err
+		}
+		if res == nil {
+			return ctx, inflightNoop, service.ErrBillingServiceUnavailable
+		}
+		// 旧版普通余额仅在存在其他预留时拦截，网页首笔同样要求足额。
+		if res.Amount() > apiKey.User.Balance {
+			res.HandlerDone()
+			return ctx, inflightNoop, service.ErrInsufficientBalance
+		}
+		return service.WithInflightReservation(ctx, res), res.HandlerDone, nil
+	}
 	if service.IsUniversalFunding(apiKey) {
 		if billing == nil || estimator == nil || apiKey.User == nil {
 			return ctx, inflightNoop, service.ErrUniversalUnavailable

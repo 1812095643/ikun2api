@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
 import { computed, onBeforeUnmount, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
@@ -48,9 +49,9 @@ onBeforeUnmount(() => pending.value?.abort())
 <template>
   <section class="mt-3 space-y-2">
     <div class="flex flex-wrap items-baseline gap-2">
-      <button type="button" class="btn btn-secondary btn-sm" :disabled="!!pending" @click="refresh">
+      <AntButton size="small" :disabled="!!pending" @click="refresh">
         {{ t(pending ? 'admin.accounts.quotaAssessment.loading' : 'admin.accounts.quotaAssessment.check') }}
-      </button>
+      </AntButton>
       <time v-if="snapshot?.updated_at" :datetime="snapshot.updated_at" class="text-xs text-gray-500">{{ formatDateTime(snapshot.updated_at) }}</time>
     </div>
     <p v-if="errorLabel" role="status" class="input-hint">{{ errorLabel }}</p>

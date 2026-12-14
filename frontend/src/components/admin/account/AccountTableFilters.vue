@@ -6,6 +6,8 @@ import AntInput from 'ant-design-vue/es/input'
 import AntSelect from 'ant-design-vue/es/select'
 import { SearchOutlined, UndoOutlined } from '@ant-design/icons-vue'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
+import { platformLabel } from '@/utils/platformColors'
 import type { AdminGroup } from '@/types'
 
 const props = defineProps<{
@@ -21,9 +23,8 @@ const emit = defineEmits<{
   reset: []
 }>()
 const { t } = useI18n()
-const platformOptions = [...CONCRETE_PLATFORM_OPTIONS]
 const fields = computed(() => [
-  { key: 'platform', label: t('admin.accounts.allPlatforms'), searchable: true, options: platformOptions },
+  { key: 'platform', label: t('admin.accounts.allPlatforms'), searchable: true, options: CONCRETE_PLATFORM_OPTIONS },
   { key: 'type', label: t('admin.accounts.allTypes'), options: [
     { value: 'oauth', label: t('admin.accounts.oauthType') },
     { value: 'setup-token', label: t('admin.accounts.setupToken') },
@@ -65,7 +66,14 @@ function updateFilter(key: string, value: unknown) {
     </AntInput>
     <AntSelect v-for="field in fields" :key="field.key" :aria-label="field.label" :placeholder="field.label"
       :value="filters[field.key] || undefined" :options="field.options" allow-clear :show-search="field.searchable"
-      option-filter-prop="label" :dropdown-match-select-width="false" @change="updateFilter(field.key, $event)" />
+      option-filter-prop="label" :dropdown-match-select-width="false" @change="updateFilter(field.key, $event)">
+      <template v-if="field.key === 'platform'" #optionLabel>
+        <span class="filter-brand"><PlatformBrandIcon :platform="filters.platform" :size="16" />{{ platformLabel(filters.platform) }}</span>
+      </template>
+      <template v-if="field.key === 'platform'" #option="{ value, label }">
+        <span class="filter-brand"><PlatformBrandIcon :platform="value" :size="16" />{{ label }}</span>
+      </template>
+    </AntSelect>
     <AntButton :disabled="!canReset" @click="emit('reset')">
       <template #icon><UndoOutlined /></template>{{ t('common.reset') }}
     </AntButton>
@@ -73,6 +81,7 @@ function updateFilter(key: string, value: unknown) {
 </template>
 
 <style scoped>
+.filter-brand { display: inline-flex; align-items: center; gap: 8px; }
 .account-filters {
   display: grid;
   grid-template-columns: 1.65fr 1fr .96fr 1fr 1.14fr 1.25fr auto;

@@ -39,7 +39,7 @@ vi.mock('@/api/admin', () => ({
       getUsageSummary,
       getCapacitySummary,
       getLiveCapability,
-      getAll: vi.fn(),
+      getAllIncludingInactive: vi.fn(),
       create: vi.fn(),
       update: updateGroup,
       delete: vi.fn(),
@@ -159,9 +159,10 @@ function mountView() {
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
-        Pagination: true,
+        UsagePagination: true,
         BaseDialog: BaseDialogStub,
-        ConfirmDialog: true,
+        GroupEditorDrawer: { props: ['open'], template: '<div v-if="open"><slot /><slot name="notice" /></div>' },
+        AntModal: true,
         EmptyState: true,
         Select: true,
         PlatformIcon: true,
@@ -211,6 +212,7 @@ describe('GroupsView duplicate action', () => {
 
   beforeEach(() => {
     authState.isSimpleMode = false
+    vi.mocked(adminAPI.groups.getAllIncludingInactive).mockResolvedValue([])
     localStorage.clear()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     for (const fn of [
@@ -250,7 +252,7 @@ describe('GroupsView duplicate action', () => {
     vi.restoreAllMocks()
   })
 
-  it('duplicates the selected group, reports success, and refreshes the list', async () => {
+  it('duplicates the group, opens the inactive copy for editing, and refreshes the list', async () => {
     const wrapper = mountView()
     await flushPromises()
 
@@ -261,6 +263,7 @@ describe('GroupsView duplicate action', () => {
     expect(duplicateGroup).toHaveBeenCalledWith(42)
     expect(showSuccess).toHaveBeenCalledWith('admin.groups.duplicateSuccess')
     expect(listGroups).toHaveBeenCalledTimes(2)
+    expect(wrapper.get<HTMLInputElement>('[data-tour=edit-group-form-name]').element.value).toBe('Primary (Copy)')
     wrapper.unmount()
   })
 

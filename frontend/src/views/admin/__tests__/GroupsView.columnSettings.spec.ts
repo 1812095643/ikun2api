@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 import type { AdminGroup } from '@/types'
 import GroupsView from '../GroupsView.vue'
+import UsagePagination from '@/components/usage/UsagePagination.vue'
+import AntSelect from 'ant-design-vue/es/select'
+
+enableAutoUnmount(afterEach)
 
 const {
   listGroups,
   getAllGroups,
+  updateSortOrder,
   getModelAllowlistCandidates,
   getUsageSummary,
   getCapacitySummary,
@@ -20,6 +25,7 @@ const {
 } = vi.hoisted(() => ({
   listGroups: vi.fn(),
   getAllGroups: vi.fn(),
+  updateSortOrder: vi.fn(),
   getModelAllowlistCandidates: vi.fn(),
   getUsageSummary: vi.fn(),
   getCapacitySummary: vi.fn(),
@@ -34,6 +40,9 @@ const {
 
 const messages: Record<string, string> = {
   'admin.groups.columnSettings': 'Column Settings',
+  'admin.groups.sortOrder': 'Sort',
+  'common.save': 'Save',
+  'common.reset': 'Reset',
   'admin.groups.columns.name': 'Name',
   'admin.groups.columns.id': 'ID',
   'admin.groups.columns.platform': 'Platform',
@@ -54,7 +63,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     groups: {
       list: listGroups,
-      getAll: getAllGroups,
+      getAllIncludingInactive: getAllGroups,
       getModelAllowlistCandidates,
       getUsageSummary,
       getCapacitySummary,
@@ -62,7 +71,7 @@ vi.mock('@/api/admin', () => ({
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
-      updateSortOrder: vi.fn(),
+      updateSortOrder,
     },
     accounts: {
       list: listAccounts,
@@ -194,14 +203,16 @@ const IconStub = {
 
 const mountView = async () => {
   const wrapper = mount(GroupsView, {
+    attachTo: document.body,
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
-        Pagination: true,
+        UsagePagination: true,
         BaseDialog: BaseDialogStub,
-        ConfirmDialog: true,
+        GroupEditorDrawer: { props: ['open'], template: '<div v-if="open"><slot /><button @click="$emit(\'close\')">common.cancel</button></div>' },
+        AntModal: true,
         EmptyState: true,
         Select: SelectStub,
         PlatformIcon: true,
@@ -221,15 +232,13 @@ const columnKeys = (wrapper: ReturnType<typeof mount>) =>
   wrapper.get('[data-test="columns"]').text().split(',').filter(Boolean)
 
 const openColumnSettings = async (wrapper: ReturnType<typeof mount>) => {
-  await wrapper.get('button[title="Column Settings"]').trigger('click')
+  await wrapper.get('[data-testid="usage-column-settings"]').trigger('click')
+  await vi.waitFor(() => expect(document.querySelector('.usage-settings-options')).not.toBeNull())
 }
 
-const clickColumnToggle = async (wrapper: ReturnType<typeof mount>, label: string) => {
-  const button = wrapper
-    .findAll('button')
-    .find((item) => item.text().includes(label))
-  expect(button, `column toggle ${label}`).toBeTruthy()
-  await button!.trigger('click')
+const clickColumnToggle = async (key: string, checked: boolean) => {
+  const portal = new DOMWrapper(document.body)
+  await portal.get<HTMLInputElement>(`input[data-testid="usage-column-toggle-${key}"]`).setValue(checked)
   await flushPromises()
 }
 
@@ -239,6 +248,7 @@ describe('admin GroupsView column settings', () => {
 
     listGroups.mockReset()
     getAllGroups.mockReset()
+    updateSortOrder.mockReset()
     getModelAllowlistCandidates.mockReset()
     getUsageSummary.mockReset()
     getCapacitySummary.mockReset()
@@ -258,6 +268,7 @@ describe('admin GroupsView column settings', () => {
       pages: 1,
     })
     getAllGroups.mockResolvedValue([])
+    updateSortOrder.mockResolvedValue(undefined)
     getModelAllowlistCandidates.mockResolvedValue([])
     getUsageSummary.mockResolvedValue([])
     getCapacitySummary.mockResolvedValue([])
@@ -280,7 +291,7 @@ describe('admin GroupsView column settings', () => {
       expect.objectContaining({ is_exclusive: undefined }),
       expect.anything(),
     )
-    expect(wrapper.find('select').text()).not.toContain('admin.groups.allGroups')
+    expect(wrapper.findAllComponents(AntSelect).map((field) => field.props('placeholder'))).toEqual(['admin.groups.allPlatforms', 'admin.groups.allStatus'])
   })
 
   afterEach(() => {
@@ -355,7 +366,7 @@ describe('admin GroupsView column settings', () => {
     const wrapper = await mountView()
 
     await openColumnSettings(wrapper)
-    await clickColumnToggle(wrapper, 'Usage')
+    await clickColumnToggle('usage', false)
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
@@ -377,7 +388,7 @@ describe('admin GroupsView column settings', () => {
     const wrapper = await mountView()
 
     await openColumnSettings(wrapper)
-    await clickColumnToggle(wrapper, 'ID')
+    await clickColumnToggle('id', true)
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
@@ -407,12 +418,12 @@ describe('admin GroupsView column settings', () => {
     expect(getCapacitySummary).not.toHaveBeenCalled()
 
     await openColumnSettings(wrapper)
-    await clickColumnToggle(wrapper, 'Usage')
+    await clickColumnToggle('usage', true)
     expect(getUsageSummary).toHaveBeenCalledTimes(1)
     expect(getUsageSummary).toHaveBeenCalledWith()
     expect(getCapacitySummary).not.toHaveBeenCalled()
 
-    await clickColumnToggle(wrapper, 'Capacity')
+    await clickColumnToggle('capacity', true)
     expect(getUsageSummary).toHaveBeenCalledTimes(1)
     expect(getCapacitySummary).toHaveBeenCalledTimes(1)
   })
@@ -430,5 +441,51 @@ describe('admin GroupsView column settings', () => {
     expect(text).toContain('Total$9.75')
     expect(text.indexOf('Today')).toBeLessThan(text.indexOf('Yesterday'))
     expect(text.indexOf('Yesterday')).toBeLessThan(text.indexOf('Total'))
+  })
+
+  it('returns to page one on filter changes and resets the filters together', async () => {
+    listGroups.mockResolvedValue({ items: [createGroup()], total: 90, page: 1, page_size: 20, pages: 5 })
+    const wrapper = await mountView()
+
+    wrapper.getComponent(UsagePagination).vm.$emit('update:page', 3)
+    await flushPromises()
+    expect(listGroups.mock.lastCall?.[0]).toBe(3)
+
+    const status = wrapper.findAllComponents(AntSelect).find((field) => field.props('placeholder') === 'admin.groups.allStatus')!
+    status.vm.$emit('change', 'inactive')
+    await flushPromises()
+    expect(listGroups.mock.lastCall?.[0]).toBe(1)
+    expect(listGroups.mock.lastCall?.[2]).toMatchObject({ status: 'inactive' })
+
+    await wrapper.get('.group-filters .ant-input').setValue('Core')
+    await wrapper.get('.group-filters button.ant-btn').trigger('click')
+    await flushPromises()
+    expect(listGroups.mock.lastCall?.[2]).toMatchObject({ search: undefined, status: undefined })
+    expect(wrapper.get<HTMLInputElement>('.group-filters .ant-input').element.value).toBe('')
+  })
+
+  it('offers copy sources from other pages and includes stopped groups when reordering', async () => {
+    getAllGroups.mockResolvedValue([
+      createGroup(),
+      createGroup({ id: 2, name: 'Backup', status: 'inactive', sort_order: 20 }),
+    ])
+    const wrapper = await mountView()
+    expect(getAllGroups).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="rows"]').text()).not.toContain('Backup')
+
+    await wrapper.get('[data-tour="groups-create-btn"]').trigger('click')
+    await flushPromises()
+    const sources = wrapper.findAllComponents(AntSelect).find((field) => field.props('mode') === 'multiple')!
+    expect(sources.props('options')).toContainEqual({ value: 2, label: expect.stringContaining('Backup') })
+    await wrapper.findAll('button').find((button) => button.text() === 'common.cancel')!.trigger('click')
+
+    await wrapper.findAll('button').find((button) => button.text() === 'Sort')!.trigger('click')
+    await flushPromises()
+    const save = wrapper.findAll('button').find((button) => button.text() === 'Save')!
+    expect(save.attributes('disabled')).toBeDefined()
+    await wrapper.findAll('.group-sort-row')[1].findAll('button')[0].trigger('click')
+    await save.trigger('click')
+    await flushPromises()
+    expect(updateSortOrder).toHaveBeenCalledWith([{ id: 2, sort_order: 0 }, { id: 1, sort_order: 10 }])
   })
 })

@@ -9,7 +9,7 @@ vi.mock('@/composables/useNavigationLoading', () => ({
 }))
 vi.mock('@/composables/useRoutePrefetch', () => ({ useRoutePrefetch: () => ({ triggerPrefetch: vi.fn() }) }))
 vi.mock('@/views/auth/LoginView.vue', () => ({ default: { template: '<div>Login</div>' } }))
-vi.mock('@/router/title', () => ({ resolveRouteDocumentTitle: () => 'MCP OAuth' }))
+vi.mock('@/router/title', () => ({ PURCHASE_ROUTE_NAME: 'PurchaseSubscription', resolveRouteDocumentTitle: () => 'MCP OAuth' }))
 
 afterEach(() => { vi.restoreAllMocks() })
 

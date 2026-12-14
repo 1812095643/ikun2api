@@ -5,13 +5,14 @@
     <div class="mt-3 grid gap-3 sm:grid-cols-3">
       <label v-for="field in fields" :key="field.key" class="text-xs text-slate-600 dark:text-slate-300">
         {{ field.label }}
-        <input v-model.number="value[field.key]" type="number" :min="field.min" :max="field.max" class="input mt-1 w-full" :disabled="loading || saving" />
+        <AntInput v-model:value.number="value[field.key]" type="number" :min="field.min" :max="field.max" class="mt-1 w-full" :disabled="loading || saving" />
       </label>
     </div>
     <p v-if="loadError" class="mt-3 text-xs text-rose-600">{{ loadError }}</p>
   </div>
 </template>
 <script setup lang="ts">
+import AntInput from 'ant-design-vue/es/input'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as tickets from '@/api/admin/codexTickets'

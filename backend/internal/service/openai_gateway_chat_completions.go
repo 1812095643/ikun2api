@@ -1101,6 +1101,10 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			return true
 		}
 
+		// 网页只展示公开摘要。转换后两类事件同名，须在此处保留区分，普通 API 沿用原路径。
+		if event.Type == "response.reasoning_text.delta" && c != nil && getAPIKeyFromContext(c).IsWebChat() {
+			return false
+		}
 		chunks := apicompat.ResponsesEventToChatChunks(&event, state)
 		if !clientDisconnected {
 			for _, chunk := range chunks {

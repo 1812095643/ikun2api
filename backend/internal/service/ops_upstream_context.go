@@ -437,12 +437,20 @@ func SetOpsUpstreamError(c *gin.Context, upstreamStatusCode int, upstreamMessage
 	setOpsUpstreamError(c, upstreamStatusCode, upstreamMessage, upstreamDetail)
 }
 
+// 网页对话的报错可能回显原始输入。按请求判断，不改动普通 API 共用的日志配置。
+func isWebChatRequest(c *gin.Context) bool {
+	return c != nil && getAPIKeyFromContext(c).IsWebChat()
+}
+
 func setOpsUpstreamError(c *gin.Context, upstreamStatusCode int, upstreamMessage, upstreamDetail string) {
 	if c == nil {
 		return
 	}
 	if upstreamStatusCode > 0 {
 		c.Set(OpsUpstreamStatusCodeKey, upstreamStatusCode)
+	}
+	if isWebChatRequest(c) {
+		return
 	}
 	if msg := strings.TrimSpace(upstreamMessage); msg != "" {
 		c.Set(OpsUpstreamErrorMessageKey, msg)
@@ -538,6 +546,9 @@ func appendOpsUpstreamError(c *gin.Context, ev OpsUpstreamErrorEvent) {
 		if reason != "client_cancelled" {
 			telemetry.FromContext(c.Request.Context()).Event("attempt.failed", reason, ev.UpstreamStatusCode, ev.AccountID, time.Now())
 		}
+	}
+	if isWebChatRequest(c) {
+		ev.Message, ev.Detail, ev.UpstreamResponseBody = "", "", ""
 	}
 	if ev.AtUnixMs <= 0 {
 		ev.AtUnixMs = time.Now().UnixMilli()

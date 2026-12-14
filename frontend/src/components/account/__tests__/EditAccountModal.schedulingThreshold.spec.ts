@@ -58,8 +58,8 @@ vi.mock('vue-i18n', async () => {
 
 import EditAccountModal from '../EditAccountModal.vue'
 
-const BaseDialogStub = defineComponent({
-  name: 'BaseDialog',
+const AccountDrawerStub = defineComponent({
+  name: 'AccountDrawer',
   props: { show: { type: Boolean, default: false } },
   template: '<div v-if="show"><slot /><slot name="footer" /></div>'
 })
@@ -117,7 +117,7 @@ function mountModal(account: any) {
     props: { show: true, account, proxies: [], groups: [] },
     global: {
       stubs: {
-        BaseDialog: BaseDialogStub,
+        AccountDrawer: AccountDrawerStub,
         Select: SelectStub,
         Icon: true,
         ProxySelector: true,

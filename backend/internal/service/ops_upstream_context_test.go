@@ -309,3 +309,24 @@ func TestOpsServiceGetErrorLogByIDNormalizesLegacyProxyAttribution(t *testing.T)
 	require.NotContains(t, detail.UpstreamErrors, `"proxy_source"`)
 	require.NotContains(t, detail.UpstreamErrors, `"proxy_fallback"`)
 }
+
+func TestWebChatUpstreamErrorPrivacy(t *testing.T) {
+	for _, status := range []string{WebChatStatus, StatusActive} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("api_key", &APIKey{Status: status})
+		setOpsUpstreamError(c, 400, "message", "body")
+		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{Message: "message", Detail: "body", UpstreamResponseBody: "body", UpstreamStatusCode: 400})
+		event := c.MustGet(OpsUpstreamErrorsKey).([]*OpsUpstreamErrorEvent)[0]
+		require.Equal(t, 400, c.GetInt(OpsUpstreamStatusCodeKey))
+		require.Equal(t, 400, event.UpstreamStatusCode)
+		if status == WebChatStatus {
+			require.Empty(t, event.Message+event.Detail+event.UpstreamResponseBody)
+			require.Empty(t, c.GetString(OpsUpstreamErrorMessageKey)+c.GetString(OpsUpstreamErrorDetailKey))
+		} else {
+			require.Equal(t, "message", event.Message)
+			require.Equal(t, "body", event.Detail)
+			require.Equal(t, "body", event.UpstreamResponseBody)
+			require.Equal(t, "body", c.GetString(OpsUpstreamErrorDetailKey))
+		}
+	}
+}

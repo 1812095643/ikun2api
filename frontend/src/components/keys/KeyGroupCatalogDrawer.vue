@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, shallowRef, watch, useId } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, shallowRef, watch, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useChatModels } from '@/composables/workspace/chat/useChatModels'
 import { getWorkspaceModels } from '@/api/modelPlaza'
 import type { Group, GroupPlatform } from '@/types'
 import { listPlatformIds } from '@/constants/platformCatalog'
@@ -18,6 +19,7 @@ import { formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
 import { platformLabel } from '@/utils/platformColors'
 
 const props = defineProps<{
+  restoreGroup?: number
   groups: Group[]
   userRates: Record<number, number>
   loading: boolean
@@ -30,6 +32,7 @@ const { t, locale } = useI18n()
 const query = shallowRef('')
 const headingId = useId()
 const previewCount = 3
+const chatModels = useChatModels()
 const modelsByGroup = shallowRef(new Map<number, string[]>())
 const modelsLoading = shallowRef(true)
 const modelsFailed = shallowRef(false)
@@ -50,7 +53,10 @@ async function loadModels() {
   }
 }
 
-onMounted(loadModels)
+onMounted(() => {
+  void loadModels()
+  if (props.restoreGroup) expandedGroups.add(props.restoreGroup)
+})
 onUnmounted(() => controller.abort())
 
 function toggleModels(groupId: number) {
@@ -149,6 +155,14 @@ const catalog = computed(() => {
       rank(a.vendor) - rank(b.vendor) || a.name.localeCompare(b.name, locale.value)),
   }
 })
+watch([modelsLoading, () => props.loading], async ([models, groups]) => {
+  if (!props.restoreGroup || models || groups) return
+  await nextTick()
+  document.querySelector(`[data-catalog-group="${props.restoreGroup}"]`)?.scrollIntoView({ block: 'center' })
+})
+function rememberGroup(groupId: number) {
+  window.history.replaceState({ ...window.history.state, chatReturnGroup: groupId }, '')
+}
 const collapsedVendors = shallowRef(new Set<string>())
 watch(query, value => {
   expandedGroups.clear()
@@ -204,7 +218,7 @@ const activeVendors = computed<string[]>({
               </div>
             </template>
             <ul class="group-catalog-entries" :aria-labelledby="headingId + '-' + section.vendor">
-              <li v-for="entry in section.entries" :key="entry.group.id" class="group-catalog-entry">
+              <li v-for="entry in section.entries" :key="entry.group.id" class="group-catalog-entry" :data-catalog-group="entry.group.id">
                 <div class="group-catalog-entry-head">
                   <div class="group-catalog-identity">
                     <p class="group-catalog-name">{{ entry.group.name }}</p>
@@ -237,7 +251,7 @@ const activeVendors = computed<string[]>({
                   <span v-else-if="!entry.modelCount" class="group-catalog-muted">{{ t('keys.groupCatalog.noModels') }}</span>
                   <template v-else>
                     <span class="group-catalog-model-label">{{ t('keys.groupCatalog.models') }} {{ entry.modelCount }}</span>
-                    <code v-for="model in entry.visibleModels" :key="model" :class="{ 'is-match': entry.matchingModels.includes(model) }">{{ model }}</code>
+                    <code v-for="model in entry.visibleModels" :key="model" :class="{ 'is-match': entry.matchingModels.includes(model) }">{{ model }}<RouterLink v-if="chatModels.has(`${entry.group.id}:${model}`)" class="ml-1 text-blue-500" @click="rememberGroup(entry.group.id)" :to="{path:'/chat',query:{model,group:entry.group.id}}">{{ t('nav.tryChat') }}</RouterLink></code>
                     <AntButton v-if="entry.modelCount > previewCount" type="link" size="small"
                       :aria-expanded="entry.expanded" @click="toggleModels(entry.group.id)">
                       {{ entry.expanded ? t('keys.groupCatalog.fewerModels') : t('keys.groupCatalog.moreModels', { count: entry.modelCount - previewCount }) }}

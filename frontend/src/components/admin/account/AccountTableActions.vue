@@ -47,7 +47,7 @@ const { t } = useI18n()
           <span v-if="autoRefresh" class="refresh-seconds">{{ countdown }}s</span><DownOutlined />
         </AntButton>
         <template #overlay>
-          <AntMenu :selectable="false" @click="({ key }) => emit('auto', Number(key))">
+          <AntMenu :selectable="false" @click="({ key }) => { showRefresh = false; emit('auto', Number(key)) }">
             <MenuItem disabled><ClockCircleOutlined /> {{ t('admin.accounts.autoRefresh') }}</MenuItem>
             <MenuItem v-for="seconds in [0, ...intervals]" :key="seconds">
               <CheckOutlined :style="{ visibility: (autoRefresh ? refreshInterval : 0) === seconds ? 'visible' : 'hidden' }" />
@@ -62,7 +62,7 @@ const { t } = useI18n()
     <AntDropdown v-model:open="showTools" :trigger="['click']" placement="bottomRight">
       <AntButton :title="t('admin.accounts.moreActions')" :aria-expanded="showTools">{{ t('admin.accounts.moreActions') }}<DownOutlined /></AntButton>
       <template #overlay>
-        <AntMenu :selectable="false">
+        <AntMenu :selectable="false" @click="showTools = false">
           <MenuItem key="sync" @click="emit('sync')"><CloudSyncOutlined /> {{ t('admin.accounts.syncFromCrs') }}</MenuItem>
           <MenuItem key="import" @click="emit('import')"><UploadOutlined /> {{ t('admin.accounts.dataImport') }}</MenuItem>
           <MenuItem key="export" @click="emit('export')">

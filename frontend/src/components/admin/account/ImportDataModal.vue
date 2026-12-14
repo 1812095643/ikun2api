@@ -1,20 +1,15 @@
 <template>
-  <BaseDialog
+  <AccountDrawer
     :show="show"
     :title="t('admin.accounts.dataImportTitle')"
     width="normal"
-    close-on-click-outside
-    @close="handleClose"
+    :busy="importing" @close="handleClose"
   >
     <form id="import-data-form" class="space-y-4" @submit.prevent="handleImport">
       <div class="text-sm text-gray-600 dark:text-dark-300">
         {{ t('admin.accounts.dataImportHint') }}
       </div>
-      <div
-        class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-600 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-400"
-      >
-        {{ t('admin.accounts.dataImportWarning') }}
-      </div>
+      <AntAlert type="warning" show-icon :message="t('admin.accounts.dataImportWarning')" />
 
       <div>
         <label class="input-label">{{ t('admin.accounts.dataImportFile') }}</label>
@@ -37,9 +32,9 @@
               <span v-if="files.length > 1"> · {{ fileListTitle }}</span>
             </div>
           </div>
-          <button type="button" class="btn btn-secondary shrink-0" @click="openFilePicker">
+          <AntButton @click="openFilePicker" class="shrink-0">
             {{ t('common.chooseFile') }}
-          </button>
+          </AntButton>
         </div>
         <input
           ref="fileInput"
@@ -79,26 +74,24 @@
 
     <template #footer>
       <div class="flex justify-end gap-3">
-        <button class="btn btn-secondary" type="button" :disabled="importing" @click="handleClose">
+        <AntButton :disabled="importing" @click="handleClose">
           {{ t('common.cancel') }}
-        </button>
-        <button
-          class="btn btn-primary"
-          type="submit"
-          form="import-data-form"
-          :disabled="importing"
-        >
+        </AntButton>
+        <AntButton html-type="submit" type="primary" form="import-data-form"
+          :disabled="importing">
           {{ importing ? t('admin.accounts.dataImporting') : t('admin.accounts.dataImportButton') }}
-        </button>
+        </AntButton>
       </div>
     </template>
-  </BaseDialog>
+  </AccountDrawer>
 </template>
 
 <script setup lang="ts">
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
 import type { AdminDataImportResult, AdminDataPayload } from '@/types'

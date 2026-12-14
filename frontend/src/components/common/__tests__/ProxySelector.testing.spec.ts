@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import ProxySelector from '../ProxySelector.vue'
 import type { Proxy } from '@/types'
 
@@ -11,13 +11,14 @@ beforeEach(() => { vi.clearAllMocks() })
 
 async function openSelector() {
   const wrapper = mount(ProxySelector, {
+    attachTo: document.body,
     props: { modelValue: null, proxies: [1, 2].map(id => ({
       id, name: `Proxy ${id}`, host: 'localhost', port: 8080, protocol: 'http'
-    } as Proxy)) },
-    global: { stubs: { Icon: true } }
+    } as Proxy)) }
   })
-  await wrapper.get('.select-trigger').trigger('click')
-  return wrapper
+  await wrapper.get('.ant-select-selector').trigger('mousedown', { button: 0 })
+  await vi.waitFor(() => expect(document.querySelector('.proxy-row')).toBeTruthy())
+  return new DOMWrapper(document.body)
 }
 
 describe('proxy connection tests', () => {
@@ -34,7 +35,7 @@ describe('proxy connection tests', () => {
     expect(wrapper.findAll('.test-btn')[0].attributes('disabled')).toBeDefined()
     finish({ success: true, country: 'US' })
     await flushPromises()
-    expect(wrapper.text()).toContain('US')
+    expect(document.body.textContent).toContain('US')
     expect(wrapper.findAll('.test-btn')[0].attributes('disabled')).toBeUndefined()
   })
 
@@ -46,8 +47,8 @@ describe('proxy connection tests', () => {
     await wrapper.get('.batch-test-btn').trigger('click')
     await flushPromises()
     expect(testProxy).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('admin.proxies.testFailed')
-    expect(wrapper.text()).toContain('GB')
+    expect(document.body.textContent).toContain('admin.proxies.testFailed')
+    expect(document.body.textContent).toContain('GB')
     expect(wrapper.get('.batch-test-btn').attributes('disabled')).toBeUndefined()
     await wrapper.get('.batch-test-btn').trigger('click')
     await flushPromises()
@@ -56,34 +57,35 @@ describe('proxy connection tests', () => {
 
   it('filters options by name or host/IP case-insensitively and trims whitespace', async () => {
     const wrapper = mount(ProxySelector, {
+      attachTo: document.body,
       props: {
         modelValue: null,
         proxies: [
           { id: 1, name: 'Tokyo Node', host: '198.51.100.10', port: 8080, protocol: 'http' } as Proxy,
           { id: 2, name: 'US West', host: 'Proxy.Example.COM', port: 1080, protocol: 'socks5' } as Proxy
         ]
-      },
-      global: { stubs: { Icon: true } }
+      }
     })
-    await wrapper.get('.select-trigger').trigger('click')
+    await wrapper.get('.ant-select-selector').trigger('mousedown', { button: 0 })
+    await vi.waitFor(() => expect(document.querySelector('.proxy-row')).toBeTruthy())
 
-    const searchInput = wrapper.get('.select-search-input')
+    const searchInput = wrapper.get('input.ant-select-selection-search-input')
     await searchInput.setValue('  100.10  ')
-    expect(wrapper.findAll('.select-option')).toHaveLength(2)
-    expect(wrapper.text()).toContain('Tokyo Node')
-    expect(wrapper.text()).not.toContain('US West')
+    await vi.waitFor(() => expect(document.querySelectorAll('.ant-select-item-option')).toHaveLength(2))
+    expect(document.body.textContent).toContain('Tokyo Node')
+    expect(document.body.textContent).not.toContain('US West')
 
     await searchInput.setValue('  example.com  ')
-    expect(wrapper.findAll('.select-option')).toHaveLength(2)
-    expect(wrapper.text()).toContain('US West')
-    expect(wrapper.text()).not.toContain('Tokyo Node')
+    await vi.waitFor(() => expect(document.querySelectorAll('.ant-select-item-option')).toHaveLength(2))
+    expect(document.body.textContent).toContain('US West')
+    expect(document.body.textContent).not.toContain('Tokyo Node')
 
     await searchInput.setValue('tokyo')
-    expect(wrapper.findAll('.select-option')).toHaveLength(2)
-    expect(wrapper.text()).toContain('Tokyo Node')
-    expect(wrapper.text()).not.toContain('US West')
+    await vi.waitFor(() => expect(document.querySelectorAll('.ant-select-item-option')).toHaveLength(2))
+    expect(document.body.textContent).toContain('Tokyo Node')
+    expect(document.body.textContent).not.toContain('US West')
 
     await searchInput.setValue('   ')
-    expect(wrapper.findAll('.select-option')).toHaveLength(3)
+    await vi.waitFor(() => expect(document.querySelectorAll('.ant-select-item-option')).toHaveLength(3))
   })
 })

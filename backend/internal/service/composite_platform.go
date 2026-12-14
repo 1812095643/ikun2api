@@ -243,6 +243,8 @@ func DetectModelPlatform(model string) (string, bool) {
 			return PlatformKimi, true
 		case "zhipu", "glm", "bigmodel":
 			return PlatformZhipu, true
+		case "qwen", "dashscope":
+			return PlatformQwen, true
 		case "deepseek":
 			return PlatformDeepseek, true
 		case "minimax":
@@ -284,6 +286,8 @@ func DetectModelPlatform(model string) (string, bool) {
 		return PlatformKimi, true
 	case strings.HasPrefix(normalized, "glm-"):
 		return PlatformZhipu, true
+	case isQwenModelID(normalized):
+		return PlatformQwen, true
 	case strings.HasPrefix(normalized, "deepseek-"):
 		return PlatformDeepseek, true
 	case strings.HasPrefix(normalized, "minimax-"),

@@ -30,14 +30,14 @@ const mounted: ReturnType<typeof mountDashboard>[] = []
 function mountDashboard(value: Account) {
   const wrapper = mount(CodexTicketDashboard, {
     props: { show: true, account: value },
-    global: { stubs: { Teleport: true, Select: true, DateRangePicker: true, CodexDiagnosticModelPicker: true } }
+    global: { stubs: { AccountDrawer: { props: ['show'], template: '<div v-if="show"><slot /></div>' }, Select: true, DateRangePicker: true, CodexDiagnosticModelPicker: true } }
   })
   mounted.push(wrapper)
   return wrapper
 }
 function switches(wrapper: ReturnType<typeof mountDashboard>) { return wrapper.findAll('button[role="switch"]') }
 function values(wrapper: ReturnType<typeof mountDashboard>) { return switches(wrapper).map(item => item.attributes('aria-checked')) }
-function refresh(wrapper: ReturnType<typeof mountDashboard>) { return wrapper.findAll('button').find(button => button.text() === '刷新')! }
+function refresh(wrapper: ReturnType<typeof mountDashboard>) { return wrapper.findAll('button').find(button => button.text().replace(/\s/g, '') === '刷新')! }
 function harvesting(wrapper: ReturnType<typeof mountDashboard>) { return wrapper.findAll('button').filter(button => button.text() === '手动打票') }
 
 describe('Ticket participation', () => {

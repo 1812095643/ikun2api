@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import OpenAIServiceTierSettings from '../OpenAIServiceTierSettings.vue'
-import Select from '@/components/common/Select.vue'
+import AntAutoComplete from 'ant-design-vue/es/auto-complete'
 import { readOpenAIServiceTierDraft } from '@/utils/openaiServiceTiers'
 
 vi.mock('vue-i18n', async (importOriginal) => ({
@@ -27,14 +27,14 @@ describe('OpenAIServiceTierSettings', () => {
   it('优先选择账号白名单模型，也保留手工填写的型号与独立倍率', () => {
     const modelValue = { ...readOpenAIServiceTierDraft(), models: [{ model: 'custom-model', fast: '2', ultrafast: '4' }] }
     const wrapper = mount(OpenAIServiceTierSettings, { props: { modelValue, modelOptions: ['gpt-6-astra', 'gpt-6.1-sol'] } })
-    const select = wrapper.getComponent(Select)
+    const select = wrapper.getComponent(AntAutoComplete)
     expect(select.props('options')).toEqual([
       { value: 'custom-model', label: 'custom-model' },
       { value: 'gpt-6-astra', label: 'gpt-6-astra' },
       { value: 'gpt-6.1-sol', label: 'gpt-6.1-sol' }
     ])
-    expect(select.props()).toMatchObject({ searchable: true, creatable: true })
-    select.vm.$emit('update:modelValue', 'gpt-6.1-sol')
+    expect(select.props('filterOption')).toBeTypeOf('function')
+    select.vm.$emit('update:value', 'gpt-6.1-sol')
     expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({
       models: [{ model: 'gpt-6.1-sol', fast: '2', ultrafast: '4' }]
     })

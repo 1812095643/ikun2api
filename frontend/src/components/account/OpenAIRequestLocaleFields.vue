@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Select from '@/components/common/Select.vue'
 import OpenAIRequestTimezoneField from './OpenAIRequestTimezoneField.vue'
 import type { OpenAIRequestLocale } from '@/utils/openaiRequestLocale'
 
@@ -37,12 +38,12 @@ function selectCountry(value: unknown) {
   <div class="space-y-4 border-t border-gray-200 pt-4 dark:border-dark-600">
     <div>
       <label class="input-label">{{ t('admin.accounts.openai.requestCountry') }}</label>
-      <Select :model-value="modelValue.countryMode" :options="countryModes" :aria-label="t('admin.accounts.openai.requestCountry')" @update:model-value="selectCountry" />
-      <input v-if="modelValue.countryMode === 'override' || modelValue.countryMode === 'override_if_present'" class="input mt-2 uppercase" maxlength="2" autocomplete="off" :value="modelValue.country" :aria-label="t('admin.accounts.openai.requestCountryCode')" :placeholder="t('admin.accounts.openai.requestCountryPlaceholder')" @input="patch({ country: ($event.target as HTMLInputElement).value.trim().toUpperCase() })" />
+      <AntSelect :value="modelValue.countryMode" :options="countryModes" :aria-label="t('admin.accounts.openai.requestCountry')" @update:value="selectCountry" class="w-full" />
+      <AntInput v-if="modelValue.countryMode === 'override' || modelValue.countryMode === 'override_if_present'" class="mt-2" :maxlength="2" autocomplete="off" :value="modelValue.country" :aria-label="t('admin.accounts.openai.requestCountryCode')" :placeholder="t('admin.accounts.openai.requestCountryPlaceholder')" @input="patch({ country: ($event.target as HTMLInputElement).value.trim().toUpperCase() })" />
     </div>
     <div>
       <label class="input-label">{{ t('admin.accounts.openai.requestTimezone') }}</label>
-      <Select :model-value="modelValue.timezoneMode" :options="zoneModes" :aria-label="t('admin.accounts.openai.requestTimezone')" @update:model-value="selectZone" />
+      <AntSelect :value="modelValue.timezoneMode" :options="zoneModes" :aria-label="t('admin.accounts.openai.requestTimezone')" @update:value="selectZone" class="w-full" />
       <OpenAIRequestTimezoneField v-if="modelValue.timezoneMode === 'inherit' || modelValue.timezoneMode === 'override'" class="mt-2" :bordered="false" :model-value="modelValue.timezone" :allow-inherit="modelValue.timezoneMode === 'inherit'" :label="t('admin.accounts.openai.requestTimezoneValue')" @update:model-value="patch({ timezone: $event })" />
     </div>
   </div>

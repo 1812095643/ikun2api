@@ -269,6 +269,9 @@ type PlatformDashboardStats struct {
 }
 
 // UsageLogFilters represents filters for usage log queries
+// WebChatKeyFilter 按网页对话来源筛选，不对应真实的密钥编号。
+const WebChatKeyFilter int64 = -1
+
 type UsageLogFilters struct {
 	TeamID    int64
 	UserID    int64

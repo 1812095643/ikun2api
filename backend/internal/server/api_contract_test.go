@@ -28,6 +28,7 @@ import (
 )
 
 func TestAPIContracts(t *testing.T) {
+	t.Setenv("IKUN_WEB_CHAT_GROUPS", "")
 	gin.SetMode(gin.TestMode)
 	defaultCodexProbeTemplateJSON, err := json.Marshal(service.DefaultCodexProbeTemplate())
 	require.NoError(t, err)
@@ -977,6 +978,8 @@ func TestAPIContracts(t *testing.T) {
 					"channel_monitor_default_interval_seconds": 60,
 					"available_channels_enabled": false,
 					"subscription_enabled": true,
+					"web_chat": {"enabled": false, "all_groups": true, "group_ids": []},
+					"web_chat_restriction": "subscription_only",
 					"model_plaza_enabled": false,
 					"model_plaza_credits_per_cny": 0,
 					"pool_user_synthetic_banned": 0,
@@ -1325,6 +1328,8 @@ func TestAPIContracts(t *testing.T) {
 					"channel_monitor_default_interval_seconds": 60,
 					"available_channels_enabled": false,
 					"subscription_enabled": true,
+					"web_chat": {"enabled": false, "all_groups": true, "group_ids": []},
+					"web_chat_restriction": "subscription_only",
 					"model_plaza_enabled": false,
 					"model_plaza_credits_per_cny": 0,
 					"pool_user_synthetic_banned": 0,

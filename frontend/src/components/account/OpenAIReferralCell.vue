@@ -1,33 +1,24 @@
 <template>
   <div class="flex flex-wrap items-center gap-1.5">
-    <button
-      type="button"
-      data-testid="referral-count"
-      class="rounded px-1.5 py-0.5 text-[10px] font-medium text-violet-600 hover:bg-violet-50 disabled:opacity-50 dark:text-violet-400 dark:hover:bg-violet-900/30"
+    <AntButton type="text" size="small" data-testid="referral-count"
       :disabled="loading || sending"
       :title="countTitle"
-      @click="refresh()"
-    >
+      @click="refresh()">
       {{ t('admin.accounts.openaiReferral.available') }} {{ countDisplay }}
-    </button>
-    <button
-      type="button"
-      data-testid="referral-open"
-      class="rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
+    </AntButton>
+    <AntButton type="link" size="small" data-testid="referral-open"
       :disabled="sending || isShadow"
       :title="isShadow ? t('admin.accounts.openaiReferral.shadowHint') : undefined"
-      @click="openDialog"
-    >
+      @click="openDialog">
       {{ t('admin.accounts.openaiReferral.invite') }}
-    </button>
+    </AntButton>
     <span v-if="error && !show" class="max-w-48 truncate text-[10px] text-red-600" :title="error">{{ error }}</span>
     <span v-if="warning && !show" class="max-w-48 truncate text-[10px] text-amber-700 dark:text-amber-400" :title="warning">{{ warning }}</span>
-    <BaseDialog
+    <AccountDrawer
       v-if="show"
       :show="show"
       :title="t('admin.accounts.openaiReferral.invite')"
-      :show-close-button="!sending"
-      :close-on-escape="!sending"
+      :busy="sending"
       @close="closeDialog"
     >
       <form :id="formID" class="space-y-4" @submit.prevent="sendInvite">
@@ -39,9 +30,9 @@
             <p class="font-medium text-violet-800 dark:text-violet-300">{{ programLabel }}</p>
             <p class="mt-1 text-gray-600 dark:text-gray-300">{{ t('admin.accounts.openaiReferral.available') }} {{ countDisplay }}</p>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="loading || sending" @click="refresh()">
+          <AntButton size="small" :disabled="loading || sending" @click="refresh()">
             {{ loading ? t('common.loading') : t('common.refresh') }}
-          </button>
+          </AntButton>
         </div>
         <div v-if="eligibility?.title || eligibility?.description || eligibility?.rules?.length" class="space-y-2 text-sm text-gray-600 dark:text-gray-300">
           <p v-if="eligibility.title" class="font-medium">{{ eligibility.title }}</p>
@@ -55,21 +46,18 @@
         </p>
         <div>
           <label :for="emailID" class="input-label">{{ t('admin.accounts.openaiReferral.email') }}</label>
-          <input
-            :id="emailID"
-            v-model="email"
+          <AntInput :id="emailID"
+            v-model:value="email"
             type="email"
-            class="input"
             autocomplete="off"
-            maxlength="254"
+            :maxlength="254"
             required
             :disabled="sending"
             placeholder="friend@example.com"
-            data-testid="referral-email"
-          />
+            data-testid="referral-email" />
         </div>
         <label v-if="needsConsent" class="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300">
-          <input v-model="confirmed" type="checkbox" class="mt-1" :disabled="sending" data-testid="referral-consent" />
+          <AntCheckbox v-model:checked="confirmed" :disabled="sending" data-testid="referral-consent" />
           {{ t('admin.accounts.openaiReferral.consent') }}
         </label>
         <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
@@ -79,22 +67,25 @@
         <p v-if="warning" role="status" class="text-sm text-amber-700 dark:text-amber-400">{{ warning }}</p>
       </form>
       <template #footer>
-        <button type="button" class="btn btn-secondary" :disabled="sending" @click="closeDialog">{{ t('common.close') }}</button>
-        <button type="submit" :form="formID" class="btn btn-primary" :disabled="!canSend" data-testid="referral-send">
+        <AntButton :disabled="sending" @click="closeDialog">{{ t('common.close') }}</AntButton>
+        <AntButton html-type="submit" type="primary" :form="formID" :disabled="!canSend" data-testid="referral-send">
           {{ sending ? t('admin.accounts.openaiReferral.sending') : t('admin.accounts.openaiReferral.send') }}
-        </button>
+        </AntButton>
       </template>
-    </BaseDialog>
+    </AccountDrawer>
   </div>
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Account } from '@/types'
 import type { OpenAIReferralEligibility } from '@/types/openaiReferrals'
 import { refreshOpenAIReferrals, sendOpenAIReferralInvite } from '@/api/admin/accounts'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
 
 const props = defineProps<{ account: Account }>()
 const { t } = useI18n()

@@ -62,6 +62,7 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 		"/tools/asr":                 "speech transcription is not a text-generation prompt",
 		"/tools/ocr":                 "document recognition is not a text-generation prompt",
 		"/custom-voices":             "voice profile management has no model prompt",
+		"/stream":                    "web chat is exposed only when the selected group does not store request bodies",
 	}
 
 	unclassified := make([]string, 0)

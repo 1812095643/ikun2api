@@ -19,16 +19,16 @@ export function useKeyList() {
   const allColumns = computed<Column[]>(() => [
     { key: 'name', label: t('common.name'), sortable: true, width: 140 },
     { key: 'id', label: t('keys.id'), sortable: true, width: 64 },
-    { key: 'key', label: t('keys.apiKey'), width: 122 },
-    { key: 'group', label: t('keys.group'), sortable: true, width: 140 },
-    { key: 'current_concurrency', label: t('keys.currentConcurrency'), sortable: true, width: 116 },
+    { key: 'key', label: t('keys.apiKey'), width: 142 },
+    { key: 'group', label: t('keys.group'), sortable: true, width: 210 },
+    { key: 'current_concurrency', label: t('keys.currentConcurrency'), sortable: true, width: 84 },
     { key: 'usage', label: t('keys.usage'), width: 138 },
     { key: 'rate_limit', label: t('keys.rateLimitColumn'), width: 158 },
-    { key: 'expires_at', label: t('keys.expiresAt'), sortable: true, width: 128 },
-    { key: 'status', label: t('common.status'), sortable: true, width: 95 },
+    { key: 'expires_at', label: t('keys.expiresAt'), sortable: true, width: 116 },
+    { key: 'status', label: t('common.status'), sortable: true, width: 72 },
     { key: 'last_used_at', label: t('keys.lastUsedAt'), sortable: true, width: 132 },
     { key: 'last_used_ip', label: t('keys.lastUsedIP'), width: 146 },
-    { key: 'created_at', label: t('keys.created'), sortable: true, width: 128 },
+    { key: 'created_at', label: t('keys.created'), sortable: true, width: 108 },
     { key: 'actions', label: t('common.actions'), width: 165 },
   ])
   const toggleableColumns = computed(() => allColumns.value.filter(column => !ALWAYS_VISIBLE_COLUMNS.has(column.key)))

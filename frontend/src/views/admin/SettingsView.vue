@@ -7141,6 +7141,15 @@
 
 	        <!-- Tab: Features (功能开关) -->
         <div v-show="activeTab === 'features'" class="space-y-6">
+          <WebChatSettings
+            v-if="form.web_chat"
+            v-model="form.web_chat"
+            :restriction="form.web_chat_restriction"
+            :groups="webChatGroups"
+            :loading="groupsLoading"
+            :failed="groupsFailed"
+            @reload="loadSettingsGroups"
+          />
           <ClaudeWebSettings
             v-model:enabled="form.claude_web_enabled" v-model:simulate-cache="form.claude_web_simulate_cache"
             v-model:percent="form.claude_web_cache_percent" v-model:cleanup="form.claude_web_idle_cleanup_enabled"
@@ -8961,6 +8970,7 @@ import {
 import AdminAccessKeysSettings from "@/components/admin/settings/AdminAccessKeysSettings.vue";
 import ClaudeTelemetrySettings from "@/components/admin/settings/ClaudeTelemetrySettings.vue";
 import ClaudeWebSettings from "@/components/admin/settings/ClaudeWebSettings.vue";
+import WebChatSettings from "@/components/admin/settings/WebChatSettings.vue";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSimpleUser } from "@/api/admin/affiliates";
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
@@ -9101,6 +9111,10 @@ const adminApiKeyMasked = ref("");
 const adminApiKeyOperating = ref(false);
 const newAdminApiKey = ref("");
 const subscriptionGroups = ref<AdminGroup[]>([]);
+const webChatGroups = ref<AdminGroup[]>([]);
+const groupsLoading = ref(false);
+const groupsFailed = ref(false);
+let savedWebChat: SystemSettings["web_chat"];
 
 // Upstream billing probe state
 const upstreamBillingProbeLoading = ref(true);
@@ -11059,6 +11073,7 @@ async function loadSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
+    savedWebChat = form.web_chat;
     // For this optional override, null explicitly selects per-account rates.
     if (settings.openai_oauth_scheduling_rate_multiplier === null) {
       form.openai_oauth_scheduling_rate_multiplier = null;
@@ -11237,15 +11252,22 @@ async function loadSettings() {
   }
 }
 
-async function loadSubscriptionGroups() {
+async function loadSettingsGroups() {
+  groupsLoading.value = true;
+  groupsFailed.value = false;
   try {
     const groups = await adminAPI.groups.getAll();
+    webChatGroups.value = groups.filter((group) => group.web_chat_eligible);
     subscriptionGroups.value = groups.filter(
       (group) =>
         group.subscription_type === "subscription" && group.status === "active",
     );
   } catch (_error: unknown) {
     subscriptionGroups.value = [];
+    webChatGroups.value = [];
+    groupsFailed.value = true;
+  } finally {
+    groupsLoading.value = false;
   }
 }
 
@@ -11324,6 +11346,16 @@ const siteBillingModeHint = computed(() =>
 );
 
 async function saveSettings() {
+  // 子组件每次编辑都替换整个对象。其他设置的保存不覆盖并发修改，也不固化旧环境变量。
+  const chat = form.web_chat !== savedWebChat ? form.web_chat : undefined;
+  if (chat?.enabled && !chat.all_groups) {
+    const ids = new Set(webChatGroups.value.map((group) => group.id));
+    if (!chat.group_ids.length || chat.group_ids.some((id) => !ids.has(id))) {
+      selectSettingsTab("features");
+      appStore.showError(t("admin.settings.features.webChat.required"));
+      return;
+    }
+  }
   if (!Number.isInteger(form.claude_web_idle_timeout_minutes) || form.claude_web_idle_timeout_minutes < 1 || form.claude_web_idle_timeout_minutes > 43200) {
     appStore.showError(t('admin.settings.claudeWeb.idleMinutesInvalid'));
     return;
@@ -11867,6 +11899,8 @@ async function saveSettings() {
       usage_output_rate_mode: form.usage_output_rate_mode,
     };
 
+    if (chat) payload.web_chat = chat;
+
     // 仅当 openai_fast_policy_settings 已成功从后端加载时才回写，
     // 否则省略整个字段，让后端保留既有规则（含默认值）。
     if (openaiFastPolicyLoaded.value) {
@@ -11916,6 +11950,7 @@ async function saveSettings() {
         (form as Record<string, unknown>)[key] = value;
       }
     }
+    savedWebChat = form.web_chat;
     if (updated.openai_oauth_scheduling_rate_multiplier === null) {
       form.openai_oauth_scheduling_rate_multiplier = null;
     }
@@ -12991,7 +13026,7 @@ async function handleDeleteProvider() {
 
 onMounted(() => {
   loadSettings();
-  loadSubscriptionGroups();
+  loadSettingsGroups();
   loadAdminApiKey();
   loadUpstreamBillingProbeSettings();
   loadOllamaCloudUsageSettings();

@@ -12,6 +12,7 @@ import kimi from '@/assets/icons/providers/kimi.svg'
 import kimiDark from '@/assets/icons/providers/kimi-dark.svg'
 import minimax from '@/assets/icons/providers/minimax.png'
 import openai from '@/assets/icons/providers/openai.svg'
+import qwen from '@/assets/landing/qwen.png'
 import opencode from '@/assets/icons/providers/opencode.svg'
 import opencodeDark from '@/assets/icons/providers/opencode-dark.svg'
 import typesafe from '@/assets/icons/providers/typesafe.png'
@@ -29,6 +30,7 @@ const logos = new Map<string, { src: string; darkSrc?: string }>([
   ['grok', { src: grok }],
   ['kimi', { src: kimi, darkSrc: kimiDark }],
   ['zhipu', { src: zhipu }],
+  ['qwen', { src: qwen }],
   ['deepseek', { src: deepseek }],
   ['minimax', { src: minimax }],
   ['opencode_go', { src: opencode, darkSrc: opencodeDark }],
@@ -44,7 +46,9 @@ const logo = computed(() => logos.get(props.platform))
     <img class="platform-brand-default" :src="logo.src" alt="" :width="size" :height="size" />
     <img v-if="logo.darkSrc" class="platform-brand-dark" :src="logo.darkSrc" alt="" :width="size" :height="size" />
   </span>
-  <PlatformIcon v-else :platform="platform" size="md" aria-hidden="true" />
+  <span v-else class="platform-brand-icon" aria-hidden="true">
+    <PlatformIcon :platform="platform" :style="{ width: `${size}px`, height: `${size}px` }" />
+  </span>
 </template>
 
 <style scoped>

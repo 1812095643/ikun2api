@@ -981,3 +981,18 @@ func compositeRouteEndpointForPath(path string) string {
 		return service.CompositeRouteEndpointAny
 	}
 }
+
+// 网页对话先通过登录认证并绑定仅供计费的归属，后半段与普通对话使用同一准入及转发链。
+func RegisterWebChatStream(r *gin.RouterGroup, h *handler.Handlers, chat *handler.WebChatHandler, settings *service.SettingService, resolver *service.CompositeRouteResolver, cfg *config.Config) {
+	budget := pkghttputil.NewBodyMemoryBudget(cfg.Gateway.RequestBodyMemoryBudgetBytes)
+	var matcher middleware.SmartRouteMatcher
+	if h.Gateway != nil {
+		matcher = h.Gateway.SmartRouteMatchesRequest
+	}
+	r.POST("/stream", middleware.RequestBodyLimit(cfg.Gateway.MaxBodySize, budget), chat.Stream,
+		handler.InboundEndpointMiddleware(), middleware.BridgeGroupAccess(), middleware.APIKeySmartRouteGuard(matcher),
+		middleware.GroupModelAllowlist(), middleware.RejectConflictingRequestFields(), compositeTargetPlatformMiddleware(resolver),
+		openAIBPSEndpointGuard, middleware.RequireGroupAssignment(settings, middleware.AnthropicErrorWriter), func(c *gin.Context) {
+			dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.ChatCompletions, h.Gateway.ChatCompletions)
+		})
+}

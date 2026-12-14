@@ -11,7 +11,6 @@ import DataTable from '@/components/common/DataTable.vue'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import type { ApiKey, Group } from '@/types'
-import { formatDateTime } from '@/utils/format'
 import { maskApiKey } from '@/utils/maskApiKey'
 import { KEY_RATE_WINDOWS } from '@/utils/keyRateWindows'
 import ApiKeyCopyCell from './ApiKeyCopyCell.vue'
@@ -129,7 +128,7 @@ function formatResetTime(at: string) {
       <span v-else class="keys-muted">—</span>
     </template>
     <template #cell-expires_at="{ value }">
-      <time v-if="value" :datetime="value" class="keys-date" :class="{ 'keys-date-expired': Date.parse(value) < now }">{{ formatDateTime(value) }}</time>
+      <ApiKeyTimeCell v-if="value" :value="value" :expired="Date.parse(value) < now" class="keys-date" />
       <span v-else class="keys-muted">{{ t('keys.noExpiration') }}</span>
     </template>
     <template #cell-status="{ value }"><ApiKeyStatusBadge :value="value" /></template>

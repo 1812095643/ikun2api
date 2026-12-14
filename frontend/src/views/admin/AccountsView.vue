@@ -114,9 +114,8 @@
                   </template>
                 </HelpTooltip>
                 <span v-else class="account-text font-medium">{{ value }}</span>
-                <button
+                <AntButton type="text" size="small"
                   v-if="row.type === 'apikey' || (row.platform === 'antigravity' && row.type === 'upstream')"
-                  type="button"
                   class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-blue-600 hover:bg-blue-50 disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
                   :title="t('admin.accounts.upstreamBilling.saveGroup')"
                   :aria-label="t('admin.accounts.upstreamBilling.saveGroup')"
@@ -124,7 +123,7 @@
                   @click.stop="syncUpstreamGroup(row)"
                 >
                   <Icon name="refresh" size="xs" :class="{ 'animate-spin': syncingUpstreamGroup.has(row.id) }" />
-                </button>
+                </AntButton>
               </div>
               <span v-if="secondaryEmail(row)" class="account-email">{{ secondaryEmail(row) }}</span>
             </div>
@@ -169,13 +168,12 @@
             </div>
           </template>
           <template #cell-codex_ticket="{ row }">
-            <button
+            <AntButton type="text" size="small"
               v-if="row.platform === 'openai' && (row.type === 'oauth' || row.type === 'setup-token')"
-              type="button"
               class="rounded-lg px-2 py-1 text-sm font-semibold tabular-nums text-primary-600 transition hover:bg-primary-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 dark:text-primary-400 dark:hover:bg-primary-900/20"
               :aria-label="t('admin.accounts.openai.codexTicketSummary', ticketSummary(row))"
               @click="openCodexTickets(row)"
-            >{{ ticketSummary(row).ready }} / {{ ticketSummary(row).total }}</button>
+            >{{ ticketSummary(row).ready }} / {{ ticketSummary(row).total }}</AntButton>
             <span v-else class="text-gray-400">—</span>
           </template>
           <template #cell-schedulable="{ row }">
@@ -185,9 +183,9 @@
                 :aria-label="`${row.name} ${t('admin.accounts.schedulable')}`" @change="handleToggleSchedulable(row)" />
               <span v-if="isRateGuardPaused(row)"
                 class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">{{ t('admin.accounts.automation.paused') }}</span>
-              <button v-if="row.type === 'apikey'" type="button" class="rounded-md p-1 text-gray-400 hover:text-primary-600 dark:hover:text-primary-400"
-                :aria-label="t('admin.accounts.automation.title')" :title="t('admin.accounts.automation.title')" @click.stop="automationAccount = row"><Icon name="cog" size="sm" /></button>
-              <button type="button" class="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700" :aria-label="t('accountTimer.title')" :title="t('accountTimer.title')" @click.stop="timerAccount = row"><Icon name="clock" size="sm" /></button>
+              <AntButton type="text" size="small" v-if="row.type === 'apikey'"
+                :aria-label="t('admin.accounts.automation.title')" :title="t('admin.accounts.automation.title')" @click.stop="automationAccount = row"><Icon name="cog" size="sm" /></AntButton>
+              <AntButton type="text" size="small" :aria-label="t('accountTimer.title')" :title="t('accountTimer.title')" @click.stop="timerAccount = row"><Icon name="clock" size="sm" /></AntButton>
             </div>
           </template>
           <template #cell-today_stats="{ row }">
@@ -237,7 +235,7 @@
                 <span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200" :title="t('admin.accounts.fallbackActiveTip', { origin: row.proxy_fallback_origin_name })">
                   {{ t('admin.accounts.fallbackActive') }}
                 </span>
-                <button class="text-xs px-1.5 py-0.5 rounded border border-gray-300 dark:border-dark-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-dark-700" @click="onRevertFallback(row)">{{ t('admin.accounts.revertProxy') }}</button>
+                <AntButton type="text" size="small" @click="onRevertFallback(row)">{{ t('admin.accounts.revertProxy') }}</AntButton>
               </div>
             </div>
           </template>
@@ -329,11 +327,11 @@
           </template>
           <template #cell-actions="{ row }">
             <div class="account-row-actions">
-              <AntButton type="link" size="small" @click="handleEdit(row)">
+              <AntButton type="link" size="small" :loading="detailPending?.id === row.id && detailPending?.action === 'edit'" @click="handleEdit(row)">
                 <template #icon><EditOutlined /></template>
                 <span>{{ t('common.edit') }}</span>
               </AntButton>
-              <AntButton type="text" size="small" :title="t('admin.accounts.testConnection')"
+              <AntButton type="text" size="small" :loading="detailPending?.id === row.id && detailPending?.action === 'test'" :title="t('admin.accounts.testConnection')"
                 :aria-label="t('admin.accounts.testConnection')" @click="handleTest(row)">
                 <template #icon><PlayCircleOutlined /></template>
                 <span>{{ t('admin.accounts.testShort') }}</span>
@@ -353,15 +351,15 @@
           :loading="listBusy || selectingAllResults || previewingBulkEdit" @update:page="handlePageChange" @update:page-size="handlePageSizeChange" />
       </template>
     </TablePageLayout>
-    <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountsCreated" @test="handleTest" />
+    <CreateAccountModal :show="showCreate" :initial-platform="params.platform" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountsCreated" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" @codex-tickets="openEditCodexTickets" @test="handleTest" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @completed="handleAccountTestCompleted" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
     <AccountTimerModal :show="!!timerAccount" :account-id="timerAccount?.id ?? null" :account-name="timerAccount?.name" @close="timerAccount = null" />
-    <BaseDialog v-if="automationAccount" :show="true" :title="t('admin.accounts.automation.title')" width="wide" @close="closeAutomation">
-      <AccountAutomationPanel :key="automationAccount.id" :id="automationAccount.id" :extra="automationAccount.extra" />
-    </BaseDialog>
+    <AccountDrawer :show="!!automationAccount" :title="t('admin.accounts.automation.title')" width="wide" :busy="automationBusy" @close="closeAutomation">
+      <AccountAutomationPanel v-if="automationAccount" :key="automationAccount.id" @busy="automationBusy = $event" :id="automationAccount.id" :extra="automationAccount.extra" />
+    </AccountDrawer>
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
     <CodexTicketDashboard v-if="CODEX_TICKET_ENABLED" :show="showCodexTickets" :account="codexTicketAcc" @close="showCodexTickets = false" @updated="handleAccountUpdated" />
     <CodexDiagnosticModal :show="showCodexDiagnostic" :account="codexDiagnosticAcc" @close="showCodexDiagnostic = false" @completed="handleCodexDiagnosticCompleted" />
@@ -385,10 +383,7 @@
     <ConfirmDialog :show="showDeleteDialog" :title="t('admin.accounts.deleteAccount')" :message="t('admin.accounts.deleteConfirm', { name: deletingAcc?.name })" :confirm-text="t('common.delete')" :cancel-text="t('common.cancel')" :danger="true" @confirm="confirmDelete" @cancel="showDeleteDialog = false" />
     <ConfirmDialog :show="showCreateShadowDialog" :title="t('admin.accounts.createSparkShadow')" :message="t('admin.accounts.createSparkShadowConfirm', { name: creatingShadowAcc?.name })" @confirm="confirmCreateSparkShadow" @cancel="showCreateShadowDialog = false" />
     <ConfirmDialog :show="showExportDataDialog" :title="t('admin.accounts.dataExport')" :message="t('admin.accounts.dataExportConfirmMessage')" :confirm-text="t('admin.accounts.dataExportConfirm')" :cancel-text="t('common.cancel')" @confirm="handleExportData" @cancel="showExportDataDialog = false">
-      <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-        <input type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" v-model="includeProxyOnExport" />
-        <span>{{ t('admin.accounts.dataExportIncludeProxies') }}</span>
-      </label>
+      <AntCheckbox v-model:checked="includeProxyOnExport">{{ t('admin.accounts.dataExportIncludeProxies') }}</AntCheckbox>
     </ConfirmDialog>
     <ErrorPassthroughRulesModal :show="showErrorPassthrough" @close="showErrorPassthrough = false" />
     <TLSFingerprintProfilesModal :show="showTLSFingerprintProfiles" @close="showTLSFingerprintProfiles = false" />
@@ -420,7 +415,7 @@ import AntButton from 'ant-design-vue/es/button'
 import AntCheckbox from 'ant-design-vue/es/checkbox'
 import AntSwitch from 'ant-design-vue/es/switch'
 import { EditOutlined, EllipsisOutlined, PlayCircleOutlined } from '@ant-design/icons-vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import ConfirmDialog from '@/components/admin/account/AccountConfirmDialog.vue'
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
@@ -438,7 +433,7 @@ import AccountStatsModal from '@/components/admin/account/AccountStatsModal.vue'
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
 import AccountTimerModal from '@/components/admin/account/AccountTimerModal.vue'
 import AccountAutomationPanel from '@/components/account/AccountAutomationPanel.vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
 import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
@@ -514,6 +509,7 @@ const selTypes = computed<AccountType[]>(() => {
   )
   return [...types]
 })
+const automationBusy = ref(false)
 const showCreate = ref(false)
 const showEdit = ref(false)
 const timerAccount = ref<Account | null>(null)
@@ -1392,6 +1388,12 @@ const isAnyModalOpen = computed(() => {
     showStats.value ||
     !!claudeCodeFlagsAcc.value ||
     showSchedulePanel.value ||
+    !!timerAccount.value ||
+    !!automationAccount.value ||
+    !!webSessionAccount.value ||
+    showCodexDiagnostic.value ||
+    showCodexTickets.value ||
+    showCreateShadowDialog.value ||
     showErrorPassthrough.value ||
     showTLSFingerprintProfiles.value
   )
@@ -1856,37 +1858,52 @@ watch([tableViewport, rowIds, cols], ([viewport], _, onCleanup) => {
 }, { flush: 'post' })
 
 const accountRoute = useRoute()
-const accountDetailLoading = new Set<number>()
-const loadAccountDetails = async (account: Pick<AccountListItem, 'id'>): Promise<Account | null> => {
-  if (accountDetailLoading.has(account.id)) return null
-  accountDetailLoading.add(account.id)
+type DetailAction = 'edit' | 'test' | 'stats'
+const detailPending = ref<{ id: number; action: DetailAction } | null>(null)
+let detailVersion = 0
+
+// 列表只含摘要。仅允许最后一次点击的详情打开抽屉，避免慢请求覆盖正在编辑的账号。
+function cancelDetailRequest() {
+  detailVersion++
+  detailPending.value = null
+}
+watch(isAnyModalOpen, open => { if (open && detailPending.value) cancelDetailRequest() }, { flush: 'sync' })
+
+async function openAccountDetail(id: number, action: DetailAction) {
+  if (detailPending.value?.id === id && detailPending.value.action === action) return
+  const version = ++detailVersion
+  detailPending.value = { id, action }
   try {
-    return await adminAPI.accounts.getById(account.id)
+    const account = await adminAPI.accounts.getById(id)
+    if (version !== detailVersion || !account) return
+    detailPending.value = null
+    if (action === 'edit') {
+      edAcc.value = account
+      showEdit.value = true
+    } else if (action === 'test') {
+      testingAcc.value = account
+      showTest.value = true
+    } else {
+      statsAcc.value = account
+      showStats.value = true
+    }
   } catch (error) {
-    console.error('Failed to load account details:', error)
-    appStore.showError(extractApiErrorMessage(error, t('common.error')))
-    return null
+    if (version === detailVersion) appStore.showError(extractApiErrorMessage(error, t('common.error')))
   } finally {
-    accountDetailLoading.delete(account.id)
+    if (version === detailVersion) detailPending.value = null
   }
 }
+const handleEdit = (account: AccountListItem) => openAccountDetail(account.id, 'edit')
+const handleTest = (account: AccountListItem) => openAccountDetail(account.id, 'test')
+const handleViewStats = (account: AccountListItem) => openAccountDetail(account.id, 'stats')
 
-const handleEdit = async (a: AccountListItem) => {
-  const account = await loadAccountDetails(a)
-  if (!account) return
-  edAcc.value = account
-  showEdit.value = true
-}
-// Account-vault links resolve by ID even if the current list filters hide it.
-watch(() => accountRoute?.query.account_id, async (raw, _previous, onCleanup) => {
+// 账号资料库的链接按 ID 定位，不受当前列表筛选条件限制。
+watch(() => accountRoute?.query.account_id, (raw, _previous, onCleanup) => {
   const id = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : 0
   if (!Number.isSafeInteger(id) || id <= 0) return
-  let canceled = false
-  onCleanup(() => { canceled = true })
-  const account = await loadAccountDetails({ id })
-  if (!account || canceled) return
-  edAcc.value = account
-  showEdit.value = true
+  void openAccountDetail(id, 'edit')
+  const version = detailVersion
+  onCleanup(() => { if (version === detailVersion) cancelDetailRequest() })
 }, { immediate: true })
 const openMenu = (a: Account, e: MouseEvent) => {
   menu.acc = a
@@ -2409,27 +2426,16 @@ const closeTestModal = () => {
 }
 const closeStatsModal = () => { showStats.value = false; statsAcc.value = null }
 const closeReAuthModal = () => { showReAuth.value = false; reAuthAcc.value = null }
-const handleTest = async (a: AccountListItem) => {
-  const account = await loadAccountDetails(a)
-  if (!account) return
-  testingAcc.value = account
-  showTest.value = true
-}
-const handleViewStats = async (a: AccountListItem) => {
-  const account = await loadAccountDetails(a)
-  if (!account) return
-  statsAcc.value = account
-  showStats.value = true
-}
 const handleSchedule = async (a: Account) => {
   scheduleAcc.value = a
   scheduleModelOptions.value = []
   showSchedulePanel.value = true
   try {
     const models = await adminAPI.accounts.getAvailableModels(a.id)
+    if (scheduleAcc.value?.id !== a.id) return
     scheduleModelOptions.value = models.map((m: ClaudeModel) => ({ value: m.id, label: m.display_name || m.id }))
   } catch {
-    scheduleModelOptions.value = []
+    if (scheduleAcc.value?.id === a.id) scheduleModelOptions.value = []
   }
 }
 const closeSchedulePanel = () => { showSchedulePanel.value = false; scheduleAcc.value = null; scheduleModelOptions.value = [] }
@@ -2604,10 +2610,12 @@ const proxyExpiryText = (p: AccountProxy): string => {
   return params ? t(key, params) : t(key)
 }
 
-// 表格滚动时关闭行操作菜单，并让顶部工具菜单继续贴紧触发按钮。
+// 固定操作列获得焦点时表格也可能横向滚动，仅在触发按钮移位后收起菜单。
 const handleScroll = (event: Event) => {
-  if (event.target instanceof Element && event.target.closest('.action-menu-content')) return
-  menu.show = false
+  if (!menu.show || !menu.anchorRect || (event.target instanceof Element && event.target.closest('.action-menu-content'))) return
+  const trigger = accountTableRef.value?.querySelector('.account-row-actions [aria-expanded=true]')
+  const rect = trigger?.getBoundingClientRect()
+  if (!rect || Math.abs(rect.top - menu.anchorRect.top) > 1 || Math.abs(rect.left - menu.anchorRect.left) > 1) menu.show = false
 }
 
 onMounted(async () => {
@@ -2647,6 +2655,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  cancelDetailRequest()
   codexTicketSettingsRequestId += 1
   upstreamBillingRateAbortController?.abort()
   if (usageBatchFlushTimer !== null) {
