@@ -487,8 +487,11 @@ describe('admin UsageTable tooltip', () => {
       props: { data: [{ request_id: 'ultra-workflow', model, reasoning_effort: 'xhigh', upstream_reasoning_effort: 'xhigh' }], loading: false, columns: [] },
       global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } }
     })
-    expect(wrapper.get('[data-testid="reasoning-effort-cell"]').text()).toBe('XHigh')
-    expect(wrapper.find('button[aria-label="openaiServiceTiers.ultraHelp"]').exists()).toBe(true)
+    const cell = wrapper.get('[data-testid="reasoning-effort-cell"]')
+    const effort = cell.get('.usage-log-text')
+    expect(effort.text()).toBe('XHigh')
+    expect(effort.attributes('title')).toBe('openaiServiceTiers.ultraWorkflowHint')
+    expect(cell.find('button[aria-label="openaiServiceTiers.ultraHelp"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
