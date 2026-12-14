@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, shallowRef, watch, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useMenuVisibility } from '@/composables/useMenuVisibility'
-import { chatCatalog } from '@/api/chat'
+import { useChatModels } from '@/composables/workspace/chat/useChatModels'
 import { getWorkspaceModels } from '@/api/modelPlaza'
 import type { Group, GroupPlatform } from '@/types'
 import { listPlatformIds } from '@/constants/platformCatalog'
@@ -33,8 +32,7 @@ const { t, locale } = useI18n()
 const query = shallowRef('')
 const headingId = useId()
 const previewCount = 3
-const { menuVisible } = useMenuVisibility()
-const chatModels = shallowRef(new Set<string>())
+const chatModels = useChatModels()
 const modelsByGroup = shallowRef(new Map<number, string[]>())
 const modelsLoading = shallowRef(true)
 const modelsFailed = shallowRef(false)
@@ -58,9 +56,6 @@ async function loadModels() {
 onMounted(() => {
   void loadModels()
   if (props.restoreGroup) expandedGroups.add(props.restoreGroup)
-  if (menuVisible('/chat')) void chatCatalog(controller.signal).then(({ offers }) => {
-    chatModels.value = new Set(offers.map(o => `${o.group.id}:${o.model.name}`))
-  }).catch(() => {})
 })
 onUnmounted(() => controller.abort())
 

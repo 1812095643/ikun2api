@@ -1,8 +1,9 @@
 <template>
-  <BaseDialog
+  <AccountDrawer
     :show="show"
     :title="t('admin.tlsFingerprintProfiles.title')"
     width="wide"
+    :blocked="showCreateModal || showEditModal || showDeleteDialog"
     @close="$emit('close')"
   >
     <div class="space-y-4">
@@ -11,10 +12,10 @@
         <p class="text-sm text-gray-500 dark:text-gray-400">
           {{ t('admin.tlsFingerprintProfiles.description') }}
         </p>
-        <button @click="showCreateModal = true" class="btn btn-primary btn-sm">
+        <AntButton type="primary" size="small" @click="showCreateModal = true">
           <Icon name="plus" size="sm" class="mr-1" />
           {{ t('admin.tlsFingerprintProfiles.createProfile') }}
-        </button>
+        </AntButton>
       </div>
 
       <!-- Profiles Table -->
@@ -90,20 +91,14 @@
               </td>
               <td class="px-3 py-2">
                 <div class="flex items-center gap-1">
-                  <button
-                    @click="handleEdit(profile)"
-                    class="p-1 text-gray-500 hover:text-primary-600 dark:hover:text-primary-400"
-                    :title="t('common.edit')"
-                  >
+                  <AntButton type="link" size="small" @click="handleEdit(profile)"
+                    :title="t('common.edit')">
                     <Icon name="edit" size="sm" />
-                  </button>
-                  <button
-                    @click="handleDelete(profile)"
-                    class="p-1 text-gray-500 hover:text-red-600 dark:hover:text-red-400"
-                    :title="t('common.delete')"
-                  >
+                  </AntButton>
+                  <AntButton type="text" size="small" danger @click="handleDelete(profile)"
+                    :title="t('common.delete')">
                     <Icon name="trash" size="sm" />
-                  </button>
+                  </AntButton>
                 </div>
               </td>
             </tr>
@@ -114,35 +109,31 @@
 
     <template #footer>
       <div class="flex justify-end">
-        <button @click="$emit('close')" class="btn btn-secondary">
+        <AntButton @click="$emit('close')">
           {{ t('common.close') }}
-        </button>
+        </AntButton>
       </div>
     </template>
 
-    <!-- Create/Edit Modal -->
-    <BaseDialog
+    <AccountDrawer nested :busy="submitting"
       :show="showCreateModal || showEditModal"
       :title="showEditModal ? t('admin.tlsFingerprintProfiles.editProfile') : t('admin.tlsFingerprintProfiles.createProfile')"
       width="wide"
-      :z-index="60"
       @close="closeFormModal"
     >
       <form @submit.prevent="handleSubmit" class="space-y-4">
         <!-- Paste YAML -->
         <div>
           <label class="input-label">{{ t('admin.tlsFingerprintProfiles.form.pasteYaml') }}</label>
-          <textarea
-            v-model="yamlInput"
-            rows="4"
-            class="input font-mono text-xs"
+          <AntTextarea v-model:value="yamlInput"
+            :rows="4"
+            class="font-mono"
             :placeholder="t('admin.tlsFingerprintProfiles.form.pasteYamlPlaceholder')"
-            @paste="handleYamlPaste"
-          />
+            @paste="handleYamlPaste" />
           <div class="mt-1 flex items-center gap-2">
-            <button type="button" @click="parseYamlInput" class="btn btn-secondary btn-sm">
+            <AntButton size="small" @click="parseYamlInput">
               {{ t('admin.tlsFingerprintProfiles.form.parseYaml') }}
-            </button>
+            </AntButton>
             <p class="text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.tlsFingerprintProfiles.form.pasteYamlHint') }}
               <a href="https://tls.sub2api.org" target="_blank" rel="noopener noreferrer" class="text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 underline">{{ t('admin.tlsFingerprintProfiles.form.openCollector') }}</a>
@@ -156,42 +147,22 @@
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="input-label">{{ t('admin.tlsFingerprintProfiles.form.name') }}</label>
-            <input
-              v-model="form.name"
+            <AntInput v-model:value="form.name"
               type="text"
               required
-              class="input"
-              :placeholder="t('admin.tlsFingerprintProfiles.form.namePlaceholder')"
-            />
+              :placeholder="t('admin.tlsFingerprintProfiles.form.namePlaceholder')" />
           </div>
           <div>
             <label class="input-label">{{ t('admin.tlsFingerprintProfiles.form.description') }}</label>
-            <input
-              v-model="form.description"
+            <AntInput :value="form.description ?? ''" @update:value="form.description = String($event)"
               type="text"
-              class="input"
-              :placeholder="t('admin.tlsFingerprintProfiles.form.descriptionPlaceholder')"
-            />
+              :placeholder="t('admin.tlsFingerprintProfiles.form.descriptionPlaceholder')" />
           </div>
         </div>
 
         <!-- GREASE Toggle -->
         <div class="flex items-center gap-3">
-          <button
-            type="button"
-            @click="form.enable_grease = !form.enable_grease"
-            :class="[
-              'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-              form.enable_grease ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
-            ]"
-          >
-            <span
-              :class="[
-                'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                form.enable_grease ? 'translate-x-4' : 'translate-x-0'
-              ]"
-            />
-          </button>
+          <AntSwitch v-model:checked="form.enable_grease" />
           <div>
             <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
               {{ t('admin.tlsFingerprintProfiles.form.enableGrease') }}
@@ -206,111 +177,93 @@
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.cipherSuites') }}</label>
-            <textarea
-              v-model="fieldInputs.cipher_suites"
-              rows="2"
-              class="input font-mono text-xs"
-              :placeholder="'0x1301, 0x1302, 0xc02c'"
-            />
+            <AntTextarea v-model:value="fieldInputs.cipher_suites"
+              :rows="2"
+              class="font-mono"
+              :placeholder="'0x1301, 0x1302, 0xc02c'" />
             <p class="input-hint text-xs">{{ t('admin.tlsFingerprintProfiles.form.cipherSuitesHint') }}</p>
           </div>
 
           <div>
             <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.curves') }}</label>
-            <textarea
-              v-model="fieldInputs.curves"
-              rows="2"
-              class="input font-mono text-xs"
-              :placeholder="'29, 23, 24'"
-            />
+            <AntTextarea v-model:value="fieldInputs.curves"
+              :rows="2"
+              class="font-mono"
+              :placeholder="'29, 23, 24'" />
             <p class="input-hint text-xs">{{ t('admin.tlsFingerprintProfiles.form.curvesHint') }}</p>
           </div>
 
           <div>
             <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.signatureAlgorithms') }}</label>
-            <textarea
-              v-model="fieldInputs.signature_algorithms"
-              rows="2"
-              class="input font-mono text-xs"
-              :placeholder="'0x0403, 0x0804, 0x0401'"
-            />
+            <AntTextarea v-model:value="fieldInputs.signature_algorithms"
+              :rows="2"
+              class="font-mono"
+              :placeholder="'0x0403, 0x0804, 0x0401'" />
           </div>
 
           <div>
             <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.supportedVersions') }}</label>
-            <textarea
-              v-model="fieldInputs.supported_versions"
-              rows="2"
-              class="input font-mono text-xs"
-              :placeholder="'0x0304, 0x0303'"
-            />
+            <AntTextarea v-model:value="fieldInputs.supported_versions"
+              :rows="2"
+              class="font-mono"
+              :placeholder="'0x0304, 0x0303'" />
           </div>
 
           <div>
             <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.keyShareGroups') }}</label>
-            <textarea
-              v-model="fieldInputs.key_share_groups"
-              rows="2"
-              class="input font-mono text-xs"
-              :placeholder="'29, 23'"
-            />
+            <AntTextarea v-model:value="fieldInputs.key_share_groups"
+              :rows="2"
+              class="font-mono"
+              :placeholder="'29, 23'" />
           </div>
 
           <div>
             <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.extensions') }}</label>
-            <textarea
-              v-model="fieldInputs.extensions"
-              rows="2"
-              class="input font-mono text-xs"
-              :placeholder="'0x0000, 0x0005, 0x000a'"
-            />
+            <AntTextarea v-model:value="fieldInputs.extensions"
+              :rows="2"
+              class="font-mono"
+              :placeholder="'0x0000, 0x0005, 0x000a'" />
           </div>
 
           <div>
             <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.pointFormats') }}</label>
-            <textarea
-              v-model="fieldInputs.point_formats"
-              rows="2"
-              class="input font-mono text-xs"
-              :placeholder="'0'"
-            />
+            <AntTextarea v-model:value="fieldInputs.point_formats"
+              :rows="2"
+              class="font-mono"
+              :placeholder="'0'" />
           </div>
 
           <div>
             <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.pskModes') }}</label>
-            <textarea
-              v-model="fieldInputs.psk_modes"
-              rows="2"
-              class="input font-mono text-xs"
-              :placeholder="'1'"
-            />
+            <AntTextarea v-model:value="fieldInputs.psk_modes"
+              :rows="2"
+              class="font-mono"
+              :placeholder="'1'" />
           </div>
         </div>
 
         <!-- ALPN Protocols - full width -->
         <div>
           <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.alpnProtocols') }}</label>
-          <textarea
-            v-model="fieldInputs.alpn_protocols"
-            rows="2"
-            class="input font-mono text-xs"
-            :placeholder="'h2, http/1.1'"
-          />
+          <AntTextarea v-model:value="fieldInputs.alpn_protocols"
+            :rows="2"
+            class="font-mono"
+            :placeholder="'h2, http/1.1'" />
         </div>
       </form>
 
       <template #footer>
         <div class="flex justify-end gap-3">
-          <button @click="closeFormModal" type="button" class="btn btn-secondary">
+          <AntButton @click="closeFormModal" :disabled="submitting">
             {{ t('common.cancel') }}
-          </button>
-          <button @click="handleSubmit" :disabled="submitting" class="btn btn-primary">
+          </AntButton>
+          <AntButton type="primary" @click="handleSubmit" :disabled="submitting">
             <Icon v-if="submitting" name="refresh" size="sm" class="mr-1 animate-spin" />
             {{ showEditModal ? t('common.update') : t('common.create') }}
-          </button>
+          </AntButton>
         </div>
       </template>
-    </BaseDialog>
+    </AccountDrawer>
 
     <!-- Delete Confirmation -->
     <ConfirmDialog
@@ -323,17 +276,21 @@
       @confirm="confirmDelete"
       @cancel="showDeleteDialog = false"
     />
-  </BaseDialog>
+  </AccountDrawer>
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import { Textarea as AntTextarea } from 'ant-design-vue/es/input'
+import AntSwitch from 'ant-design-vue/es/switch'
 import { ref, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { TLSFingerprintProfile } from '@/api/admin/tlsFingerprintProfile'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
+import ConfirmDialog from '@/components/admin/account/AccountConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 const props = defineProps<{

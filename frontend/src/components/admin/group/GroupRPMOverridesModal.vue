@@ -3,8 +3,8 @@
     <div v-if="group" class="space-y-4">
       <!-- 分组信息 -->
       <div class="flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-4 py-2.5 text-sm dark:bg-dark-700">
-        <span class="inline-flex items-center gap-1.5" :class="platformColorClass">
-          <PlatformIcon :platform="group.platform" size="sm" />
+        <span class="inline-flex items-center gap-1.5 font-medium text-gray-900 dark:text-white">
+          <PlatformBrandIcon :platform="group.platform" :size="17" />
           {{ t('admin.groups.platforms.' + group.platform, platformLabel(group.platform)) }}
         </span>
         <span class="text-gray-400">|</span>
@@ -215,7 +215,7 @@ import type { AdminGroup, AdminUser } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import Icon from '@/components/icons/Icon.vue'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import { platformLabel } from '@/utils/platformColors'
 
 interface LocalEntry extends GroupRPMOverrideEntry {}
@@ -247,15 +247,6 @@ const pageSize = ref(10)
 
 let searchTimeout: ReturnType<typeof setTimeout>
 let loadVersion = 0
-
-const platformColorClass = computed(() => {
-  switch (props.group?.platform) {
-    case 'anthropic': return 'text-orange-700 dark:text-orange-400'
-    case 'openai': return 'text-emerald-700 dark:text-emerald-400'
-    case 'antigravity': return 'text-purple-700 dark:text-purple-400'
-    default: return 'text-blue-700 dark:text-blue-400'
-  }
-})
 
 const isDirty = computed(() => {
   if (localEntries.value.length !== serverEntries.value.length) return true

@@ -275,6 +275,10 @@ jobs:
           src/components/account/__tests__/EditAccountModal.spec.ts
           src/components/charts/__tests__/TokenUsageTrend.spec.ts
 
+      - name: 通义千问端点与账号回归
+        working-directory: backend
+        run: go test -tags unit ./internal/service -run '^TestQwen' -count=1 -timeout=180s
+
       - name: 上游 0.2.26 与本地档位兼容回归
         working-directory: backend
         run: >-

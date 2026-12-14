@@ -102,9 +102,7 @@
           >
             {{ t('admin.accounts.usageWindow.passiveSampled') }}
           </span>
-          <button
-            type="button"
-            class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          <AntButton type="text" size="small" class="account-inline-btn"
             :disabled="activeQueryLoading || loading"
             @click="loadActiveUsage"
           >
@@ -123,7 +121,7 @@
               />
             </svg>
             {{ t('admin.accounts.usageWindow.activeQuery') }}
-          </button>
+          </AntButton>
         </template>
       </ClaudeResetCreditsCell>
     </template>
@@ -174,9 +172,7 @@
         -->
         <OpenAIQuotaResetCell :account="account" @account-updated="handleQuotaResetAccountUpdated">
           <template #pre-actions>
-            <button
-              type="button"
-              class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+            <AntButton type="text" size="small" class="account-inline-btn"
               :disabled="activeQueryLoading || loading"
               @click="loadActiveUsage"
             >
@@ -195,7 +191,7 @@
                 />
               </svg>
               {{ t('admin.accounts.usageWindow.activeQuery') }}
-            </button>
+            </AntButton>
           </template>
         </OpenAIQuotaResetCell>
       </div>
@@ -284,14 +280,12 @@
           >
             {{ t('admin.accounts.openVerification') }}
           </a>
-          <button
-            type="button"
-            class="text-[10px] text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+          <AntButton type="text" size="small" class="account-inline-btn"
             :title="t('admin.accounts.copyLink')"
             @click="copyValidationURL"
           >
             {{ linkCopied ? t('admin.accounts.linkCopied') : t('admin.accounts.copyLink') }}
-          </button>
+          </AntButton>
         </div>
       </div>
 
@@ -397,9 +391,7 @@
         the cache TTL. Shown in every state, including errors, where a retry matters most.
       -->
       <div v-if="!loading" class="mt-1">
-        <button
-          type="button"
-          class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        <AntButton type="text" size="small" class="account-inline-btn"
           data-testid="antigravity-active-query"
           :disabled="activeQueryLoading"
           @click="loadActiveUsage"
@@ -419,7 +411,7 @@
             />
           </svg>
           {{ t('admin.accounts.usageWindow.activeQuery') }}
-        </button>
+        </AntButton>
       </div>
     </template>
 
@@ -783,6 +775,7 @@
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
 import BPSCredentialStatus from "./BPSCredentialStatus.vue"
 import { useBPSCredentialState } from "@/composables/useBPSCredentialState"
 import { ref, computed, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'

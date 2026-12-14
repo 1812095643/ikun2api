@@ -11,7 +11,7 @@ import (
 var (
 	legacyDisplayOrder = []string{
 		PlatformAnthropic, PlatformOpenAIBPS, PlatformOpenAI, PlatformGemini, PlatformAntigravity, PlatformGrok,
-		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformTypeSafe,
+		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformQwen, PlatformTypeSafe,
 		PlatformCommandCode,
 		PlatformCline,
 		PlatformOllamaCloud,
@@ -21,10 +21,10 @@ var (
 		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformOpenAIBPS, PlatformTypeSafe,
 		PlatformCommandCode,
 		PlatformCline,
-		PlatformOllamaCloud,
+		PlatformOllamaCloud, PlatformQwen,
 	}
 	legacyOpenAIGateway = []string{
-		PlatformOpenAIBPS, PlatformOpenAI, PlatformGrok, PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo,
+		PlatformOpenAIBPS, PlatformOpenAI, PlatformGrok, PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformQwen,
 		PlatformCommandCode,
 		PlatformCline,
 		PlatformOllamaCloud,
@@ -34,7 +34,7 @@ var (
 		PlatformOpenAIBPS: "openai", PlatformAnthropic: "anthropic", PlatformOpenAI: "openai", PlatformGemini: "gemini",
 		PlatformAntigravity: "anthropic", PlatformGrok: "xai", PlatformKimi: "moonshot",
 		PlatformZhipu: "zhipu", PlatformDeepseek: "deepseek", PlatformMiniMax: "minimax",
-		PlatformOpenCodeGo: "opencode-go", PlatformTypeSafe: "typesafe", PlatformCommandCode: "", PlatformCline: "", PlatformOllamaCloud: "",
+		PlatformQwen: "dashscope", PlatformOpenCodeGo: "opencode-go", PlatformTypeSafe: "typesafe", PlatformCommandCode: "", PlatformCline: "", PlatformOllamaCloud: "",
 	}
 )
 

@@ -1,102 +1,58 @@
 <template>
-  <BaseDialog
+  <AccountDrawer
     :show="show"
     :title="t('admin.accounts.testAccountConnection')"
-    width="normal"
-    @close="handleClose"
+    width="wide"
+    :blocked="previewOpen" @close="handleClose"
   >
-    <div class="space-y-4">
-      <!-- Account Info Card -->
-      <div
-        v-if="account"
-        class="flex items-center justify-between rounded-xl border border-gray-200 bg-gradient-to-r from-gray-50 to-gray-100 p-3 dark:border-dark-500 dark:from-dark-700 dark:to-dark-600"
-      >
-        <div class="flex items-center gap-3">
-          <div
-            class="flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-primary-500 to-primary-600"
-          >
-            <Icon name="play" size="md" class="text-white" :stroke-width="2" />
-          </div>
-          <div>
-            <div class="font-semibold text-gray-900 dark:text-gray-100">{{ account.name }}</div>
-            <div class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-              <span
-                class="rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-medium uppercase dark:bg-dark-500"
-              >
-                {{ account.type }}
-              </span>
-              <span>{{ t('admin.accounts.account') }}</span>
-            </div>
-          </div>
+    <div class="test-panel">
+      <div v-if="account" class="account-drawer-context">
+        <div class="test-identity">
+          <PlatformBrandIcon :platform="account.platform" :size="24" />
+          <strong>{{ account.name }}</strong>
+          <AntTag>{{ account.type }}</AntTag>
         </div>
-        <span
-          :class="[
-            'rounded-full px-2.5 py-1 text-xs font-semibold',
-            account.status === 'active'
-              ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400'
-              : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400'
-          ]"
-        >
-          {{ account.status }}
-        </span>
+        <AntBadge :status="account.status === 'active' ? 'success' : account.status === 'error' ? 'error' : 'default'"
+          :text="t(`admin.accounts.status.${account.status}`)" />
       </div>
-
-      <!-- Grok: mode first, then optional model / mode params -->
-      <div v-if="isGrokAccount" class="space-y-1.5">
-        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-          {{ t('admin.accounts.grok.testMode') }}
-        </label>
-        <Select
-          v-model="grokTestMode"
-          :options="grokTestModeOptions"
-          :disabled="status === 'connecting'"
-        />
-        <p class="text-xs text-gray-500 dark:text-gray-400">
-          {{ t('admin.accounts.grok.testModeHint') }}
-        </p>
+      <div class="test-choices">
+        <div v-if="supportsManualTestType">
+          <label class="input-label" for="test-kind">{{ t('admin.accounts.testKind') }}</label>
+          <AntSelect id="test-kind" v-model:value="testKind" :options="testKindOptions" :disabled="isRunning" />
+        </div>
+        <div v-if="isGrokAccount">
+          <label class="input-label" for="test-grok-mode">{{ t('admin.accounts.grok.testMode') }}</label>
+          <AntSelect id="test-grok-mode" v-model:value="grokTestMode" :options="grokTestModeOptions" :disabled="isRunning" />
+        </div>
+        <div v-if="showEndpointSelect">
+          <label class="input-label" for="test-endpoint">{{ t('admin.accounts.testEndpoint') }}</label>
+          <AntSelect id="test-endpoint" :value="testEndpoint" :options="testEndpointOptions"
+            :disabled="isRunning" @update:value="selectTestEndpoint(String($event))" />
+        </div>
+        <div v-else-if="endpointSummary">
+          <label class="input-label">{{ t('admin.accounts.testEndpoint') }}</label>
+          <AntTag>{{ endpointSummary }}</AntTag>
+        </div>
+        <div v-if="showModelSelect">
+          <label class="input-label" for="test-model">{{ t('admin.accounts.testModel') }}</label>
+          <AntSelect id="test-model" :value="selectedModelId || undefined" show-search option-filter-prop="label"
+            :options="modelChoices" :loading="loadingModels" :disabled="loadingModels || isRunning || !modelChoices.length"
+            :placeholder="loadingModels ? t('common.loading') : t('admin.accounts.selectTestModel')"
+            @update:value="selectedModelId = String($event)" />
+        </div>
       </div>
-
-      <div v-if="showModelSelect" class="space-y-1.5">
-        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-          {{ t('admin.accounts.selectTestModel') }}
-        </label>
-        <Select
-          v-model="selectedModelId"
-          :options="modelOptionsForMode"
-          :disabled="loadingModels || status === 'connecting'"
-          value-key="id"
-          label-key="display_name"
-          :placeholder="loadingModels ? t('common.loading') + '...' : t('admin.accounts.selectTestModel')"
-        />
+      <AntAlert v-if="showModelSelect && !loadingModels && !modelChoices.length" show-icon :type="modelLoadFailed ? 'error' : 'warning'"
+        :message="t(modelLoadFailed ? 'admin.accounts.testModelsUnavailable' : 'admin.accounts.testModelsEmpty')">
+        <template #action><AntButton size="small" type="link" @click="loadAvailableModels">{{ t('common.tryAgain') }}</AntButton></template>
+      </AntAlert>
+      <p v-if="isGrokAccount" class="input-hint">{{ t('admin.accounts.grok.testModeHint') }}</p>
+      <div v-if="supportsPromptInput">
+        <label class="input-label" for="test-prompt">{{ promptInputLabel }}</label>
+        <AntTextarea id="test-prompt" v-model:value="testPrompt" :placeholder="promptInputPlaceholder"
+          :disabled="isRunning" :auto-size="{ minRows: 3, maxRows: 8 }" />
+        <p v-if="promptInputHint" class="input-hint">{{ promptInputHint }}</p>
       </div>
-
-      <div v-if="isOpenAIAccount" class="space-y-1.5">
-        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-          {{ t('admin.accounts.openai.testMode') }}
-        </label>
-        <Select
-          v-model="testMode"
-          :options="openAITestModeOptions"
-          :disabled="status === 'connecting'"
-        />
-      </div>
-
-      <div v-if="supportsPromptInput" class="space-y-1.5">
-        <TextArea
-          v-model="testPrompt"
-          :label="promptInputLabel"
-          :placeholder="promptInputPlaceholder"
-          :hint="promptInputHint"
-          :disabled="status === 'connecting'"
-          rows="3"
-        />
-      </div>
-      <p
-        v-else-if="isGrokAccount && promptInputHint"
-        class="text-xs text-gray-500 dark:text-gray-400"
-      >
-        {{ promptInputHint }}
-      </p>
+      <p v-else-if="isGrokAccount && promptInputHint" class="input-hint">{{ promptInputHint }}</p>
 
       <!-- Optional media uploads for real generation / transcription -->
       <div v-if="supportsImageUpload" class="space-y-1.5">
@@ -104,14 +60,12 @@
           {{ imageUploadLabel }}
         </label>
         <div class="flex items-center gap-3">
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm shrink-0"
+          <AntButton class="shrink-0"
             :disabled="status === 'connecting'"
             @click="imageFileInput?.click()"
           >
             {{ t('admin.accounts.grok.chooseImageFile') }}
-          </button>
+          </AntButton>
           <span class="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400">
             {{
               uploadImageName
@@ -143,14 +97,12 @@
           {{ t('admin.accounts.grok.audioUploadLabel') }}
         </label>
         <div class="flex items-center gap-3">
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm shrink-0"
+          <AntButton class="shrink-0"
             :disabled="status === 'connecting'"
             @click="audioFileInput?.click()"
           >
             {{ t('admin.accounts.grok.chooseAudioFile') }}
-          </button>
+          </AntButton>
           <span class="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400">
             {{
               uploadAudioName
@@ -170,83 +122,27 @@
         <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.grok.audioUploadHint') }}</p>
       </div>
 
-      <!-- Terminal Output -->
-      <div class="group relative">
-        <div
-          ref="terminalRef"
-          class="max-h-[240px] min-h-[120px] overflow-y-auto rounded-xl border border-gray-700 bg-gray-900 p-4 font-mono text-sm dark:border-gray-800 dark:bg-black"
-        >
-          <!-- Status Line -->
-          <div v-if="status === 'idle'" class="flex items-center gap-2 text-gray-500">
-            <Icon name="play" size="sm" :stroke-width="2" />
-            <span>{{ t('admin.accounts.readyToTest') }}</span>
-          </div>
-          <div v-else-if="status === 'connecting'" class="flex items-center gap-2 text-yellow-400">
-            <Icon name="refresh" size="sm" class="animate-spin" :stroke-width="2" />
-            <span>{{ t('admin.accounts.connectingToApi') }}</span>
-          </div>
-
-          <!-- Output Lines -->
-          <div v-for="(line, index) in outputLines" :key="index" :class="line.class">
-            {{ line.text }}
-          </div>
-
-          <!-- Streaming Content -->
-          <div v-if="streamingContent" class="text-green-400">
-            {{ streamingContent }}<span class="animate-pulse">_</span>
-          </div>
-
-          <!-- Result Status -->
-          <div
-            v-if="status === 'success'"
-            class="mt-3 flex items-center gap-2 border-t border-gray-700 pt-3 text-green-400"
-          >
-            <Icon name="check" size="sm" :stroke-width="2" />
-            <span>{{ t('admin.accounts.testCompleted') }}</span>
-          </div>
-          <div
-            v-else-if="status === 'error'"
-            class="mt-3 flex items-center gap-2 border-t border-gray-700 pt-3 text-red-400"
-          >
-            <Icon name="x" size="sm" :stroke-width="2" />
-            <span>{{ errorMessage }}</span>
-          </div>
+      <section class="test-result" aria-live="polite">
+        <header>
+          <AntBadge :status="resultStatus" :text="t(resultLabel)" />
+          <AntButton v-if="outputLines.length || errorMessage" type="text" size="small" @click="copyOutput">
+            <CopyOutlined /> {{ t('admin.accounts.copyOutput') }}
+          </AntButton>
+        </header>
+        <AntAlert v-if="errorMessage" type="error" show-icon :message="errorMessage" />
+        <div v-if="status !== 'idle' && (outputLines.length || streamingContent)" ref="terminalRef" class="test-log" role="log">
+          <div v-for="(line, index) in outputLines" :key="index" :class="line.class">{{ line.text }}</div>
+          <div v-if="streamingContent" class="text-green-300">{{ streamingContent }}</div>
         </div>
-
-        <!-- Copy Button -->
-        <button
-          v-if="outputLines.length > 0"
-          @click="copyOutput"
-          class="absolute right-2 top-2 rounded-lg bg-gray-800/80 p-1.5 text-gray-400 opacity-0 transition-all hover:bg-gray-700 hover:text-white group-hover:opacity-100"
-          :title="t('admin.accounts.copyOutput')"
-        >
-          <Icon name="link" size="sm" :stroke-width="2" />
-        </button>
-      </div>
+      </section>
 
       <div v-if="generatedImages.length > 0" class="space-y-2">
         <div class="text-xs font-medium text-gray-600 dark:text-gray-300">
           {{ t('admin.accounts.imagePreview') }}
         </div>
         <div class="flex flex-wrap justify-center gap-3">
-          <div
-            v-for="(image, index) in generatedImages"
-            :key="`${image.url}-${index}`"
-            class="group/img relative cursor-pointer overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:border-primary-300 hover:shadow-md dark:border-dark-500 dark:bg-dark-700"
-            @click="previewImageUrl = image.url"
-          >
-            <img
-              :src="image.url"
-              :alt="t('admin.accounts.imagePreviewAlt', { index: index + 1 })"
-              class="max-h-[360px] w-full object-contain"
-            />
-            <div class="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover/img:bg-black/20">
-              <Icon name="eye" size="lg" class="text-white opacity-0 drop-shadow-lg transition-opacity group-hover/img:opacity-100" :stroke-width="2" />
-            </div>
-            <div class="border-t border-gray-100 px-3 py-1.5 text-xs text-gray-500 dark:border-dark-500 dark:text-gray-300">
-              {{ image.mimeType || 'image/*' }}
-            </div>
-          </div>
+          <AntImage v-for="(image, index) in generatedImages" :key="`${image.url}-${index}`" :src="image.url"
+            :alt="t('admin.accounts.imagePreviewAlt', { index: index + 1 })" :preview="{ onVisibleChange: (open: boolean) => previewOpen = open }" />
         </div>
       </div>
 
@@ -280,97 +176,35 @@
         </div>
       </div>
 
-      <!-- Image Lightbox -->
-      <Teleport to="body">
-        <Transition name="fade">
-          <div
-            v-if="previewImageUrl"
-            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4"
-            @click.self="previewImageUrl = ''"
-          >
-            <button
-              class="absolute right-4 top-4 rounded-full bg-black/50 p-2 text-white transition-colors hover:bg-black/70"
-              @click="previewImageUrl = ''"
-            >
-              <Icon name="x" size="lg" :stroke-width="2" />
-            </button>
-            <img
-              :src="previewImageUrl"
-              :alt="t('admin.accounts.imageLightboxAlt')"
-              class="max-h-[90vh] max-w-[90vw] rounded-lg object-contain shadow-2xl"
-            />
-          </div>
-        </Transition>
-      </Teleport>
-
-      <!-- Test Info -->
-      <div class="flex items-center justify-between px-1 text-xs text-gray-500 dark:text-gray-400">
-        <div class="flex items-center gap-3">
-          <span class="flex items-center gap-1">
-            <Icon name="grid" size="sm" :stroke-width="2" />
-            {{ t('admin.accounts.testModel') }}
-          </span>
-        </div>
-        <span class="flex items-center gap-1">
-          <Icon name="chat" size="sm" :stroke-width="2" />
-          {{ testModeSummary }}
-        </span>
-      </div>
     </div>
 
     <template #footer>
       <div class="flex justify-end gap-3">
-        <button
-          @click="handleClose"
-          class="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-300 dark:hover:bg-dark-500"
-        >
-          {{ t('common.close') }}
-        </button>
-        <button
-          @click="startTest"
-          :disabled="!canStartTest"
-          :class="[
-            'flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all',
-            !canStartTest
-              ? 'cursor-not-allowed bg-primary-400 text-white'
-              : status === 'success'
-                ? 'bg-green-500 text-white hover:bg-green-600'
-                : status === 'error'
-                  ? 'bg-orange-500 text-white hover:bg-orange-600'
-                  : 'bg-primary-500 text-white hover:bg-primary-600'
-          ]"
-        >
-          <Icon
-            v-if="status === 'connecting'"
-            name="refresh"
-            size="sm"
-            class="animate-spin"
-            :stroke-width="2"
-          />
-          <Icon v-else-if="status === 'idle'" name="play" size="sm" :stroke-width="2" />
-          <Icon v-else name="refresh" size="sm" :stroke-width="2" />
-          <span>
-            {{
-              status === 'connecting'
-                ? t('admin.accounts.testing')
-                : status === 'idle'
-                  ? t('admin.accounts.startTest')
-                  : t('admin.accounts.retry')
-            }}
-          </span>
-        </button>
+        <AntButton @click="handleClose">{{ t('common.close') }}</AntButton>
+        <AntButton type="primary" :disabled="!canStartTest" :loading="status === 'connecting'" @click="startTest">
+          <template v-if="status !== 'connecting'" #icon>
+            <PlayCircleOutlined v-if="status === 'idle'" /><ReloadOutlined v-else />
+          </template>
+          {{ t(status === 'connecting' ? 'admin.accounts.testing' : status === 'idle' ? 'admin.accounts.startTest' : 'admin.accounts.retry') }}
+        </AntButton>
       </div>
     </template>
-  </BaseDialog>
+  </AccountDrawer>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, nextTick } from 'vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntSelect from 'ant-design-vue/es/select'
+import { Textarea as AntTextarea } from 'ant-design-vue/es/input'
+import AntBadge from 'ant-design-vue/es/badge'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntImage from 'ant-design-vue/es/image'
+import AntTag from 'ant-design-vue/es/tag'
+import { CopyOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons-vue'
+import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Select from '@/components/common/Select.vue'
-import TextArea from '@/components/common/TextArea.vue'
-import { Icon } from '@/components/icons'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { isGeminiImageGenerationModel } from '@/utils/imageModels'
 import { buildApiUrl } from '@/api/client'
@@ -408,14 +242,34 @@ const streamingContent = ref('')
 const errorMessage = ref('')
 const availableModels = ref<ClaudeModel[]>([])
 const selectedModelId = ref('')
-const testPrompt = ref('')
+const testKind = ref<'text' | 'image'>('text')
+const textTestPrompt = ref('')
+const imageTestPrompt = ref('')
+const testPrompt = computed({
+  get: () => testKind.value === 'image' ? imageTestPrompt.value : textTestPrompt.value,
+  set: (value: string) => {
+    if (testKind.value === 'image') imageTestPrompt.value = value
+    else textTestPrompt.value = value
+  }
+})
 const loadingModels = ref(false)
 let abortController: AbortController | null = null
 const generatedImages = ref<PreviewMedia[]>([])
 const generatedAudios = ref<PreviewMedia[]>([])
 const generatedVideos = ref<PreviewMedia[]>([])
-const previewImageUrl = ref('')
+const previewOpen = ref(false)
+const modelLoadFailed = ref(false)
+const isRunning = computed(() => status.value === 'connecting')
+const resultStatus = computed(() => ({ idle: 'default', connecting: 'processing', success: 'success', error: 'error' } as const)[status.value])
+const resultLabel = computed(() => ({
+  idle: 'admin.accounts.testWaiting', connecting: 'admin.accounts.connectingToApi',
+  success: 'admin.accounts.testCompleted', error: 'admin.accounts.testFailed'
+})[status.value])
 const testMode = ref<'default' | 'compact'>('default')
+const testEndpoint = ref('auto')
+const defaultTestEndpoint = computed(() =>
+  props.account?.platform === 'openai' && props.account?.type !== 'apikey' ? 'responses' : 'auto'
+)
 const grokTestMode = ref<'text' | 'image' | 'video' | 'search' | 'tts' | 'stt' | 'realtime'>('text')
 const uploadImageDataURL = ref('')
 const uploadImagePreview = ref('')
@@ -426,10 +280,48 @@ const imageFileInput = ref<HTMLInputElement | null>(null)
 const audioFileInput = ref<HTMLInputElement | null>(null)
 const isOpenAIAccount = computed(() => (props.account?.platform === 'openai' || props.account?.platform === 'openai_bps'))
 const isGrokAccount = computed(() => props.account?.platform === 'grok')
-const openAITestModeOptions = computed(() => [
-  { value: 'default', label: t('admin.accounts.openai.testModeDefault') },
-  { value: 'compact', label: t('admin.accounts.openai.testModeCompact') }
+const supportsManualTestType = computed(() => ['openai', 'gemini', 'antigravity'].includes(props.account?.platform || ''))
+const testKindOptions = computed(() => [
+  { value: 'text', label: t('admin.accounts.testKindText') },
+  { value: 'image', label: t('admin.accounts.testKindImage') }
 ])
+const testEndpointOptions = computed(() => {
+  const platform = props.account?.platform
+  if (platform === 'openai' && testKind.value === 'image') {
+    return [{ value: 'images', label: t('admin.accounts.testEndpoints.images') }]
+  }
+  if (platform === 'openai') {
+    const options = props.account?.type === 'apikey'
+      ? [{ value: 'auto', label: t('admin.accounts.testEndpoints.accountDefault') }]
+      : []
+    options.push({ value: 'responses', label: t('admin.accounts.testEndpoints.responses') })
+    if (props.account?.type === 'apikey') options.push({ value: 'chat_completions', label: t('admin.accounts.testEndpoints.chatCompletions') })
+    options.push({ value: 'compact', label: t('admin.accounts.openai.testModeCompact') })
+    return options
+  }
+  if (platform === 'qwen') {
+    return [
+      { value: 'auto', label: t('admin.accounts.testEndpoints.accountDefault') },
+      { value: 'responses', label: t('admin.accounts.testEndpoints.responses') },
+      { value: 'chat_completions', label: t('admin.accounts.testEndpoints.chatCompletions') },
+      { value: 'anthropic', label: t('admin.accounts.testEndpoints.messages') }
+    ]
+  }
+  if (platform === 'openai_bps') {
+    return [
+      { value: 'auto', label: t('admin.accounts.testEndpoints.responses') },
+      { value: 'compact', label: t('admin.accounts.openai.testModeCompact') }
+    ]
+  }
+  return []
+})
+const showEndpointSelect = computed(() => testEndpointOptions.value.length > 1)
+const endpointSummary = computed(() => {
+  if (props.account?.platform === 'openai' && testKind.value === 'image') return t('admin.accounts.testEndpoints.images')
+  if (props.account?.platform === 'gemini') return t('admin.accounts.testEndpoints.gemini')
+  if (props.account?.platform === 'antigravity') return t('admin.accounts.testEndpoints.antigravity')
+  return ''
+})
 const grokTestModeOptions = computed(() => [
   { value: 'text', label: t('admin.accounts.grok.testModeText') },
   { value: 'image', label: t('admin.accounts.grok.testModeImage') },
@@ -483,31 +375,31 @@ const showModelSelect = computed(() => {
   return grokTestMode.value === 'text' || grokTestMode.value === 'image' || grokTestMode.value === 'video'
 })
 
+const isImageGenerationModel = (id: string) => {
+  const account = props.account
+  if (account?.platform === 'openai') return id.toLowerCase().startsWith('gpt-image-')
+  if (account?.platform === 'gemini' || account?.platform === 'antigravity') {
+    return isGeminiImageGenerationModel(id, account.credentials?.model_mapping)
+  }
+  return false
+}
 const modelOptionsForMode = computed(() => {
-  if (!isGrokAccount.value) return availableModels.value
-  if (grokTestMode.value === 'image') {
-    return availableModels.value.filter((m) => isGrokImageModel(m.id))
+  if (isGrokAccount.value) {
+    if (grokTestMode.value === 'image') return availableModels.value.filter(model => isGrokImageModel(model.id))
+    if (grokTestMode.value === 'video') return availableModels.value.filter(model => isGrokVideoModel(model.id))
+    if (grokTestMode.value === 'text') return availableModels.value.filter(model => isGrokTextModel(model.id))
+    return []
   }
-  if (grokTestMode.value === 'video') {
-    return availableModels.value.filter((m) => isGrokVideoModel(m.id))
+  if (supportsManualTestType.value) {
+    return availableModels.value.filter(model => isImageGenerationModel(model.id) === (testKind.value === 'image'))
   }
-  if (grokTestMode.value === 'text') {
-    return availableModels.value.filter((m) => isGrokTextModel(m.id))
-  }
-  return []
+  return availableModels.value
 })
 
 const supportsPromptInput = computed(() => {
-  if (props.account?.platform === 'openai_bps') return true
-  if (!isGrokAccount.value) {
-    return supportsImageTest.value
-  }
-  return (
-    grokTestMode.value === 'image' ||
-    grokTestMode.value === 'video' ||
-    grokTestMode.value === 'search' ||
-    grokTestMode.value === 'tts'
-  )
+  if (isOpenAIAccount.value && testMode.value === 'compact') return false
+  if (isGrokAccount.value) return ['text', 'image', 'video', 'search', 'tts'].includes(grokTestMode.value)
+  return true
 })
 
 const supportsImageUpload = computed(
@@ -602,9 +494,10 @@ const promptInputLabel = computed(() => {
   if (supportsGrokVideoTest.value || grokTestMode.value === 'video') {
     return t('admin.accounts.videoPromptLabel')
   }
-  if (supportsImageTest.value || grokTestMode.value === 'image') {
+  if (testKind.value === 'image' || supportsImageTest.value || grokTestMode.value === 'image') {
     return t('admin.accounts.imagePromptLabel')
   }
+  if (!isGrokAccount.value) return t('admin.accounts.testTextPromptLabel')
   if (grokTestMode.value === 'search') {
     return t('admin.accounts.grok.searchQueryLabel')
   }
@@ -618,9 +511,10 @@ const promptInputPlaceholder = computed(() => {
   if (grokTestMode.value === 'video') {
     return t('admin.accounts.videoPromptPlaceholder')
   }
-  if (grokTestMode.value === 'image' || supportsImageTest.value) {
+  if (testKind.value === 'image' || grokTestMode.value === 'image' || supportsImageTest.value) {
     return t('admin.accounts.imagePromptPlaceholder')
   }
+  if (!isGrokAccount.value) return t('admin.accounts.testTextPromptPlaceholder')
   if (grokTestMode.value === 'search') {
     return t('admin.accounts.grok.searchQueryPlaceholder')
   }
@@ -634,9 +528,10 @@ const promptInputHint = computed(() => {
   if (grokTestMode.value === 'video') {
     return t('admin.accounts.videoTestHint')
   }
-  if (grokTestMode.value === 'image' || supportsImageTest.value) {
+  if (testKind.value === 'image' || grokTestMode.value === 'image' || supportsImageTest.value) {
     return t('admin.accounts.imageTestHint')
   }
+  if (!isGrokAccount.value) return t('admin.accounts.testTextPromptHint')
   if (grokTestMode.value === 'search') {
     return t('admin.accounts.grok.searchTestHint')
   }
@@ -652,28 +547,9 @@ const promptInputHint = computed(() => {
   return ''
 })
 
-const testModeSummary = computed(() => {
-  if (isGrokAccount.value) {
-    switch (grokTestMode.value) {
-      case 'video':
-        return t('admin.accounts.videoTestMode')
-      case 'image':
-        return t('admin.accounts.imageTestMode')
-      case 'search':
-        return t('admin.accounts.grok.searchTestMode')
-      case 'tts':
-        return t('admin.accounts.grok.ttsTestMode')
-      case 'stt':
-        return t('admin.accounts.grok.sttTestMode')
-      case 'realtime':
-        return t('admin.accounts.grok.realtimeTestMode')
-      default:
-        return t('admin.accounts.grok.textTestMode')
-    }
-  }
-  if (supportsImageTest.value) return t('admin.accounts.imageTestMode')
-  return t('admin.accounts.testPrompt')
-})
+const modelChoices = computed(() => modelOptionsForMode.value.map(model => ({
+  value: model.id, label: model.display_name && model.display_name !== model.id ? `${model.display_name} · ${model.id}` : model.id
+})))
 
 const canStartTest = computed(() => {
   if (status.value === 'connecting') return false
@@ -708,7 +584,7 @@ const applyDefaultPromptForMode = () => {
   if (testPrompt.value.trim()) return
   if (grokTestMode.value === 'video') {
     testPrompt.value = t('admin.accounts.videoPromptDefault')
-  } else if (grokTestMode.value === 'image' || supportsImageTest.value) {
+  } else if (testKind.value === 'image' || grokTestMode.value === 'image' || supportsImageTest.value) {
     testPrompt.value = t('admin.accounts.imagePromptDefault')
   } else if (grokTestMode.value === 'search') {
     testPrompt.value = t('admin.accounts.grok.searchQueryDefault')
@@ -724,73 +600,39 @@ const pickDefaultModelForMode = () => {
     return
   }
   if (opts.some((m) => m.id === selectedModelId.value)) return
-  if (grokTestMode.value === 'text') {
-    const preferred =
-      opts.find((m) => m.id.includes('grok-4.5')) ||
-      opts.find((m) => m.id === 'grok') ||
-      opts[0]
+  if (isGrokAccount.value && grokTestMode.value === 'text') {
+    const preferred = opts.find(model => model.id.includes('grok-4.5')) || opts.find(model => model.id === 'grok') || opts[0]
     selectedModelId.value = preferred.id
+    return
+  }
+  if (testKind.value === 'text') {
+    const preferred = props.account?.platform === 'anthropic' ? opts.find(model => model.id.includes('sonnet')) : undefined
+    selectedModelId.value = (preferred || opts[0]).id
     return
   }
   selectedModelId.value = opts[0].id
 }
 
-watch(
-  () => props.show,
-  async (newVal) => {
-    if (newVal && props.account) {
-      testPrompt.value = ''
-      testMode.value = 'default'
-      grokTestMode.value = 'text'
-      resetState()
-      await loadAvailableModels()
-      if (isGrokAccount.value) {
-        pickDefaultModelForMode()
-      }
-      applyDefaultPromptForMode()
-    } else {
-      abortStream()
-    }
-  }
-)
-
-watch(selectedModelId, applyDefaultPromptForMode)
-
-watch(grokTestMode, () => {
-  if (!isGrokAccount.value) return
-  testPrompt.value = ''
-  clearMediaUploads()
-  pickDefaultModelForMode()
-  applyDefaultPromptForMode()
-})
-
-const loadAvailableModels = async () => {
-  if (!props.account) return
-
+let catalogVersion = 0
+async function loadAvailableModels() {
+  const account = props.account
+  if (!account || !props.show) return
+  const version = ++catalogVersion
   loadingModels.value = true
-  selectedModelId.value = '' // Reset selection before loading
+  modelLoadFailed.value = false
+  availableModels.value = []
+  selectedModelId.value = ''
   try {
-    const models = await adminAPI.accounts.getAvailableModels(props.account.id)
-    availableModels.value = props.account.platform === 'gemini' || props.account.platform === 'antigravity'
-      ? sortTestModels(models)
-      : models
-    // Default selection by platform
-    if (availableModels.value.length > 0) {
-      if (props.account.platform === 'gemini') {
-        selectedModelId.value = availableModels.value[0].id
-      } else {
-        // Try to select Sonnet as default, otherwise use first model
-        const sonnetModel = availableModels.value.find((m) => m.id.includes('sonnet'))
-        selectedModelId.value = sonnetModel?.id || availableModels.value[0].id
-      }
-    }
-  } catch (error) {
-    console.error('Failed to load available models:', error)
-    // Fallback to empty list
-    availableModels.value = []
-    selectedModelId.value = ''
+    const models = await adminAPI.accounts.getAvailableModels(account.id)
+    // 连续打开不同账号时，只接收当前抽屉的结果。
+    if (version !== catalogVersion) return
+    availableModels.value = ['gemini', 'antigravity'].includes(account.platform) ? sortTestModels(models) : models
+    pickDefaultModelForMode()
+    applyDefaultPromptForMode()
+  } catch {
+    if (version === catalogVersion) modelLoadFailed.value = true
   } finally {
-    loadingModels.value = false
+    if (version === catalogVersion) loadingModels.value = false
   }
 }
 
@@ -802,11 +644,11 @@ const resetState = () => {
   generatedImages.value = []
   generatedAudios.value = []
   generatedVideos.value = []
-  previewImageUrl.value = ''
+  previewOpen.value = false
 }
 
 const handleClose = () => {
-  abortStream()
+  stopRequests()
   emit('close')
 }
 
@@ -816,6 +658,55 @@ const abortStream = () => {
     abortController = null
   }
 }
+
+function stopRequests() {
+  catalogVersion++
+  abortStream()
+}
+
+watch([() => props.show, () => props.account?.id], ([visible]) => {
+  stopRequests()
+  if (!visible || !props.account) return
+  resetState()
+  clearMediaUploads()
+  textTestPrompt.value = ''
+  imageTestPrompt.value = ''
+  testMode.value = 'default'
+  testKind.value = 'text'
+  testEndpoint.value = defaultTestEndpoint.value
+  grokTestMode.value = 'text'
+  void loadAvailableModels()
+}, { immediate: true })
+onBeforeUnmount(stopRequests)
+
+watch(testKind, () => {
+  if (!supportsManualTestType.value) return
+  selectedModelId.value = ''
+  testMode.value = 'default'
+  testEndpoint.value = testKind.value === 'image' && props.account?.platform === 'openai' ? 'images' : defaultTestEndpoint.value
+  clearMediaUploads()
+  pickDefaultModelForMode()
+  applyDefaultPromptForMode()
+})
+
+function selectTestEndpoint(endpoint: string) {
+  testEndpoint.value = endpoint
+  testMode.value = endpoint === 'compact' ? 'compact' : 'default'
+  if (endpoint === 'compact' && supportsManualTestType.value && testKind.value === 'image') testKind.value = 'text'
+}
+
+watch([selectedModelId, testMode, grokTestMode, testEndpoint], () => {
+  if (!isRunning.value) resetState()
+  applyDefaultPromptForMode()
+})
+watch(grokTestMode, () => {
+  if (!isGrokAccount.value) return
+  textTestPrompt.value = ''
+  imageTestPrompt.value = ''
+  clearMediaUploads()
+  pickDefaultModelForMode()
+  applyDefaultPromptForMode()
+})
 
 const addLine = (text: string, className: string = 'text-gray-300') => {
   outputLines.value.push({ text, class: className })
@@ -847,21 +738,24 @@ const startTest = async () => {
 
   abortStream()
 
-  abortController = new AbortController()
+  const controller = new AbortController()
+  abortController = controller
 
   try {
     const requestBody: {
       model_id: string
       prompt: string
       mode?: string
+      endpoint?: string
       image_data_url?: string
       audio_data_url?: string
     } = {
       model_id: showModelSelect.value ? selectedModelId.value : '',
       prompt: supportsPromptInput.value ? testPrompt.value.trim() : ''
     }
-    if (isOpenAIAccount.value) {
-      requestBody.mode = testMode.value
+    if (isOpenAIAccount.value) requestBody.mode = testMode.value
+    if (isOpenAIAccount.value || props.account.platform === 'qwen') {
+      if (testEndpoint.value !== 'auto' && testEndpoint.value !== 'compact') requestBody.endpoint = testEndpoint.value
     }
     if (isGrokAccount.value) {
       // Always send explicit Grok mode. search/tts/stt/realtime are standalone
@@ -895,9 +789,10 @@ const startTest = async () => {
         [ADMIN_UI_REQUEST_HEADER]: '1'
       },
       body: JSON.stringify(requestBody),
-      signal: abortController.signal
+      signal: controller.signal
     })
 
+    if (controller.signal.aborted) return
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`)
     }
@@ -912,15 +807,14 @@ const startTest = async () => {
 
     while (true) {
       const { done, value } = await reader.read()
-      if (done) break
-
-      buffer += decoder.decode(value, { stream: true })
+      if (controller.signal.aborted) return
+      buffer += done ? decoder.decode() + '\n' : decoder.decode(value, { stream: true })
       const lines = buffer.split('\n')
       buffer = lines.pop() || ''
 
       for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const jsonStr = line.slice(6).trim()
+        if (line.startsWith('data:')) {
+          const jsonStr = line.slice(5).trim()
           if (jsonStr) {
             try {
               const event = JSON.parse(jsonStr)
@@ -931,12 +825,14 @@ const startTest = async () => {
           }
         }
       }
+      if (done) break
     }
-    if (testedBPS && status.value === 'connecting') {
+    if (status.value === 'connecting') {
       status.value = 'error'
-      errorMessage.value = t('admin.accounts.bps.testInterrupted')
+      errorMessage.value = t(testedBPS ? 'admin.accounts.bps.testInterrupted' : 'admin.accounts.testStreamInterrupted')
     }
   } catch (error: unknown) {
+    if (controller.signal.aborted) return
     if (error instanceof DOMException && error.name === 'AbortError') {
       status.value = 'idle'
       return
@@ -944,8 +840,9 @@ const startTest = async () => {
     status.value = 'error'
     const msg = error instanceof Error ? error.message : t('common.unknownError')
     errorMessage.value = msg
-    addLine(t('admin.accounts.errorPrefix', { message: msg }), 'text-red-400')
+
   } finally {
+    if (controller === abortController) abortController = null
     if (testedBPS) emit('completed', testedAccountId)
   }
 }
@@ -1076,18 +973,21 @@ const handleEvent = (event: {
 }
 
 const copyOutput = () => {
-  const text = outputLines.value.map((l) => l.text).join('\n')
+  const text = [...outputLines.value.map(line => line.text), streamingContent.value, errorMessage.value].filter(Boolean).join('\n')
   copyToClipboard(text, t('admin.accounts.outputCopied'))
 }
 </script>
 
-<style>
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
+<style scoped>
+.test-panel { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.test-identity, .test-result header { display: flex; align-items: center; gap: 10px; }
+.test-identity strong { min-width: 0; font-size: 15px; font-weight: 500; }
+.test-identity .ant-tag { margin: 0; }
+.test-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.test-choices .ant-select { width: 100%; }
+.test-result { border-block-start: 1px solid var(--ikun-line); padding-top: 14px; display: grid; gap: 10px; }
+.test-result header { justify-content: space-between; min-height: 24px; flex-wrap: wrap; }
+.test-log { max-height: 44dvh; overflow: auto; padding: 14px 16px; border-radius: 8px; background: #101722; font: 13px/1.7 ui-monospace, monospace; white-space: pre-wrap; }
+.test-result :deep(.ant-alert-message) { overflow-wrap: anywhere; }
+.test-panel :deep(.ant-image-img) { max-height: 340px; object-fit: contain; border-radius: 6px; }
 </style>

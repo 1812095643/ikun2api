@@ -43,7 +43,7 @@ vi.mock('vue-i18n', async () => {
 
 import EditAccountModal from '../EditAccountModal.vue'
 
-const BaseDialogStub = defineComponent({
+const AccountDrawerStub = defineComponent({
   props: { show: { type: Boolean, default: false } },
   template: '<div v-if="show"><slot /><slot name="footer" /></div>'
 })
@@ -60,7 +60,8 @@ function mountModal(value = account()) {
   return mount(EditAccountModal, {
     props: { show: true, account: value, proxies: [], groups: [] },
     global: { stubs: {
-      BaseDialog: BaseDialogStub, Select: true, Icon: true, ProxySelector: true,
+      AccountDrawer: AccountDrawerStub, ASelect: { props: ['value', 'options'], template: `<select :value="value" @change="$emit('update:value', $event.target.value)"><option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option></select>` },
+      Option: { template: '<option><slot /></option>' }, Icon: true, ProxySelector: true,
       GroupSelector: true, ModelWhitelistSelector: true
     } }
   })

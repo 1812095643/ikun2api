@@ -1355,7 +1355,7 @@ export default {
       appSecret: '应用密钥',
       robotCode: '机器人编码（Robot Code）',
       telegramChat: '聊天 ID',
-      telegramChatHint: '数字 ID 或 @频道名',
+      telegramChatHint: "数字 ID 或 {'@'}频道名",
       telegramThread: '话题 ID',
       targetType: '发送到',
       targetTypes: { chat_id: '群聊', open_id: '用户（Open ID）', user_id: '用户（User ID）', group: '群聊', user: '个人' },

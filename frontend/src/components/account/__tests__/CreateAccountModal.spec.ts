@@ -81,8 +81,8 @@ vi.mock('vue-i18n', async () => {
 
 import CreateAccountModal from '../CreateAccountModal.vue'
 
-const BaseDialogStub = defineComponent({
-  name: 'BaseDialog',
+const AccountDrawerStub = defineComponent({
+  name: 'AccountDrawer',
   props: { show: { type: Boolean, default: false } },
   template: '<div v-if="show"><slot /><slot name="footer" /></div>',
 })
@@ -149,10 +149,12 @@ function mountModal(groups: any[] = []) {
     props: { show: true, proxies: [], groups },
     global: {
       stubs: {
-        BaseDialog: BaseDialogStub,
+        AccountDrawer: AccountDrawerStub,
+        BaseDialog: true,
         OAuthAuthorizationFlow: OAuthAuthorizationFlowStub,
         ConfirmDialog: true,
-        Select: true,
+        ASelect: { props: ['value', 'options'], template: `<select :value="value" @change="$emit('update:value', $event.target.value)"><option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option></select>` },
+        Option: { template: '<option><slot /></option>' },
         Icon: true,
         PlatformIcon: true,
         ProxySelector: true,
@@ -170,6 +172,23 @@ async function selectButtonByText(wrapper: ReturnType<typeof mountModal>, text: 
   expect(button).toBeDefined()
   await button?.trigger('click')
 }
+
+describe('账号类型说明', () => {
+  it('在选项下方显示认证方式和凭据格式', async () => {
+    const wrapper = mountModal()
+    const types = wrapper.get('[data-tour="account-form-type"]')
+
+    expect(types.get('[data-testid="account-type-oauth-based"]').text()).toContain('admin.accounts.oauthSetupToken')
+    expect(types.get('[data-testid="account-type-apikey"]').text()).toContain('admin.accounts.apiKey')
+    expect(types.get('[data-testid="account-type-bedrock"]').text()).toContain('admin.accounts.bedrockDesc')
+
+    await selectButtonByText(wrapper, 'OpenAI')
+    const openAITypes = wrapper.get('[data-tour="account-form-type"]')
+    expect(openAITypes.get('[data-testid="account-type-oauth-based"]').text()).toContain('admin.accounts.types.chatgptOauth')
+    expect(openAITypes.get('[data-testid="account-type-apikey"]').text()).toContain('admin.accounts.types.responsesApi')
+    wrapper.unmount()
+  })
+})
 
 async function submitApiKeyAccount(
   platform: 'openai' | 'anthropic',
@@ -825,9 +844,42 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     const labels = (testid: string) =>
       wrapper.get(`[data-testid="${testid}"]`).findAll('button').map(button => button.text().trim())
     expect(labels('platform-row-cn')).toEqual(['Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax'])
-    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'OpenAI BPS', 'Command Code', 'Cline', 'Ollama'])
+    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'admin.accounts.platforms.qwen', 'Command Code', 'Cline', 'Ollama'])
     // Ollama Cloud 有专属表单（双额度模式），不得再由平台清单生成一个通用按钮。
     expect(wrapper.find('[data-testid="platform-button-ollama_cloud"]').exists()).toBe(false)
+  })
+
+  it('千问替换 BPS，仅填写 API Key，默认使用百炼 Responses', async () => {
+    const wrapper = mountModal()
+    expect(wrapper.text()).not.toContain('OpenAI BPS')
+    await wrapper.get('[data-testid="platform-button-qwen"]').trigger('click')
+    expect(wrapper.find('[data-tour="account-form-type"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="generic-account-mode"]').exists()).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('[data-testid="create-account-base-url"]').element.value).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1')
+    await wrapper.get('#create-account-name').setValue('千问')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-qwen')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
+      platform: 'qwen', type: 'apikey', credentials: {
+        api_protocol: 'responses', base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', api_key: 'sk-qwen'
+      }
+    })
+    wrapper.unmount()
+  })
+
+  it('千问从固定协议切换为自适应时沿用自定义中转地址', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-testid="platform-button-qwen"]').trigger('click')
+    const url = wrapper.get<HTMLInputElement>('[data-testid="create-account-base-url"]')
+    await url.setValue('https://relay.example/v1')
+    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.apiProtocol.chatCompletions')
+    expect(url.element.value).toBe('https://relay.example/v1')
+    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.apiProtocol.adaptive')
+    for (const protocol of ['responses', 'chat_completions', 'anthropic']) {
+      expect(wrapper.get<HTMLInputElement>(`[data-testid="cn-adaptive-base-url-${protocol}"]`).element.value).toBe('https://relay.example/v1')
+    }
+    wrapper.unmount()
   })
 
   it('creates a Cline account without an account type and with only the Chat Completions endpoint', async () => {
@@ -1056,7 +1108,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     // 也必须与其余 API-key 平台一样默认开启探测并传递开关。
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'Antigravity')
-    await selectButtonByText(wrapper, 'admin.accounts.types.antigravityApikey')
+    await selectButtonByText(wrapper, 'API Key')
     await wrapper.get('form#create-account-form input[type="text"]').setValue('antigravity relay')
     const baseInput = wrapper
       .findAll('input')
@@ -1124,99 +1176,6 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await flushPromises()
 
     expect(createOpenAICodexPATMock.mock.calls[0]?.[0]?.extra?.openai_long_context_billing_enabled).toBe(false)
-  })
-})
-
-describe('CreateAccountModal OpenAI BPS', () => {
-  it('switches from TypeSafe to BPS without an unrelated API-key requirement and opens the saved connection tester', async () => {
-    const saved = { id: 42, platform: 'openai_bps', type: 'oauth' }
-    createAccountMock.mockReset().mockResolvedValue(saved)
-    const wrapper = mountModal()
-    await selectButtonByText(wrapper, 'TypeSafe / Jev')
-    expect(wrapper.find('input[placeholder="ts-..."]').exists()).toBe(true)
-    await selectButtonByText(wrapper, 'OpenAI BPS')
-    expect(wrapper.find('input[placeholder="sk-ant-..."]').exists()).toBe(false)
-    await wrapper.get('form#create-account-form input[type="text"]').setValue('BPS account')
-    await wrapper.get('#bps-access-token').setValue('test-token')
-    await wrapper.get('#bps-account-id').setValue('workspace')
-    await wrapper.get('[data-testid="bps-save-and-test"]').trigger('click')
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-    expect(createAccountMock).not.toHaveBeenCalled()
-    const confirmation = wrapper.getComponent('[data-testid="bps-risk-confirmation"]')
-    expect(confirmation.props('show')).toBe(true)
-    confirmation.vm.$emit('confirm')
-    await flushPromises()
-    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({
-      platform: 'openai_bps', type: 'oauth', credentials: expect.objectContaining({ access_token: 'test-token', chatgpt_account_id: 'workspace' })
-    }))
-    expect(wrapper.emitted('test')).toEqual([[saved]])
-    wrapper.unmount()
-  })
-})
-
-
-describe('BPS risk confirmation', () => {
-  async function readyBPS() {
-    createAccountMock.mockReset().mockResolvedValue({ id: 42, platform: 'openai_bps', type: 'oauth' })
-    const wrapper = mountModal()
-    expect(wrapper.find('[data-testid="bps-risk-warning"]').exists()).toBe(false)
-    await selectButtonByText(wrapper, 'OpenAI BPS')
-    await wrapper.get('form#create-account-form input[type="text"]').setValue('BPS risk test')
-    await wrapper.get('#bps-access-token').setValue('private-test-token')
-    await wrapper.get('#bps-account-id').setValue('workspace')
-    return wrapper
-  }
-  it('shows a warning and requires confirmation for form/Enter submission', async () => {
-    const wrapper = await readyBPS()
-    expect(wrapper.get('[data-testid="bps-risk-warning"]').attributes('role')).toBe('alert')
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-    expect(createAccountMock).not.toHaveBeenCalled()
-    const dialog = wrapper.getComponent('[data-testid="bps-risk-confirmation"]')
-    expect(dialog.props('show')).toBe(true)
-    expect(dialog.props('message')).toBe('admin.accounts.bps.riskConfirmMessage')
-    expect(dialog.props('message')).not.toContain('private-test-token')
-    dialog.vm.$emit('confirm')
-    dialog.vm.$emit('confirm')
-    await flushPromises()
-    expect(createAccountMock).toHaveBeenCalledTimes(1)
-    expect(wrapper.emitted('test')).toBeUndefined()
-    wrapper.unmount()
-  })
-  it('cancels without creating or losing input and asks again on the next save', async () => {
-    const wrapper = await readyBPS()
-    await wrapper.get('[data-testid="bps-save-and-test"]').trigger('click')
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-    const dialog = wrapper.getComponent('[data-testid="bps-risk-confirmation"]')
-    dialog.vm.$emit('cancel')
-    await flushPromises()
-    expect(createAccountMock).not.toHaveBeenCalled()
-    expect(dialog.props('show')).toBe(false)
-    expect((wrapper.get('#bps-access-token').element as HTMLInputElement).value).toBe('private-test-token')
-    expect((wrapper.get('#bps-account-id').element as HTMLInputElement).value).toBe('workspace')
-    expect(wrapper.emitted('close')).toBeUndefined()
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-    expect(dialog.props('show')).toBe(true)
-    dialog.vm.$emit('confirm')
-    await flushPromises()
-    expect(createAccountMock).toHaveBeenCalledTimes(1)
-    expect(wrapper.emitted('test')).toBeUndefined()
-    wrapper.unmount()
-  })
-  it('drops pending confirmation when the parent closes', async () => {
-    const wrapper = await readyBPS()
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-    const dialog = wrapper.getComponent('[data-testid="bps-risk-confirmation"]')
-    await wrapper.setProps({ show: false })
-    dialog.vm.$emit('confirm')
-    await flushPromises()
-    expect(createAccountMock).not.toHaveBeenCalled()
-    expect(dialog.props('show')).toBe(false)
-    wrapper.unmount()
   })
 })
 
@@ -1320,8 +1279,8 @@ describe('CreateAccountModal Vertex API key auth', () => {
   async function openGeminiVertexApiKeyForm() {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'Gemini')
-    await selectButtonByText(wrapper, 'admin.accounts.vertexLabel')
-    await wrapper.get('[data-testid="vertex-auth-mode-apikey"]').setValue(true)
+    await selectButtonByText(wrapper, 'Vertex AI')
+    await wrapper.get('[data-testid="vertex-auth-mode-apikey"] input').setValue(true)
     await wrapper.get('form#create-account-form input[type="text"]').setValue('vertex api key account')
     await wrapper.get('[data-testid="vertex-api-key-input"]').setValue(' vertex-key ')
     return wrapper
@@ -1360,7 +1319,7 @@ describe('CreateAccountModal Vertex API key auth', () => {
 
   it('keeps Anthropic Vertex accounts on Service Account JSON only', async () => {
     const wrapper = mountModal()
-    await selectButtonByText(wrapper, 'admin.accounts.vertexLabel')
+    await selectButtonByText(wrapper, 'Vertex AI')
     expect(wrapper.find('[data-testid="vertex-auth-mode-apikey"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="vertex-api-key-input"]').exists()).toBe(false)
   })

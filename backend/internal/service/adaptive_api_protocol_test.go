@@ -286,3 +286,59 @@ func TestAdaptiveProtocolRoutesOllamaCloudResponsesToNativeResponses(t *testing.
 	require.False(t, gjson.GetBytes(upstream.lastBody, "previous_response_id").Exists())
 	require.True(t, gjson.GetBytes(upstream.lastBody, "input").Exists())
 }
+
+func TestQwenGatewayProtocols(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, inbound := range cnProtocolIngressCases() {
+		for _, protocol := range []string{"", APIProtocolAdaptive, APIProtocolChatCompletions, APIProtocolAnthropic, APIProtocolResponses} {
+			t.Run(inbound.name+"/"+protocol, func(t *testing.T) {
+				account := adaptiveProtocolTestAccount(PlatformQwen, nil)
+				delete(account.Credentials, "api_protocol")
+				if protocol != "" {
+					account.Credentials["api_protocol"] = protocol
+				}
+				upstream := &httpUpstreamRecorder{err: errors.New("stop after capture")}
+				svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+				body := bytes.ReplaceAll(inbound.body, []byte("deepseek-chat"), []byte(DefaultQwenTestModel))
+				err := inbound.forward(svc, adaptiveProtocolTestContext(inbound.path, body), account, body)
+				require.Error(t, err)
+				require.NotNil(t, upstream.lastReq, "%v", err)
+				path := "/v1/responses"
+				switch protocol {
+				case APIProtocolAdaptive:
+					path = inbound.path
+				case APIProtocolChatCompletions:
+					path = "/v1/chat/completions"
+				case APIProtocolAnthropic:
+					path = "/v1/messages"
+				}
+				base := "https://dashscope.aliyuncs.com/compatible-mode"
+				if path == "/v1/messages" {
+					base = "https://dashscope.aliyuncs.com/apps/anthropic"
+					require.Equal(t, "sk-test", upstream.lastReq.Header.Get("x-api-key"))
+				} else {
+					require.Equal(t, "Bearer sk-test", upstream.lastReq.Header.Get("Authorization"))
+				}
+				require.Equal(t, base+path, upstream.lastReq.URL.String())
+				require.Equal(t, DefaultQwenTestModel, gjson.GetBytes(upstream.lastBody, "model").String())
+				require.Equal(t, path == "/v1/responses", gjson.GetBytes(upstream.lastBody, "input").Exists())
+				require.Equal(t, path != "/v1/responses", gjson.GetBytes(upstream.lastBody, "messages").IsArray())
+				require.Contains(t, string(upstream.lastBody), "hello")
+			})
+		}
+	}
+}
+
+func TestQwenPreservesResponsesContextAndRelay(t *testing.T) {
+	account := &Account{Platform: PlatformQwen, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "sk-test", "base_url": "https://relay.example/v1"}}
+	body := []byte(`{"model":"qwen3.5-flash","input":"hello","previous_response_id":"resp_last","store":true,"max_output_tokens":64}`)
+	upstream := &httpUpstreamRecorder{err: errors.New("stop after capture")}
+	svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+	_, err := svc.Forward(context.Background(), adaptiveProtocolTestContext("/v1/responses", body), account, body)
+	require.Error(t, err)
+	require.NotNil(t, upstream.lastReq, "%v", err)
+	require.Equal(t, "https://relay.example/v1/responses", upstream.lastReq.URL.String())
+	require.Equal(t, "resp_last", gjson.GetBytes(upstream.lastBody, "previous_response_id").String())
+	require.True(t, gjson.GetBytes(upstream.lastBody, "store").Bool())
+	require.Equal(t, int64(64), gjson.GetBytes(upstream.lastBody, "max_output_tokens").Int())
+}

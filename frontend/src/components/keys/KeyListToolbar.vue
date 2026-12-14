@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { watchDebounced } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { AppstoreOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, TableOutlined } from '@ant-design/icons-vue'
@@ -12,7 +12,7 @@ import type { CustomEndpoint } from '@/types'
 import type { Column } from '@/components/common/types'
 import EndpointPopover from './EndpointPopover.vue'
 
-defineProps<{
+const props = defineProps<{
   groupId: string | number
   status: string
   groupOptions: { value: string | number; label: string }[]
@@ -37,26 +37,33 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const columnsOpen = shallowRef(false)
+const multipleEndpoints = computed(() => Number(!!props.apiBaseUrl) + props.customEndpoints.length > 1)
 watchDebounced(search, () => emit('search'), { debounce: 300 })
 </script>
 
 <template>
   <div class="keys-toolbar" data-tour="keys-connect-help">
     <div class="keys-toolbar-row">
-      <div class="keys-filters">
-        <AntInput
-          v-model:value="search" :placeholder="t('keys.searchPlaceholder')"
-          :aria-label="t('keys.searchPlaceholder')" allow-clear
-        >
-          <template #prefix><SearchOutlined aria-hidden="true" /></template>
-        </AntInput>
-        <AntSelect
-          :value="groupId" :options="groupOptions" :aria-label="t('keys.group')"
-          option-filter-prop="label" show-search @update:value="emit('changeGroup', $event as string | number)"
-        />
-        <AntSelect
-          :value="status" :options="statusOptions" :aria-label="t('common.status')"
-          @update:value="emit('changeStatus', $event as string)"
+      <div class="keys-toolbar-primary" :class="{ 'has-multiple-endpoints': multipleEndpoints }">
+        <div class="keys-filters">
+          <AntInput
+            v-model:value="search" :placeholder="t('keys.searchPlaceholder')"
+            :aria-label="t('keys.searchPlaceholder')" allow-clear
+          >
+            <template #prefix><SearchOutlined aria-hidden="true" /></template>
+          </AntInput>
+          <AntSelect
+            :value="groupId" :options="groupOptions" :aria-label="t('keys.group')"
+            option-filter-prop="label" show-search @update:value="emit('changeGroup', $event as string | number)"
+          />
+          <AntSelect
+            :value="status" :options="statusOptions" :aria-label="t('common.status')"
+            @update:value="emit('changeStatus', $event as string)"
+          />
+        </div>
+        <EndpointPopover
+          v-if="apiBaseUrl || customEndpoints.length" class="keys-endpoint"
+          :api-base-url="apiBaseUrl" :custom-endpoints="customEndpoints" :compact="multipleEndpoints"
         />
       </div>
 
@@ -90,10 +97,6 @@ watchDebounced(search, () => emit('search'), { debounce: 300 })
         </AntButton>
       </div>
     </div>
-    <EndpointPopover
-      v-if="apiBaseUrl || customEndpoints.length" class="keys-endpoint"
-      :api-base-url="apiBaseUrl" :custom-endpoints="customEndpoints"
-    />
   </div>
 </template>
 
@@ -106,34 +109,46 @@ watchDebounced(search, () => emit('search'), { debounce: 300 })
   align-items: center;
   gap: 8px;
 }
-.keys-toolbar-row { justify-content: space-between; }
+.keys-toolbar-row { justify-content: space-between; gap: 8px 12px; }
+.keys-toolbar-primary {
+  display: flex;
+  flex: 1 1 600px;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  container: key-toolbar / inline-size;
+}
 .keys-filters {
   display: grid;
-  flex: 1 1 360px;
+  flex: 1 1 560px;
   grid-template-columns: minmax(135px, 1.55fr) minmax(116px, 1fr) minmax(104px, 0.85fr);
   gap: 8px;
-  min-width: 0;
+  min-width: 372px;
   max-width: 560px;
 }
 .keys-filters > * { width: 100%; min-width: 0; }
+.keys-toolbar-primary.has-multiple-endpoints { flex-wrap: wrap; }
+.keys-toolbar-primary.has-multiple-endpoints .keys-endpoint { flex: 0 0 100%; max-width: 100%; }
 .keys-filters :deep(.ant-input-prefix) { margin-inline-end: 7px; color: var(--ikun-muted); }
 .keys-toolbar-actions { flex: none; max-width: 100%; }
 .keys-toolbar-actions .ant-btn { white-space: nowrap; }
 .keys-column-options { display: grid; min-width: 136px; max-height: min(420px, 70vh); gap: 8px; overflow-y: auto; padding: 2px; }
 .keys-column-options :deep(.ant-checkbox-wrapper) { margin-inline-start: 0; }
-.keys-endpoint { max-width: min(100%, 440px); margin-top: 9px; }
+.keys-endpoint { flex: 0 1 420px; width: 100%; min-width: 0; max-width: min(100%, 420px); }
 
 @container keys-page (max-width: 850px) {
   .keys-columns-label { display: none; }
   .keys-toolbar-actions :deep(.ant-btn:has(.keys-columns-label)) { width: 32px; padding-inline: 0; }
 }
 @container keys-page (max-width: 720px) {
-  .keys-filters { flex-basis: 100%; max-width: none; }
+  .keys-toolbar-primary { flex-basis: 100%; flex-wrap: wrap; }
+  .keys-filters { flex-basis: 100%; min-width: 0; max-width: none; }
+  .keys-endpoint { flex: 1 1 100%; max-width: 100%; }
   .keys-toolbar-actions { margin-inline-start: auto; }
 }
 @container keys-page (max-width: 480px) {
   .keys-toolbar { padding: 12px; }
-  .keys-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .keys-filters { min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .keys-filters > :first-child { grid-column: 1 / -1; }
   .keys-toolbar-actions { width: 100%; gap: 6px; }
   .keys-toolbar-actions .ant-btn { min-height: 40px; }

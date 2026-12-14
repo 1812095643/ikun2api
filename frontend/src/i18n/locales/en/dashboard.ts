@@ -1351,7 +1351,7 @@ export default {
       appSecret: 'App secret',
       robotCode: 'Robot code',
       telegramChat: 'Chat ID',
-      telegramChatHint: 'Numeric ID or @channelname',
+      telegramChatHint: "Numeric ID or {'@'}channelname",
       telegramThread: 'Topic ID',
       targetType: 'Send to',
       targetTypes: { chat_id: 'Group chat', open_id: 'User (Open ID)', user_id: 'User (User ID)', group: 'Group chat', user: 'Direct message' },

@@ -28,6 +28,7 @@ const emit = defineEmits<{ platform: [value: string]; group: [value: string]; re
           <span class="filter-option-label">全部分组</span><small>{{ groups.length }}</small>
         </AntButton>
         <AntButton v-for="item in groups" :key="item.id" class="filter-option" :aria-pressed="group === String(item.id)" :title="item.name" @click="emit('group', String(item.id))">
+          <PlatformBrandIcon :platform="item.platform" :size="15" />
           <span class="filter-option-label">{{ item.name }}</span><small>{{ item.user_rate_multiplier ?? item.rate_multiplier }}×</small>
         </AntButton>
       </div>

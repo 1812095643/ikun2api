@@ -8,8 +8,7 @@
     ]"
     data-testid="account-priority-cell"
   >
-    <button
-      type="button"
+    <AntButton type="text" size="small"
       class="flex h-full w-6 items-center justify-center rounded-l-lg text-gray-500 opacity-0 transition hover:bg-gray-200/70 hover:text-primary-600 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:text-gray-300 disabled:hover:bg-transparent disabled:hover:text-gray-300 dark:disabled:text-dark-600 dark:disabled:hover:text-dark-600 group-hover/priority:opacity-100 group-focus-within/priority:opacity-100 dark:text-gray-400 dark:hover:bg-dark-600 dark:hover:text-primary-400 [@media(hover:none)]:opacity-100"
       :class="{ '!opacity-100': editing || dirty }"
       :disabled="saving"
@@ -21,12 +20,12 @@
       <svg class="h-3 w-3" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
         <path d="M2.5 6h7" />
       </svg>
-    </button>
+    </AntButton>
 
-    <input
+    <AntInput :bordered="false"
       v-if="editing"
       ref="inputRef"
-      v-model="inputValue"
+      v-model:value="inputValue"
       type="text"
       inputmode="numeric"
       class="h-full w-10 border-0 bg-transparent p-0 text-center font-mono text-sm tabular-nums text-gray-900 focus:outline-none focus:ring-0 dark:text-white"
@@ -38,9 +37,8 @@
       @keydown.down.prevent="nudgeInput(-1)"
       @blur="commitInput"
     />
-    <button
+    <AntButton type="text" size="small"
       v-else
-      type="button"
       class="relative flex h-full min-w-[2rem] items-center justify-center px-1 font-mono text-sm tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
       :class="dirty ? 'font-semibold text-primary-600 dark:text-primary-400' : 'text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'"
       :disabled="saving"
@@ -54,10 +52,9 @@
         class="absolute -right-0.5 top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-primary-500"
         data-testid="account-priority-saving"
       />
-    </button>
+    </AntButton>
 
-    <button
-      type="button"
+    <AntButton type="text" size="small"
       class="flex h-full w-6 items-center justify-center rounded-r-lg text-gray-500 opacity-0 transition hover:bg-gray-200/70 hover:text-primary-600 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:text-gray-300 disabled:hover:bg-transparent disabled:hover:text-gray-300 dark:disabled:text-dark-600 dark:disabled:hover:text-dark-600 group-hover/priority:opacity-100 group-focus-within/priority:opacity-100 dark:text-gray-400 dark:hover:bg-dark-600 dark:hover:text-primary-400 [@media(hover:none)]:opacity-100"
       :class="{ '!opacity-100': editing || dirty }"
       :disabled="saving"
@@ -69,11 +66,13 @@
       <svg class="h-3 w-3" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
         <path d="M2.5 6h7M6 2.5v7" />
       </svg>
-    </button>
+    </AntButton>
   </div>
 </template>
 
 <script setup lang="ts">
+import AntInput from 'ant-design-vue/es/input'
+import AntButton from 'ant-design-vue/es/button'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { update as updateAccount } from '@/api/admin/accounts'
@@ -95,7 +94,7 @@ const draft = ref(props.account.priority)
 const saving = ref(false)
 const editing = ref(false)
 const inputValue = ref('')
-const inputRef = ref<HTMLInputElement | null>(null)
+const inputRef = ref<{ focus: (options: { cursor: 'all' }) => void } | null>(null)
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 
 const dirty = computed(() => draft.value !== props.account.priority)
@@ -150,8 +149,7 @@ const startEditing = async () => {
   inputValue.value = String(draft.value)
   editing.value = true
   await nextTick()
-  inputRef.value?.focus()
-  inputRef.value?.select()
+  inputRef.value?.focus({ cursor: 'all' })
 }
 
 const nudgeInput = (delta: number) => {

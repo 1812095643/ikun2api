@@ -29,7 +29,7 @@ func logOpenAIInstructionsRequiredDebug(
 	upstreamBody []byte,
 ) {
 	msg := strings.TrimSpace(upstreamMsg)
-	if !isOpenAIInstructionsRequiredError(upstreamStatusCode, msg, upstreamBody) {
+	if isWebChatRequest(c) || !isOpenAIInstructionsRequiredError(upstreamStatusCode, msg, upstreamBody) {
 		return
 	}
 	if ctx == nil {
@@ -755,7 +755,7 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 	setOpsUpstreamError(c, resp.StatusCode, upstreamMsg, upstreamDetail)
 	logOpenAIInstructionsRequiredDebug(ctx, c, account, resp.StatusCode, upstreamMsg, requestBody, body)
 
-	if s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
+	if s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody && !isWebChatRequest(c) {
 		logger.LegacyPrintf("service.openai_gateway",
 			"OpenAI upstream error %d (account=%d platform=%s type=%s): %s",
 			resp.StatusCode,

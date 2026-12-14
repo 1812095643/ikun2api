@@ -1,8 +1,9 @@
 <template>
-  <BaseDialog
+  <AccountDrawer
     :show="show"
     :title="t('admin.errorPassthrough.title')"
     width="extra-wide"
+    :blocked="showCreateModal || showEditModal || showDeleteDialog"
     @close="$emit('close')"
   >
     <div class="space-y-4">
@@ -11,10 +12,10 @@
         <p class="text-sm text-gray-500 dark:text-gray-400">
           {{ t('admin.errorPassthrough.description') }}
         </p>
-        <button @click="showCreateModal = true" class="btn btn-primary btn-sm">
+        <AntButton type="primary" size="small" @click="showCreateModal = true">
           <Icon name="plus" size="sm" class="mr-1" />
           {{ t('admin.errorPassthrough.createRule') }}
-        </button>
+        </AntButton>
       </div>
 
       <!-- Rules Table -->
@@ -161,37 +162,18 @@
                 </div>
               </td>
               <td class="px-3 py-2">
-                <button
-                  @click="toggleEnabled(rule)"
-                  :class="[
-                    'relative inline-flex h-4 w-7 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-                    rule.enabled ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
-                  ]"
-                >
-                  <span
-                    :class="[
-                      'pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                      rule.enabled ? 'translate-x-3' : 'translate-x-0'
-                    ]"
-                  />
-                </button>
+                <AntSwitch :checked="rule.enabled" :aria-label="rule.name" @change="toggleEnabled(rule)" />
               </td>
               <td class="px-3 py-2">
                 <div class="flex items-center gap-1">
-                  <button
-                    @click="handleEdit(rule)"
-                    class="p-1 text-gray-500 hover:text-primary-600 dark:hover:text-primary-400"
-                    :title="t('common.edit')"
-                  >
+                  <AntButton type="link" size="small" @click="handleEdit(rule)"
+                    :title="t('common.edit')">
                     <Icon name="edit" size="sm" />
-                  </button>
-                  <button
-                    @click="handleDelete(rule)"
-                    class="p-1 text-gray-500 hover:text-red-600 dark:hover:text-red-400"
-                    :title="t('common.delete')"
-                  >
+                  </AntButton>
+                  <AntButton type="text" size="small" danger @click="handleDelete(rule)"
+                    :title="t('common.delete')">
                     <Icon name="trash" size="sm" />
-                  </button>
+                  </AntButton>
                 </div>
               </td>
             </tr>
@@ -202,14 +184,13 @@
 
     <template #footer>
       <div class="flex justify-end">
-        <button @click="$emit('close')" class="btn btn-secondary">
+        <AntButton @click="$emit('close')">
           {{ t('common.close') }}
-        </button>
+        </AntButton>
       </div>
     </template>
 
-    <!-- Create/Edit Modal -->
-    <BaseDialog
+    <AccountDrawer nested :busy="submitting"
       :show="showCreateModal || showEditModal"
       :title="showEditModal ? t('admin.errorPassthrough.editRule') : t('admin.errorPassthrough.createRule')"
       width="wide"
@@ -220,34 +201,25 @@
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="input-label">{{ t('admin.errorPassthrough.form.name') }}</label>
-            <input
-              v-model="form.name"
+            <AntInput v-model:value="form.name"
               type="text"
               required
-              class="input"
-              :placeholder="t('admin.errorPassthrough.form.namePlaceholder')"
-            />
+              :placeholder="t('admin.errorPassthrough.form.namePlaceholder')" />
           </div>
           <div>
             <label class="input-label">{{ t('admin.errorPassthrough.form.priority') }}</label>
-            <input
-              v-model.number="form.priority"
+            <AntInput v-model:value.number="form.priority"
               type="number"
-              min="0"
-              class="input"
-            />
+              min="0" />
             <p class="input-hint">{{ t('admin.errorPassthrough.form.priorityHint') }}</p>
           </div>
         </div>
 
         <div>
           <label class="input-label">{{ t('admin.errorPassthrough.form.description') }}</label>
-          <input
-            v-model="form.description"
+          <AntInput :value="form.description ?? ''" @update:value="form.description = String($event)"
             type="text"
-            class="input"
-            :placeholder="t('admin.errorPassthrough.form.descriptionPlaceholder')"
-          />
+            :placeholder="t('admin.errorPassthrough.form.descriptionPlaceholder')" />
         </div>
 
         <!-- Match Conditions -->
@@ -259,65 +231,32 @@
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="input-label text-xs">{{ t('admin.errorPassthrough.form.errorCodes') }}</label>
-              <input
-                v-model="errorCodesInput"
+              <AntInput v-model:value="errorCodesInput"
                 type="text"
-                class="input text-sm"
-                :placeholder="t('admin.errorPassthrough.form.errorCodesPlaceholder')"
-              />
+                :placeholder="t('admin.errorPassthrough.form.errorCodesPlaceholder')" />
               <p class="input-hint text-xs">{{ t('admin.errorPassthrough.form.errorCodesHint') }}</p>
             </div>
             <div>
               <label class="input-label text-xs">{{ t('admin.errorPassthrough.form.keywords') }}</label>
-              <textarea
-                v-model="keywordsInput"
-                rows="2"
-                class="input font-mono text-xs"
-                :placeholder="t('admin.errorPassthrough.form.keywordsPlaceholder')"
-              />
+              <AntTextarea v-model:value="keywordsInput"
+                :rows="2"
+                class="font-mono"
+                :placeholder="t('admin.errorPassthrough.form.keywordsPlaceholder')" />
               <p class="input-hint text-xs">{{ t('admin.errorPassthrough.form.keywordsHint') }}</p>
             </div>
           </div>
 
           <div class="mt-3">
             <label class="input-label text-xs">{{ t('admin.errorPassthrough.form.matchMode') }}</label>
-            <div class="mt-1 space-y-2">
-              <label
-                v-for="option in matchModeOptions"
-                :key="option.value"
-                class="flex items-start gap-2 cursor-pointer"
-              >
-                <input
-                  type="radio"
-                  :value="option.value"
-                  v-model="form.match_mode"
-                  class="mt-0.5 h-3.5 w-3.5 border-gray-300 text-primary-600 focus:ring-primary-500"
-                />
-                <div class="flex-1">
-                  <span class="text-xs font-medium text-gray-700 dark:text-gray-300">{{ option.label }}</span>
-                  <p class="text-xs text-gray-500 dark:text-gray-400">{{ option.description }}</p>
-                </div>
-              </label>
-            </div>
+            <AntRadioGroup v-model:value="form.match_mode" class="grid gap-2">
+              <AntRadio v-for="option in matchModeOptions" :key="option.value" :value="option.value">
+                {{ option.label }} <span class="input-hint">{{ option.description }}</span>
+              </AntRadio>
+            </AntRadioGroup>
           </div>
-
           <div class="mt-3">
-            <label class="input-label text-xs">{{ t('admin.errorPassthrough.form.platforms') }}</label>
-            <div class="flex flex-wrap gap-3">
-              <label
-                v-for="platform in platformOptions"
-                :key="platform.value"
-                class="inline-flex items-center gap-1.5"
-              >
-                <input
-                  type="checkbox"
-                  :value="platform.value"
-                  v-model="form.platforms"
-                  class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                />
-                <span class="text-xs text-gray-700 dark:text-gray-300">{{ platform.label }}</span>
-              </label>
-            </div>
+            <label class="input-label">{{ t('admin.errorPassthrough.form.platforms') }}</label>
+            <AntCheckboxGroup v-model:value="form.platforms" :options="platformOptions" />
             <p class="input-hint text-xs mt-1">{{ t('admin.errorPassthrough.form.platformsHint') }}</p>
           </div>
         </div>
@@ -331,46 +270,32 @@
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  v-model="form.passthrough_code"
-                  class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                />
+                <AntCheckbox v-model:checked="form.passthrough_code" />
                 <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
                   {{ t('admin.errorPassthrough.form.passthroughCode') }}
                 </span>
               </label>
               <div v-if="!form.passthrough_code" class="mt-2">
                 <label class="input-label text-xs">{{ t('admin.errorPassthrough.form.responseCode') }}</label>
-                <input
-                  v-model.number="form.response_code"
+                <AntInput :value="form.response_code ?? ''" @update:value="form.response_code = $event === '' ? null : Number($event)"
                   type="number"
                   min="100"
                   max="599"
-                  class="input text-sm"
-                  placeholder="422"
-                />
+                  placeholder="422" />
               </div>
             </div>
             <div>
               <label class="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  v-model="form.passthrough_body"
-                  class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                />
+                <AntCheckbox v-model:checked="form.passthrough_body" />
                 <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
                   {{ t('admin.errorPassthrough.form.passthroughBody') }}
                 </span>
               </label>
               <div v-if="!form.passthrough_body" class="mt-2">
                 <label class="input-label text-xs">{{ t('admin.errorPassthrough.form.customMessage') }}</label>
-                <input
-                  v-model="form.custom_message"
+                <AntInput :value="form.custom_message ?? ''" @update:value="form.custom_message = String($event)"
                   type="text"
-                  class="input text-sm"
-                  :placeholder="t('admin.errorPassthrough.form.customMessagePlaceholder')"
-                />
+                  :placeholder="t('admin.errorPassthrough.form.customMessagePlaceholder')" />
               </div>
             </div>
           </div>
@@ -378,11 +303,7 @@
 
         <!-- Skip Monitoring -->
         <div class="flex items-center gap-1.5">
-          <input
-            type="checkbox"
-            v-model="form.skip_monitoring"
-            class="h-3.5 w-3.5 rounded border-gray-300 text-yellow-600 focus:ring-yellow-500"
-          />
+          <AntCheckbox v-model:checked="form.skip_monitoring" />
           <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
             {{ t('admin.errorPassthrough.form.skipMonitoring') }}
           </span>
@@ -391,11 +312,7 @@
 
         <!-- Enabled -->
         <div class="flex items-center gap-1.5">
-          <input
-            type="checkbox"
-            v-model="form.enabled"
-            class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-          />
+          <AntCheckbox v-model:checked="form.enabled" />
           <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
             {{ t('admin.errorPassthrough.form.enabled') }}
           </span>
@@ -404,16 +321,16 @@
 
       <template #footer>
         <div class="flex justify-end gap-3">
-          <button @click="closeFormModal" type="button" class="btn btn-secondary">
+          <AntButton @click="closeFormModal" :disabled="submitting">
             {{ t('common.cancel') }}
-          </button>
-          <button @click="handleSubmit" :disabled="submitting" class="btn btn-primary">
+          </AntButton>
+          <AntButton type="primary" @click="handleSubmit" :disabled="submitting">
             <Icon v-if="submitting" name="refresh" size="sm" class="mr-1 animate-spin" />
             {{ showEditModal ? t('common.update') : t('common.create') }}
-          </button>
+          </AntButton>
         </div>
       </template>
-    </BaseDialog>
+    </AccountDrawer>
 
     <!-- Delete Confirmation -->
     <ConfirmDialog
@@ -426,18 +343,24 @@
       @confirm="confirmDelete"
       @cancel="showDeleteDialog = false"
     />
-  </BaseDialog>
+  </AccountDrawer>
 </template>
 
 <script setup lang="ts">
+import AntSwitch from 'ant-design-vue/es/switch'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import { Textarea as AntTextarea } from 'ant-design-vue/es/input'
+import AntCheckbox, { CheckboxGroup as AntCheckboxGroup } from 'ant-design-vue/es/checkbox'
+import AntRadio, { RadioGroup as AntRadioGroup } from 'ant-design-vue/es/radio'
 import { ref, reactive, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import { adminAPI } from '@/api/admin'
 import type { ErrorPassthroughRule } from '@/api/admin/errorPassthrough'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
+import ConfirmDialog from '@/components/admin/account/AccountConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 const props = defineProps<{

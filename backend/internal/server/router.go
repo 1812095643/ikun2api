@@ -132,7 +132,7 @@ func registerRoutes(
 	routes.RegisterTeamRoutes(v1, h, jwtAuth, optionalJWTAuth, auditLog, settingService, panelRateLimiter)
 	if h.Workspace != nil {
 		h.Workspace.Register(v1, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), gin.HandlerFunc(auditLog), middleware2.BackendModeUserGuard(settingService), panelRateLimiter.Global(), gin.HandlerFunc(stepUpAuth))
-		chat := handler.NewWebChatHandler(h, subscriptionService, redisClient, cfg)
+		chat := handler.NewWebChatHandler(h, subscriptionService, redisClient, cfg, settingService)
 		chatRoutes := v1.Group("/workspace/chat", gin.HandlerFunc(jwtAuth), middleware2.BackendModeUserGuard(settingService), panelRateLimiter.Global())
 		chatRoutes.GET("/options", chat.Options)
 		chatRoutes.GET("/receipt/:id", chat.Receipt)

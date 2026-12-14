@@ -7,9 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,28 +22,23 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// 按安装显式开放经过验证的分组，关闭后回执和本地历史仍可用。
+// 开放范围由后台实时控制，关闭时所有网页对话接口均停止受理。
 type WebChatHandler struct {
 	h             *Handlers
 	subscriptions *service.SubscriptionService
 	redis         *redis.Client
-	groups        map[int64]bool
+	settings      *service.SettingService
 	maxBody       int64
 }
 
-func NewWebChatHandler(h *Handlers, subs *service.SubscriptionService, r *redis.Client, cfg *config.Config) *WebChatHandler {
-	w := &WebChatHandler{h: h, subscriptions: subs, redis: r, groups: map[int64]bool{}, maxBody: 16 << 20}
-	if cfg != nil && cfg.RunMode != config.RunModeSimple && !cfg.Gateway.LogUpstreamErrorBody {
+func NewWebChatHandler(h *Handlers, subs *service.SubscriptionService, r *redis.Client, cfg *config.Config, settings *service.SettingService) *WebChatHandler {
+	w := &WebChatHandler{h: h, subscriptions: subs, redis: r, settings: settings, maxBody: 16 << 20}
+	if cfg != nil {
 		if limit := cfg.Server.MaxRequestBodySize; limit > 0 {
 			w.maxBody = min(w.maxBody, limit)
 		}
 		if limit := cfg.Gateway.MaxBodySize; limit > 0 {
 			w.maxBody = min(limit, w.maxBody)
-		}
-		for _, v := range strings.Split(os.Getenv("IKUN_WEB_CHAT_GROUPS"), ",") {
-			if id, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && id > 0 {
-				w.groups[id] = true
-			}
 		}
 	}
 	return w
@@ -118,9 +111,9 @@ func currentChatRate(g *service.Group, rates map[int64]float64, m *service.Plaza
 	return rate
 }
 
-func (w *WebChatHandler) offers(ctx context.Context, uid int64, lang string) ([]webChatOffer, error) {
+func (w *WebChatHandler) offers(ctx context.Context, uid int64, lang string, policy *service.WebChatSettings) ([]webChatOffer, error) {
 	offers := []webChatOffer{}
-	if len(w.groups) == 0 || w.redis == nil {
+	if !policy.Enabled || w.redis == nil {
 		return offers, nil
 	}
 	h := w.h.ModelPlaza
@@ -147,7 +140,7 @@ func (w *WebChatHandler) offers(ctx context.Context, uid int64, lang string) ([]
 	allowed := map[int64]*service.Group{}
 	for i := range groups {
 		g := &groups[i]
-		if !w.groups[g.ID] || !service.WebChatGroupAllowed(g) || slices.Contains(blocked, g.ID) {
+		if !policy.Allows(g.ID) || !service.WebChatGroupAllowed(g) || slices.Contains(blocked, g.ID) {
 			continue
 		}
 		allowed[g.ID] = g
@@ -217,19 +210,37 @@ func (w *WebChatHandler) offers(ctx context.Context, uid int64, lang string) ([]
 	return offers, nil
 }
 
+// 在读取消息正文、发放报价或查询回执之前检查开关。与模型或额度不足区分开。
+func (w *WebChatHandler) requireEnabled(c *gin.Context) *service.WebChatSettings {
+	c.Header("Cache-Control", "private, no-store")
+	policy, err := w.settings.GetWebChatSettings(c.Request.Context())
+	if err != nil {
+		chatReject(c, http.StatusServiceUnavailable, "UNAVAILABLE")
+		return nil
+	}
+	if !policy.Enabled {
+		chatReject(c, http.StatusNotFound, "CHAT_DISABLED")
+		return nil
+	}
+	return policy
+}
+
 func (w *WebChatHandler) Options(c *gin.Context) {
 	subject, ok := middleware.GetAuthSubjectFromContext(c)
 	if !ok || subject.UserID <= 0 {
 		response.Unauthorized(c, "AUTH_REQUIRED")
 		return
 	}
-	c.Header("Cache-Control", "private, no-store")
-	offers, err := w.offers(c.Request.Context(), subject.UserID, c.GetHeader("Accept-Language"))
+	policy := w.requireEnabled(c)
+	if policy == nil {
+		return
+	}
+	offers, err := w.offers(c.Request.Context(), subject.UserID, c.GetHeader("Accept-Language"), policy)
 	if err != nil {
 		response.Error(c, 503, "CHAT_UNAVAILABLE")
 		return
 	}
-	response.Success(c, gin.H{"offers": offers, "enabled": len(w.groups) > 0, "max_bytes": w.maxBody})
+	response.Success(c, gin.H{"offers": offers, "enabled": true, "max_bytes": w.maxBody})
 }
 
 func (w *WebChatHandler) Receipt(c *gin.Context) {
@@ -238,7 +249,9 @@ func (w *WebChatHandler) Receipt(c *gin.Context) {
 		response.Unauthorized(c, "AUTH_REQUIRED")
 		return
 	}
-	c.Header("Cache-Control", "private, no-store")
+	if w.requireEnabled(c) == nil {
+		return
+	}
 	id := c.Param("id")
 	parsed, err := uuid.Parse(strings.TrimPrefix(id, "client:"))
 	if err != nil || id != "client:"+parsed.String() {
@@ -276,8 +289,8 @@ func (w *WebChatHandler) Receipt(c *gin.Context) {
 	})
 }
 
-func (w *WebChatHandler) resolve(ctx context.Context, uid int64, in *chatInput) (webChatOffer, int) {
-	offers, err := w.offers(ctx, uid, "")
+func (w *WebChatHandler) resolve(ctx context.Context, uid int64, in *chatInput, policy *service.WebChatSettings) (webChatOffer, int) {
+	offers, err := w.offers(ctx, uid, "", policy)
 	if err != nil {
 		return webChatOffer{}, http.StatusServiceUnavailable
 	}

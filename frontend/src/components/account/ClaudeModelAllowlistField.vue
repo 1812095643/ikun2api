@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AntCheckbox from 'ant-design-vue/es/checkbox'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ModelWhitelistSelector from './ModelWhitelistSelector.vue'
@@ -19,7 +20,7 @@ const models = computed({ get: () => props.modelValue.models, set: value => emit
   <section class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-600" :data-testid="isClaude ? 'claude-account-allowlist' : 'cn-account-allowlist'">
     <label class="flex items-center justify-between gap-3 text-sm font-medium text-gray-900 dark:text-gray-100">
       {{ isClaude ? 'Claude 账号模型白名单' : t('admin.accounts.cnProviders.modelAllowlist') }}
-      <input v-model="enabled" type="checkbox" class="rounded border-gray-300 text-primary-600" />
+      <AntCheckbox v-model:checked="enabled" />
     </label>
     <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ isClaude ? '开启后，此账号只接收选中的模型。分组白名单同时生效，模型映射不变。' : t('admin.accounts.cnProviders.modelAllowlistHint') }}</p>
     <template v-if="enabled">

@@ -16,6 +16,7 @@ import { PURCHASE_ROUTE_NAME, resolveRouteDocumentTitle } from './title'
 import { MY_SUBSCRIPTIONS_TAB, REDEEM_CODE_TAB, mySubscriptionsLocation, redeemCodeLocation } from '@/utils/siteBillingMode'
 import { invoiceID } from '@/types/invoices'
 import { workspaceRoutes } from './workspace'
+import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 
 /**
  * Route definitions with lazy loading
@@ -995,6 +996,17 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
+
+  // 每次进入都核对当前开关，站内切换对话只更新哈希，不重复拉取设置。
+  if (to.meta.requiresWebChat) {
+    const settings = authStore.isSimpleMode ? null : _from.name === to.name
+      ? appStore.cachedPublicSettings
+      : await appStore.fetchPublicSettings(true).catch(() => null)
+    if (!resolveFeatureFlag(settings, FeatureFlags.webChat)) {
+      next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
+      return
+    }
+  }
 
   // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control

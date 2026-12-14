@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { defineComponent } from 'vue'
 
 import UserUsageView from '@/views/user/UsageView.vue'
@@ -280,6 +281,7 @@ describe('usage reasoning effort page display', () => {
 
     wrapper.findAllComponents({ name: 'UsageSettingsMenu' }).find(menu => menu.props('kind') === 'column')!.vm.$emit('toggle', 'reasoning_effort')
     await flushPromises()
+    await nextTick()
 
     const cell = reasoningCellText(wrapper)
     expect(cell).toContain('Max')
@@ -312,6 +314,7 @@ describe('usage reasoning effort page display', () => {
 
     wrapper.findAllComponents({ name: 'UsageSettingsMenu' }).find(menu => menu.props('kind') === 'column')!.vm.$emit('toggle', 'reasoning_effort')
     await flushPromises()
+    await nextTick()
 
     const cell = reasoningCellText(wrapper)
     expect(cell).toContain('High')

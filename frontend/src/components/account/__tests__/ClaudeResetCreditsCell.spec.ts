@@ -8,7 +8,7 @@ vi.mock('@/api/admin/claudeResetCredits', () => ({ getClaudeResetCredits: getCre
 const t = vi.hoisted(() => vi.fn((key: string, _params?: Record<string, unknown>) => key))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t }) }))
 // Minimal stand-in exposing the dialog's show state and confirm/cancel events.
-vi.mock('@/components/common/ConfirmDialog.vue', () => ({
+vi.mock('@/components/admin/account/AccountConfirmDialog.vue', () => ({
   default: {
     props: { show: Boolean, title: String, message: String, confirmText: String, cancelText: String, danger: Boolean },
     emits: ['confirm', 'cancel'],

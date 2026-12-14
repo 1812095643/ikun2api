@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
+	"github.com/MACOS-DO/sub4api/internal/server/middleware"
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -177,4 +178,48 @@ func TestSettingHandler_HidesBuildVersionFromPublicAPIAndHTML(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 	require.Empty(t, response.Data.Version)
+}
+
+func TestWebChatLiveOptions(t *testing.T) {
+	repo := &settingHandlerPublicRepoStub{values: map[string]string{}}
+	cfg := &config.Config{RunMode: config.RunModeStandard}
+	settings := service.NewSettingService(repo, cfg)
+	w := NewWebChatHandler(nil, nil, nil, cfg, settings)
+	for _, enabled := range []bool{false, true, false} {
+		raw, err := json.Marshal(service.WebChatSettings{Enabled: enabled, GroupIDs: []int64{7}})
+		require.NoError(t, err)
+		repo.values[service.SettingKeyWebChat] = string(raw)
+		injected, err := settings.GetPublicSettingsForInjection(context.Background())
+		require.NoError(t, err)
+		require.Equal(t, enabled, injected.(*service.PublicSettingsInjectionPayload).WebChatEnabled)
+		request := func(path string, handler gin.HandlerFunc) *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			method := http.MethodGet
+			if path == "/workspace/chat/stream" {
+				method = http.MethodPost
+			}
+			c.Request = httptest.NewRequest(method, "/api/v1"+path, nil)
+			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
+			handler(c)
+			return rec
+		}
+		rec := request("/settings/public", NewSettingHandler(settings, "test").GetPublicSettings)
+		var payload struct {
+			Data map[string]any `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+		require.Equal(t, enabled, payload.Data["web_chat_enabled"])
+		require.NotContains(t, payload.Data, "web_chat")
+		options := request("/workspace/chat/options", w.Options)
+		if enabled {
+			require.Equal(t, http.StatusOK, options.Code)
+			require.Contains(t, options.Body.String(), `"enabled":true`)
+			continue
+		}
+		for _, res := range []*httptest.ResponseRecorder{options, request("/workspace/chat/stream", w.Stream), request("/workspace/chat/receipt/id", w.Receipt)} {
+			require.Equal(t, http.StatusNotFound, res.Code)
+			require.Contains(t, res.Body.String(), "CHAT_DISABLED")
+		}
+	}
 }

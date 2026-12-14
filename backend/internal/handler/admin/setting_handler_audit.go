@@ -2,6 +2,7 @@ package admin
 
 import (
 	"log/slog"
+	"slices"
 
 	"github.com/MACOS-DO/sub4api/internal/handler/dto"
 	"github.com/MACOS-DO/sub4api/internal/server/middleware"
@@ -625,6 +626,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.ModelPlazaEnabled != after.ModelPlazaEnabled {
 		changed = append(changed, "model_plaza_enabled")
+	}
+	if p, q := before.WebChat, after.WebChat; q != nil && (p == nil || p.Enabled != q.Enabled || p.AllGroups != q.AllGroups || !slices.Equal(p.GroupIDs, q.GroupIDs)) {
+		changed = append(changed, service.SettingKeyWebChat)
 	}
 	if before.ModelPlazaRequireAuth != after.ModelPlazaRequireAuth {
 		changed = append(changed, "model_plaza_require_auth")

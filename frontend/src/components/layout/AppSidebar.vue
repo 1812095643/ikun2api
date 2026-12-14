@@ -190,6 +190,7 @@ const MCPIcon = {
 const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
 const flagPayment = makeSidebarFlag(FeatureFlags.payment)
 const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
+const flagWebChat = makeSidebarFlag(FeatureFlags.webChat)
 const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)
 // 购买入口文案随站点计费模式切换：仅充值 → 「充值」，仅订阅 → 「订阅」，否则「充值/订阅」。
 const purchaseNavLabel = computed(() => {
@@ -235,7 +236,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/teams', label: t('teams.title'), icon: TeamOutlined, hideInSimpleMode: true },
     { path: '/pool', label: t('admin.pool.title'), icon: DatabaseOutlined, hideInSimpleMode: true },
     { path: FIXED_USER_MENU.modelSquare, label: '模型广场', icon: AppstoreOutlined },
-    { path: '/chat', label: t('nav.aiChat'), icon: MessageOutlined, hideInSimpleMode: true },
+    { path: '/chat', label: t('nav.aiChat'), icon: MessageOutlined, hideInSimpleMode: true, featureFlag: flagWebChat },
     { path: imageStudioUrl, label: t('nav.infiniteCanvas'), icon: PictureOutlined, external: true },
     { path: '/news', label: '时事新闻', icon: ReadOutlined },
     { path: '/reset-monitor', label: 'FUCK TIBO', icon: ClockCircleOutlined },
@@ -681,10 +682,10 @@ onBeforeUnmount(() => {
       :inert="!desktop && !mobileOpen"
     >
       <div v-if="!desktop" class="ikun-drawer-heading">
-        <span class="ikun-drawer-brand">
+        <RouterLink to="/home" class="ikun-drawer-brand" :title="siteName" @click="closeMobile">
           <img :src="siteLogo || '/logo.svg'" alt="" />
           <strong>{{ siteName }}</strong>
-        </span>
+        </RouterLink>
         <AntButton type="text" class="ikun-sidebar-close" :aria-label="t('common.close')" @click="closeMobile">
           <template #icon><Icon name="x" size="md" aria-hidden="true" /></template>
         </AntButton>

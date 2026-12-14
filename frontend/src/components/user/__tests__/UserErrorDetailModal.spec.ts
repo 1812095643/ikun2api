@@ -19,7 +19,7 @@ const detail = (model: string) => ({ model, status_code: 500, category: 'upstrea
 async function open() {
   const wrapper = mount(UserErrorDetailModal, {
     props: { show: false, errorId: 1 },
-    global: { stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' } } },
+    global: { stubs: { UsageDrawer: { props: ['open'], template: '<div v-if="open"><slot /></div>' } } },
   })
   await wrapper.setProps({ show: true })
   return wrapper
@@ -44,9 +44,9 @@ describe('user error detail requests', () => {
     const wrapper = await open()
     await wrapper.setProps({ errorId: 2 })
     old.resolve(detail('old-model')); await flushPromises()
-    expect(wrapper.find('.animate-spin').exists()).toBe(true)
+    expect(wrapper.find('.ant-spin').exists()).toBe(true)
     current.resolve(detail('current-model')); await flushPromises()
-    expect(wrapper.find('.animate-spin').exists()).toBe(false)
+    expect(wrapper.find('.ant-spin').exists()).toBe(false)
     expect(wrapper.text()).toContain('current-model')
   })
 
@@ -65,6 +65,6 @@ describe('user error detail requests', () => {
     getDetail.mockRejectedValueOnce(new Error('current failure'))
     const wrapper = await open(); await flushPromises()
     expect(wrapper.text()).toContain('usage.errors.detail.loadFailed')
-    expect(wrapper.find('.animate-spin').exists()).toBe(false)
+    expect(wrapper.find('.ant-spin').exists()).toBe(false)
   })
 })

@@ -473,6 +473,16 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeySubscriptionEnabled] = strconv.FormatBool(settings.SubscriptionEnabled)
 
 	// Model plaza feature switches + description
+	if settings.WebChat != nil {
+		if err := s.validateWebChatSettings(ctx, settings.WebChat); err != nil {
+			return nil, err
+		}
+		value, err := json.Marshal(settings.WebChat)
+		if err != nil {
+			return nil, err
+		}
+		updates[SettingKeyWebChat] = string(value)
+	}
 	updates[SettingKeyModelPlazaEnabled] = strconv.FormatBool(settings.ModelPlazaEnabled)
 	updates[SettingKeyModelPlazaRequireAuth] = strconv.FormatBool(settings.ModelPlazaRequireAuth)
 	updates[SettingKeyModelPlazaDescription] = settings.ModelPlazaDescription

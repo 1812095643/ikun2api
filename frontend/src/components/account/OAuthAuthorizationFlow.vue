@@ -1,145 +1,25 @@
 <template>
-  <div
-    class="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-700 dark:bg-blue-900/30"
-  >
-      <div class="flex items-start gap-4">
-      <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-blue-500">
-        <Icon name="link" size="md" class="text-white" />
-      </div>
-      <div class="flex-1">
-        <h4 class="mb-3 font-semibold text-blue-900 dark:text-blue-200">{{ oauthTitle }}</h4>
-
-        <!-- Auth Method Selection -->
+  <div class="account-auth-step">
+    <div>
+      <div class="min-w-0">
+        <h4 class="mb-3 font-medium">{{ oauthTitle }}</h4>
         <div v-if="showMethodSelection" class="mb-4">
-          <label class="mb-2 block text-sm font-medium text-blue-800 dark:text-blue-300">
-            {{ methodLabel }}
-          </label>
-          <div class="flex flex-wrap gap-4">
-            <label v-if="showManualOption" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="manual"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t('admin.accounts.oauth.manualAuth')
-              }}</span>
-            </label>
-            <label v-if="showCookieOption" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="cookie"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t('admin.accounts.oauth.cookieAutoAuth')
-              }}</span>
-            </label>
-            <label v-if="showRefreshTokenOption" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="refresh_token"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t(getOAuthKey('refreshTokenAuth'))
-              }}</span>
-            </label>
-            <label v-if="showSsoOption" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="sso_cookie"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t(getOAuthKey('ssoCookieAuth'))
-              }}</span>
-            </label>
-            <label v-if="emailPasswordOptionEnabled" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="email_password"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t(getOAuthKey('emailPasswordAuth'))
-              }}</span>
-            </label>
-            <label v-if="showMobileRefreshTokenOption" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="mobile_refresh_token"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t('admin.accounts.oauth.openai.mobileRefreshTokenAuth')
-              }}</span>
-            </label>
-            <label v-if="showSessionTokenOption" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="session_token"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t(getOAuthKey('sessionTokenAuth'))
-              }}</span>
-            </label>
-            <label v-if="showAccessTokenOption" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="access_token"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t('admin.accounts.oauth.openai.accessTokenAuth')
-              }}</span>
-            </label>
-            <label v-if="showCodexSessionImportOption" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="codex_session"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t('admin.accounts.oauth.openai.codexSessionAuth')
-              }}</span>
-            </label>
-            <label v-if="showAgentIdentityOption" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="agent_identity"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t('admin.accounts.oauth.openai.agentIdentityAuth')
-              }}</span>
-            </label>
-            <label v-if="showCodexPatOption" class="flex cursor-pointer items-center gap-2">
-              <input
-                v-model="inputMethod"
-                type="radio"
-                value="codex_pat"
-                class="text-blue-600 focus:ring-blue-500"
-              />
-              <span class="text-sm text-blue-900 dark:text-blue-200">{{
-                t('admin.accounts.oauth.openai.codexPatAuth')
-              }}</span>
-            </label>
-          </div>
+          <label class="input-label">{{ methodLabel }}</label>
+          <AntRadioGroup v-model:value="inputMethod" class="account-radios">
+            <AntRadio v-if="showManualOption" value="manual">{{ t('admin.accounts.oauth.manualAuth') }}</AntRadio>
+            <AntRadio v-if="showCookieOption" value="cookie">{{ t('admin.accounts.oauth.cookieAutoAuth') }}</AntRadio>
+            <AntRadio v-if="showRefreshTokenOption" value="refresh_token">{{ t(getOAuthKey('refreshTokenAuth')) }}</AntRadio>
+            <AntRadio v-if="showSsoOption" value="sso_cookie">{{ t(getOAuthKey('ssoCookieAuth')) }}</AntRadio>
+            <AntRadio v-if="emailPasswordOptionEnabled" value="email_password">{{ t(getOAuthKey('emailPasswordAuth')) }}</AntRadio>
+            <AntRadio v-if="showMobileRefreshTokenOption" value="mobile_refresh_token">{{ t('admin.accounts.oauth.openai.mobileRefreshTokenAuth') }}</AntRadio>
+            <AntRadio v-if="showSessionTokenOption" value="session_token">{{ t(getOAuthKey('sessionTokenAuth')) }}</AntRadio>
+            <AntRadio v-if="showAccessTokenOption" value="access_token">{{ t('admin.accounts.oauth.openai.accessTokenAuth') }}</AntRadio>
+            <AntRadio v-if="showCodexSessionImportOption" value="codex_session">{{ t('admin.accounts.oauth.openai.codexSessionAuth') }}</AntRadio>
+            <AntRadio v-if="showAgentIdentityOption" value="agent_identity">{{ t('admin.accounts.oauth.openai.agentIdentityAuth') }}</AntRadio>
+            <AntRadio v-if="showCodexPatOption" value="codex_pat">{{ t('admin.accounts.oauth.openai.codexPatAuth') }}</AntRadio>
+          </AntRadioGroup>
         </div>
 
-        <!-- Refresh Token Input (OpenAI / Antigravity / Mobile RT) -->
         <div v-if="inputMethod === 'refresh_token' || inputMethod === 'mobile_refresh_token'" class="space-y-4">
           <div
             class="rounded-lg border border-blue-300 bg-white/80 p-4 dark:border-blue-600 dark:bg-gray-800/80"
@@ -162,12 +42,10 @@
                   {{ t('admin.accounts.oauth.keysCount', { count: parsedRefreshTokenCount }) }}
                 </span>
               </label>
-              <textarea
-                v-model="refreshTokenInput"
-                rows="3"
-                class="input w-full resize-y font-mono text-sm"
-                :placeholder="t(getOAuthKey('refreshTokenPlaceholder'))"
-              ></textarea>
+              <AntTextarea v-model:value="refreshTokenInput"
+                :rows="3"
+                class="w-full resize-y font-mono"
+                :placeholder="t(getOAuthKey('refreshTokenPlaceholder'))" />
               <p
                 v-if="parsedRefreshTokenCount > 1"
                 class="mt-1 text-xs text-blue-600 dark:text-blue-400"
@@ -187,12 +65,8 @@
             </div>
 
             <!-- Validate Button -->
-            <button
-              type="button"
-              class="btn btn-primary w-full"
-              :disabled="loading || !refreshTokenInput.trim()"
-              @click="handleValidateRefreshToken"
-            >
+            <AntButton type="primary" :disabled="loading || !refreshTokenInput.trim()"
+              @click="handleValidateRefreshToken" class="w-full">
               <svg
                 v-if="loading"
                 class="-ml-1 mr-2 h-4 w-4 animate-spin"
@@ -219,7 +93,7 @@
                   ? t(getOAuthKey('validating'))
                   : t(getOAuthKey('validateAndCreate'))
               }}
-            </button>
+            </AntButton>
           </div>
         </div>
 
@@ -245,13 +119,11 @@
                   {{ t('admin.accounts.oauth.keysCount', { count: parsedSSOCount }) }}
                 </span>
               </label>
-              <textarea
-                v-model="ssoCookieInput"
-                rows="5"
-                class="input w-full resize-y font-mono text-sm"
+              <AntTextarea v-model:value="ssoCookieInput"
+                :rows="5"
+                class="w-full resize-y font-mono"
                 :placeholder="t(getOAuthKey('ssoCookiePlaceholder'))"
-                spellcheck="false"
-              ></textarea>
+                spellcheck="false" />
               <p class="mt-1 text-xs text-blue-600 dark:text-blue-400">
                 {{ t(getOAuthKey('ssoCookieHint')) }}
               </p>
@@ -266,12 +138,8 @@
               </p>
             </div>
 
-            <button
-              type="button"
-              class="btn btn-primary w-full"
-              :disabled="loading || !ssoCookieInput.trim()"
-              @click="handleImportSSO"
-            >
+            <AntButton type="primary" :disabled="loading || !ssoCookieInput.trim()"
+              @click="handleImportSSO" class="w-full">
               <svg
                 v-if="loading"
                 class="-ml-1 mr-2 h-4 w-4 animate-spin"
@@ -294,7 +162,7 @@
               </svg>
               <Icon v-else name="sparkles" size="sm" class="mr-2" />
               {{ loading ? t(getOAuthKey('convertingSSO')) : t(getOAuthKey('convertSSOAndCreate')) }}
-            </button>
+            </AntButton>
           </div>
         </div>
 
@@ -319,14 +187,12 @@
                   {{ t('admin.accounts.oauth.keysCount', { count: parsedEmailPasswordCount }) }}
                 </span>
               </label>
-              <textarea
-                v-model="emailPasswordInput"
-                rows="4"
-                class="input w-full resize-y font-mono text-sm"
+              <AntTextarea v-model:value="emailPasswordInput"
+                :rows="4"
+                class="w-full resize-y font-mono"
                 :placeholder="t(getOAuthKey('emailPasswordPlaceholder'))"
                 spellcheck="false"
-                autocomplete="off"
-              ></textarea>
+                autocomplete="off" />
               <p class="mt-1 text-xs text-blue-600 dark:text-blue-400">
                 {{ t(getOAuthKey('emailPasswordHint')) }}
               </p>
@@ -339,12 +205,8 @@
                 {{ error }}
               </p>
             </div>
-            <button
-              type="button"
-              class="btn btn-primary w-full"
-              :disabled="loading || !emailPasswordInput.trim()"
-              @click="handleAuthorizePassword"
-            >
+            <AntButton type="primary" :disabled="loading || !emailPasswordInput.trim()"
+              @click="handleAuthorizePassword" class="w-full">
               <svg
                 v-if="loading"
                 class="-ml-1 mr-2 h-4 w-4 animate-spin"
@@ -367,7 +229,7 @@
               </svg>
               <Icon v-else name="sparkles" size="sm" class="mr-2" />
               {{ loading ? t(getOAuthKey('validating')) : t(getOAuthKey('validateAndCreate')) }}
-            </button>
+            </AntButton>
           </div>
         </div>
 
@@ -393,13 +255,11 @@
                   {{ t('admin.accounts.oauth.keysCount', { count: parsedCodexSessionCount }) }}
                 </span>
               </label>
-              <textarea
-                v-model="codexSessionInput"
-                rows="8"
-                class="input w-full resize-y font-mono text-sm"
+              <AntTextarea v-model:value="codexSessionInput"
+                :rows="8"
+                class="w-full resize-y font-mono"
                 :placeholder="t(isAgentIdentityInput ? 'admin.accounts.oauth.openai.agentIdentityPlaceholder' : 'admin.accounts.oauth.openai.codexSessionPlaceholder')"
-                spellcheck="false"
-              ></textarea>
+                spellcheck="false" />
               <p class="mt-1 text-xs text-blue-600 dark:text-blue-400">
                 {{ t(isAgentIdentityInput ? 'admin.accounts.oauth.openai.agentIdentityHint' : 'admin.accounts.oauth.openai.codexSessionHint') }}
               </p>
@@ -414,12 +274,8 @@
               </p>
             </div>
 
-            <button
-              type="button"
-              class="btn btn-primary w-full"
-              :disabled="loading || !codexSessionInput.trim()"
-              @click="handleImportCodexSession"
-            >
+            <AntButton type="primary" :disabled="loading || !codexSessionInput.trim()"
+              @click="handleImportCodexSession" class="w-full">
               <svg
                 v-if="loading"
                 class="-ml-1 mr-2 h-4 w-4 animate-spin"
@@ -446,7 +302,7 @@
                   ? t('admin.accounts.oauth.openai.validating')
                   : t('admin.accounts.oauth.openai.codexSessionImportAndCreate')
               }}
-            </button>
+            </AntButton>
           </div>
         </div>
 
@@ -466,13 +322,11 @@
                 <Icon name="key" size="sm" class="text-blue-500" />
                 {{ t('admin.accounts.oauth.openai.codexPatInputLabel') }}
               </label>
-              <textarea
-                v-model="codexPATInput"
-                rows="3"
-                class="input w-full resize-y font-mono text-sm"
+              <AntTextarea v-model:value="codexPATInput"
+                :rows="3"
+                class="w-full resize-y font-mono"
                 :placeholder="t('admin.accounts.oauth.openai.codexPatPlaceholder')"
-                spellcheck="false"
-              ></textarea>
+                spellcheck="false" />
               <p class="mt-1 text-xs text-blue-600 dark:text-blue-400">
                 {{ t('admin.accounts.oauth.openai.codexPatHint') }}
               </p>
@@ -487,12 +341,8 @@
               </p>
             </div>
 
-            <button
-              type="button"
-              class="btn btn-primary w-full"
-              :disabled="loading || !codexPATInput.trim()"
-              @click="handleImportCodexPAT"
-            >
+            <AntButton type="primary" :disabled="loading || !codexPATInput.trim()"
+              @click="handleImportCodexPAT" class="w-full">
               <svg
                 v-if="loading"
                 class="-ml-1 mr-2 h-4 w-4 animate-spin"
@@ -519,7 +369,7 @@
                   ? t('admin.accounts.oauth.openai.validating')
                   : t('admin.accounts.oauth.openai.codexPatImportAndCreate')
               }}
-            </button>
+            </AntButton>
           </div>
         </div>
 
@@ -545,12 +395,8 @@
                 >
                   {{ t('admin.accounts.oauth.keysCount', { count: parsedKeyCount }) }}
                 </span>
-                <button
-                  v-if="showHelp"
-                  type="button"
-                  class="text-blue-500 hover:text-blue-600"
-                  @click="showHelpDialog = !showHelpDialog"
-                >
+                <AntButton type="link" size="small" v-if="showHelp"
+                  @click="showHelpDialog = !showHelpDialog">
                   <svg
                     class="h-4 w-4"
                     fill="none"
@@ -564,18 +410,16 @@
                       d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z"
                     />
                   </svg>
-                </button>
+                </AntButton>
               </label>
-              <textarea
-                v-model="sessionKeyInput"
-                rows="3"
-                class="input w-full resize-y font-mono text-sm"
+              <AntTextarea v-model:value="sessionKeyInput"
+                :rows="3"
+                class="w-full resize-y font-mono"
                 :placeholder="
                   allowMultiple
                     ? t('admin.accounts.oauth.sessionKeyPlaceholder')
                     : t('admin.accounts.oauth.sessionKeyPlaceholderSingle')
-                "
-              ></textarea>
+                " />
               <p
                 v-if="parsedKeyCount > 1 && allowMultiple"
                 class="mt-1 text-xs text-blue-600 dark:text-blue-400"
@@ -619,12 +463,8 @@
             </div>
 
             <!-- Auth Button -->
-            <button
-              type="button"
-              class="btn btn-primary w-full"
-              :disabled="loading || !sessionKeyInput.trim()"
-              @click="handleCookieAuth"
-            >
+            <AntButton type="primary" :disabled="loading || !sessionKeyInput.trim()"
+              @click="handleCookieAuth" class="w-full">
               <svg
                 v-if="loading"
                 class="-ml-1 mr-2 h-4 w-4 animate-spin"
@@ -651,7 +491,7 @@
                   ? t('admin.accounts.oauth.authorizing')
                   : t('admin.accounts.oauth.startAutoAuth')
               }}
-            </button>
+            </AntButton>
           </div>
         </div>
 
@@ -690,23 +530,17 @@
                       {{ t('admin.accounts.oauth.gemini.howToGetProjectId') }}
                     </a>
                   </label>
-                  <input
-                    v-model="projectId"
+                  <AntInput v-model:value="projectId"
                     type="text"
-                    class="input w-full font-mono text-sm"
-                    :placeholder="t('admin.accounts.oauth.gemini.projectIdPlaceholder')"
-                  />
+                    class="w-full font-mono"
+                    :placeholder="t('admin.accounts.oauth.gemini.projectIdPlaceholder')" />
                   <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                     {{ t('admin.accounts.oauth.gemini.projectIdHint') }}
                   </p>
                 </div>
-                <button
-                  v-if="!authUrl"
-                  type="button"
+                <AntButton type="primary" v-if="!authUrl"
                   :disabled="loading"
-                  class="btn btn-primary text-sm"
-                  @click="handleGenerateUrl"
-                >
+                  @click="handleGenerateUrl">
                   <svg
                     v-if="loading"
                     class="-ml-1 mr-2 h-4 w-4 animate-spin"
@@ -729,21 +563,15 @@
                   </svg>
                   <Icon v-else name="link" size="sm" class="mr-2" />
                   {{ loading ? t('admin.accounts.oauth.generating') : oauthGenerateAuthUrl }}
-                </button>
+                </AntButton>
                 <div v-else class="space-y-3">
                   <div class="flex items-center gap-2">
-                    <input
-                      :value="authUrl"
+                    <AntInput :value="authUrl"
                       readonly
                       type="text"
-                      class="input flex-1 bg-gray-50 font-mono text-xs dark:bg-gray-700"
-                    />
-                    <button
-                      type="button"
-                      class="btn btn-secondary p-2"
-                      title="Copy URL"
-                      @click="handleCopyUrl"
-                    >
+                      class="flex-1 font-mono" />
+                    <AntButton title="Copy URL"
+                      @click="handleCopyUrl">
                       <svg
                         v-if="!copied"
                         class="h-4 w-4"
@@ -765,16 +593,12 @@
                         class="text-green-500"
                         :stroke-width="2"
                       />
-                    </button>
+                    </AntButton>
                   </div>
-                  <button
-                    type="button"
-                    class="text-xs text-blue-600 hover:text-blue-700 dark:text-blue-400"
-                    @click="handleRegenerate"
-                  >
+                  <AntButton type="link" size="small" @click="handleRegenerate">
                     <Icon name="refresh" size="xs" class="mr-1 inline" />
                     {{ t('admin.accounts.oauth.regenerate') }}
-                  </button>
+                  </AntButton>
                 </div>
               </div>
             </div>
@@ -844,12 +668,10 @@
                     <Icon name="key" size="sm" class="mr-1 inline text-blue-500" />
                     {{ oauthAuthCode }}
                   </label>
-                  <textarea
-                    v-model="authCodeInput"
-                    rows="3"
-                    class="input w-full resize-none font-mono text-sm"
-                    :placeholder="oauthAuthCodePlaceholder"
-                  ></textarea>
+                  <AntTextarea v-model:value="authCodeInput"
+                    :rows="3"
+                    class="w-full resize-none font-mono"
+                    :placeholder="oauthAuthCodePlaceholder" />
                   <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
                     <Icon name="infoCircle" size="xs" class="mr-1 inline" />
                     {{ oauthAuthCodeHint }}
@@ -894,6 +716,10 @@
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import { Textarea as AntTextarea } from 'ant-design-vue/es/input'
+import AntRadio, { RadioGroup as AntRadioGroup } from 'ant-design-vue/es/radio'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useClipboard } from '@/composables/useClipboard'

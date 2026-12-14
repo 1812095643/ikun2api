@@ -1564,10 +1564,9 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 
-	// ollama_cloud 账号侧清单缺失时回落实测默认目录（DefaultOllamaCloudModelIDs），
-	// 不得回落 Claude 默认模型。
-	if platform == service.PlatformOllamaCloud {
-		writeModelsList(c, platform, service.DefaultOllamaCloudModelIDs())
+	// 有独立模型目录的平台仅回落本平台的模型。
+	if platform == service.PlatformOllamaCloud || platform == service.PlatformQwen {
+		writeModelsList(c, platform, defaultModelIDsForPlatform(platform))
 		return
 	}
 
@@ -1648,7 +1647,7 @@ func (h *GatewayHandler) codexModelIDsForGroup(ctx context.Context, group *servi
 	}
 
 	availableModels := h.gatewayService.GetAvailableModels(ctx, groupID, platform)
-	if service.IsCNProvider(platform) {
+	if service.IsCNProvider(platform) || platform == service.PlatformQwen {
 		if models, restricted := h.gatewayService.AccountAllowlistedModels(ctx, groupID, platform); restricted {
 			return group.ModelAllowlist.FilterForListing(models), nil
 		}
@@ -1686,9 +1685,8 @@ func (h *GatewayHandler) compositeAvailableModels(ctx context.Context, groupID *
 			platformModels = allowlistedModels
 		}
 		if len(platformModels) == 0 && !accountRestricted && (platform != service.PlatformOpenAI || platformModels == nil) {
-			// CN 供应商没有静态默认模型列表（defaultModelIDsForPlatform 的
-			// default 分支是 Claude 列表），composite 下只暴露账号映射键。
-			if _, ok := schedulablePlatforms[platform]; ok && !service.IsMultiProtocolAPIKeyProvider(platform) {
+			// 未提供独立目录的多协议平台只暴露映射键，避免误列 Claude 模型。
+			if _, ok := schedulablePlatforms[platform]; ok && (platform == service.PlatformQwen || !service.IsMultiProtocolAPIKeyProvider(platform)) {
 				platformModels = defaultModelIDsForPlatform(platform)
 			}
 		}
@@ -1724,6 +1722,10 @@ func (h *GatewayHandler) compositeAvailableModels(ctx context.Context, groupID *
 }
 
 func writeModelsList(c *gin.Context, platform string, modelIDs []string) {
+	if platform == service.PlatformQwen {
+		writeModelsListResponse(c, service.QwenModels(modelIDs))
+		return
+	}
 	if platform == service.PlatformOpenAI || platform == service.PlatformOpenAIBPS {
 		writeOpenAIModelsList(c, modelIDs)
 		return
@@ -1890,6 +1892,8 @@ func defaultModelIDsForPlatform(platform string) []string {
 		return service.DefaultOpenCodeGoModelIDs()
 	case service.PlatformTypeSafe:
 		return []string{"jev-latest"}
+	case service.PlatformQwen:
+		return service.DefaultQwenModelIDs()
 	case service.PlatformOllamaCloud:
 		return service.DefaultOllamaCloudModelIDs()
 	case service.PlatformComposite:

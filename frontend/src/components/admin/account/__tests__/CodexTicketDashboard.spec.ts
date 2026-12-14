@@ -26,7 +26,7 @@ function mountDashboard(value: Account = account) {
     attachTo: document.body,
     global: {
       stubs: {
-        Teleport: true, Select: true, DateRangePicker: true, Icon: true
+        AccountDrawer: { props: ['show'], template: '<div v-if="show"><slot /></div>' }, Select: true, DateRangePicker: true, Icon: true
       }
     }
   })

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import ProxySelector from '../ProxySelector.vue'
 import enResources from '@/i18n/locales/en/admin/resources'
@@ -9,7 +9,7 @@ import type { Proxy } from '@/types'
 vi.mock('@/api/admin', () => ({ adminAPI: { proxies: { testProxy: vi.fn() } } }))
 enableAutoUnmount(afterEach)
 
-async function openSelector(locale: 'zh' | 'en', accountCounts: Array<number | undefined>): Promise<VueWrapper> {
+async function openSelector(locale: 'zh' | 'en', accountCounts: Array<number | undefined>): Promise<void> {
   // Real vue-i18n with the real locale files: pluralization and interpolation
   // are exercised exactly as in the app.
   const i18n = createI18n({
@@ -34,22 +34,22 @@ async function openSelector(locale: 'zh' | 'en', accountCounts: Array<number | u
     account_count: count
   } as Proxy))
   const wrapper = mount(ProxySelector, {
+    attachTo: document.body,
     props: { modelValue: null, proxies },
-    global: { plugins: [i18n], stubs: { Icon: true } }
+    global: { plugins: [i18n] }
   })
-  await wrapper.get('.select-trigger').trigger('click')
-  return wrapper
+  await wrapper.get('.ant-select-selector').trigger('mousedown', { button: 0 })
+  await vi.waitFor(() => expect(document.querySelector('.proxy-row')).toBeTruthy())
 }
 
-function proxyRows(wrapper: VueWrapper) {
-  // First option is "no proxy".
-  return wrapper.findAll('.select-option').slice(1)
+function proxyRows() {
+  return new DOMWrapper(document.body).findAll('.proxy-row')
 }
 
 describe('ProxySelector account counts', () => {
   it('shows the bound account count on the right side of each proxy row (zh)', async () => {
-    const wrapper = await openSelector('zh', [0, 7])
-    const rows = proxyRows(wrapper)
+    await openSelector('zh', [0, 7])
+    const rows = proxyRows()
 
     expect(rows[0].get('[data-test="proxy-account-count"]').text()).toBe('0 个账号')
     expect(rows[1].get('[data-test="proxy-account-count"]').text()).toBe('7 个账号')
@@ -64,16 +64,16 @@ describe('ProxySelector account counts', () => {
   })
 
   it('pluralizes the count in English', async () => {
-    const wrapper = await openSelector('en', [0, 1, 3])
-    const texts = proxyRows(wrapper).map((row) => row.get('[data-test="proxy-account-count"]').text())
+    await openSelector('en', [0, 1, 3])
+    const texts = proxyRows().map((row) => row.get('[data-test="proxy-account-count"]').text())
 
     expect(texts).toEqual(['0 accounts', '1 account', '3 accounts'])
-    expect(proxyRows(wrapper)[0].get('[data-test="proxy-account-count"]').attributes('title')).toBe('Accounts currently using this proxy')
+    expect(proxyRows()[0].get('[data-test="proxy-account-count"]').attributes('title')).toBe('Accounts currently using this proxy')
   })
 
   it('omits the badge when the list was loaded without counts', async () => {
-    const wrapper = await openSelector('zh', [undefined, 2])
-    const rows = proxyRows(wrapper)
+    await openSelector('zh', [undefined, 2])
+    const rows = proxyRows()
 
     expect(rows[0].find('[data-test="proxy-account-count"]').exists()).toBe(false)
     expect(rows[1].get('[data-test="proxy-account-count"]').text()).toBe('2 个账号')

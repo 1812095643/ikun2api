@@ -2,6 +2,6 @@
 export function supportsWebSearchEmulation(platform: string | undefined): boolean {
   return platform === 'anthropic' || platform === 'antigravity' ||
     platform === 'openai' || platform === 'openai_bps' || platform === 'grok' ||
-    platform === 'kimi' || platform === 'zhipu' || platform === 'deepseek' ||
+    platform === 'kimi' || platform === 'zhipu' || platform === 'deepseek' || platform === 'qwen' ||
     platform === 'minimax' || platform === 'opencode_go'
 }

@@ -39,9 +39,7 @@
       {{ statusLabel }}
     </span>
     <div class="flex items-center pt-0.5">
-      <button
-        type="button"
-        class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
+      <AntButton type="text" size="small" class="account-inline-btn"
         :disabled="refreshing"
         data-testid="opencode-go-usage-query"
         @click="refreshUsage"
@@ -61,13 +59,14 @@
           />
         </svg>
         {{ t('admin.accounts.usageWindow.activeQuery') }}
-      </button>
+      </AntButton>
     </div>
   </div>
   <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'

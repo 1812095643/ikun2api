@@ -492,12 +492,8 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	if err != nil {
 		return nil, err
 	}
-	if input.Platform == PlatformOpenAIBPS {
-		creds, err := NormalizeOpenAIBPSCredentials(input.Type, input.Credentials, nil)
-		if err != nil {
-			return nil, err
-		}
-		input.Credentials = creds
+	if err := validateNewAccountPlatform(input.Platform); err != nil {
+		return nil, err
 	}
 
 	delete(accountExtra, AccountAutomationKey)
@@ -545,6 +541,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Priority:    input.Priority,
 		Status:      StatusActive,
 		Schedulable: true,
+	}
+	if err := validateQwenAccount(account); err != nil {
+		return nil, err
 	}
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
@@ -877,6 +876,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		}
 		// Strip SSO/password residue that must never sit next to OAuth tokens.
 		account.Credentials = SanitizeStoredCredentials(account.Platform, account.Credentials)
+	}
+	if err := validateQwenAccount(account); err != nil {
+		return nil, err
 	}
 	// 放在 credentials 分支之外：只改账号类型（不带 credentials）的更新同样要拦，
 	// 否则 api_key 账号改成 OAuth 后会把带变量的覆写值留在 OAuth 账号上。
@@ -1433,6 +1435,13 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	// UpdateAccount 守卫对齐)。覆盖显式 IDs 与 filter 解析出的 IDs(此处 AccountIDs 已解析完成)。
 	if len(input.Credentials) > 0 {
 		for _, acc := range cachedTargets {
+			if acc != nil && acc.Platform == PlatformQwen {
+				next := *acc
+				next.Credentials = mergeMap(acc.Credentials, input.Credentials)
+				if err := validateQwenAccount(&next); err != nil {
+					return nil, err
+				}
+			}
 			if acc != nil && acc.IsOpenAIBPS() {
 				return nil, infraerrors.BadRequest("BPS_BULK_CREDENTIALS_UNSUPPORTED", "Edit BPS credentials individually so workspace and expiry metadata are validated per account")
 			}

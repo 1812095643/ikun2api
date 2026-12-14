@@ -55,16 +55,16 @@ function mountModal(extraProps: Record<string, unknown> = {}) {
     } as any,
     global: {
       stubs: {
-        BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+        AccountDrawer: { template: '<div><slot /><slot name="footer" /></div>' },
         ConfirmDialog: true,
-        Select: {
-          props: ['modelValue', 'options'],
-          emits: ['update:modelValue'],
+        ASelect: {
+          props: ['value', 'options'],
+          emits: ['update:value'],
           template: `
             <select
               v-bind="$attrs"
-              :value="modelValue"
-              @change="$emit('update:modelValue', $event.target.value)"
+              :value="value"
+              @change="$emit('update:value', $event.target.value)"
             >
               <option v-for="option in options" :key="option.value" :value="option.value">
                 {{ option.label }}
@@ -130,7 +130,7 @@ describe('BulkEditAccountModal', () => {
     const selector = wrapper.findComponent(ModelWhitelistSelector)
     expect(selector.exists()).toBe(true)
 
-    await selector.find('div.cursor-pointer').trigger('click')
+    await selector.find('button.cursor-pointer').trigger('click')
 
     expect(wrapper.text()).toContain('gemini-3.1-flash-image')
     expect(wrapper.text()).toContain('gemini-2.5-flash-image')

@@ -147,6 +147,7 @@ const renderWidget = () => {
     theme: props.theme,
     size: displaySize.value
   })
+  loading.value = false
 }
 
 const reset = () => {

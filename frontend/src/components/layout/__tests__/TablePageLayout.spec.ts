@@ -10,7 +10,7 @@ const componentSource = readFileSync(componentPath, 'utf8')
 describe('TablePageLayout responsive table scrolling', () => {
   it('does not disable the table horizontal scroll container in mobile mode', () => {
     const tableWrapperBlocks = Array.from(
-      componentSource.matchAll(/([^{}]*:deep\(\.table-wrapper\)[^{}]*)\{([^{}]*)\}/g)
+      componentSource.matchAll(/([^{}]*:deep\(\.table-wrapper[^)]*\)[^{}]*)\{([^{}]*)\}/g)
     )
 
     expect(tableWrapperBlocks.length).toBeGreaterThan(0)

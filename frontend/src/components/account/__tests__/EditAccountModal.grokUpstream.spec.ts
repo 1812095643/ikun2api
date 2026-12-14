@@ -136,8 +136,8 @@ function diagnostics(model: string, endpoint = 'https://cli-chat-proxy.grok.com/
   }
 }
 
-const BaseDialogStub = defineComponent({
-  name: 'BaseDialog',
+const AccountDrawerStub = defineComponent({
+  name: 'AccountDrawer',
   props: {
     show: {
       type: Boolean,
@@ -188,7 +188,7 @@ function mountModal(account: any, attachTo?: HTMLElement) {
     },
     global: {
       stubs: {
-        BaseDialog: BaseDialogStub,
+        AccountDrawer: AccountDrawerStub,
         Select: true,
         Icon: true,
         ProxySelector: true,
@@ -211,7 +211,7 @@ function mountLiveSelectorModal(account: any) {
     },
     global: {
       stubs: {
-        BaseDialog: BaseDialogStub,
+        AccountDrawer: AccountDrawerStub,
         Select: true,
         Icon: true,
         ProxySelector: true,
@@ -1296,13 +1296,13 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     expect(remove?.className.split(/\s+/)).toEqual(expect.arrayContaining(['text-red-500']))
     expect(remove?.className.split(/\s+/)).not.toContain('text-gray-500')
     const mode = wrapper.findAll('button').find(button => button.text().includes('admin.accounts.modelMapping'))
-    expect(mode?.attributes('aria-pressed')).toBeUndefined()
+    expect(mode?.attributes('aria-pressed')).toBe('true')
     expect(mode?.classes()).toContain('flex-1')
     const add = wrapper.findAll('button').find(button =>
-      button.text().includes('admin.accounts.addMapping') && button.classes().includes('border-dashed')
+      button.text().includes('admin.accounts.addMapping') && button.classes().includes('ant-btn')
     )
     expect(add).toBeTruthy()
-    expect(add?.classes()).toEqual(expect.arrayContaining(['w-full', 'border-dashed']))
+    expect(add?.classes()).toEqual(expect.arrayContaining(['w-full', 'ant-btn']))
     expect(wrapper.find('[data-testid="sync-upstream-models"]').exists()).toBe(true)
     expect(getByIdMock).not.toHaveBeenCalled()
     const before = wrapper.findAll('input[placeholder="admin.accounts.requestModel"]').length

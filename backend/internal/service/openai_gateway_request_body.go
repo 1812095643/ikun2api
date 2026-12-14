@@ -234,7 +234,8 @@ func normalizeDeepSeekResponsesRequestBody(account *Account, body []byte) ([]byt
 	if account == nil {
 		return body, nil
 	}
-	applyStateless := account.UsesNativeCNResponses()
+	// 百炼 Responses 支持 previous_response_id，保留调用方的多轮上下文和存储选项。
+	applyStateless := account.UsesNativeCNResponses() && account.Platform != PlatformQwen
 	applyImages := shouldAliasDeepSeekResponsesInputImages(account)
 	if !applyStateless && !applyImages {
 		return body, nil

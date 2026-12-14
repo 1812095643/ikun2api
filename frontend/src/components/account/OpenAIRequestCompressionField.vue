@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AntSelect from 'ant-design-vue/es/select'
 import { useI18n } from 'vue-i18n'
 import type { OpenAIRequestCompression } from '@/utils/openaiRequestCompression'
 
@@ -9,13 +10,12 @@ const { t } = useI18n()
 <template>
   <label class="mt-3 block">
     <span class="input-label">{{ t('admin.accounts.openai.requestCompression') }}</span>
-    <select v-model="mode" class="input" data-testid="openai-request-compression">
-      <option value="">{{ t('admin.accounts.openai.requestCompressionDefault') }}</option>
-      <option value="auto">{{ t('admin.accounts.openai.requestCompressionAuto') }}</option>
-      <option value="off">{{ t('admin.accounts.openai.requestCompressionOff') }}</option>
-      <option value="gzip">gzip</option>
-      <option value="zstd">zstd</option>
-    </select>
+    <AntSelect v-model:value="mode" data-testid="openai-request-compression" class="w-full" :options="[
+      { value: '', label: t('admin.accounts.openai.requestCompressionDefault') },
+      { value: 'auto', label: t('admin.accounts.openai.requestCompressionAuto') },
+      { value: 'off', label: t('admin.accounts.openai.requestCompressionOff') },
+      { value: 'gzip', label: 'gzip' }, { value: 'zstd', label: 'zstd' }
+    ]" />
     <span class="input-hint">{{ t(mode === 'auto' ? 'admin.accounts.openai.requestCompressionAutoHint' : 'admin.accounts.openai.requestCompressionHint') }}</span>
   </label>
 </template>

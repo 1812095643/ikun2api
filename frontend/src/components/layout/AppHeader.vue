@@ -25,7 +25,6 @@ const announcements = useAnnouncementStore()
 
 const siteName = computed(() => appStore.siteName || DEFAULT_SITE_NAME)
 const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
-const homePath = computed(() => authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
 const user = computed(() => authStore.user)
 const mobileMenuButton = shallowRef<InstanceType<typeof AntButton> | null>(null)
 const hasUnread = computed(() => !!user.value && menuVisible('/announcements') && announcements.unreadCount > 0)
@@ -47,7 +46,7 @@ watch(() => appStore.mobileOpen, open => {
     <div class="ikun-topbar-inner" :inert="!standaloneHome && !desktop && appStore.mobileOpen">
       <div class="ikun-masthead-brand">
         <div v-if="desktop || standaloneHome" class="ikun-masthead-identity">
-          <RouterLink :to="standaloneHome || homePath" class="ikun-masthead-logo" :title="siteName" :aria-label="siteName">
+          <RouterLink :to="standaloneHome || '/home'" class="ikun-masthead-logo" :title="siteName" :aria-label="siteName">
             <img :src="siteLogo || '/logo.svg'" alt="" />
             <span class="ikun-masthead-site-name">{{ siteName }}</span>
           </RouterLink>

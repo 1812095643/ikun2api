@@ -424,7 +424,14 @@ describe('admin AccountsView lite account list', () => {
     await flushPromises()
     expect(wrapper.findComponent(AccountActionMenu).props('show')).toBe(true)
 
-    wrapper.getComponent(DataTableStub).element.dispatchEvent(new Event('scroll'))
+    const table = wrapper.getComponent(DataTableStub).element
+    // 固定操作列的横向滚动不会改变按钮位置。
+    table.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(wrapper.findComponent(AccountActionMenu).props('show')).toBe(true)
+
+    vi.spyOn(trigger.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 36, 30, 32))
+    table.dispatchEvent(new Event('scroll'))
     await flushPromises()
     expect(wrapper.findComponent(AccountActionMenu).props('show')).toBe(false)
     wrapper.unmount()
@@ -461,7 +468,7 @@ describe('admin AccountsView lite account list', () => {
     expect(wrapper.get('[data-test="edit-account"]').text()).toBe('compact row')
 
     const menu = wrapper.findComponent(AccountActionMenu)
-    menu.vm.$emit('test', listRow)
+    await wrapper.get('button[aria-label="admin.accounts.testConnection"]').trigger('click')
     await flushPromises()
     expect(getById).toHaveBeenCalledTimes(2)
     expect(wrapper.get('[data-test="test-account"]').text()).toBe('compact row')
@@ -513,7 +520,7 @@ describe('admin AccountsView lite account list', () => {
     getById.mockResolvedValue({ ...fullAccount, ...bps })
     const wrapper = mountView()
     await flushPromises()
-    wrapper.findComponent(AccountActionMenu).vm.$emit('test', bps)
+    await wrapper.get('button[aria-label="admin.accounts.testConnection"]').trigger('click')
     await flushPromises()
     const modal = wrapper.findComponent(AccountTestModalStub)
     expect(modal.props('show')).toBe(true)

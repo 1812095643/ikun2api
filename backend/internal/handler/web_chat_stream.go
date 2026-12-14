@@ -75,10 +75,13 @@ func chatReject(c *gin.Context, status int, code string) {
 
 // WebChat 只接受本站已认证的网页请求，并在进入网关之前替换所有可影响调度的输入。
 func (w *WebChatHandler) Stream(c *gin.Context) {
-	c.Header("Cache-Control", "private, no-store")
 	subject, ok := middleware.GetAuthSubjectFromContext(c)
 	if !ok || subject.UserID <= 0 {
 		chatReject(c, 401, "AUTH_REQUIRED")
+		return
+	}
+	policy := w.requireEnabled(c)
+	if policy == nil {
 		return
 	}
 	origin, err := url.Parse(c.GetHeader("Origin"))
@@ -88,7 +91,7 @@ func (w *WebChatHandler) Stream(c *gin.Context) {
 		chatReject(c, 403, "ORIGIN")
 		return
 	}
-	if len(w.groups) == 0 || w.redis == nil {
+	if w.redis == nil {
 		chatReject(c, 503, "UNAVAILABLE")
 		return
 	}
@@ -102,7 +105,7 @@ func (w *WebChatHandler) Stream(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	offer, status := w.resolve(ctx, subject.UserID, in)
+	offer, status := w.resolve(ctx, subject.UserID, in, policy)
 	if status != 0 {
 		chatReject(c, status, "OFFER")
 		return
@@ -149,7 +152,11 @@ func (w *WebChatHandler) Stream(c *gin.Context) {
 	// 排队或切换上游后重新检查，禁止在中途放宽分组、模型或隐私条件。
 	in.Messages = nil
 	c.Set(webChatCheckKey, func(ctx context.Context) bool {
-		_, status := w.resolve(ctx, key.UserID, in)
+		live, err := w.settings.GetWebChatSettings(ctx)
+		if err != nil || !live.Allows(offer.Group.ID) {
+			return false
+		}
+		_, status := w.resolve(ctx, key.UserID, in, live)
 		return status == 0 && ctx.Err() == nil
 	})
 	original := c.Request

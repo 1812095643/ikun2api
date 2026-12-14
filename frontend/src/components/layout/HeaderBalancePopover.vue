@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, useId } from 'vue'
+import { computed, shallowRef, useId, watch } from 'vue'
 import { useNow } from '@vueuse/core'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -14,6 +14,7 @@ import { getCurrentSubscriptionCredit } from '@/utils/subscriptionQuota'
 import { mySubscriptionsLocation, redeemCodeLocation } from '@/utils/siteBillingMode'
 import type { User } from '@/types'
 import { onLayoutPageChange } from './layoutShell'
+import userAPI from '@/api/user'
 
 const props = defineProps<{ user: Pick<User, 'id' | 'balance' | 'frozen_balance'> }>()
 const { t } = useI18n()
@@ -22,6 +23,9 @@ const authStore = useAuthStore()
 const subscriptionStore = useSubscriptionStore()
 const { menuVisible } = useMenuVisibility()
 const open = shallowRef(false)
+const receivableOutstanding = shallowRef<number | null>(null)
+const receivableLoading = shallowRef(false)
+let receivableRequestId = 0
 const anchor = shallowRef<HTMLElement | null>(null)
 const panelId = useId()
 const balanceActive = useBalanceActivity(() => props.user)
@@ -37,6 +41,25 @@ const subscriptionCredit = computed(() => hasSubscriptions.value
 const availableQuota = computed(() => available.value + (subscriptionCredit.value?.remaining ?? 0))
 const canUseShortcuts = computed(() => !authStore.isSimpleMode && (!appStore.backendModeEnabled || authStore.isAdmin))
 const canViewSubscriptions = computed(() => canUseShortcuts.value && menuVisible(mySubscriptionsLocation.path))
+
+watch(open, async isOpen => {
+  const requestId = ++receivableRequestId
+  if (!isOpen) {
+    receivableLoading.value = false
+    return
+  }
+  receivableLoading.value = true
+  try {
+    const summary = await userAPI.getReceivableSummary()
+    if (requestId !== receivableRequestId) return
+    const amount = Number(summary.outstanding)
+    receivableOutstanding.value = Number.isFinite(amount) ? Math.max(amount, 0) : null
+  } catch {
+    if (requestId === receivableRequestId) receivableOutstanding.value = null
+  } finally {
+    if (requestId === receivableRequestId) receivableLoading.value = false
+  }
+})
 
 const shortcuts = computed(() => {
   if (!canUseShortcuts.value) return []
@@ -113,6 +136,10 @@ function closeOnEscape(event: KeyboardEvent) {
             <div class="ikun-balance-summary">
               <dt>{{ t('common.totalBalance') }}</dt>
               <dd>{{ formatMoney(total) }}</dd>
+            </div>
+            <div v-if="receivableLoading || (receivableOutstanding ?? 0) > 0" class="ikun-balance-summary">
+              <dt>{{ t('common.onAccountPending') }}</dt>
+              <dd>{{ receivableLoading ? '…' : formatMoney(receivableOutstanding ?? 0) }}</dd>
             </div>
           </dl>
           <div v-if="subscriptionCredit || (hasSubscriptions && canViewSubscriptions)" class="ikun-balance-subscription">

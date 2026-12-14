@@ -67,6 +67,8 @@ watch(
 function onVisibilityChange() {
   if (document.visibilityState === 'visible' && authStore.isAuthenticated) {
     announcementStore.fetchAnnouncements()
+    // 切回用户端时同步管理员刚调整的入口，避免为开关常驻轮询。
+    if (route.meta.requiresAuth !== false && !route.meta.requiresAdmin) void appStore.fetchPublicSettings(true)
   }
 }
 

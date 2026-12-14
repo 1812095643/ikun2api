@@ -805,6 +805,44 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it("网页对话只保存已编辑的范围，指定分组不可为空，关闭时保留选择", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, web_chat: { enabled: false, all_groups: true, group_ids: [] } });
+    getGroups.mockResolvedValueOnce([
+      { id: 3, name: "DeepSeek", web_chat_eligible: true },
+      { id: 4, name: "Restricted", web_chat_eligible: false },
+    ]);
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('#settings-tab-features').trigger('click');
+    const section = wrapper.get('[data-testid="web-chat-settings"]');
+    const submit = async () => {
+      await wrapper.get('form').trigger('submit.prevent');
+      await flushPromises();
+    };
+    try {
+      await submit();
+      expect(updateSettings.mock.calls[0][0]).not.toHaveProperty('web_chat');
+      await section.get('.toggle-stub').setValue(true);
+      await submit();
+      expect(updateSettings.mock.calls.at(-1)?.[0].web_chat).toEqual({ enabled: true, all_groups: true, group_ids: [] });
+      await section.findAll('input[type="radio"]')[1].setValue(true);
+      updateSettings.mockClear();
+      await submit();
+      expect(updateSettings).not.toHaveBeenCalled();
+      const groups = section.getComponent({ name: 'ASelect' });
+      expect(groups.props('options')).toEqual([{ value: 3, label: 'DeepSeek · #3' }]);
+      groups.vm.$emit('update:value', [3]);
+      await flushPromises();
+      await submit();
+      expect(updateSettings.mock.calls.at(-1)?.[0].web_chat).toEqual({ enabled: true, all_groups: false, group_ids: [3] });
+      await section.get('.toggle-stub').setValue(false);
+      await submit();
+      expect(updateSettings.mock.calls.at(-1)?.[0].web_chat).toEqual({ enabled: false, all_groups: false, group_ids: [3] });
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("loads, validates and saves the model plaza recharge ratio", async () => {
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, model_plaza_credits_per_cny: 10 });
     const wrapper = mountView();

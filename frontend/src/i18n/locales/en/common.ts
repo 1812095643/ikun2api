@@ -92,6 +92,7 @@ export default {
 	    availableBalance: 'Available balance',
 	    availableQuota: 'Available credit',
 	    frozenBalance: 'Frozen balance',
+	onAccountPending: 'On-account pending',
 	    totalBalance: 'Total balance',
 	    available: 'Available',
     copiedToClipboard: 'Copied to clipboard',

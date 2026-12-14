@@ -28,6 +28,7 @@ function mountModal(value: Account = account) {
     attachTo: document.body,
     global: {
       stubs: {
+        AccountDrawer: { name: 'AccountDrawer', template: '<div><slot /><slot name="footer" /></div>' },
         Teleport: true, DateRangePicker: true, CodexDiagnosticModelPicker: true, Icon: true
       }
     }
@@ -330,7 +331,7 @@ describe('Codex diagnostic modal', () => {
     const running = view.runDiagnostic()
     await view.runDiagnostic()
     expect(diagnose).toHaveBeenCalledTimes(1)
-    await wrapper.get('button[aria-label="关闭降智检测"]').trigger('click')
+    wrapper.getComponent({ name: 'AccountDrawer' }).vm.$emit('close')
     expect(wrapper.emitted('close')).toHaveLength(1)
     expect(diagnose.mock.calls[0][2].aborted).toBe(true)
     pending.resolve({ items: [{ model: 'gpt-5.6-sol', status: 'normal' }] })

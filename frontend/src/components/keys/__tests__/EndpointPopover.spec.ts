@@ -48,6 +48,23 @@ describe('EndpointPopover', () => {
     wrapper.unmount()
   })
 
+  it('多个端点时提供紧凑入口并保留完整列表', async () => {
+    const wrapper = mount(EndpointPopover, {
+      props: {
+        apiBaseUrl: 'https://default.example.com/v1',
+        customEndpoints: [{ name: '备用线路', endpoint: 'https://backup.example.com/v1', description: '' }],
+        compact: true,
+      },
+    })
+
+    expect(wrapper.classes()).toContain('is-compact')
+    expect(wrapper.text()).toContain('API 端点')
+    expect(wrapper.text()).toContain('+1')
+    await wrapper.get('button[aria-label="接入线路"]').trigger('click')
+    expect(wrapper.text()).toContain('备用线路')
+    wrapper.unmount()
+  })
+
   it('没有默认 API 地址时，让首条自定义线路留在工具栏并提供复制反馈', async () => {
     const wrapper = mount(EndpointPopover, {
       props: {

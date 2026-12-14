@@ -227,6 +227,28 @@
       }
     },
     {
+      "id": "qwen",
+      "display_name": "Qwen",
+      "gateway": "openai",
+      "cn_provider": false,
+      "litellm_provider": "dashscope",
+      "multi_protocol": {
+        "default_mode": "payg",
+        "default_api_protocol": "responses",
+        "routing": "by_inbound",
+        "modes": [
+          {
+            "mode": "payg",
+            "base_urls": {
+              "anthropic": "https://dashscope.aliyuncs.com/apps/anthropic",
+              "chat_completions": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+              "responses": "https://dashscope.aliyuncs.com/compatible-mode/v1"
+            }
+          }
+        ]
+      }
+    },
+    {
       "id": "typesafe",
       "display_name": "TypeSafe / Jev",
       "gateway": "anthropic",
@@ -331,6 +353,7 @@
     "typesafe",
     "command_code",
     "cline",
-    "ollama_cloud"
+    "ollama_cloud",
+    "qwen"
   ]
 }

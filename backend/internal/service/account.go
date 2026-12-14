@@ -1726,6 +1726,9 @@ func (a *Account) GetOpenAIBaseURL() string {
 	}
 	if a.Type == AccountTypeAPIKey || a.Type == AccountTypeUpstream {
 		if baseURL := strings.TrimSpace(a.GetCredential("base_url")); baseURL != "" {
+			if a.Platform == PlatformQwen {
+				return qwenBaseURL(baseURL, APIProtocolResponses)
+			}
 			return baseURL
 		}
 	}
@@ -1759,11 +1762,7 @@ func (a *Account) IsCodingPlan() bool {
 	return a.GetAccountMode() == AccountModeCoding
 }
 
-// GetAPIProtocol 返回多协议 API Key 账号的上游 API 协议。存储于
-// credentials["api_protocol"]；缺失或与平台不匹配时回退 chat_completions
-// （与既有行为完全一致），opencode_go / ollama_cloud 例外：缺省为 adaptive
-// （按入站协议选择供应商原生端点）。responses 协议仅 deepseek / kimi / minimax 支持
-// （官方原生 Responses 端点，适配 Codex）；zhipu 无此端点。
+// GetAPIProtocol 优先读取账号配置，缺省时按平台清单选择协议。千问默认走 Responses。
 func (a *Account) GetAPIProtocol() string {
 	if a == nil || !a.IsMultiProtocolAPIKey() {
 		return APIProtocolChatCompletions
@@ -1830,6 +1829,9 @@ func (a *Account) GetCNProtocolBaseURL(protocol string) string {
 				return strings.TrimSpace(baseURL)
 			}
 		}
+		if a.Platform == PlatformQwen {
+			return qwenBaseURL(a.GetCredential("base_url"), protocol)
+		}
 		if protocol == APIProtocolChatCompletions {
 			if baseURL := strings.TrimSpace(a.GetCredential("base_url")); baseURL != "" {
 				return baseURL
@@ -1855,6 +1857,9 @@ func (a *Account) GetAnthropicProtocolBaseURL() string {
 	if a.IsAdaptiveAPIProtocol() {
 		return a.GetCNProtocolBaseURL(APIProtocolAnthropic)
 	}
+	if a.Platform == PlatformQwen {
+		return qwenBaseURL(a.GetCredential("base_url"), APIProtocolAnthropic)
+	}
 	if a.Type == AccountTypeAPIKey || a.Type == AccountTypeUpstream {
 		if baseURL := strings.TrimSpace(a.GetCredential("base_url")); baseURL != "" {
 			return baseURL
@@ -1871,6 +1876,9 @@ func (a *Account) GetAnthropicProtocolBaseURL() string {
 func (a *Account) GetOpenAIFormatBaseURL() string {
 	if a == nil || !a.IsAnthropicProtocol() {
 		return a.GetOpenAIBaseURL()
+	}
+	if a.Platform == PlatformQwen {
+		return qwenBaseURL(a.GetCredential("base_url"), APIProtocolChatCompletions)
 	}
 	if baseURL := strings.TrimSpace(a.GetCredential("base_url")); IsCNProvider(a.Platform) && baseURL != "" && !a.isOfficialCNBaseURL(baseURL) {
 		return baseURL

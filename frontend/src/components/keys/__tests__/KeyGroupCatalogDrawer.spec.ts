@@ -2,12 +2,14 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { describe, expect, it, vi } from 'vitest'
-import type { Group } from '@/types'
+import type { Group, PublicSettings } from '@/types'
+import { useAppStore } from '@/stores/app'
 import dashboard from '@/i18n/locales/zh/dashboard'
 import KeyGroupCatalogDrawer from '../KeyGroupCatalogDrawer.vue'
 
 const { getWorkspaceModels } = vi.hoisted(() => ({ getWorkspaceModels: vi.fn().mockResolvedValue({ groups: [] }) }))
-vi.mock('@/api/chat', () => ({ chatCatalog: async () => ({ offers: [] }) }))
+const chatCatalog = vi.hoisted(() => vi.fn().mockResolvedValue({ offers: [] }))
+vi.mock('@/api/chat', () => ({ chatCatalog }))
 vi.mock('@/api/modelPlaza', () => ({ getWorkspaceModels }))
 
 function group(id: number, name: string, platform: Group['platform'], rate: number, extra: Partial<Group> = {}) {
@@ -23,6 +25,27 @@ function render(groups: Group[], userRates: Record<number, number> = {}) {
 }
 
 describe('KeyGroupCatalogDrawer', () => {
+  it('网页对话关闭后撤下试聊链接，菜单设置不能绕过开关', async () => {
+    chatCatalog.mockClear()
+    getWorkspaceModels.mockResolvedValueOnce({ groups: [{ id: 1, models: [{ name: 'deepseek-chat' }] }] })
+    const wrapper = render([group(1, '线路一', 'deepseek', 1)])
+    const app = useAppStore()
+    try {
+      await flushPromises()
+      expect(chatCatalog).not.toHaveBeenCalled()
+      chatCatalog.mockResolvedValueOnce({ offers: [{ group: { id: 1 }, model: { name: 'deepseek-chat' } }] })
+      app.cachedPublicSettings = { web_chat_enabled: true, menu_visibility: { '/chat': true } } as PublicSettings
+      await flushPromises()
+      expect(wrapper.find('router-link-stub').exists()).toBe(true)
+      app.cachedPublicSettings.web_chat_enabled = false
+      await flushPromises()
+      expect(wrapper.find('router-link-stub').exists()).toBe(false)
+      expect(chatCatalog).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('按分组隔离可用模型，支持展开和搜索折叠项', async () => {
     getWorkspaceModels.mockResolvedValueOnce({ groups: [
       { id: 1, models: ['a', 'b', 'c', 'model-d', 'model-d'].map(name => ({ name })) },

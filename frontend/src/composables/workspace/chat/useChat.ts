@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
 import { ChatError, chatCatalog, chatReceipt, sendChat, type ChatOffer, type Catalog, type ChatRequest } from '@/api/chat'
 import { activate, contextFor, defaults, draftText, fork, newDraft, newId, newThread, pathTo, removeBranch, selectOffer, type ChatSettings, type Draft, type Message, type Selection } from '@/utils/chat/thread'
 import { clone, useChatHistory } from './useChatHistory'
@@ -8,6 +9,7 @@ import { useChatText } from './useChatText'
 
 export function useChat() {
   const auth = useAuthStore(), router = useRouter(), route = useRoute(), { tr } = useChatText()
+  const app = useAppStore()
   const user = auth.user!, scope = `${user.id}.${user.created_at}`
   const notice = ref(''), hint = ref(''), loaded = ref(false), busy = ref(false), picker = ref(false)
   const local = useChatHistory(scope, notice)
@@ -35,6 +37,18 @@ export function useChat() {
       selected.value = selectOffer(choices.find(o => o.funding_source === 'universal_subscription') ?? choices[0])
     }
   }
+  function handleDisabled(error: unknown) {
+    if ((error as { code?: string } | null)?.code !== 'CHAT_DISABLED') return false
+    if (app.cachedPublicSettings) app.cachedPublicSettings.web_chat_enabled = false
+    return true
+  }
+  // 旧标签页收到关闭状态后先让当前回复和草稿落盘，再退出对话。
+  watch([() => app.cachedPublicSettings?.web_chat_enabled, busy, loaded], ([enabled, sending, ready]) => {
+    if (enabled !== false || sending || !ready || disposed) return
+    picker.value = false
+    catalog.value = undefined
+    void router.replace(auth.isAdmin ? '/admin/dashboard' : '/dashboard')
+  })
   async function refreshCatalog() {
     const seq = ++catalogVersion
     try {
@@ -43,7 +57,9 @@ export function useChat() {
       catalog.value = data
       if (selected.value && !offer.value) notice.value = 'OFFER'
       else if (notice.value === 'UNAVAILABLE') notice.value = ''
-    } catch { if (!disposed) notice.value = 'UNAVAILABLE' }
+    } catch (error) {
+      if (!disposed && seq === catalogVersion && !handleDisabled(error)) notice.value = 'UNAVAILABLE'
+    }
   }
   function choose(o: ChatOffer) {
     if (busy.value) return
@@ -105,7 +121,7 @@ export function useChat() {
           await local.checkpoint(thread,row)
           return
         }
-      } catch { if (disposed) return }
+      } catch (error) { if (disposed || handleDisabled(error)) return }
     }
   }
   function errorCode(e: unknown) {
@@ -223,7 +239,7 @@ export function useChat() {
           thread.info=info;thread.messages.splice(length);current.value=old
         }
         row.status='interrupted'
-        if (!abort.signal.aborted) {
+        if (!abort.signal.aborted && !handleDisabled(e)) {
           notice.value=errorCode(e)
           if (e instanceof ChatError && e.requestId && (e.status >= 500 || e.code === 'DUPLICATE')) {
             uncertain.value = e.requestId
@@ -316,7 +332,7 @@ export function useChat() {
       const me=await auth.refreshUser()
       if (me.id!==user.id || disposed || me.created_at!==user.created_at) { if(!disposed) window.location.reload();return }
       await Promise.all([local.init(),refreshCatalog()])
-      if (disposed) return
+      if (disposed || app.cachedPublicSettings?.web_chat_enabled === false) return
       if (initial.id) await local.open(initial.id)
       settings.value=clone(current.value?.info.settings ?? prefs.value.settings)
       if (!current.value && (initial.model || initial.group)) {

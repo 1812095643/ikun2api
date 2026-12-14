@@ -1,6 +1,5 @@
 .ikun-auth-page {
   --auth-illustration: url('../assets/auth/login-wide.webp');
-  --auth-art-width: max(100vw, calc(100dvh * 16 / 9));
   --auth-ink: var(--ikun-text);
   --auth-muted: var(--ikun-muted);
   --auth-accent: var(--ikun-accent);
@@ -114,15 +113,11 @@ html.dark .ikun-auth-page {
   min-width: 0;
 }
 
-.auth-account-scenery,
-.is-auth-login::before {
+.auth-account-scenery {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-}
-
-.auth-account-scenery {
   background:
     linear-gradient(180deg, rgb(244 246 255 / .62), transparent 80px, transparent calc(100% - 70px), rgb(244 246 255 / .62)),
     url('../assets/auth/register-background.webp') center / cover no-repeat;
@@ -134,15 +129,13 @@ html.dark .auth-account-scenery {
     url('../assets/auth/register-background.webp') center / cover no-repeat;
 }
 
-.is-auth-login::before {
-  background:
-    linear-gradient(180deg, rgb(248 250 255 / .65), transparent 78px, transparent calc(100% - 72px), rgb(248 250 255 / .42)),
-    var(--auth-illustration) center / cover no-repeat;
-  content: '';
+.is-auth-login {
+  overflow: clip;
+  background: linear-gradient(#eff5ff, #e2ebfc);
 }
 
-html.dark .is-auth-login::before {
-  background: var(--auth-canvas) var(--auth-illustration) center / cover no-repeat;
+html.dark .is-auth-login {
+  background: linear-gradient(#191c26, #14171f);
 }
 
 .auth-rail {
@@ -154,19 +147,35 @@ html.dark .is-auth-login::before {
 }
 
 .is-auth-login .auth-rail {
-  display: flex;
-  align-items: center;
+  grid-template-columns: min(61.8%, 100% - 432px) 400px;
   padding-inline: 0;
+}
+
+.auth-hero {
+  --art-height: min(100dvh, 72vw);
+  position: relative;
+  width: min(90%, 650px);
+  /* 原图的可见图案占高度的 30.4% 至 88.4%，仅将这部分与标题一起居中。 */
+  padding-block-end: calc(var(--art-height) * .58 + clamp(28px, 4.5dvh, 52px));
+}
+
+.auth-hero::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: 50%;
+  bottom: calc(var(--art-height) * -.116);
+  height: var(--art-height);
+  aspect-ratio: 16 / 9;
+  transform: translateX(-30.6%);
+  background: var(--auth-illustration) center / cover no-repeat;
+  mask-image: radial-gradient(ellipse 30% 40% at 30.6% 59.4%, #000 83%, transparent);
 }
 
 .auth-hero-title {
   overflow-wrap: anywhere;
-  position: absolute;
-  inset-block-start: clamp(48px, calc(19vh - 29px), 154px);
-  inset-inline-start: calc((100% - var(--auth-art-width)) / 2 + var(--auth-art-width) * .307);
-  width: min(44vw, 650px);
   margin: 0;
-  transform: translateX(-50%);
   color: #334b88;
   font-size: 36px;
   font-weight: 800;
@@ -184,8 +193,7 @@ html.dark .auth-hero-title { color: #edf1ff; }
 }
 
 .is-auth-login .auth-card-slot {
-  width: 400px;
-  margin-inline-start: min(61.8%, calc(100% - 432px));
+  width: min(100%, 400px);
 }
 
 .auth-content {
@@ -568,19 +576,25 @@ html.dark .auth-hero-title { color: #edf1ff; }
 }
 
 @media (max-width: 820px), (max-aspect-ratio: 6/5) {
-  .auth-rail, .is-auth-login .auth-rail { justify-content: center; padding: 16px; }
-  .is-auth-login .auth-card-slot { width: min(100%, 400px); margin-inline-start: 0; }
-  .auth-hero-title, .auth-masthead-links { display: none; }
-  .is-auth-login::before, html.dark .is-auth-login::before { background: var(--auth-canvas); }
+  .auth-rail, .is-auth-login .auth-rail { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .auth-hero { display: none; }
+  .auth-masthead-links { gap: 16px; }
   .auth-masthead-inner { min-height: 60px; }
   .auth-page-heading h1 { font-size: 22px; }
 }
 
 
+@media (max-width: 620px) {
+  .auth-masthead-inner { flex-wrap: wrap; gap: 0; padding-block-start: 8px; }
+  .auth-masthead-links { order: 1; width: 100%; justify-content: center; gap: 18px; }
+  .auth-masthead-links > a { min-height: 34px; min-width: 0; font-size: 13px; }
+  .auth-brand { flex: 1; font-size: 16px; }
+}
+
 @media (max-width: 479px) {
   .auth-operation { padding: 22px 18px; }
   .is-auth-login .auth-rail { padding: 10px 12px; }
-  .auth-masthead-inner { padding-inline: 12px; gap: 6px; }
+  .auth-masthead-inner { padding-inline: 12px; }
   .auth-page-heading { margin-block-end: 18px; }
   .auth-page-footer { margin-block-start: 15px; }
   .auth-progress { gap: 6px 8px; }

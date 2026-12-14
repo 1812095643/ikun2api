@@ -84,7 +84,10 @@ const list = computed(() => props.groups.map(group => ({
           <tbody v-for="{ model, amounts, imagePrices } in section.rows" :key="model.platform + ':' + model.name">
             <tr v-for="(line, index) in amounts" :key="line.label" :class="index === 0 ? 'paid-line' : 'reference-line'">
               <th v-if="index === 0" scope="rowgroup" :rowspan="amounts.length" class="model-cell">
-                <button type="button" class="name-button" @click="emit('detail', group, model)">{{ model.name }}</button>
+                <button type="button" class="name-button" @click="emit('detail', group, model)">
+                  <PlatformBrandIcon v-if="model.platform && model.platform !== group.platform" :platform="model.platform" :size="16" />
+                  <span>{{ model.name }}</span>
+                </button>
               </th>
               <th scope="row" class="kind-cell" :title="line.label === 'original' ? t('modelPlaza.workspace.reference') : line.label === 'channelBaseShort' ? t('modelPlaza.workspace.channelBase') : undefined">
                 {{ t('modelPlaza.workspace.' + line.label) }}
@@ -135,7 +138,8 @@ const list = computed(() => props.groups.map(group => ({
 .compact-table tbody + tbody { border-top: 1px solid var(--ws-line); }
 .compact-table tbody:hover { background: var(--ws-soft); }
 .compact-table .action-cell { width: 60px; padding-right: 12px; }
-.name-button { text-align: left; overflow-wrap: anywhere; }
+.name-button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; text-align: left; }
+.name-button > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .name-button:hover, .detail-button.ant-btn:hover { color: var(--ws-primary); }
 .name-button:focus-visible { outline: 2px solid var(--ws-primary); outline-offset: 3px; border-radius: 3px; }
 .detail-button.ant-btn { display: inline-flex; gap: 2px; align-items: center; color: var(--ws-muted); font-size: 12px; min-height: 28px; padding-inline: 0; }

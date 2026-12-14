@@ -166,7 +166,11 @@ describe('admin AccountsView bulk edit scope', () => {
     probeUpstreamBillingBatch.mockResolvedValue([])
   })
 
-  it('opens bulk edit in filtered-results mode from the bulk actions dropdown', async () => {
+  it('opens bulk edit for the current filter from the toolbar', async () => {
+    listAccounts.mockResolvedValue({
+      items: [{ id: 1, name: 'Test', platform: 'openai', type: 'apikey' }],
+      total: 1, page: 1, page_size: 20, pages: 1
+    })
     const wrapper = mount(AccountsView, {
       global: {
         stubs: {

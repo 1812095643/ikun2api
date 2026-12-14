@@ -1164,7 +1164,7 @@ func (s *OpenAIGatewayService) filterCNProviderBillingModelCandidates(ctx contex
 // OpenCode Go / Ollama Cloud）：请求里的 claude-* 等名字只是入站别名，计费须按
 // 实际转发的模型，不能按请求名。
 func accountServesHostedModels(account *Account) bool {
-	return account != nil && (account.IsCNProvider() || account.IsOpenCodeGo() || account.IsOllamaCloud())
+	return account != nil && (account.IsCNProvider() || account.Platform == PlatformQwen || account.IsOpenCodeGo() || account.IsOllamaCloud())
 }
 
 // dropUnpricedClaudeBillingCandidates 剔除未显式配置分组/渠道定价的 claude-* 候选。

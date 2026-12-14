@@ -63,6 +63,15 @@ export async function changePassword(
   return data
 }
 
+export interface ReceivableSummary {
+  outstanding: string
+}
+
+export async function getReceivableSummary(): Promise<ReceivableSummary> {
+  const { data } = await apiClient.get<ReceivableSummary>('/user/receivable-summary')
+  return data
+}
+
 export interface LoginSession {
   id: string
   ip: string
@@ -297,6 +306,7 @@ export const userAPI = {
   getAffiliateDetail,
   transferAffiliateQuota,
   getMyPlatformQuotas,
+  getReceivableSummary,
 }
 
 export default userAPI

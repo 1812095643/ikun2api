@@ -102,6 +102,11 @@ export const FeatureFlags = {
     mode: 'opt-out',
     label: 'Channel Monitor',
   }),
+  webChat: defineFlag({
+    key: 'web_chat_enabled',
+    mode: 'opt-in',
+    label: 'Web Chat',
+  }),
   availableChannels: defineFlag({
     key: 'available_channels_enabled',
     mode: 'opt-in',

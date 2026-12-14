@@ -92,6 +92,7 @@ export default {
 	    availableBalance: '可用余额',
 	    availableQuota: '可用额度',
 	    frozenBalance: '冻结金额',
+	onAccountPending: '记账待支付',
 	    totalBalance: '总余额',
 	    available: '可用',
     copiedToClipboard: '已复制到剪贴板',

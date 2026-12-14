@@ -644,6 +644,27 @@ export function defaultCNAdaptiveBaseUrls(
   }
 }
 
+/** 千问共用一个地域的 Key，切换协议时保留业务空间或中转地址。 */
+export function qwenProtocolBaseUrl(
+  baseUrl: string, previous: CnApiProtocol, next: CnApiProtocol,
+  endpoints: Record<CnNativeApiProtocol, string>
+): string {
+  if (previous === next) return baseUrl
+  if (previous === 'adaptive' && next !== 'adaptive') return endpoints[next] || defaultCNBaseUrl('qwen', 'payg', next)
+  const address = baseUrl.trim() || defaultCNBaseUrl('qwen', 'payg', previous)
+  const urlFor = (protocol: CnNativeApiProtocol) => address.replace(
+    /\/(compatible-mode\/v1|apps\/anthropic)\/?$/, protocol === 'anthropic' ? '/apps/anthropic' : '/compatible-mode/v1'
+  )
+  if (next !== 'adaptive') return urlFor(next)
+  const defaults = defaultCNAdaptiveBaseUrls('qwen', 'payg')
+  for (const protocol of NATIVE_API_PROTOCOLS) {
+    if (protocol === previous || !endpoints[protocol] || endpoints[protocol] === defaults[protocol]) {
+      endpoints[protocol] = urlFor(protocol)
+    }
+  }
+  return endpoints.chat_completions
+}
+
 /** 厂商地址由占位符提示；只在固定协议与自适应之间切换时转移已有地址。 */
 export function switchCNBaseUrl(
   platform: string,
