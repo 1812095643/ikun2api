@@ -39,7 +39,10 @@ const releaseUrl = computed(() => releaseInfo.value?.html_url === '#' ? '' : rel
 const isReleaseBuild = computed(() => info.value?.supports_self_update === true)
 const successKind = shallowRef<'update' | 'rollback'>('update')
 const workingLabel = computed(() => {
-  if (phase.value === 'restarting') return t('version.restarting')
+  if (phase.value === 'restarting') return t('version.applying')
+  if (phase.value === 'downloading') return t('version.downloading')
+  if (phase.value === 'validating') return t('version.validating')
+  if (phase.value === 'backing_up') return t('version.backingUp')
   if (phase.value === 'interrupting') return t('version.interrupting')
   if (phase.value === 'updating') return t(successKind.value === 'rollback' ? 'version.rollingBack' : 'version.updating')
   return ''
@@ -122,7 +125,7 @@ async function handleRestart() {
   await system.restart()
 }
 function handleClickOutside(event: MouseEvent) {
-  if (rootRef.value && !rootRef.value.contains(event.target as Node)) closeDropdown()
+  if (rootRef.value && !event.composedPath().includes(rootRef.value)) closeDropdown()
 }
 function handleEscape(event: KeyboardEvent) {
   if (event.key !== 'Escape' || !dropdownOpen.value) return
@@ -166,12 +169,9 @@ onBeforeUnmount(() => {
     </button>
 
     <Transition name="version-panel">
-      <section v-if="dropdownOpen" :id="panelId" class="version-panel" role="dialog" :aria-label="t('version.entryTitle')">
+      <section v-if="dropdownOpen" :id="panelId" class="version-panel" :class="{ 'is-expanded': rollbackPanelOpen && isReleaseBuild }" role="dialog" :aria-label="t('version.entryTitle')">
         <header class="version-panel-header">
-          <div class="version-current">
-            <span>{{ t('version.currentVersion') }}</span>
-            <span class="version-number">{{ currentVersion ? `v${currentVersion}` : '—' }}</span>
-          </div>
+          <span>{{ t('version.currentVersion') }}</span>
           <AntButton type="text" size="small" :loading="loading" :disabled="busy && !loading"
             :title="t('version.refresh')" :aria-label="t('version.refresh')" @click="refreshVersion()">
             <template v-if="!loading" #icon><Icon name="refresh" size="sm" /></template>
@@ -179,33 +179,45 @@ onBeforeUnmount(() => {
         </header>
 
         <div class="version-panel-body">
-          <p v-if="loading" class="version-meta" role="status">{{ t('common.loading') }}</p>
-          <AntAlert v-else-if="workingLabel" type="info" show-icon :message="workingLabel" role="status" />
-          <template v-else-if="needRestart">
-            <AntAlert v-if="error" type="error" show-icon :message="error" />
-            <AntAlert v-else type="success" show-icon :message="t(successKind === 'rollback' ? 'version.rollbackComplete' : 'version.updateComplete')"
-              :description="t('version.restartRequired')" />
-            <AntButton type="primary" size="small" block @click="handleRestart">{{ t('version.restartNow') }}</AntButton>
-          </template>
-          <template v-else>
+          <div class="version-summary" role="status">
+            <div class="version-current">
+              <span class="version-number">{{ currentVersion ? `v${currentVersion}` : '—' }}</span>
+              <span v-if="info && !hasUpdate && !busy && !error && !info.warning && !needRestart" class="version-check">
+                <Icon name="check" size="xs" :stroke-width="3" aria-hidden="true" />
+              </span>
+            </div>
+            <p v-if="loading" class="version-meta">{{ t('common.loading') }}</p>
+            <p v-else-if="workingLabel" class="version-working">
+              <Icon name="refresh" size="sm" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              {{ workingLabel }}
+            </p>
+            <p v-else-if="needRestart" class="version-meta">{{ t('version.restartRequired') }}</p>
+            <p v-else-if="hasUpdate" class="version-target">→ v{{ latestVersion }}</p>
+            <p v-else-if="info && !info.warning && !error" class="version-meta">{{ t('version.upToDate') }}</p>
+          </div>
+          <template v-if="!busy">
             <AntAlert v-if="error || info?.warning" :type="error ? 'error' : 'warning'"
               :message="error || info?.warning" show-icon />
-            <template v-if="hasUpdate">
-              <p class="version-release-status">
-                {{ t('version.latestVersion') }} <span class="version-number">v{{ latestVersion }}</span>
+            <template v-if="needRestart">
+              <p v-if="!error" class="version-complete">
+                <Icon name="check" size="sm" aria-hidden="true" />
+                {{ t(successKind === 'rollback' ? 'version.rollbackComplete' : 'version.updateComplete') }}
               </p>
-              <div v-if="isReleaseBuild || releaseUrl" class="version-actions">
-                <AntButton v-if="isReleaseBuild" type="primary" size="small" @click="handleUpdate">
-                  {{ t(error && successKind === 'update' ? 'version.retry' : 'version.updateNow') }}
-                </AntButton>
-                <AntButton v-if="releaseUrl" type="link" size="small"
-                  :href="releaseUrl" target="_blank" rel="noopener noreferrer">{{ t('version.viewChangelog') }}</AntButton>
-              </div>
-              <p v-if="!isReleaseBuild" class="version-meta">{{ t('version.sourceModeHint') }}</p>
+              <AntButton type="primary" block @click="handleRestart">
+                <template #icon><Icon name="refresh" size="sm" /></template>
+                {{ t('version.restartNow') }}
+              </AntButton>
             </template>
-            <p v-else-if="info && !info.warning && !error" class="version-release-status is-current">
-              <Icon name="check" size="sm" aria-hidden="true" />{{ t('version.upToDate') }}
-            </p>
+            <template v-else-if="hasUpdate">
+              <AntButton v-if="isReleaseBuild" type="primary" block @click="handleUpdate">
+                <template #icon><Icon name="download" size="sm" /></template>
+                {{ t(error && successKind === 'update' ? 'version.retry' : 'version.updateNow') }}
+              </AntButton>
+              <p v-else class="version-meta">{{ t('version.sourceModeHint') }}</p>
+              <a v-if="releaseUrl" class="version-changelog" :href="releaseUrl" target="_blank" rel="noopener noreferrer">
+                {{ t('version.viewChangelog') }} <Icon name="externalLink" size="xs" aria-hidden="true" />
+              </a>
+            </template>
           </template>
         </div>
 
@@ -234,14 +246,14 @@ onBeforeUnmount(() => {
               </div>
               <template v-if="selectedRollbackVersion">
                 <AntAlert type="warning" show-icon :message="t('version.rollbackWarning')" />
-                <AntButton danger size="small" block @click="handleRollback">
+                <AntButton danger block @click="handleRollback">
                   {{ t('version.rollbackConfirm', { version: `v${selectedRollbackVersion}` }) }}
                 </AntButton>
                 <details class="version-manual">
                   <summary>{{ t('version.manualRollbackCommand') }}</summary>
                   <div class="version-manual-toolbar">
                     <AntSegmented v-model:value="manualTab" size="small" :options="manualTabs" />
-                    <AntButton size="small" type="text" @click="copyToClipboard(activeManualCommand)">
+                    <AntButton size="small" type="text" class="version-copy" @click="copyToClipboard(activeManualCommand)">
                       <template #icon><Icon :name="copied ? 'check' : 'copy'" size="xs" /></template>
                       {{ t(copied ? 'version.copied' : 'version.copyCommand') }}
                     </AntButton>
@@ -280,41 +292,77 @@ onBeforeUnmount(() => {
   z-index: 55;
   inset-block-end: calc(100% + 8px);
   inset-inline-start: 0;
-  width: min(320px, calc(100vw - 32px));
+  width: min(256px, calc(100vw - 24px));
   max-height: min(560px, calc(100dvh - 158px));
   overflow: auto;
   overscroll-behavior: contain;
-  border-radius: var(--ikun-radius, 8px);
+  border-radius: 12px;
   background: var(--ikun-panel, #fff);
   color: var(--ikun-text, #171717);
   box-shadow: 0 0 0 1px var(--ikun-line), 0 4px 12px #0002, 0 12px 24px #0002;
 }
-.version-panel-header, .version-current, .version-release-status, .version-actions, .version-manual-toolbar {
+.version-panel.is-expanded { width: min(320px, calc(100vw - 24px)); }
+.version-panel-header, .version-current, .version-complete, .version-working, .version-changelog, .version-manual-toolbar {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
 }
-.version-panel-header { justify-content: space-between; padding: 10px 12px; border-block-end: 1px solid var(--ikun-line); }
-.version-current { font-size: 13px; }
+.version-panel-header {
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-block-end: 1px solid var(--ikun-line);
+  font-size: var(--ikun-text-sm);
+  color: var(--ikun-sidebar-text);
+}
+.version-panel-header .ant-btn, .version-rollback-trigger.ant-btn, .version-copy.ant-btn {
+  border: 0;
+  box-shadow: none;
+}
+.version-panel-header .ant-btn, .version-meta, .version-option time, .version-changelog { color: var(--ikun-muted); }
+.version-panel-body, .version-rollback-content { display: grid; gap: 10px; padding: 16px; }
+.version-panel-body { grid-template-columns: minmax(0, 1fr); }
+.version-summary { text-align: center; }
+.version-current { font-size: 24px; font-weight: 600; line-height: 32px; }
 .version-number { font-variant-numeric: tabular-nums; }
-.version-panel-header .version-number { font-size: 14px; }
-.version-panel-body, .version-rollback-content { display: grid; gap: 8px; padding: 10px 12px; }
-.version-meta, .version-release-status { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
-.version-meta, .version-option time { color: var(--ikun-muted); }
-.version-release-status.is-current { color: var(--ikun-healthy, #34834b); }
-:global(.dark .version-release-status.is-current) { color: #7bd791; }
-.version-actions { flex-wrap: wrap; }
-.version-rollback { padding: 5px 6px; border-block-start: 1px solid var(--ikun-line); }
-.version-rollback-trigger.ant-btn, .version-option.ant-btn { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 30px; }
+.version-panel p { margin: 0; font-size: var(--ikun-text-xs); overflow-wrap: anywhere; }
+.version-summary p { margin-top: 4px; }
+.version-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  background: var(--ikun-balance-bg);
+  border-radius: 50%;
+  color: var(--ikun-balance-text);
+}
+.version-complete { color: var(--ikun-balance-text); }
+.version-working, .version-target, .version-changelog:hover { color: var(--ikun-accent); }
+.version-panel-body .ant-btn { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 36px; height: auto; white-space: normal; }
+.version-rollback-content > .ant-btn { height: auto; min-height: 32px; white-space: normal; }
+.version-changelog { gap: 4px; font-size: var(--ikun-text-xs); }
+.version-rollback { margin-inline: 16px; padding-block: 8px 12px; border-block-start: 1px solid var(--ikun-line); }
+.version-rollback-trigger.ant-btn, .version-option.ant-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  padding-inline: 8px;
+  border-radius: 8px;
+}
+.version-rollback-trigger.ant-btn { color: var(--ikun-muted); }
 .version-rollback-trigger.ant-btn > span { display: flex; gap: 6px; align-items: center; }
-.version-rollback-content { padding: 6px; }
-.version-options { display: grid; gap: 2px; }
-.version-option.ant-btn[aria-pressed=true] { color: var(--ikun-accent); background: color-mix(in srgb, var(--ikun-accent) 12%, var(--ikun-panel)); }
+.version-rollback-content { padding: 8px 0 4px; grid-template-columns: minmax(0, 1fr); }
+.version-options { display: grid; gap: 4px; }
+.version-option.ant-btn { border: 1px solid var(--ikun-line); }
+.version-option.ant-btn[aria-pressed=true] { color: var(--ikun-accent); border-color: currentColor; background: color-mix(in srgb, var(--ikun-accent) 8%, var(--ikun-panel)); }
 .version-option time { font-size: 11px; }
-.version-panel :deep(.ant-alert) { padding: 6px 8px; font-size: 12px; overflow-wrap: anywhere; }
+.version-panel :deep(.ant-alert) { padding: 8px; font-size: 12px; overflow-wrap: anywhere; }
 .version-manual { font-size: 12px; }
 .version-manual summary { cursor: pointer; color: var(--ikun-muted); }
-.version-manual-toolbar { justify-content: space-between; margin-block: 6px; }
+.version-manual-toolbar { justify-content: space-between; flex-wrap: wrap; margin-block: 6px; }
+.version-copy.ant-btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .version-manual code { display: block; padding: 7px; border-radius: 4px; background: var(--ikun-surface, #8881); white-space: pre-wrap; overflow-wrap: anywhere; }
 .version-panel-enter-active, .version-panel-leave-active { transition: opacity .16s ease, transform .16s ease; }
 .version-panel-enter-from, .version-panel-leave-to { opacity: 0; transform: translateY(4px); }
@@ -322,6 +370,6 @@ onBeforeUnmount(() => {
   .version-panel-enter-active, .version-panel-leave-active { transition: none; }
 }
 @media (max-width: 1023px) {
-  .version-panel { width: 100%; }
+  .version-panel, .version-panel.is-expanded { max-width: 100%; }
 }
 </style>

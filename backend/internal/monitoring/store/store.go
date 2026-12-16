@@ -40,19 +40,30 @@ func (s *Store) Ingest(ctx context.Context, observations []domain.Observation, c
 			Occurred int64              `json:"occurred"`
 			Body     domain.Observation `json:"body"`
 		}
-		batch := make([]row, len(observations))
-		for index, o := range observations {
-			batch[index] = row{o.Source, o.EventID, o.OccurredAt.UnixMilli(), o}
+		batch := make([]row, 0, len(observations))
+		var snapshots []quotaSnapshot
+		for _, o := range observations {
+			if isQuotaSnapshot(o) {
+				snapshots = append(snapshots, newQuotaSnapshot(o))
+				continue
+			}
+			batch = append(batch, row{o.Source, o.EventID, o.OccurredAt.UnixMilli(), o})
 		}
-		raw, e := json.Marshal(batch)
-		if e != nil {
-			return e
+		if len(snapshots) > 0 {
+			if err := saveQuotaSnapshots(ctx, tx, snapshots); err != nil {
+				return err
+			}
 		}
-		if _, e = tx.ExecContext(ctx, `INSERT INTO ops_monitor_observations(source,event_id,occurred,body) SELECT x.source,x.event_id,x.occurred,x.body FROM jsonb_to_recordset($1::jsonb) AS x(source text,event_id text,occurred bigint,body jsonb) ON CONFLICT DO NOTHING`, string(raw)); e != nil {
-			return e
-		}
-		// 只为已关联事件的请求保存终态，不为全站健康请求新增长期存储。
-		if _, e = tx.ExecContext(ctx, `INSERT INTO ops_monitor_request_outcomes(request_id,occurred,body)
+		if len(batch) > 0 {
+			raw, e := json.Marshal(batch)
+			if e != nil {
+				return e
+			}
+			if _, e = tx.ExecContext(ctx, `INSERT INTO ops_monitor_observations(source,event_id,occurred,body) SELECT x.source,x.event_id,x.occurred,x.body FROM jsonb_to_recordset($1::jsonb) AS x(source text,event_id text,occurred bigint,body jsonb) ON CONFLICT DO NOTHING`, string(raw)); e != nil {
+				return e
+			}
+			// 只为已关联事件的请求保存终态，不为全站健康请求新增长期存储。
+			if _, e = tx.ExecContext(ctx, `INSERT INTO ops_monitor_request_outcomes(request_id,occurred,body)
 		 SELECT DISTINCT ON (x.body->>'request_id') x.body->>'request_id',x.occurred,
 		 x.body || jsonb_build_object('outcome',CASE WHEN x.body->>'kind'='request.cancelled' THEN 'cancelled'
 		 WHEN x.body->>'outcome' IN ('success','failed','cancelled') THEN x.body->>'outcome' ELSE 'unknown' END)
@@ -63,7 +74,8 @@ func (s *Store) Ingest(ctx context.Context, observations []domain.Observation, c
 		 ON CONFLICT(request_id) DO UPDATE SET occurred=excluded.occurred,body=excluded.body
 		 WHERE excluded.occurred>=ops_monitor_request_outcomes.occurred
 		 AND (excluded.body->>'outcome'<>'unknown' OR ops_monitor_request_outcomes.body->>'outcome'='unknown')`, string(raw)); e != nil {
-			return e
+				return e
+			}
 		}
 	}
 	for _, o := range observations {
@@ -217,6 +229,10 @@ func (s *Store) SaveConfig(ctx context.Context, c domain.Config, expected int) e
 	}
 	if version > 0 && c.Site != old.Site {
 		return errors.New("site identity cannot change on an existing state database")
+	}
+	// 阈值和规则调整后，下一轮立即用最新额度重新评估。
+	if _, err = tx.ExecContext(ctx, `DELETE FROM ops_monitor_rule_state WHERE key LIKE 'quota-snapshot:%'`); err != nil {
+		return err
 	}
 	changed := semanticConfig(c) != semanticConfig(old)
 	ruleCopy := make(map[string]domain.RuleConfig, len(c.Rules))
@@ -542,6 +558,7 @@ func (s *Store) Retain(ctx context.Context, now time.Time) error {
 		sql string
 		cut time.Time
 	}{
+		{"DELETE FROM ops_monitor_rule_state WHERE key LIKE 'quota-snapshot:%' AND (body->>'at')::bigint<$1", now.Add(-3 * 24 * time.Hour)},
 		{"DELETE FROM ops_monitor_observations WHERE occurred<$1 AND seq<=COALESCE((SELECT (body->>'sequence')::bigint FROM ops_monitor_rule_state WHERE key='evaluation'),0)", now.Add(-3 * 24 * time.Hour)},
 		{"DELETE FROM ops_monitor_incident_transitions WHERE created<$1 AND NOT EXISTS (SELECT 1 FROM ops_monitor_incidents i WHERE i.id=ops_monitor_incident_transitions.incident_id AND i.body->>'status' NOT IN ('resolved','closed','superseded'))", history},
 		{"DELETE FROM ops_monitor_incident_evidence WHERE created<$1 AND NOT EXISTS (SELECT 1 FROM ops_monitor_notification_outbox o WHERE o.incident_id=ops_monitor_incident_evidence.incident_id AND o.state IN ('pending','leased','uncertain','dead')) AND EXISTS(SELECT 1 FROM ops_monitor_incidents i WHERE i.id=ops_monitor_incident_evidence.incident_id AND i.body->>'status' IN ('resolved','closed','superseded'))", history},

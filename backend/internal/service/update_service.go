@@ -21,6 +21,7 @@ import (
 	"time"
 
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
+	"golang.org/x/sync/errgroup"
 )
 
 var (
@@ -187,10 +188,11 @@ func (s *UpdateService) applyReleaseAssets(ctx context.Context, releaseAssets []
 	if err := validateDownloadURL(downloadURL); err != nil {
 		return fmt.Errorf("invalid download URL: %w", err)
 	}
-	if checksumURL != "" {
-		if err := validateDownloadURL(checksumURL); err != nil {
-			return fmt.Errorf("invalid checksum URL: %w", err)
-		}
+	if checksumURL == "" {
+		return fmt.Errorf("release is missing checksums.txt")
+	}
+	if err := validateDownloadURL(checksumURL); err != nil {
+		return fmt.Errorf("invalid checksum URL: %w", err)
 	}
 
 	// Get current executable path
@@ -213,20 +215,9 @@ func (s *UpdateService) applyReleaseAssets(ctx context.Context, releaseAssets []
 	}
 	defer func() { _ = os.RemoveAll(tempDir) }()
 
-	// Download archive
 	archivePath := filepath.Join(tempDir, filepath.Base(downloadURL))
-	if err := s.downloadFile(ctx, downloadURL, archivePath); err != nil {
-		return fmt.Errorf("download failed: %w", err)
-	}
-
-	// A missing checksum always blocks installation.
-	if checksumURL == "" {
-		return fmt.Errorf("release is missing checksums.txt")
-	}
-	if checksumURL != "" {
-		if err := s.verifyChecksum(ctx, archivePath, checksumURL); err != nil {
-			return fmt.Errorf("checksum verification failed: %w", err)
-		}
+	if err := s.downloadVerifiedArchive(ctx, downloadURL, checksumURL, archivePath); err != nil {
+		return err
 	}
 
 	// Extract binary from archive
@@ -404,18 +395,37 @@ func validateDownloadURL(rawURL string) error {
 	return nil
 }
 
-func (s *UpdateService) verifyChecksum(ctx context.Context, filePath, checksumURL string) error {
-	// Download checksums file
-	checksumData, err := s.githubClient.FetchChecksumFile(ctx, checksumURL)
-	if err != nil {
-		return fmt.Errorf("failed to download checksums: %w", err)
+// 安装包、校验清单和签名独立下载，任一失败就取消其余请求。验证通过后才允许解包。
+func (s *UpdateService) downloadVerifiedArchive(ctx context.Context, downloadURL, checksumURL, filePath string) error {
+	group, downloadCtx := errgroup.WithContext(ctx)
+	var checksumData, signature []byte
+	group.Go(func() error {
+		if err := s.downloadFile(downloadCtx, downloadURL, filePath); err != nil {
+			return fmt.Errorf("download failed: %w", err)
+		}
+		return nil
+	})
+	group.Go(func() error {
+		data, err := s.githubClient.FetchChecksumFile(downloadCtx, checksumURL)
+		if err != nil {
+			return fmt.Errorf("failed to download checksums: %w", err)
+		}
+		checksumData = data
+		return nil
+	})
+	group.Go(func() error {
+		data, err := s.githubClient.FetchChecksumFile(downloadCtx, checksumURL+".sig")
+		if err != nil {
+			return fmt.Errorf("release signature missing: %w", err)
+		}
+		signature = data
+		return nil
+	})
+	if err := group.Wait(); err != nil {
+		return err
 	}
-
-	sig, err := s.githubClient.FetchChecksumFile(ctx, checksumURL+".sig")
-	if err != nil {
-		return fmt.Errorf("release signature missing")
-	}
-	if err := verifyReleaseSignature(checksumData, sig); err != nil {
+	SetUpgradePhase("validating", "")
+	if err := verifyReleaseSignature(checksumData, signature); err != nil {
 		return err
 	}
 	// Calculate file hash

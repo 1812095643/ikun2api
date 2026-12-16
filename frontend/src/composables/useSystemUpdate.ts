@@ -1,9 +1,10 @@
 import { computed, onUnmounted, shallowRef } from 'vue'
 import { getUpdateStatus, checkUpdates, performUpdate, rollback as rollbackAPI, restartService, getVersion, SYSTEM_UPDATE_WAIT_MS, type VersionInfo } from '@/api/admin/system'
 
-type UpdatePhase = 'idle' | 'checking' | 'interrupting' | 'updating' | 'restarting' | 'failed'
+type UpdatePhase = 'idle' | 'checking' | 'interrupting' | 'updating' | 'downloading' | 'validating' | 'backing_up' | 'restarting' | 'failed'
 const POLL_INTERVAL_MS = 2_000
-const RESTART_WAIT_MS = 4 * 60_000
+// 监护进程最多用 30 分钟备份、3 分钟确认新版启动。服务恢复即刷新。
+const RESTART_WAIT_MS = 34 * 60_000
 
 export function useSystemUpdate(options: { autoRestart?: boolean } = { autoRestart: false }) {
   const info = shallowRef<VersionInfo | null>(null)
@@ -12,10 +13,10 @@ export function useSystemUpdate(options: { autoRestart?: boolean } = { autoResta
   const needRestart = shallowRef(false)
   let disposed = false
   onUnmounted(() => { disposed = true })
-  const busy = computed(() => ['checking', 'interrupting', 'updating', 'restarting'].includes(phase.value))
+  const busy = computed(() => phase.value !== 'idle' && phase.value !== 'failed')
   const taskPhases = ['draining', 'interrupting', 'downloading', 'validating', 'backing_up', 'restarting']
   function taskPhase(value: string): UpdatePhase {
-    if (value === 'restarting') return 'restarting'
+    if (value === 'restarting' || value === 'downloading' || value === 'validating' || value === 'backing_up') return value
     if (value === 'interrupting' || value === 'draining') return 'interrupting'
     return 'updating'
   }
@@ -24,24 +25,27 @@ export function useSystemUpdate(options: { autoRestart?: boolean } = { autoResta
     if (busy.value || disposed) return
     phase.value = 'checking'; error.value = ''
     try {
-      const result = await checkUpdates(force)
+      const [release, task] = await Promise.allSettled([checkUpdates(force), getUpdateStatus()])
       if (disposed) return
-      info.value = result
-      const status = await getUpdateStatus()
-      if (disposed) return
+      if (release.status === 'fulfilled') info.value = release.value
+      if (task.status === 'rejected') throw task.reason
+      const status = task.value
       needRestart.value = status.phase === 'ready'
       if (status.phase === 'failed') {
         fail(new Error(status.error || '上次更新未完成，请查看服务器日志。'))
       } else if (taskPhases.includes(status.phase)) {
         phase.value = taskPhase(status.phase)
-        void watchUpdate(Date.now() + SYSTEM_UPDATE_WAIT_MS).catch(e => { if (!disposed) fail(e) })
+        const timeout = status.phase === 'restarting' ? RESTART_WAIT_MS : SYSTEM_UPDATE_WAIT_MS
+        void watchUpdate(Date.now() + timeout).catch(e => { if (!disposed) fail(e) })
+      } else if (release.status === 'rejected' && !needRestart.value) {
+        throw release.reason
       } else {
         phase.value = 'idle'
       }
     } catch (e) { if (!disposed) fail(e) }
   }
   async function restart() {
-    if (disposed) return
+    if (disposed || phase.value === 'restarting') return
     phase.value = 'restarting'; error.value = ''
     const deadline = Date.now() + RESTART_WAIT_MS
     try {
@@ -100,7 +104,11 @@ export function useSystemUpdate(options: { autoRestart?: boolean } = { autoResta
     try {
       const result = target ? await rollbackAPI(target) : await performUpdate()
       if (disposed) return
-      if (result.started) { await watchUpdate(deadline); return }
+      if (result.started) {
+        phase.value = 'downloading'
+        await watchUpdate(deadline)
+        return
+      }
       needRestart.value = result.need_restart
       if (result.need_restart && options.autoRestart !== false) await restart()
       else if (result.need_restart) phase.value = 'idle'

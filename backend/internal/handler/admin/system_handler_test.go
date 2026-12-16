@@ -18,6 +18,8 @@ import (
 )
 
 type systemHandlerUpdateServiceStub struct {
+	performWait           chan struct{}
+	performPanic          bool
 	performErr            error
 	updateInfo            *service.UpdateInfo
 	checkErr              error
@@ -42,9 +44,19 @@ func (s *systemHandlerUpdateServiceStub) CheckUpdate(_ context.Context, force bo
 }
 
 func (s *systemHandlerUpdateServiceStub) PerformUpdate(ctx context.Context) error {
+	if s.performWait != nil {
+		select {
+		case <-s.performWait:
+		case <-time.After(5 * time.Second):
+			return errors.New("等待释放测试任务超时")
+		}
+	}
 	s.performCall++
 	s.performCtxErr = ctx.Err()
 	_, s.performHasDeadline = ctx.Deadline()
+	if s.performPanic {
+		panic("测试后台任务异常")
+	}
 	return s.performErr
 }
 
@@ -115,6 +127,47 @@ func requireSystemLockStatus(t *testing.T, repo *memoryIdempotencyRepoStub, want
 		}
 	}
 	t.Fatalf("system lock status %q not found in records: %#v", wantStatus, repo.data)
+}
+
+func TestSystemHandlerBackgroundUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		phase string
+		err   error
+		panic bool
+	}{
+		{name: "ready", phase: "ready"},
+		{name: "up to date", phase: "idle", err: service.ErrNoUpdateAvailable},
+		{name: "error", phase: "failed", err: errors.New("download failed")},
+		{name: "panic", phase: "failed", panic: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service.SetUpgradePhase("idle", "")
+			t.Cleanup(func() { service.SetUpgradePhase("idle", "") })
+			svc := &systemHandlerUpdateServiceStub{performWait: make(chan struct{}), performErr: tc.err, performPanic: tc.panic}
+			repo := newMemoryIdempotencyRepoStub()
+			router := newSystemHandlerTestRouter(t, svc, repo)
+			request := func() *httptest.ResponseRecorder {
+				resp := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/system/update?background=true", nil)
+				router.ServeHTTP(resp, req)
+				return resp
+			}
+			resp := request()
+			require.Equal(t, http.StatusOK, resp.Code)
+			require.Contains(t, resp.Body.String(), `"started":true`)
+			require.True(t, service.UpgradeInProgress())
+			require.Equal(t, http.StatusConflict, request().Code)
+			close(svc.performWait)
+			require.Eventually(t, func() bool {
+				body, _ := json.Marshal(service.UpgradeStatus())
+				return strings.Contains(string(body), `"phase":"`+tc.phase+`"`)
+			}, 3*time.Second, 10*time.Millisecond)
+			require.Equal(t, 1, svc.performCall)
+			require.NoError(t, svc.performCtxErr)
+			require.True(t, svc.performHasDeadline)
+		})
+	}
 }
 
 func TestSystemHandlerPerformUpdateAlreadyUpToDateReturnsOK(t *testing.T) {

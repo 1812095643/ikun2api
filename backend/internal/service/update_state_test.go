@@ -4,6 +4,8 @@ package service
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -66,4 +68,28 @@ func TestUpdateMaintenanceTimeoutRetainsBusinessRequestProtection(t *testing.T) 
 	upgradeMu.Unlock()
 	require.False(t, active)
 	require.Equal(t, 1, requests)
+}
+
+func TestUpdateReadyServesUntilRestart(t *testing.T) {
+	binary, err := os.Executable()
+	require.NoError(t, err)
+	marker := UpgradeJournalPath(binary)
+	file, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.Remove(marker); SetUpgradePhase("idle", "") })
+	require.NoError(t, file.Close())
+	t.Setenv("IKUN_MAINTENANCE_FILE", "")
+	SetUpgradePhase("idle", "")
+	require.False(t, EnterUpgradeRequest(), "新进程须等待监护进程确认")
+	SetUpgradePhase("ready", "")
+	require.True(t, UpgradeInProgress())
+	require.True(t, EnterUpgradeRequest())
+	LeaveUpgradeRequest()
+	external := filepath.Join(t.TempDir(), "maintenance")
+	require.NoError(t, os.WriteFile(external, nil, 0600))
+	t.Setenv("IKUN_MAINTENANCE_FILE", external)
+	require.False(t, EnterUpgradeRequest(), "外部维护仍应生效")
+	t.Setenv("IKUN_MAINTENANCE_FILE", "")
+	MarkUpgradeRestarting()
+	require.False(t, EnterUpgradeRequest(), "确认重启后应停止受理新请求")
 }

@@ -62,6 +62,15 @@ func (m *Manager) Apply(ctx context.Context, f domain.Finding, cfg domain.Config
 		}
 		i = &domain.Incident{Platform: f.Platform, GroupID: f.GroupID, Model: f.Model, ID: uuid.NewString(), Fingerprint: key(f), Rule: f.Rule, RuleVersion: f.RuleVersion, Scope: f.Scope, FirstSeen: f.At, Status: "candidate", Severity: f.Severity, EpisodeStart: f.At}
 	}
+	// 额度快照反映持续状态。续报只刷新现场，保留首次触发、恢复和再次触发的证据。
+	if !f.Healthy && i.Status == "firing" && f.Severity == i.Severity && f.Quality == i.Quality &&
+		(f.Rule == "Q01" || f.Rule == "Q02") && f.RequestID == "" && strings.Contains(f.Scope, "/source:") &&
+		!startsEpisode(*i, i.Status, i.LastFault, f.At) {
+		if !f.At.After(i.LastFault) {
+			return nil
+		}
+		return m.Store.RefreshQuotaIncident(ctx, *i, f)
+	}
 	exists, err := m.Store.EvidenceExists(ctx, i.ID, f.EvidenceID)
 	if err != nil {
 		return err

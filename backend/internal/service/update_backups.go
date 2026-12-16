@@ -37,7 +37,6 @@ type upgradeBackupEntry struct {
 	path     string
 	created  time.Time
 	complete bool
-	bytes    int64
 }
 
 type upgradeBackupManifest struct {
@@ -69,7 +68,7 @@ func upgradeBackupRoot(binary string, create bool) (string, error) {
 }
 
 func readUpgradeBackupPolicy(root string) (UpgradeBackupPolicy, error) {
-	policy := UpgradeBackupPolicy{AutoCleanup: true, Keep: 3}
+	policy := UpgradeBackupPolicy{AutoCleanup: true, Keep: 1}
 	data, err := os.ReadFile(filepath.Join(root, "policy.json"))
 	if os.IsNotExist(err) {
 		return policy, nil
@@ -149,22 +148,6 @@ func scanUpgradeBackups(root string) ([]upgradeBackupEntry, error) {
 		dataInfo, dataErr := os.Lstat(filepath.Join(path, "data"))
 		entry.complete = nameErr == nil && dataErr == nil && dataInfo.IsDir() && dataInfo.Mode()&os.ModeSymlink == 0 &&
 			regularUpgradeFile(filepath.Join(path, "COMPLETE")) && regularUpgradeFile(filepath.Join(path, "database.sql")) && regularUpgradeFile(filepath.Join(path, "database.sql.sha256"))
-		err := filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.Type().IsRegular() {
-				info, err := d.Info()
-				if err != nil {
-					return err
-				}
-				entry.bytes += info.Size()
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, err
-		}
 		entries = append(entries, entry)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].created.After(entries[j].created) })
@@ -188,7 +171,22 @@ func ReadUpgradeBackupStatus(binary string) (*UpgradeBackupStatus, error) {
 	}
 	status := &UpgradeBackupStatus{Policy: policy, Count: len(entries)}
 	for _, entry := range entries {
-		status.Bytes += entry.bytes
+		err := filepath.WalkDir(entry.path, func(_ string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.Type().IsRegular() {
+				info, err := d.Info()
+				if err != nil {
+					return err
+				}
+				status.Bytes += info.Size()
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
 		if entry.complete {
 			status.CompleteCount++
 		} else {
@@ -266,6 +264,16 @@ func CleanupUpgradeBackups(ctx context.Context, binary string) (int, error) {
 	entries, err := scanUpgradeBackups(root)
 	if err != nil {
 		return 0, err
+	}
+	// 快照数量未超过保留上限时，无需持锁重读每份数据库文件做完整性校验。
+	complete := 0
+	for _, entry := range entries {
+		if entry.complete {
+			complete++
+		}
+	}
+	if complete <= policy.Keep {
+		return 0, nil
 	}
 	kept, removed := 0, 0
 	for _, entry := range entries {

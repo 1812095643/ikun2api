@@ -57,6 +57,10 @@ func (c *Collector) Poll(ctx context.Context) (result error) {
 			return err
 		}
 	}
+	// 快照源未到采集时间时，连游标也没有变化。
+	if len(batch.Observations) == 0 && batch.Cursor == cur {
+		return nil
+	}
 	return c.Store.Ingest(ctx, batch.Observations, batch.Cursor)
 }
 func (c *Collector) Run(ctx context.Context, interval time.Duration) {

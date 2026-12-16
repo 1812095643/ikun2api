@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -84,53 +85,76 @@ func (h *SystemHandler) CheckUpdates(c *gin.Context) {
 // PerformUpdate downloads and applies the update
 // POST /api/v1/admin/system/update
 func (h *SystemHandler) PerformUpdate(c *gin.Context) {
+	background := c.Query("background") == "true"
 	operationID := buildSystemOperationID(c, "update")
 	payload := gin.H{"operation_id": operationID}
+	if background {
+		payload["background"] = true
+	}
 	executeAdminIdempotentJSON(c, "admin.system.update", payload, service.DefaultSystemOperationIdempotencyTTL(), func(ctx context.Context) (any, error) {
 		lock, release, err := h.acquireSystemLock(ctx, operationID)
 		if err != nil {
 			return nil, err
 		}
-		var releaseReason string
-		succeeded := false
-		defer func() {
-			release(releaseReason, succeeded)
-		}()
-
-		updateCtx, cancel := systemUpdateContext(ctx)
-		defer cancel()
-		service.SetUpgradePhase("downloading", "")
-
-		if err := h.updateSvc.PerformUpdate(updateCtx); err != nil {
-			if errors.Is(err, service.ErrNoUpdateAvailable) {
-				service.SetUpgradePhase("idle", "")
-				info, checkErr := h.updateSvc.CheckUpdate(updateCtx, false)
-				if checkErr != nil {
-					releaseReason = "SYSTEM_UPDATE_FAILED"
-					return nil, checkErr
-				}
-				succeeded = true
-				return gin.H{
-					"message":            "Already up to date",
-					"already_up_to_date": true,
-					"current_version":    info.CurrentVersion,
-					"latest_version":     info.LatestVersion,
-					"operation_id":       lock.OperationID(),
-				}, nil
-			}
-			releaseReason = "SYSTEM_UPDATE_FAILED"
-			service.SetUpgradePhase("failed", err.Error())
-			return nil, err
+		if service.UpgradeInProgress() {
+			release("SYSTEM_UPDATE_BUSY", false)
+			return nil, service.ErrSystemOperationBusy
 		}
-		succeeded = true
-
-		service.SetUpgradePhase("ready", "")
+		service.SetUpgradePhase("downloading", "")
+		updateCtx, cancel := systemUpdateContext(ctx)
+		// 网页先拿到任务回执，再从状态接口跟踪进度，避免长连接被反向代理中断。
+		if background {
+			go func() {
+				defer cancel()
+				_ = h.runUpdate(updateCtx, release)
+			}()
+			return gin.H{"started": true, "operation_id": lock.OperationID(), "need_restart": false, "message": "更新已开始"}, nil
+		}
+		defer cancel()
+		if err := h.runUpdate(updateCtx, release); err != nil {
+			if !errors.Is(err, service.ErrNoUpdateAvailable) {
+				return nil, err
+			}
+			info, checkErr := h.updateSvc.CheckUpdate(updateCtx, false)
+			if checkErr != nil {
+				return nil, checkErr
+			}
+			return gin.H{
+				"message":            "Already up to date",
+				"already_up_to_date": true,
+				"current_version":    info.CurrentVersion,
+				"latest_version":     info.LatestVersion,
+				"operation_id":       lock.OperationID(),
+			}, nil
+		}
 		return gin.H{
 			"message":      "Update completed. Please restart the service.",
 			"need_restart": true,
 			"operation_id": lock.OperationID(),
 		}, nil
 	})
+}
+
+func (h *SystemHandler) runUpdate(ctx context.Context, release func(string, bool)) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			// 后台任务脱离了 HTTP 恢复中间件，异常也要结束任务并释放锁。
+			slog.Error("后台更新异常退出", "panic", recovered)
+			err = errors.New("更新任务意外停止，请查看服务器日志")
+		}
+		switch {
+		case err == nil:
+			service.SetUpgradePhase("ready", "")
+			release("", true)
+		case errors.Is(err, service.ErrNoUpdateAvailable):
+			service.SetUpgradePhase("idle", "")
+			release("", true)
+		default:
+			service.SetUpgradePhase("failed", err.Error())
+			release("SYSTEM_UPDATE_FAILED", false)
+		}
+	}()
+	return h.updateSvc.PerformUpdate(ctx)
 }
 
 // GetRollbackVersions lists versions available for rollback
@@ -180,6 +204,10 @@ func (h *SystemHandler) Rollback(c *gin.Context) {
 			release(releaseReason, succeeded)
 		}()
 
+		if service.UpgradeInProgress() {
+			releaseReason = "SYSTEM_UPDATE_BUSY"
+			return nil, service.ErrSystemOperationBusy
+		}
 		if targetVersion != "" {
 			// 指定版本回退同样要下载完整二进制，与更新一样和请求生命周期解耦。
 			rollbackCtx, cancel := systemUpdateContext(ctx)
@@ -221,6 +249,7 @@ func (h *SystemHandler) RestartService(c *gin.Context) {
 			release("", succeeded)
 		}()
 
+		service.MarkUpgradeRestarting()
 		// Schedule service restart in background after sending response
 		// This ensures the client receives the success response before the service restarts
 		go func() {
@@ -274,39 +303,6 @@ func buildSystemOperationID(c *gin.Context, operation string) string {
 
 func (h *SystemHandler) SetVersion(version string) { h.version = version }
 
-func (h *SystemHandler) StartUpdate(c *gin.Context) {
-	if service.UpgradeInProgress() {
-		response.Error(c, http.StatusConflict, "已有更新任务正在执行")
-		return
-	}
-	operationID := buildSystemOperationID(c, "update")
-	lock, release, err := h.acquireSystemLock(c.Request.Context(), operationID)
-	if err != nil {
-		response.ErrorFrom(c, err)
-		return
-	}
-	service.SetUpgradePhase("downloading", "")
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), systemUpdateTimeout)
-		defer cancel()
-		err := h.updateSvc.PerformUpdate(ctx)
-		if err != nil {
-			release("SYSTEM_UPDATE_FAILED", false)
-			service.EndUpgradeMaintenance()
-			if errors.Is(err, service.ErrNoUpdateAvailable) {
-				service.SetUpgradePhase("idle", "")
-				return
-			}
-			service.SetUpgradePhase("failed", err.Error())
-			return
-		}
-		service.SetUpgradePhase("restarting", "")
-		release("", true)
-		time.Sleep(time.Second)
-		sysutil.RestartServiceAsync()
-	}()
-	response.Success(c, gin.H{"started": true, "operation_id": lock.OperationID(), "need_restart": false, "message": "更新已开始"})
-}
 func (h *SystemHandler) UpdateStatus(c *gin.Context) { response.Success(c, service.UpgradeStatus()) }
 
 // GetUpgradeBackups is available only behind the existing administrator routes.

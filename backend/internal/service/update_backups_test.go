@@ -28,7 +28,7 @@ func backupFixture(t *testing.T, binary string, order int, complete bool) string
 	return directory
 }
 
-func TestUpgradeBackupsDefaultKeepsThreeVerifiedSnapshots(t *testing.T) {
+func TestUpgradeBackupsDefaultKeepsOneVerifiedSnapshot(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "ikun2api")
 	require.NoError(t, os.WriteFile(binary, []byte("current"), 0700))
 	require.NoError(t, os.WriteFile(binary+".backup", []byte("previous"), 0700))
@@ -38,9 +38,9 @@ func TestUpgradeBackupsDefaultKeepsThreeVerifiedSnapshots(t *testing.T) {
 	}
 	removed, err := CleanupUpgradeBackups(context.Background(), binary)
 	require.NoError(t, err)
-	require.Equal(t, 3, removed)
+	require.Equal(t, 5, removed)
 	for n, dir := range dirs {
-		if n < 3 {
+		if n < 5 {
 			require.NoDirExists(t, dir)
 		} else {
 			require.DirExists(t, dir)
@@ -48,8 +48,8 @@ func TestUpgradeBackupsDefaultKeepsThreeVerifiedSnapshots(t *testing.T) {
 	}
 	status, err := ReadUpgradeBackupStatus(binary)
 	require.NoError(t, err)
-	require.Equal(t, UpgradeBackupPolicy{AutoCleanup: true, Keep: 3}, status.Policy)
-	require.Equal(t, 3, status.Count)
+	require.Equal(t, UpgradeBackupPolicy{AutoCleanup: true, Keep: 1}, status.Policy)
+	require.Equal(t, 1, status.Count)
 	require.Positive(t, status.Bytes)
 	data, err := os.ReadFile(binary + ".backup")
 	require.NoError(t, err)
@@ -65,6 +65,7 @@ func TestUpgradeBackupsKeepIncompleteUnknownAndCorruptWithoutDisplacingHealthy(t
 	corrupt := backupFixture(t, binary, 6, true)
 	require.NoError(t, os.WriteFile(filepath.Join(corrupt, "database.sql"), []byte("corrupt"), 0600))
 	partial := backupFixture(t, binary, 7, false)
+	require.NoError(t, SaveUpgradeBackupPolicy(binary, UpgradeBackupPolicy{AutoCleanup: true, Keep: 3}))
 	manual := filepath.Join(filepath.Dir(binary), "upgrade-backups", "manual-important")
 	require.NoError(t, os.MkdirAll(manual, 0700))
 	removed, err := CleanupUpgradeBackups(context.Background(), binary)

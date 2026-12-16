@@ -33,11 +33,21 @@ func SetUpgradePhase(phase, message string) {
 	upgradeState.Phase = phase
 	upgradeState.Error = message
 }
+
+// 只在管理员确认切换已准备好的版本时暂停新业务请求。
+func MarkUpgradeRestarting() {
+	upgradeMu.Lock()
+	defer upgradeMu.Unlock()
+	if upgradeState.Phase == "ready" {
+		upgradeState.Phase = "restarting"
+	}
+}
+
 func UpgradeStatus() any {
 	upgradeMu.Lock()
 	idle := upgradeState.Phase == "idle"
 	upgradeMu.Unlock()
-	if idle && upgradeMaintenanceMarkerExists() {
+	if idle && (upgradeJournalExists() || externalMaintenanceActive()) {
 		return map[string]any{"phase": "restarting", "active": true}
 	}
 
@@ -65,7 +75,9 @@ func UpgradeStatus() any {
 func EnterUpgradeRequest() bool {
 	upgradeMu.Lock()
 	defer upgradeMu.Unlock()
-	if upgradeState.Active || upgradeMaintenanceMarkerExists() {
+	// 原进程准备完毕后仍可继续服务。新进程启动时处于 idle，仍须等监护进程确认后放行。
+	if upgradeState.Active || upgradeState.Phase == "restarting" || externalMaintenanceActive() ||
+		(upgradeState.Phase != "ready" && upgradeJournalExists()) {
 		return false
 	}
 	upgradeState.Requests++
@@ -117,11 +129,13 @@ func EndUpgradeMaintenance() {
 	}
 }
 
-func upgradeMaintenanceMarkerExists() bool {
+func upgradeJournalExists() bool {
 	binary, _ := os.Executable()
-	if _, err := os.Stat(UpgradeJournalPath(binary)); err == nil {
-		return true
-	}
+	_, err := os.Stat(UpgradeJournalPath(binary))
+	return err == nil
+}
+
+func externalMaintenanceActive() bool {
 	path := os.Getenv("IKUN_MAINTENANCE_FILE")
 	if path == "" {
 		return false
@@ -133,5 +147,9 @@ func upgradeMaintenanceMarkerExists() bool {
 func UpgradeInProgress() bool {
 	upgradeMu.Lock()
 	defer upgradeMu.Unlock()
-	return upgradeState.Active || upgradeMaintenanceMarkerExists() || upgradeState.Phase == "downloading" || upgradeState.Phase == "validating" || upgradeState.Phase == "restarting"
+	switch upgradeState.Phase {
+	case "downloading", "validating", "backing_up", "restarting":
+		return true
+	}
+	return upgradeState.Active || upgradeJournalExists() || externalMaintenanceActive()
 }

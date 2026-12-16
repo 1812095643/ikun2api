@@ -7,7 +7,17 @@ const props = defineProps<{ show: boolean; version?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { info, phase, error, needRestart, busy, check, update, restart } = useSystemUpdate()
 const current = computed(() => info.value?.current_version || props.version || '—')
-const progress = computed(() => ({ checking: '正在检查更新…', interrupting: '正在中断当前请求…', updating: '正在下载、校验并备份数据，请稍候…', restarting: '更新已安装，正在重启服务…', failed: '', idle: '' }[phase.value]))
+const progress = computed(() => ({
+  checking: '正在检查更新…',
+  interrupting: '正在中断当前请求…',
+  updating: '正在准备更新…',
+  downloading: '正在下载更新包…',
+  validating: '正在校验签名和版本兼容性…',
+  backing_up: '正在备份当前程序…',
+  restarting: '正在备份数据并重启服务…',
+  failed: '',
+  idle: ''
+}[phase.value]))
 watch(() => props.show, show => { if (show && !info.value) void check() })
 </script>
 

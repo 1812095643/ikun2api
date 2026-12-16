@@ -3,6 +3,7 @@
  */
 
 import { apiClient } from '../client'
+import { newBusinessOperationKey } from '@/utils/business'
 
 export interface ReleaseInfo {
   name: string
@@ -72,6 +73,8 @@ export const SYSTEM_UPDATE_WAIT_MS = 22 * 60 * 1000
  */
 export async function performUpdate(): Promise<UpdateResult> {
   const { data } = await apiClient.post<UpdateResult>('/admin/system/update', undefined, {
+    params: { background: true },
+    headers: { 'Idempotency-Key': newBusinessOperationKey() },
     timeout: SYSTEM_UPDATE_WAIT_MS
   })
   return data
@@ -85,7 +88,7 @@ export async function rollback(version?: string): Promise<UpdateResult> {
   const { data } = await apiClient.post<UpdateResult>(
     '/admin/system/rollback',
     version ? { version } : undefined,
-    { timeout: SYSTEM_UPDATE_WAIT_MS }
+    { timeout: SYSTEM_UPDATE_WAIT_MS, headers: { 'Idempotency-Key': newBusinessOperationKey() } }
   )
   return data
 }
@@ -94,7 +97,9 @@ export async function rollback(version?: string): Promise<UpdateResult> {
  * Restart the service
  */
 export async function restartService(): Promise<{ message: string }> {
-  const { data } = await apiClient.post<{ message: string }>('/admin/system/restart')
+  const { data } = await apiClient.post<{ message: string }>('/admin/system/restart', undefined, {
+    headers: { 'Idempotency-Key': newBusinessOperationKey() }
+  })
   return data
 }
 

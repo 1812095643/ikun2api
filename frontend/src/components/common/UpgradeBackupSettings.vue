@@ -6,7 +6,7 @@ import { formatBytes } from '@/utils/format'
 const props = defineProps<{ disabled?: boolean }>()
 const status = ref<UpgradeBackupStatus | null>(null)
 const autoCleanup = ref(true)
-const keep = ref(3)
+const keep = ref(1)
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')

@@ -7,12 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 type UpgradeSafety interface {
@@ -61,12 +62,41 @@ func WriteUpgradeBackup(ctx context.Context, dumper DBDumper, dataDir, backupDir
 		return err
 	}
 	defer os.RemoveAll(staging)
-	if err := backupUpgradeConfigContext(ctx, dataDir, filepath.Join(staging, "data")); err != nil {
-		return err
-	}
 	if dumper == nil {
 		return fmt.Errorf("database backup service unavailable")
 	}
+	// 旧进程已退出，配置和数据库可并行备份。两份快照均落盘后才写入完成标志。
+	group, backupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		return backupUpgradeConfigContext(backupCtx, dataDir, filepath.Join(staging, "data"))
+	})
+	group.Go(func() error {
+		return backupUpgradeDatabase(backupCtx, dumper, staging)
+	})
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	env, _ := json.Marshal(os.Environ())
+	if err := os.WriteFile(filepath.Join(staging, "environment.private.json"), env, 0600); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, name := range []string{"data", "database.sql", "database.sql.sha256", "environment.private.json"} {
+		// 只替换本次任务名下的未完成快照；不会移除完整备份、清单或旧程序。
+		target := filepath.Join(backupDir, name)
+		if err := os.RemoveAll(target); err != nil {
+			return err
+		}
+		if err := os.Rename(filepath.Join(staging, name), target); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(backupDir, "COMPLETE"), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0600)
+}
+
+func backupUpgradeDatabase(ctx context.Context, dumper DBDumper, staging string) error {
 	stream, err := dumper.Dump(ctx)
 	if err != nil {
 		return fmt.Errorf("无法开始数据库备份：%w", err)
@@ -90,25 +120,9 @@ func WriteUpgradeBackup(ctx context.Context, dumper DBDumper, dataDir, backupDir
 	if err := os.WriteFile(filepath.Join(staging, "database.sql.sha256"), []byte(hex.EncodeToString(hash.Sum(nil))), 0600); err != nil {
 		return err
 	}
-	env, _ := json.Marshal(os.Environ())
-	if err := os.WriteFile(filepath.Join(staging, "environment.private.json"), env, 0600); err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	for _, name := range []string{"data", "database.sql", "database.sql.sha256", "environment.private.json"} {
-		// 只替换本次任务名下的未完成快照；不会移除完整备份、清单或旧程序。
-		target := filepath.Join(backupDir, name)
-		if err := os.RemoveAll(target); err != nil {
-			return err
-		}
-		if err := os.Rename(filepath.Join(staging, name), target); err != nil {
-			return err
-		}
-	}
-	return os.WriteFile(filepath.Join(backupDir, "COMPLETE"), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0600)
+	return nil
 }
+
 func boundedUpgradeOutput(b []byte) string {
 	if len(b) > 2048 {
 		b = b[len(b)-2048:]
