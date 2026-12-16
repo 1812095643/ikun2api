@@ -315,7 +315,7 @@ onUnmounted(() => {
   border: 1px solid rgb(209 213 219);
   background-color: rgb(249 250 251);
   padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
+  font-size: var(--ikun-text-sm);
   font-weight: 500;
   color: rgb(55 65 81);
   transition:

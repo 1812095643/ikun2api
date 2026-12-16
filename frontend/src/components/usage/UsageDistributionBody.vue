@@ -36,7 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{ expand: [id: DistributionRow['id']] }>()
 const { t } = useI18n()
 const hasValues = computed(() => props.chartData?.datasets.some(dataset => dataset.data.some(value => value > 0)))
-const metricWidths = { requests: 50, tokens: 61, actual: 65, account: 65, standard: 65 }
+const metricWidths = { requests: 51, tokens: 69, actual: 72, account: 72, standard: 72 }
 const metricWidthStyles = Object.fromEntries(Object.entries(metricWidths).map(([key, width]) => [`--usage-metric-${key}`, `${width}px`]))
 const columns = computed<ColumnsType<DistributionRow>>(() => [
   { key: 'name', title: props.nameLabel },
@@ -67,7 +67,7 @@ function getRowClass(row: DistributionRow) {
         </div>
         <div class="usage-distribution-data" :style="metricWidthStyles">
           <AntTable :columns="columns" :data-source="rows" row-key="id" table-layout="fixed"
-            :pagination="false" :scroll="{ x: showAccountCost ? 420 : 355 }" size="small"
+            :pagination="false" :scroll="{ x: showAccountCost ? 478 : 406 }" size="small"
             :show-expand-column="false" :expanded-row-keys="expandedId == null ? [] : [expandedId]"
             :row-expandable="isExpandable" :row-class-name="getRowClass" expand-row-by-click
             @expand="(_, row) => emit('expand', row.id)">
@@ -156,16 +156,16 @@ function getRowClass(row: DistributionRow) {
 }
 .usage-distribution-link:hover, .usage-distribution-link[aria-expanded=true] { text-decoration: underline; text-underline-offset: 2px; }
 .usage-distribution-link:focus-visible { outline: 2px solid var(--ikun-accent); outline-offset: 2px; }
-@container (min-width: 480px) {
+@container (min-width: 520px) {
   .usage-distribution-body.has-ring:not(.has-account-cost) {
     --usage-ring-size: clamp(100px, 20cqw, 126px);
     grid-template-columns: var(--usage-ring-size) minmax(0, 1fr);
     align-items: center;
   }
 }
-@container (min-width: 540px) {
+@container (min-width: 590px) {
   .usage-distribution-body.has-ring.has-account-cost {
-    --usage-ring-size: clamp(100px, 19cqw, 126px);
+    --usage-ring-size: clamp(100px, 17cqw, 126px);
     grid-template-columns: var(--usage-ring-size) minmax(0, 1fr);
     align-items: center;
   }

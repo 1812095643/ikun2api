@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="group-selector">
     <div class="groups-label">
       <span v-if="!$attrs['aria-labelledby']" class="input-label">{{ t('admin.users.groups') }}</span>
       <span>{{ t('common.selectedCount', { count: modelValue.length }) }}</span>
@@ -12,7 +12,7 @@
       <AntCheckbox v-for="group in filteredGroups" :key="group.id" :value="group.id" :checked="modelValue.includes(group.id)"
         :title="group.rate_multiplier == null ? group.name : t('admin.groups.rateAndAccounts', { rate: group.rate_multiplier, count: group.account_count || 0 })"
         @update:checked="handleChange(group.id, $event)">
-        <GroupBadge :name="group.name" :platform="group.platform" :subscription-type="group.subscription_type || undefined"
+        <GroupBadge :name="group.name" :truncate="false" :icon-size="20" :platform="group.platform" :subscription-type="group.subscription_type || undefined"
           :rate-multiplier="group.rate_multiplier ?? undefined" class="min-w-0" />
         <span class="group-count">{{ group.account_count || 0 }}</span>
       </AntCheckbox>
@@ -107,13 +107,17 @@ const handleChange = (groupId: number, checked: boolean) => {
 </script>
 
 <style scoped>
+.group-selector { container-type: inline-size; }
 .groups-label, .group-picker :deep(.ant-checkbox + span) { display: flex; gap: 8px; align-items: center; min-width: 0; flex: 1; }
 .groups-label { margin-bottom: 6px; font-size: 12px; color: var(--ikun-muted); flex-wrap: wrap; }
 .groups-label .input-label { margin: 0; }
 .groups-label .ant-input-affix-wrapper { margin-inline-start: auto; max-width: 210px; flex: 1; min-width: 114px; }
-.group-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); gap: 2px 8px; max-height: 152px; overflow-y: auto; border: 1px solid var(--ikun-line); border-radius: 6px; padding: 4px; }
+.group-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; max-height: 160px; overflow-y: auto; border: 1px solid var(--ikun-line); border-radius: 6px; padding: 4px; }
 .group-picker .ant-checkbox-wrapper { margin: 0; padding: 5px 6px; border-radius: 4px; min-width: 0; align-items: center; }
 .group-picker .ant-checkbox-wrapper:hover { background: var(--ikun-nav-hover); }
-.group-count { font-size: 12px; color: var(--ikun-muted); margin-left: auto; }
-.group-empty { text-align: center; font-size: 13px; color: var(--ikun-muted); padding: 5px; }
+.group-count { flex: none; font-size: 12px; color: var(--ikun-muted); margin-left: auto; }
+.group-empty { grid-column: 1 / -1; text-align: center; font-size: 13px; color: var(--ikun-muted); padding: 5px; }
+@container (max-width: 520px) {
+  .group-picker { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

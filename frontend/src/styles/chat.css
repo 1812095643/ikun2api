@@ -53,7 +53,7 @@
 .chat-brand strong,.account-name,.thread-title,.history-item button span,.rail-btn span,.model-trigger > span:not(.platform-brand-icon),.work-strip button span {
   overflow:hidden; white-space:nowrap; text-overflow:ellipsis; min-width:0;
 }
-.chat-brand strong { flex:1; font-size:16px; letter-spacing:-.35px; font-weight:600 }
+.chat-brand strong { flex:1; font-size:1rem; letter-spacing:-.35px; font-weight:600 }
 .chat-brand .chat-icon { color:var(--muted); border-radius:9px }
 .rail-links,.rail-bottom { display:flex; flex-direction:column; gap:1px; flex:none }
 .chat-sidebar .rail-btn,.chat-sidebar .rail-account {

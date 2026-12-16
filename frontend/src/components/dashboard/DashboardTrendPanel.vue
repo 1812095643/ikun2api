@@ -188,7 +188,7 @@ const options = computed<ChartOptions<TrendChart>>(() => {
           boxWidth: 11,
           boxHeight: 6,
           padding: 14,
-          font: { size: 12 },
+          font: { size: 14 },
         },
       },
       tooltip: {

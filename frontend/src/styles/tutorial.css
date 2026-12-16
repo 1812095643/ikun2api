@@ -673,7 +673,7 @@
   .tutorial-home-button.ant-btn > span:not(.anticon, .ant-btn-icon) { display: none; }
   .tutorial-header .ikun-topbar-actions { margin-inline-start: 0; }
   .tutorial-search-trigger.ant-btn, .tutorial-home-button.ant-btn { width: 38px; height: 38px; justify-content: center; padding-inline: 0; }
-  .tutorial-header .ikun-masthead-site-name { max-width: 35vw; font-size: 15px; }
+  .tutorial-header .ikun-masthead-site-name { max-width: 35vw; font-size: .9375rem; }
   .tutorial-layout { padding-block: 14px 44px; }
   .tutorial-body .setup-summary, .tutorial-body .route-cards { grid-template-columns: minmax(0, 1fr); }
   .tutorial-body .setup-summary > div + div { border-inline-start: 0; border-block-start: 1px solid var(--ws-line); }

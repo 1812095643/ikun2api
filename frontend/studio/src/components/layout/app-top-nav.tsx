@@ -43,7 +43,7 @@ export function AppTopNav() {
                         <div className="flex min-w-0 items-center">
                             <Link to="/" className="flex h-full min-w-0 items-center gap-2 text-sm font-semibold leading-none tracking-tight text-stone-950 transition hover:text-stone-600 dark:text-stone-100 dark:hover:text-stone-300">
                                 <img src={logoAsset} alt="" aria-hidden="true" className="size-7 shrink-0 rounded-md object-cover ring-1 ring-white/15" />
-                                <span className="max-w-44 truncate text-base font-medium lg:max-w-60">{t("meta.title")}</span>
+                                <span className="max-w-44 truncate text-[1rem] font-medium lg:max-w-60">{t("meta.title")}</span>
                             </Link>
 
                             <button

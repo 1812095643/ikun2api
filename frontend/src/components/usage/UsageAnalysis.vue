@@ -82,7 +82,7 @@ function setMetric(value: unknown) {
   .usage-distribution-tabs :deep(.ant-tabs-tab) { padding-block: 8px; }
 }
 @container (min-width: 1040px) {
-  .usage-analysis { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); }
+  .usage-analysis { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); }
 }
 @container (max-width: 800px) {
   .usage-analysis { grid-template-columns: minmax(0, 1fr); }

@@ -18,8 +18,8 @@
 }
 .usage-chart-card .ant-card-head { padding-inline: 14px; }
 .usage-chart-card .ant-card-head-wrapper { flex-wrap: wrap; gap: 5px 8px; padding-block: 8px; }
-.usage-chart-card .ant-card-head-title { padding: 0; white-space: normal; }
-.usage-chart-card .ant-card-extra { margin-inline-start: 0; }
+.usage-chart-card .ant-card-head-title { flex: 1 0 auto; padding: 0; white-space: normal; }
+.usage-chart-card .ant-card-extra { max-width: 100%; margin-inline-start: 0; }
 .usage-details-popup.ant-tooltip {
   max-width: min(320px, calc(100vw - 24px));
 }

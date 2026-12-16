@@ -102,7 +102,7 @@ const { t } = useI18n()
   .account-tools { width: 100%; justify-content: space-between; }
   .account-tools :deep(.ant-btn) { padding-inline: 7px; font-size: 13px; }
 }
-@container (max-width: 355px) {
+@container (max-width: 390px) {
   .account-tools { display: grid; grid-template-columns: auto 1fr 1fr; }
   .account-tools > .ant-btn-primary { grid-column: 1 / -1; }
   .account-tools :deep(.ant-btn) { padding-inline: 5px; font-size: 12px; }

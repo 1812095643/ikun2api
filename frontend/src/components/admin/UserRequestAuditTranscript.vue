@@ -210,7 +210,7 @@ function renderAssistant(content: string): string {
   padding: 0.75rem;
   background: rgb(0 0 0 / 0.05);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  font-size: 0.75rem;
+  font-size: var(--ikun-text-xs);
   line-height: 1.25rem;
 }
 

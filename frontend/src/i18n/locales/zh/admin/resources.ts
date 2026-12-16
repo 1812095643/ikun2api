@@ -557,7 +557,7 @@ export default {
       longContextPricingTooltip: '已应用长上下文计费。输入和输出费率取决于定价档位，并非统一倍率。',
       failedToLoad: '加载使用记录失败',
 	  upstreamModelAudit: '上游模型审计',
-	  allUpstreamModelAudit: '全部响应模型状态',
+	  allUpstreamModelAudit: '全部状态',
 	  upstreamModelMismatchOnly: '仅不一致',
 	  upstreamModelMatchedOnly: '仅一致',
       ipAddress: 'IP',

@@ -193,7 +193,7 @@
                 <UsageCostDetails :row="row" :show-account-billing="showAccountBilling" />
               </UsageDetailsTooltip>
             </div>
-            <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="text-[11px] leading-3 text-orange-500 dark:text-orange-400">
+            <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="text-[11px] leading-4 text-orange-500 dark:text-orange-400">
               A {{ usageCostText(getAccountBilledCost(row)) }}
             </div>
             <UsageServiceTierBadge :row="row" />
@@ -487,9 +487,9 @@ const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
 .usage-log-table :deep(.ant-table-tbody > tr.ant-table-row > td) {
   box-sizing: border-box;
   height: 67px;
-  padding: 7px 8px;
+  padding: 6px 8px;
   vertical-align: middle;
-  line-height: 16px;
+  line-height: 17px;
 }
 
 .usage-log-text,
@@ -501,7 +501,7 @@ const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
   overflow: hidden;
   white-space: normal;
   overflow-wrap: anywhere;
-  line-height: 16px;
+  line-height: 17px;
 }
 .usage-log-two-lines,
 .usage-user-cell :deep(.select-value > span) {
@@ -557,13 +557,13 @@ const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
 .usage-log-table :deep(.usage-ip-geo) {
   min-width: 0;
   margin-block-start: 0;
-  line-height: 16px;
+  line-height: 17px;
 }
 
 .usage-user-cell {
   display: grid;
   min-width: 0;
-  line-height: 16px;
+  line-height: 17px;
 }
 .usage-user-cell :deep(.user-email-menu),
 .usage-user-cell :deep(.select-value) {

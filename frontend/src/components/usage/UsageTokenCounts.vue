@@ -84,11 +84,11 @@ const cacheCreationTitle = computed(() => [
   min-width: 0;
   gap: 1px;
   font-size: 13px;
-  line-height: 16px;
+  line-height: 17px;
   text-align: left;
 }
 .usage-token-counts-compact .usage-token-line {
-  height: 16px;
+  height: 17px;
   gap: 5px;
   white-space: nowrap;
 }
@@ -103,8 +103,8 @@ const cacheCreationTitle = computed(() => [
 }
 .usage-token-counts-compact .usage-token-line svg { flex-shrink: 0; }
 .usage-cache-rate {
-  height: 16px;
+  height: 17px;
   font-size: 12px;
-  line-height: 16px;
+  line-height: 17px;
 }
 </style>

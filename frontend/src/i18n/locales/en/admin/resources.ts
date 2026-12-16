@@ -560,7 +560,7 @@ export default {
       longContextPricingTooltip: 'Long-context pricing was applied. Input and output rates depend on the pricing tier, not a uniform multiplier.',
       failedToLoad: 'Failed to load usage records',
 	  upstreamModelAudit: 'Upstream model audit',
-	  allUpstreamModelAudit: 'All response model states',
+	  allUpstreamModelAudit: 'All states',
 	  upstreamModelMismatchOnly: 'Mismatched only',
 	  upstreamModelMatchedOnly: 'Matched only',
       ipAddress: 'IP',

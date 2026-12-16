@@ -1,7 +1,6 @@
-const config = {
-    plugins: {
-        "@tailwindcss/postcss": {},
-    },
-};
+import tailwindcss from "@tailwindcss/postcss";
+import contentTypography from "../config/contentTypography.mjs";
 
-export default config;
+export default {
+    plugins: [tailwindcss(), contentTypography],
+};

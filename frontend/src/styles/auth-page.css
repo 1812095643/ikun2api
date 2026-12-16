@@ -588,7 +588,7 @@ html.dark .auth-hero-title { color: #edf1ff; }
   .auth-masthead-inner { flex-wrap: wrap; gap: 0; padding-block-start: 8px; }
   .auth-masthead-links { order: 1; width: 100%; justify-content: center; gap: 18px; }
   .auth-masthead-links > a { min-height: 34px; min-width: 0; font-size: 13px; }
-  .auth-brand { flex: 1; font-size: 16px; }
+  .auth-brand { flex: 1; font-size: 1rem; }
 }
 
 @media (max-width: 479px) {

@@ -85,6 +85,10 @@ const theme = computed(() => ({
     colorPrimary: '#1677ff',
     borderRadius: 6,
     fontFamily: 'var(--ikun-font-ui)',
+    fontSize: 15,
+    fontSizeSM: 14,
+    fontSizeLG: 17,
+    lineHeightSM: 1.5,
   },
 }))
 

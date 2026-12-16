@@ -1,8 +1,19 @@
 @import '../assets/fonts/noto-sans-sc/regular.css';
 
+/* Tailwind 和 contentTypography 共用正文字号。保留根字号，避免布局和品牌标题随之缩放。 */
 :root {
+  --ikun-text-micro: .6875rem;
+  --ikun-text-badge: .75rem;
+  --ikun-text-caption: .8125rem;
+  --ikun-text-xs: .875rem;
+  --ikun-text-sm: .9375rem;
+  --ikun-text-md: 1rem;
+  --ikun-text-base: 1.0625rem;
+  --ikun-text-lg: 1.125rem;
   --ikun-font-ui: 'PingFang SC', 'PingFang TC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
+
+body { font-size: var(--ikun-text-base); }
 
 /* 统一页面和组件浮层的字族与字重，数学公式继续使用排版引擎的专用字形。 */
 :where(body, body *):not(:where(svg *, .katex, .katex *)) {

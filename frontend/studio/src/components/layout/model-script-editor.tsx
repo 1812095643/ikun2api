@@ -147,7 +147,7 @@ export function ModelScriptEditor({ open, capability, modelName, value, onSave, 
                                 theme={isDarkMode() ? "dark" : "light"}
                                 extensions={[javascript()]}
                                 placeholder={t("config.scriptEditor.placeholder")}
-                                style={{ height: "100%", fontSize: 13 }}
+                                style={{ height: "100%", fontSize: 15 }}
                                 className="h-full [&_.cm-editor]:h-full [&_.cm-gutters]:border-none [&_.cm-scroller]:overflow-auto"
                             />
                         </div>

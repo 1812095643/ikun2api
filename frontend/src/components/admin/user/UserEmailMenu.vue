@@ -31,4 +31,5 @@ function select(value: string | number | boolean | null) {
 .user-email-menu :deep(.select-trigger) { @apply min-h-0 gap-1 rounded px-0 py-0 text-sm font-medium text-primary-600 shadow-none dark:text-primary-400; border-color: transparent; background: transparent; }
 .user-email-menu :deep(.select-value) { @apply underline decoration-dashed underline-offset-2; }
 .user-email-menu :deep(.select-icon) { @apply w-3 shrink-0 opacity-60; }
+.user-email-menu :deep(.select-icon svg) { width: 100%; height: auto; }
 </style>

@@ -336,8 +336,8 @@ const adminNavItems = computed((): NavItem[] => {
       children: [
         { path: '/admin/users', label: t('nav.users'), icon: UserOutlined, hideInSimpleMode: true },
         { path: '/admin/downstreams', label: t('business.downstreams'), icon: BranchesOutlined, hideInSimpleMode: true },
+        { path: '/admin/receivables', label: t('business.ledger'), icon: AccountBookOutlined, hideInSimpleMode: true },
         { path: '/admin/teams', label: t('admin.teams.title'), icon: TeamOutlined, hideInSimpleMode: true },
-        { path: '/admin/tickets', label: '工单管理', icon: CustomerServiceOutlined },
       ],
     },
     {
@@ -361,7 +361,6 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       children: [
         { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CalendarOutlined, featureFlag: flagSubscription },
-        { path: '/admin/receivables', label: t('business.ledger'), icon: AccountBookOutlined },
       ],
     },
     {
@@ -406,6 +405,7 @@ const adminNavItems = computed((): NavItem[] => {
       icon: ShopOutlined,
       expandOnly: true,
       children: [
+        { path: '/admin/tickets', label: '工单管理', icon: CustomerServiceOutlined },
         { path: '/admin/announcements', label: t('nav.announcements'), icon: BellOutlined },
         { path: '/admin/checkin', label: '签到管理', icon: CheckSquareOutlined },
         { path: '/admin/lottery', label: '抽奖管理', icon: GiftOutlined },

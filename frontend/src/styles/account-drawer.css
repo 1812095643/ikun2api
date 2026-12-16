@@ -14,7 +14,8 @@
 .account-drawer-main { min-width: 0; padding: 16px var(--drawer-gutter) 20px; overflow-wrap: anywhere; }
 .account-drawer-flush { height: 100%; }
 .account-drawer .ant-select { max-width: 100%; min-width: 0; }
-.account-drawer .ant-switch { flex: none; }
+.account-drawer .ant-switch,
+.account-editor .flex > .ant-checkbox-wrapper:has(> .ant-checkbox:only-child) { flex: none; }
 .account-drawer .ant-btn { display: inline-flex; justify-content: center; align-items: center; gap: 5px; max-width: 100%; }
 .account-drawer .ant-btn > .anticon + span, .account-drawer .ant-btn > span + .anticon { margin-inline: 0; }
 .account-drawer .ant-btn > svg { flex-shrink: 0; }

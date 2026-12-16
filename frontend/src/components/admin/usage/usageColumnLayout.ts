@@ -9,7 +9,7 @@ import { getUsageServiceTierBadge } from '@/utils/usageServiceTier'
 type ColumnSize = readonly [minimum: number, preferred: number]
 
 const COLUMN_SIZES: Record<string, ColumnSize> = {
-  user: [128, 168],
+  user: [140, 168],
   username: [86, 108],
   api_key: [92, 116],
   account: [94, 120],
@@ -18,11 +18,11 @@ const COLUMN_SIZES: Record<string, ColumnSize> = {
   endpoint: [128, 152],
   group: [136, 176],
   stream: [60, 72],
-  billing_mode: [66, 82],
+  billing_mode: [76, 88],
   tokens: [132, 144],
   cost: [114, 122],
-  latency: [102, 108],
-  created_at: [94, 112],
+  latency: [132, 144],
+  created_at: [106, 118],
   ip_address: [112, 128],
   request_id: [108, 144],
   upstream_request_id: [108, 144],
@@ -30,13 +30,14 @@ const COLUMN_SIZES: Record<string, ColumnSize> = {
 }
 const UPSTREAM_ENDPOINT_SIZE: ColumnSize = [138, 168]
 const DEFAULT_SIZE: ColumnSize = [84, 112]
-const MAX_MEASURED_ENDPOINT_WIDTH = 178
+const MAX_MEASURED_ENDPOINT_WIDTH = 204
 
 type ProtectedColumn = 'tokens' | 'cost' | 'ip_address' | 'endpoint'
 type MinimumWidths = Partial<Record<ProtectedColumn, number>>
 type TextStyle = 'tokens' | 'cost' | 'meta' | 'small' | 'badge'
 type MeasureText = (text: string, style: TextStyle) => number
-const FONT_SIZES: Record<TextStyle, number> = { tokens: 13, cost: 14, meta: 12, small: 11, badge: 10 }
+// 画布按屏幕上的正文、辅助文字、标签字号测量，避免换字体后数字和端点被裁切。
+const FONT_SIZES: Record<TextStyle, number> = { tokens: 15, cost: 15, meta: 14, small: 13, badge: 12 }
 const CELL_INSET = 22
 
 function fallbackMeasure(text: string, style: TextStyle): number {

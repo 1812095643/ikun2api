@@ -63,11 +63,11 @@
   padding: 4px 7px;
   vertical-align: middle;
   font-size: 13px;
-  line-height: 16px;
+  line-height: 18px;
 }
 .group-table :deep(.ant-table-column-sorter) { margin-inline-start: 3px; }
 .group-table :deep(.ant-table-cell.group-col-name) { min-width: 148px; white-space: normal; }
-.group-count-heading { display: grid; gap: 1px; line-height: 14px; }
+.group-count-heading { display: grid; gap: 1px; line-height: 17px; }
 .group-count-heading > span { font-size: 11px; font-weight: 400; }
 /* 由当前页最宽的真实内容决定指标列宽，剩余空间交给可换行的名称。 */
 .group-table :deep(:is(th, td).ant-table-cell:not(.group-col-name, .ant-table-cell-ellipsis)) { width: 1px; white-space: nowrap; }

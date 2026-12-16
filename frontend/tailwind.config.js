@@ -48,6 +48,11 @@ export default {
           950: '#020617'
         }
       },
+      fontSize: {
+        xs: ['var(--ikun-text-xs)', '1.125rem'],
+        sm: ['var(--ikun-text-sm)', '1.375rem'],
+        base: ['var(--ikun-text-base)', '1.5rem'],
+      },
       fontFamily: {
         sans: [
           'system-ui',

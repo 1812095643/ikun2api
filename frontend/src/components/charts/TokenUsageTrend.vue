@@ -199,7 +199,7 @@ const lineOptions = computed(() => ({
           }
         }),
         font: {
-          size: 11, family: fontFamily,
+          size: 13, family: fontFamily,
         }
       }
     },
@@ -238,7 +238,7 @@ const lineOptions = computed(() => ({
         color: chartColors.value.text,
         maxTicksLimit: 7,
         maxRotation: 0,
-        font: { size: 11, family: fontFamily }
+        font: { size: 13, family: fontFamily }
       }
     },
     y: {
@@ -247,7 +247,7 @@ const lineOptions = computed(() => ({
       },
       ticks: {
         color: chartColors.value.text,
-        font: { size: 11, family: fontFamily },
+        font: { size: 13, family: fontFamily },
         callback: (value: string | number) => metric.value === 'cost' ? `$${formatCost(Number(value))}` : formatTokens(Number(value))
       }
     },
@@ -261,7 +261,7 @@ const lineOptions = computed(() => ({
       },
       ticks: {
         color: chartColors.value.cacheHitRate,
-        font: { size: 11, family: fontFamily },
+        font: { size: 13, family: fontFamily },
         callback: (value: string | number) => `${value}%`
       }
     }
