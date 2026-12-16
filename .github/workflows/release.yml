@@ -375,7 +375,7 @@ jobs:
           rm -rf dist/docker
           ls -lh dist/release
 
-      # ---------------- 汇总、签名 ----------------
+      # ---------------- 汇总 ----------------
 
       - name: 打包对应源码与完整发布信息
         env:
@@ -390,6 +390,11 @@ jobs:
           import json,os,pathlib
           pathlib.Path('dist/release/release-manifest.json').write_text(json.dumps({'version':os.environ['VERSION'],'commit':os.environ['COMMIT'],'repository':'1812095643/ikun2api','upstream_baseline':'0.2.29','schema_forward_only':True,'signature':'Ed25519'},indent=2))
           PY
+      - name: 签名演练用安装包
+        env:
+          IKUN_RELEASE_SIGNING_KEY: ${{ secrets.IKUN_RELEASE_SIGNING_KEY }}
+        run: python3 -m pip install cryptography && python3 scripts/release/sign.py
+
       # ---------------- 部署演练 ----------------
 
       - name: 从官方版本带数据切换并验证重建持久性
@@ -400,7 +405,7 @@ jobs:
       - name: 生成并签名完整校验清单
         env:
           IKUN_RELEASE_SIGNING_KEY: ${{ secrets.IKUN_RELEASE_SIGNING_KEY }}
-        run: python3 -m pip install cryptography && python3 scripts/release/sign.py
+        run: python3 scripts/release/sign.py
 
       # ---------------- 发布 ----------------
 
@@ -409,13 +414,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release upload "v$VERSION" dist/release/* --clobber
-          else
-            gh release create "v$VERSION" dist/release/* --verify-tag --title "IKUN2api $VERSION" --notes-file "changelog/$VERSION/CHANGELOG.md" --latest
-          fi
+        run: gh release create "v$VERSION" dist/release/* --verify-tag --title "IKUN2api $VERSION" --notes-file "changelog/$VERSION/CHANGELOG.md" --latest
       - name: 发布多架构版本与 latest 镜像
         if: github.ref_type == 'tag' || inputs.dry_run == false
         env:
