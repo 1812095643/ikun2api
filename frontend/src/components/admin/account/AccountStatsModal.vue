@@ -2,18 +2,15 @@
   <AccountDrawer
     :show="show"
     :title="t('admin.accounts.usageStatistics')"
+    :account="account"
     width="extra-wide"
     @close="handleClose"
   >
+    <template v-if="account" #status>
+      <AntBadge :status="account.status === 'active' ? 'success' : account.status === 'error' ? 'error' : 'default'"
+        :text="t(`admin.accounts.status.${account.status}`)" />
+    </template>
     <div class="account-stats">
-      <div v-if="account" class="account-drawer-context">
-        <div class="flex items-center gap-2">
-          <PlatformBrandIcon :platform="account.platform" :size="22" />
-          <strong>{{ account.name }}</strong>
-          <AntBadge :status="account.status === 'active' ? 'success' : 'default'" :text="t(`admin.accounts.status.${account.status}`)" />
-        </div>
-        <span class="input-hint">{{ t('admin.accounts.last30DaysUsage') }}</span>
-      </div>
       <AntSpin v-if="loading" class="py-12" />
       <AntAlert v-else-if="loadFailed" type="error" show-icon :message="t('admin.accounts.statsLoadFailed')">
         <template #action><AntButton size="small" @click="loadStats">{{ t('common.tryAgain') }}</AntButton></template>
@@ -23,7 +20,10 @@
           <div v-for="metric in mainMetrics" :key="metric.label">
             <span>{{ metric.label }}</span>
             <strong>{{ metric.value }}</strong>
-            <small>{{ metric.hint }}</small>
+            <div class="summary-hints">
+              <small>{{ metric.hint }}</small>
+              <small v-if="metric.standard">{{ metric.standard }}</small>
+            </div>
           </div>
         </div>
         <div class="stats-details">
@@ -34,41 +34,46 @@
           </AntCard>
         </div>
         <AntCard :title="t('admin.accounts.stats.usageTrend')" size="small">
-          <div class="h-64">
+          <div class="stats-trend">
             <Line v-if="trendChartData" :data="trendChartData" :options="lineChartOptions" />
-            <div
-              v-else
-              class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400"
-            >
-              {{ t('admin.dashboard.noDataAvailable') }}
-            </div>
+            <AntEmpty v-else :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('admin.dashboard.noDataAvailable')" />
           </div>
         </AntCard>
-
-        <!-- Model Distribution -->
-        <ModelDistributionChart :model-stats="stats.models" :loading="false" />
-
-        <EndpointDistributionChart
-          :endpoint-stats="stats.endpoints || []"
-          :loading="false"
-          :title="t('usage.inboundEndpoint')"
-        />
-
-        <EndpointDistributionChart
-          :endpoint-stats="stats.upstream_endpoints || []"
-          :loading="false"
-          :title="t('usage.upstreamEndpoint')"
-        />
+        <AntCard size="small" class="stats-distribution" :body-style="{ padding: 0 }">
+          <AntTabs size="small" :tab-bar-gutter="20" :aria-label="t('dashboard.usageDistribution')">
+            <template #rightExtra>
+              <AntSegmented v-model:value="metric" size="small" :aria-label="t('usage.distributionMetric')"
+                :options="[{ value: 'tokens', label: t('admin.dashboard.metricTokens') }, { value: 'actual_cost', label: t('admin.dashboard.metricActualCost') }]" />
+            </template>
+            <AntTabPane key="models" :tab="t('usage.modelDistributionTab')">
+              <ModelDistributionChart usage-layout :model-stats="stats.models || []" :metric="metric" v-bind="breakdown" />
+            </AntTabPane>
+            <AntTabPane key="inbound" :tab="t('usage.inboundEndpoint')">
+              <EndpointDistributionChart usage-layout :endpoint-stats="stats.endpoints || []" :metric="metric" v-bind="breakdown" />
+            </AntTabPane>
+            <AntTabPane key="upstream" :tab="t('usage.upstreamEndpoint')">
+              <EndpointDistributionChart usage-layout source="upstream" :endpoint-stats="[]"
+                :upstream-endpoint-stats="stats.upstream_endpoints || []" :metric="metric" v-bind="breakdown" />
+            </AntTabPane>
+          </AntTabs>
+        </AntCard>
       </template>
       <AntEmpty v-else :description="t('admin.accounts.stats.noData')" />
     </div>
-    <template #footer><AntButton @click="handleClose">{{ t('common.close') }}</AntButton></template>
+    <template #footer>
+      <span class="account-drawer-summary stats-period">{{ t('admin.accounts.last30DaysUsage') }}</span>
+      <AntButton @click="handleClose">{{ t('common.close') }}</AntButton>
+    </template>
   </AccountDrawer>
 </template>
 
 <script setup lang="ts">
 import AntButton from 'ant-design-vue/es/button'
 import { ref, watch, computed } from 'vue'
+import { useMutationObserver } from '@vueuse/core'
+import AntTabs, { TabPane as AntTabPane } from 'ant-design-vue/es/tabs'
+import AntSegmented from 'ant-design-vue/es/segmented'
+import { getConsoleFontFamily } from '@/utils/consoleTypography'
 import { useI18n } from 'vue-i18n'
 import {
   Chart as ChartJS,
@@ -82,7 +87,6 @@ import {
   Filler
 } from '@/utils/siteChart'
 import { Line } from 'vue-chartjs'
-import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
 import AntCard from 'ant-design-vue/es/card'
 import AntBadge from 'ant-design-vue/es/badge'
@@ -119,12 +123,16 @@ const emit = defineEmits<{
 const loading = ref(false)
 const stats = ref<AccountUsageStatsResponse | null>(null)
 
-// Dark mode detection
-const isDarkMode = computed(() => {
-  return document.documentElement.classList.contains('dark')
-})
-
-// Chart colors
+const metric = ref<'tokens' | 'actual_cost'>('tokens')
+// 明细沿用该账号有记录的日期范围，避免展开后查询到其他账号的用量。
+const breakdown = computed(() => ({
+  filters: { account_id: props.account?.id },
+  startDate: stats.value?.history?.[0]?.date,
+  endDate: stats.value?.history?.[stats.value.history.length - 1]?.date,
+}))
+const root = document.documentElement
+const isDarkMode = ref(root.classList.contains('dark'))
+useMutationObserver(root, () => { isDarkMode.value = root.classList.contains('dark') }, { attributes: true, attributeFilter: ['class'] })
 const chartColors = computed(() => ({
   text: isDarkMode.value ? '#e5e7eb' : '#374151',
   grid: isDarkMode.value ? '#374151' : '#e5e7eb'
@@ -190,6 +198,7 @@ const trendChartData = computed(() => {
 const lineChartOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
+  font: { family: getConsoleFontFamily() },
   interaction: {
     intersect: false,
     mode: 'index' as const
@@ -289,11 +298,12 @@ async function loadStats() {
   const version = ++requestVersion
   stats.value = null
   if (!props.show || !props.account) return
+  metric.value = 'tokens'
   loadFailed.value = false
   loading.value = true
   try {
     const result = await adminAPI.accounts.getStats(props.account.id, 30)
-    if (version === requestVersion) stats.value = result
+    if (version === requestVersion) stats.value = result?.summary ? result : null
   } catch {
     if (version === requestVersion) loadFailed.value = true
   } finally {
@@ -351,9 +361,9 @@ const mainMetrics = computed(() => {
   const summary = stats.value?.summary
   if (!summary) return []
   return [
-    { label: label('totalCost'), value: cost(summary.total_cost), hint: `${t('usage.userBilled')} ${cost(summary.total_user_cost)} · ${label('standardCost')} ${cost(summary.total_standard_cost)}` },
+    { label: label('totalCost'), value: cost(summary.total_cost), hint: `${t('usage.userBilled')} ${cost(summary.total_user_cost)}`, standard: `${t('admin.dashboard.standard')} ${cost(summary.total_standard_cost)}` },
     { label: label('totalRequests'), value: formatNumber(summary.total_requests), hint: `${label('avgDailyRequests')} ${formatNumber(Math.round(summary.avg_daily_requests))}` },
-    { label: label('totalTokens'), value: formatTokens(summary.total_tokens), hint: `${label('dailyAvgTokens')} ${formatTokens(Math.round(summary.avg_daily_tokens))}` },
+    { label: label('accumulatedTokens'), value: formatTokens(summary.total_tokens), hint: `${label('dailyAvgTokens')} ${formatTokens(Math.round(summary.avg_daily_tokens))}` },
     { label: label('avgDailyCost'), value: cost(summary.avg_daily_cost), hint: `${t('usage.userBilled')} ${cost(summary.avg_daily_user_cost)}` }
   ]
 })
@@ -382,13 +392,33 @@ const details = computed(() => {
 </script>
 
 <style scoped>
-.account-stats { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); font-variant-numeric: tabular-nums; }
-.account-drawer-context { flex-wrap: wrap; }
-.stats-summary, .stats-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 12px; }
-.stats-summary { padding-block: 4px; }
+.account-stats { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); font-variant-numeric: tabular-nums; }
+.stats-period { flex: 1; }
+.summary-hints { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.summary-hints small { display: inline-block; }
+.stats-summary, .stats-details { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stats-summary { padding-block: 0; }
 .stats-summary strong { display: block; font-weight: 600; font-size: 22px; line-height: 1.6; }
-.stats-summary small, .stats-summary span, .stats-row span { color: var(--ikun-muted); font-size: 12px; }
+.stats-summary small, .stats-summary span, .stats-row span { color: var(--ikun-muted); font-size: 13px; }
 .stats-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; line-height: 24px; }
-.stats-row b { font-size: 13px; font-weight: 500; }
-@media (max-width: 580px) { .stats-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.stats-row b { font-size: 13px; font-weight: 500; white-space: nowrap; }
+.account-stats :deep(.ant-card) { min-width: 0; background: var(--ikun-panel); border-color: var(--ikun-line); }
+.stats-trend { position: relative; height: clamp(180px, 21vh, 260px); display: flex; align-items: center; justify-content: center; }
+.stats-distribution :deep(.ant-segmented) { background: var(--ikun-nav-hover); }
+.stats-distribution :deep(.ant-segmented-item-selected), .stats-distribution :deep(.ant-segmented-thumb) { color: var(--ikun-accent); background: var(--ikun-panel); }
+.stats-distribution :deep(.ant-tabs-nav) { margin: 0; padding-inline: 14px; gap: 8px; }
+.stats-distribution :deep(.ant-tabs-tab) { padding-block: 12px; }
+.stats-distribution :deep(.usage-distribution-data) { max-height: 310px; }
+.stats-distribution :deep(.usage-chart-empty) { display: grid; place-items: center; min-height: 120px; }
+@media (max-width: 840px) {
+  .stats-summary, .stats-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  .stats-distribution :deep(.ant-tabs-nav) { flex-wrap: wrap; gap: 0; padding-inline: 10px; }
+  .stats-distribution :deep(.ant-tabs-nav-wrap) { flex: 1 0 100%; }
+  .stats-distribution :deep(.ant-tabs-extra-content) { padding-block: 6px; }
+  .stats-details { grid-template-columns: minmax(0, 1fr); }
+  .stats-summary strong { font-size: 19px; }
+  .stats-trend { height: 230px; }
+}
 </style>

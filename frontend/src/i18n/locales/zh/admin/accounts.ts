@@ -408,6 +408,12 @@ export default {
         }
       },
     automation: {
+      guardHint: '上游倍率超过所选上限时，暂停该账号调度。',
+      interval: '同步间隔',
+      useGlobal: '设为 0 时跟随全局设置。',
+      saveBeforeSync: '保存设置后即可同步。',
+      invalidRate: '倍率上限须大于 0 且不超过 1,000,000。',
+      invalidInterval: '请输入 0 到 720 之间的整数。',
       title: '账号自动化',
       paused: '倍率保护停调',
       rateGuard: '上游倍率保护',

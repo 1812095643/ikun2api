@@ -574,6 +574,12 @@ export default {
         }
       },
     automation: {
+      guardHint: 'Pause this account when the upstream rate exceeds the selected limit.',
+      interval: 'Sync interval',
+      useGlobal: 'Set to 0 to use the global interval.',
+      saveBeforeSync: 'Save your changes before syncing.',
+      invalidRate: 'Enter a value above 0 and up to 1,000,000.',
+      invalidInterval: 'Enter a whole number from 0 to 720.',
       title: 'Account automation',
       paused: 'Paused by rate guard',
       rateGuard: 'Upstream rate guard',

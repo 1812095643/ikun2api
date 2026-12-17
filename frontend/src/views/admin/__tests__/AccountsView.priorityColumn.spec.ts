@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 
 import AccountsView from '../AccountsView.vue'
 import UsageSettingsMenu from '@/components/usage/UsageSettingsMenu.vue'
@@ -72,6 +72,7 @@ function mountView() {
   return mount(AccountsView, {
     global: {
       stubs: {
+        RouterLink: RouterLinkStub,
         AppLayout: { template: '<div><slot /></div>' },
         TablePageLayout: {
           template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'

@@ -1,30 +1,72 @@
 <script setup lang="ts">
-import AntSegmented from 'ant-design-vue/es/segmented'
-import AntAlert from 'ant-design-vue/es/alert'
-import AntButton from 'ant-design-vue/es/button'
-import AntInput from 'ant-design-vue/es/input'
-import AntSelect from 'ant-design-vue/es/select'
-import AntCheckbox from 'ant-design-vue/es/checkbox'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
-import Icon from '@/components/icons/Icon.vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntAutoComplete from 'ant-design-vue/es/auto-complete'
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntInput from 'ant-design-vue/es/input'
+import AntInputNumber from 'ant-design-vue/es/input-number'
+import AntSegmented from 'ant-design-vue/es/segmented'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntSwitch from 'ant-design-vue/es/switch'
+import AntTabs, { TabPane as AntTabPane } from 'ant-design-vue/es/tabs'
+import AntTag from 'ant-design-vue/es/tag'
+import { CloseOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import AccountDrawer from './AccountDrawer.vue'
+import ScheduledTestsPanel from './ScheduledTestsPanel.vue'
 import { schedulableTimersAPI, type TimerInput, type TimerAction, type TimerSnapshot, type TimerPreview, type SchedulableTimer } from '@/api/admin/schedulableTimers'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorCode } from '@/utils/apiError'
+import { formatDateTime } from '@/utils/format'
+import type { Account } from '@/types'
 
-const props = defineProps<{ show: boolean; accountId: number | null; accountName?: string }>()
-const emit = defineEmits<{ close: []; updated: [] }>()
+const props = defineProps<{ account: Account | null; initialTab: 'tests' | 'timer' }>()
+const emit = defineEmits<{ close: [] }>()
 const { t, te } = useI18n()
 const app = useAppStore()
-const loading = ref(false), busy = ref(false), error = ref(''), tab = ref<'plan' | 'history'>('plan')
-const snapshot = ref<TimerSnapshot | null>(null), preview = ref<TimerPreview | null>(null)
+const tab = ref<'tests' | 'timer' | 'history'>('timer')
+const tests = ref<InstanceType<typeof ScheduledTestsPanel>>()
+const loading = ref(false)
+const saving = ref(false)
+const busy = computed(() => saving.value || !!tests.value?.busy)
+const error = ref('')
+const snapshot = ref<TimerSnapshot | null>(null)
+const preview = ref<TimerPreview | null>(null)
 const action = ref<TimerAction>('open')
-const localDay = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-const form = ref<TimerInput>({ mode: 'relative', hours: 1, minutes: 0, date: localDay(), time: '08:00', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', weekdays_only: false, periods: [{ start: '08:00', end: '20:00' }] })
+function initialForm(): TimerInput {
+  const date = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+  return {
+    mode: 'relative', hours: 1, minutes: 0, date, time: '08:00',
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    weekdays_only: false, periods: [{ start: '08:00', end: '20:00' }],
+  }
+}
+const form = ref(initialForm())
 const modes = computed(() => ['relative', 'absolute', 'recurring'].map(value => ({ value, label: t(`accountTimer.${value}`) })))
 const actions = computed(() => ['open', 'close'].map(value => ({ value, label: t(`accountTimer.${value}`) })))
+const zones = ['Asia/Shanghai', 'Asia/Tokyo', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'UTC'].map(value => ({ value }))
+const filterZone = (text: string, option?: { value?: unknown }) => String(option?.value).toLowerCase().includes(text.toLowerCase())
 const pending = computed(() => snapshot.value?.tasks.filter(task => task.status === 'pending') ?? [])
+const recurring = computed(() => snapshot.value?.recurring?.enabled ? snapshot.value.recurring : null)
+const overwrite = computed(() => {
+  if (form.value.mode === 'recurring') {
+    if (pending.value.length) return t('accountTimer.replaceOneShot')
+    return recurring.value ? t('accountTimer.replaceRecurring') : ''
+  }
+  if (recurring.value) return t('accountTimer.replaceRecurring')
+  if (pending.value.some(task => task.action === action.value)) {
+    return t('accountTimer.replaceAction', { action: t(`accountTimer.${action.value}`) })
+  }
+  return ''
+})
+const valid = computed(() => {
+  if (!form.value.timezone?.trim()) return false
+  if (form.value.mode === 'recurring') return !!form.value.periods?.every(period => period.start && period.end)
+  if (form.value.mode === 'absolute') return !!(form.value.date && form.value.time)
+  const { hours, minutes } = form.value
+  return Number.isInteger(hours) && Number.isInteger(minutes) && hours >= 0 && minutes >= 0 && minutes < 60 && hours + minutes > 0
+})
 let epoch = 0
 const reason = (value: string) => te(`accountTimer.reasons.${value}`) ? t(`accountTimer.reasons.${value}`) : t('accountTimer.invalid')
 function failure(err: unknown) {
@@ -33,100 +75,257 @@ function failure(err: unknown) {
   return key && te(`accountTimer.${key}`) ? t(`accountTimer.${key}`) : t('accountTimer.saveError')
 }
 async function load() {
-  if (!props.accountId) return
+  if (!props.account) return
   const current = ++epoch
-  loading.value = true; error.value = ''
-  try { const data = await schedulableTimersAPI.list(props.accountId); if (current === epoch) snapshot.value = data }
-  catch { if (current === epoch) error.value = t('accountTimer.loadError') }
-  finally { if (current === epoch) loading.value = false }
+  loading.value = true
+  error.value = ''
+  preview.value = null
+  try {
+    const data = await schedulableTimersAPI.list(props.account.id)
+    if (current === epoch) {
+      if (!Array.isArray(data?.tasks) || !Array.isArray(data.history)) throw new Error(t('accountTimer.loadError'))
+      snapshot.value = data
+    }
+  } catch {
+    if (current === epoch) {
+      snapshot.value = null
+      error.value = t('accountTimer.loadError')
+    }
+  } finally {
+    if (current === epoch) loading.value = false
+  }
 }
 function input(): TimerInput {
-  const value = { ...form.value }
-  if (value.mode === 'relative' || value.mode === 'recurring') { value.date = ''; value.time = '' }
+  const value = { ...form.value, timezone: form.value.timezone.trim() }
+  if (value.mode !== 'absolute') { value.date = ''; value.time = '' }
   if (value.mode !== 'relative') { value.hours = 0; value.minutes = 0 }
   if (value.mode !== 'recurring') { value.weekdays_only = false; value.periods = [] }
   return value
 }
 function edit(task: SchedulableTimer) {
   action.value = task.action
-  form.value = { ...form.value, mode: 'absolute', hours: 0, minutes: 0, date: task.local_date || '', time: task.local_time || '', timezone: task.timezone }
+  form.value = { ...form.value, mode: 'absolute', date: task.local_date || '', time: task.local_time || '', timezone: task.timezone }
 }
 function editRecurring() {
-  const value = snapshot.value?.recurring
+  const value = recurring.value
   if (!value) return
   form.value = { ...form.value, mode: 'recurring', weekdays_only: value.weekdays_only, timezone: value.timezone, periods: value.periods.map(period => ({ ...period })) }
 }
-async function showPreview() {
-  if (!props.accountId) return
-  busy.value = true; error.value = ''
-  try { preview.value = await schedulableTimersAPI.preview(props.accountId, input()) }
-  catch (err) { error.value = failure(err) }
-  finally { busy.value = false }
-}
 async function save() {
-  if (!props.accountId || !snapshot.value) return
-  if (!preview.value) { await showPreview(); return }
-  busy.value = true; error.value = ''
-  const selectedAction = form.value.mode === 'recurring' ? 'recurring' : action.value
-  const version = selectedAction === 'recurring' ? snapshot.value.recurring?.version ?? 0 : snapshot.value.tasks.find(task => task.action === selectedAction)?.version ?? 0
+  if (!props.account || !snapshot.value || busy.value || !valid.value) return
+  saving.value = true
+  error.value = ''
   try {
-    await schedulableTimersAPI.save(props.accountId, { ...input(), action: selectedAction, expected_version: version, confirmed_at: preview.value.execute_at })
-    app.showSuccess(t('accountTimer.saved')); preview.value = null; await load(); emit('updated')
-  } catch (err) { error.value = failure(err); preview.value = null }
-  finally { busy.value = false }
+    if (!preview.value) {
+      preview.value = await schedulableTimersAPI.preview(props.account.id, input())
+      return
+    }
+    const selectedAction = form.value.mode === 'recurring' ? 'recurring' : action.value
+    const version = selectedAction === 'recurring' ? snapshot.value.recurring?.version ?? 0 : snapshot.value.tasks.find(task => task.action === selectedAction)?.version ?? 0
+    await schedulableTimersAPI.save(props.account.id, { ...input(), action: selectedAction, expected_version: version, confirmed_at: preview.value.execute_at })
+    app.showSuccess(t('accountTimer.saved'))
+    await load()
+  } catch (err) {
+    error.value = failure(err)
+    preview.value = null
+  } finally {
+    saving.value = false
+  }
 }
 async function cancel(selectedAction: TimerAction, version: number) {
-  if (!props.accountId) return
-  busy.value = true; error.value = ''
-  try { await schedulableTimersAPI.cancel(props.accountId, selectedAction, version); app.showSuccess(t('accountTimer.cancelled')); await load(); emit('updated') }
-  catch (err) { error.value = failure(err) }
-  finally { busy.value = false }
+  if (!props.account || busy.value) return
+  saving.value = true
+  error.value = ''
+  try {
+    await schedulableTimersAPI.cancel(props.account.id, selectedAction, version)
+    app.showSuccess(t('accountTimer.cancelled'))
+    await load()
+  } catch (err) {
+    error.value = failure(err)
+  } finally {
+    saving.value = false
+  }
 }
-watch([form, action], () => { preview.value = null }, { deep: true })
-watch(() => [props.show, props.accountId] as const, ([show]) => { snapshot.value = null; preview.value = null; error.value = ''; tab.value = 'plan'; if (show) void load(); else epoch++ }, { immediate: true })
+watch([form, action], () => {
+  preview.value = null
+  if (snapshot.value) error.value = ''
+}, { deep: true })
+watch(() => props.account?.id, () => {
+  epoch++
+  snapshot.value = null
+  loading.value = false
+  error.value = ''
+  form.value = initialForm()
+  action.value = 'open'
+  tab.value = props.initialTab
+}, { immediate: true })
+// 两类计划按需读取，切换页签时保留当前账号的草稿。
+watch([() => props.account?.id, tab], ([id, active]) => {
+  if (id && active !== 'tests' && !snapshot.value && !loading.value) void load()
+}, { immediate: true })
 </script>
 
 <template>
-  <AccountDrawer :show="show" :title="`${t('accountTimer.title')} · ${accountName || accountId}`" width="normal" :busy="busy" @close="emit('close')">
-    <div class="space-y-4">
-      <AntSegmented v-model:value="tab" :options="['plan', 'history'].map(value => ({ value, label: t(`accountTimer.${value}`) }))" />
-      <p v-if="loading" class="py-4 text-sm text-gray-500">{{ t('accountTimer.loading') }}</p>
-      <AntAlert v-if="error" type="error" show-icon :message="error" />
-      <template v-if="snapshot && tab === 'plan'">
-        <div class="space-y-2">
-          <div v-if="snapshot.recurring?.enabled" class="flex items-center justify-between gap-3 rounded-lg bg-primary-50 px-3 py-2 dark:bg-primary-900/15">
-            <div class="min-w-0 text-sm"><span class="font-medium">{{ t('accountTimer.recurring') }}</span><span class="ml-2 text-gray-500">{{ snapshot.recurring.periods.map(period => `${period.start}–${period.end}`).join(' · ') }} · {{ snapshot.recurring.timezone }}</span></div>
-            <AntButton type="link" size="small" :disabled="busy" @click="editRecurring" class="shrink-0">{{ t('common.edit') }}</AntButton>
-            <AntButton type="text" size="small" danger :disabled="busy" @click="cancel('recurring', snapshot.recurring.version)" class="shrink-0">{{ t('accountTimer.cancel') }}</AntButton>
+  <AccountDrawer :show="!!account" :title="t('accountTimer.schedules')" :account="account" width="wide"
+    :page="tab === 'tests' && tests?.editing ? 'editor' : tab" :busy="busy" :blocked="tests?.confirming" @close="emit('close')">
+    <AntTabs v-if="account" :key="account.id" v-model:active-key="tab" class="schedule-tabs" :tab-bar-gutter="24">
+      <AntTabPane key="timer" :tab="t('accountTimer.title')" :disabled="busy && tab !== 'timer'">
+        <div v-if="snapshot && !loading" class="timer-layout">
+          <section v-if="pending.length || recurring" class="pending-plans">
+            <h3>{{ t('accountTimer.pending') }}</h3>
+            <div v-if="recurring" class="pending-plan">
+              <div>
+                <span>{{ t('accountTimer.recurring') }}</span>
+                <AntTag v-if="recurring.weekdays_only">{{ t('accountTimer.weekdays') }}</AntTag>
+                <p>{{ recurring.periods.map(period => `${period.start}–${period.end}`).join(' · ') }} · {{ recurring.timezone }}</p>
+              </div>
+              <div class="pending-actions">
+                <AntButton type="link" size="small" :disabled="busy" @click="editRecurring">{{ t('common.edit') }}</AntButton>
+                <AntButton type="text" size="small" danger :disabled="busy" @click="cancel('recurring', recurring.version)">{{ t('accountTimer.cancel') }}</AntButton>
+              </div>
+            </div>
+            <div v-for="task in pending" :key="task.action" class="pending-plan">
+              <div>
+                <span>{{ t(`accountTimer.${task.action}`) }}</span>
+                <p>{{ task.local_date }} {{ task.local_time }} · {{ task.timezone }}</p>
+              </div>
+              <div class="pending-actions">
+                <AntButton type="link" size="small" :disabled="busy" @click="edit(task)">{{ t('common.edit') }}</AntButton>
+                <AntButton type="text" size="small" danger :disabled="busy" @click="cancel(task.action, task.version)">{{ t('accountTimer.cancel') }}</AntButton>
+              </div>
+            </div>
+          </section>
+          <div class="timer-field">
+            <div class="timer-label">
+              <span>{{ t('accountTimer.mode') }}</span>
+              <span v-if="!pending.length && !recurring" class="timer-empty">{{ t('accountTimer.noPlan') }}</span>
+            </div>
+            <AntSegmented v-model:value="form.mode" block :disabled="busy" :options="modes" :aria-label="t('accountTimer.mode')" />
           </div>
-          <div v-for="task in pending" :key="task.action" class="flex items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2 dark:bg-dark-800">
-            <div class="text-sm"><span class="font-medium">{{ t(`accountTimer.${task.action}`) }}</span><span class="ml-2 text-gray-500">{{ task.local_date }} {{ task.local_time }} · {{ task.timezone }}</span></div>
-            <AntButton type="link" size="small" :disabled="busy" @click="edit(task)" class="shrink-0">{{ t('common.edit') }}</AntButton>
-            <AntButton type="text" size="small" danger :disabled="busy" @click="cancel(task.action, task.version)" class="shrink-0">{{ t('accountTimer.cancel') }}</AntButton>
+          <div v-if="form.mode !== 'recurring'" class="timer-field">
+            <span>{{ t('accountTimer.action') }}</span>
+            <AntSegmented v-model:value="action" block :disabled="busy" :options="actions" :aria-label="t('accountTimer.action')" />
           </div>
-          <p v-if="!pending.length && !snapshot.recurring?.enabled" class="py-1 text-sm text-gray-500">{{ t('accountTimer.noPlan') }}</p>
+          <div v-if="form.mode === 'relative'" class="timer-field">
+            <span>{{ t('accountTimer.delay') }}</span>
+            <div class="timer-pair">
+              <AntInputNumber v-model:value="form.hours" :min="0" :max="Math.floor(snapshot.max_delay_minutes / 60)" :precision="0"
+                :aria-label="t('accountTimer.hours')" :addon-after="t('accountTimer.hours')" :disabled="busy" />
+              <AntInputNumber v-model:value="form.minutes" :min="0" :max="59" :precision="0"
+                :aria-label="t('accountTimer.minutes')" :addon-after="t('accountTimer.minutes')" :disabled="busy" />
+            </div>
+          </div>
+          <div v-else-if="form.mode === 'absolute'" class="timer-pair">
+            <div class="timer-field">
+              <label for="timer-date">{{ t('accountTimer.date') }}</label>
+              <AntInput id="timer-date" v-model:value="form.date" type="date" :disabled="busy" />
+            </div>
+            <div class="timer-field">
+              <label for="timer-time">{{ t('accountTimer.time') }}</label>
+              <AntInput id="timer-time" v-model:value="form.time" type="time" :disabled="busy" />
+            </div>
+          </div>
+          <div v-else class="timer-field">
+            <div class="timer-label">
+              <span>{{ t('accountTimer.period') }}</span>
+              <div class="timer-weekdays">
+                <label for="timer-weekdays">{{ t('accountTimer.weekdays') }}</label>
+                <AntSwitch id="timer-weekdays" v-model:checked="form.weekdays_only" size="small" :disabled="busy" />
+              </div>
+            </div>
+            <div v-for="(period, index) in form.periods" :key="index" class="timer-period">
+              <AntInput v-model:value="period.start" type="time" :aria-label="t('connections.start')" :disabled="busy" />
+              <span>–</span>
+              <AntInput v-model:value="period.end" type="time" :aria-label="t('connections.end')" :disabled="busy" />
+              <AntButton v-if="(form.periods?.length ?? 0) > 1" type="text" size="small" danger :aria-label="t('common.delete')"
+                :disabled="busy" @click="form.periods?.splice(index, 1)"><CloseOutlined /></AntButton>
+            </div>
+            <AntButton v-if="(form.periods?.length ?? 0) < 8" type="dashed" :disabled="busy" @click="form.periods?.push({ start: '08:00', end: '20:00' })">
+              <PlusOutlined />{{ t('accountTimer.addPeriod') }}
+            </AntButton>
+          </div>
+          <div class="timer-field">
+            <label for="timer-zone">{{ t('accountTimer.timezone') }}</label>
+            <AntAutoComplete id="timer-zone" v-model:value="form.timezone" :options="zones" :filter-option="filterZone" :disabled="busy" />
+          </div>
+          <AntAlert v-if="error" type="error" show-icon :message="error">
+            <template #action><AntButton size="small" :disabled="busy" @click="load">{{ t('common.refresh') }}</AntButton></template>
+          </AntAlert>
         </div>
-        <fieldset :disabled="busy" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-700">
-          <div class="grid grid-cols-2 gap-3"><AntSelect v-model:value="form.mode" :options="modes" :aria-label="t('accountTimer.plan')" class="w-full" /><AntSelect v-if="form.mode !== 'recurring'" v-model:value="action" :options="actions" :aria-label="t('accountTimer.action')" class="w-full" /><label v-else class="flex items-center gap-2 text-sm"><AntCheckbox v-model:checked="form.weekdays_only" />{{ t('accountTimer.weekdays') }}</label></div>
-          <div v-if="form.mode === 'relative'" class="grid grid-cols-2 gap-3"><label class="space-y-1 text-xs text-gray-500">{{ t('accountTimer.hours') }}<AntInput v-model:value.number="form.hours" type="number" min="0" max="8784" class="w-full" /></label><label class="space-y-1 text-xs text-gray-500">{{ t('accountTimer.minutes') }}<AntInput v-model:value.number="form.minutes" type="number" min="0" max="59" class="w-full" /></label></div>
-          <div v-else-if="form.mode === 'absolute'" class="grid grid-cols-2 gap-3"><label class="space-y-1 text-xs text-gray-500">{{ t('accountTimer.date') }}<AntInput v-model:value="form.date" type="date" class="w-full" /></label><label class="space-y-1 text-xs text-gray-500">{{ t('accountTimer.time') }}<AntInput v-model:value="form.time" type="time" class="w-full" /></label></div>
-          <div v-else class="space-y-2">
-            <div v-for="(period, index) in form.periods" :key="index" class="flex items-center gap-2"><AntInput v-model:value="period.start" type="time" class="min-w-0 flex-1" :aria-label="t('connections.start')" /><span class="text-gray-400">–</span><AntInput v-model:value="period.end" type="time" class="min-w-0 flex-1" :aria-label="t('connections.end')" /><AntButton type="text" size="small" danger v-if="(form.periods?.length ?? 0) > 1" :aria-label="t('common.delete')" @click="form.periods?.splice(index, 1)"><Icon name="x" size="sm" /></AntButton></div>
-            <AntButton type="link" size="small" v-if="(form.periods?.length ?? 0) < 8" @click="form.periods?.push({ start: '08:00', end: '20:00' })">{{ t('accountTimer.addPeriod') }}</AntButton>
+      </AntTabPane>
+      <AntTabPane key="tests" :tab="t('admin.scheduledTests.title')" :disabled="busy && tab !== 'tests'">
+        <ScheduledTestsPanel ref="tests" :account-id="account.id" />
+      </AntTabPane>
+      <AntTabPane key="history" :tab="t('accountTimer.timerHistory')" :disabled="busy">
+        <template v-if="snapshot && !loading">
+          <AntEmpty v-if="!snapshot.history.length" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('accountTimer.noHistory')" />
+          <div v-for="(item, index) in snapshot.history" :key="index" class="timer-event">
+            <div>
+              {{ t(`accountTimer.${item.action.includes('close') ? 'close' : item.action.includes('open') ? 'open' : 'recurring'}`) }}
+              <AntTag :color="item.result === 'executed' ? 'success' : item.result === 'failed' ? 'error' : 'default'">{{ t(`accountTimer.statuses.${item.result}`) }}</AntTag>
+              <p v-if="item.reason">{{ reason(item.reason) }}</p>
+            </div>
+            <time>{{ formatDateTime(item.actual_at) }}</time>
           </div>
-          <label class="block space-y-1 text-xs text-gray-500">{{ t('accountTimer.timezone') }}<AntInput v-model:value.trim="form.timezone" class="w-full" list="account-timer-timezones" /></label>
-          <datalist id="account-timer-timezones"><option v-for="zone in ['Asia/Shanghai', 'Asia/Tokyo', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'UTC']" :key="zone" :value="zone" /></datalist>
-          <div v-if="preview" class="rounded-lg bg-primary-50 px-3 py-2 text-sm font-medium tabular-nums text-primary-700 dark:bg-primary-900/20 dark:text-primary-300">{{ t('accountTimer.previewAt', { date: preview.local_date, time: preview.local_time, zone: preview.timezone }) }}</div>
-        </fieldset>
+        </template>
+      </AntTabPane>
+    </AntTabs>
+    <template v-if="tab !== 'tests'">
+      <AntSpin v-if="loading" class="schedule-loading" />
+      <AntAlert v-else-if="!snapshot && error" type="error" show-icon :message="error">
+        <template #action><AntButton size="small" @click="load">{{ t('common.tryAgain') }}</AntButton></template>
+      </AntAlert>
+    </template>
+    <template #footer>
+      <AntAlert v-if="tab === 'timer' && preview" class="timer-preview" :type="overwrite ? 'warning' : 'info'" show-icon
+        :message="`${t('accountTimer.nextRun')} · ${t(`accountTimer.${preview.action || action}`)} · ${t('accountTimer.previewAt', { date: preview.local_date, time: preview.local_time, zone: preview.timezone })}`"
+        :description="overwrite || undefined" />
+      <template v-if="tab === 'tests' && tests?.editing">
+        <AntButton :disabled="busy" @click="tests.cancelEdit()">{{ t('common.cancel') }}</AntButton>
+        <AntButton type="primary" :loading="busy" :disabled="!tests.canSave" @click="tests.save()">{{ t('common.save') }}</AntButton>
       </template>
-      <div v-else-if="snapshot" class="max-h-96 space-y-3 overflow-y-auto">
-        <p v-if="!snapshot.history.length" class="text-sm text-gray-500">{{ t('accountTimer.noHistory') }}</p>
-        <div v-for="(item, index) in snapshot.history" :key="index" class="flex items-start justify-between gap-3 border-b border-gray-100 pb-2 text-xs dark:border-dark-800">
-          <div><p class="font-medium">{{ t(`accountTimer.${item.action.includes('close') ? 'close' : item.action.includes('open') ? 'open' : 'recurring'}`) }} · {{ t(`accountTimer.statuses.${item.result}`) }}</p><p v-if="item.reason" class="mt-1 text-gray-500">{{ reason(item.reason) }}</p></div><time class="shrink-0 tabular-nums text-gray-500">{{ new Date(item.actual_at).toLocaleString() }}</time>
-        </div>
-      </div>
-      <AntButton v-if="!snapshot && !loading" @click="load">{{ t('common.tryAgain') }}</AntButton>
-    </div>
-    <template #footer><AntButton :disabled="busy" @click="emit('close')">{{ t('common.close') }}</AntButton><AntButton type="primary" v-if="tab === 'plan'" :disabled="busy || loading || !snapshot" @click="save" :loading="busy">{{ preview ? t('accountTimer.save') : t('accountTimer.preview') }}</AntButton></template>
+      <template v-else>
+        <AntButton :disabled="busy" @click="emit('close')">{{ t('common.close') }}</AntButton>
+        <AntButton v-if="tab === 'timer'" type="primary" :disabled="busy || loading || !snapshot || !valid" :loading="saving" @click="save">
+          {{ preview ? t('accountTimer.save') : t('accountTimer.preview') }}
+        </AntButton>
+        <AntButton v-if="tab === 'tests' && tests && !tests.loading && !tests.loadFailed" type="primary" :disabled="busy" @click="tests.openEditor()">
+          <PlusOutlined />{{ t('admin.scheduledTests.addPlan') }}
+        </AntButton>
+      </template>
+    </template>
   </AccountDrawer>
 </template>
+
+<style scoped>
+.schedule-tabs { margin-top: -10px; }
+.schedule-tabs :deep(.ant-tabs-nav) { margin-bottom: 22px; }
+.schedule-loading { display: block; padding: 42px 0; }
+.timer-layout { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
+.timer-label, .pending-plan, .timer-event { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.pending-plans { border-bottom: 1px solid var(--ikun-line); padding-bottom: 10px; }
+.pending-plans h3 { font-size: 15px; font-weight: 550; margin-bottom: 6px; }
+.pending-plan, .timer-event { padding-block: 12px; font-variant-numeric: tabular-nums; }
+.pending-plan + .pending-plan, .timer-event + .timer-event { border-top: 1px solid var(--ikun-line); }
+.pending-plan p, .timer-event p, .timer-event time, .timer-empty { font-size: 13px; color: var(--ikun-muted); font-weight: 400; }
+.pending-plan p, .timer-event p { margin-top: 4px; }
+.pending-actions, .timer-weekdays { display: flex; align-items: center; gap: 8px; }
+.pending-actions { margin-inline-start: auto; }
+.timer-event .ant-tag, .pending-plan .ant-tag { margin-inline-start: 6px; }
+.timer-field { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); }
+.timer-field > :first-child { font-weight: 500; }
+.timer-field :deep(.ant-segmented) { background: var(--ikun-nav-hover); padding: 3px; }
+.timer-field :deep(.ant-segmented-item-selected), .timer-field :deep(.ant-segmented-thumb) { color: var(--ikun-accent); background: var(--ikun-panel); }
+.timer-field :deep(.ant-segmented-item-label) { padding-block: 3px; line-height: 24px; height: auto; white-space: normal; }
+.timer-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.timer-pair :deep(.ant-input-number) { width: 100%; }
+.timer-period { display: flex; align-items: center; gap: 10px; }
+.timer-period .ant-input { flex: 1; min-width: 0; }
+.timer-preview { flex-basis: 100%; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) {
+  .timer-layout { gap: 19px; }
+  .timer-period, .timer-pair { gap: 6px; }
+  .timer-period .ant-input, .timer-pair .ant-input { padding-inline: 5px; }
+  .timer-field :deep(.ant-segmented-item-label) { padding-inline: 4px; }
+}
+</style>

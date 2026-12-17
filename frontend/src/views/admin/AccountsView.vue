@@ -185,7 +185,7 @@
                 class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">{{ t('admin.accounts.automation.paused') }}</span>
               <AntButton type="text" size="small" v-if="row.type === 'apikey'"
                 :aria-label="t('admin.accounts.automation.title')" :title="t('admin.accounts.automation.title')" @click.stop="automationAccount = row"><Icon name="cog" size="sm" /></AntButton>
-              <AntButton type="text" size="small" :aria-label="t('accountTimer.title')" :title="t('accountTimer.title')" @click.stop="timerAccount = row"><Icon name="clock" size="sm" /></AntButton>
+              <AntButton type="text" size="small" :aria-label="t('accountTimer.title')" :title="t('accountTimer.title')" @click.stop="handleSchedule(row, 'timer')"><Icon name="clock" size="sm" /></AntButton>
             </div>
           </template>
           <template #cell-today_stats="{ row }">
@@ -356,11 +356,8 @@
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @completed="handleAccountTestCompleted" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
-    <AccountTimerModal :show="!!timerAccount" :account-id="timerAccount?.id ?? null" :account-name="timerAccount?.name" @close="timerAccount = null" />
-    <AccountDrawer :show="!!automationAccount" :title="t('admin.accounts.automation.title')" width="wide" :busy="automationBusy" @close="closeAutomation">
-      <AccountAutomationPanel v-if="automationAccount" :key="automationAccount.id" @busy="automationBusy = $event" :id="automationAccount.id" :extra="automationAccount.extra" />
-    </AccountDrawer>
-    <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
+    <AccountTimerModal :account="scheduleAcc" :initial-tab="scheduleTab" @close="scheduleAcc = null" />
+    <AccountAutomationPanel :account="automationAccount" @close="closeAutomation" />
     <CodexTicketDashboard v-if="CODEX_TICKET_ENABLED" :show="showCodexTickets" :account="codexTicketAcc" @close="showCodexTickets = false" @updated="handleAccountUpdated" />
     <CodexDiagnosticModal :show="showCodexDiagnostic" :account="codexDiagnosticAcc" @close="showCodexDiagnostic = false" @completed="handleCodexDiagnosticCompleted" />
     <ClaudeCodeFlagsModal :show="!!claudeCodeFlagsAcc" :account="claudeCodeFlagsAcc" @close="closeClaudeCodeFlags" />
@@ -430,11 +427,8 @@ import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
 import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
 import AccountStatsModal from '@/components/admin/account/AccountStatsModal.vue'
-import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
 import AccountTimerModal from '@/components/admin/account/AccountTimerModal.vue'
 import AccountAutomationPanel from '@/components/account/AccountAutomationPanel.vue'
-import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
-import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
@@ -454,7 +448,7 @@ import { extractApiErrorMessage } from '@/utils/apiError'
 import { sanitizeUrl } from '@/utils/url'
 import { formatMultiplier } from '@/utils/formatters'
 import { claudeSubscriptionLabels, readClaudeSubscriptionLabel } from '@/utils/planType'
-import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, WindowStats, ClaudeModel, UpstreamBillingProbeSnapshot } from '@/types'
+import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, WindowStats, UpstreamBillingProbeSnapshot } from '@/types'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -509,10 +503,8 @@ const selTypes = computed<AccountType[]>(() => {
   )
   return [...types]
 })
-const automationBusy = ref(false)
 const showCreate = ref(false)
 const showEdit = ref(false)
-const timerAccount = ref<Account | null>(null)
 const automationAccount = ref<Account | null>(null)
 function isRateGuardPaused(row: Account) {
   return (row.extra?.account_automation_state as { rate_paused?: boolean } | undefined)?.rate_paused === true
@@ -597,9 +589,8 @@ const creatingShadowAcc = ref<Account | null>(null)
 const reAuthAcc = ref<Account | null>(null)
 const testingAcc = ref<Account | null>(null)
 const statsAcc = ref<Account | null>(null)
-const showSchedulePanel = ref(false)
 const scheduleAcc = ref<Account | null>(null)
-const scheduleModelOptions = ref<SelectOption[]>([])
+const scheduleTab = ref<'timer' | 'tests'>('timer')
 const togglingSchedulable = ref<number | null>(null)
 const menu = reactive<{show:boolean, acc:Account|null, anchorRect:DOMRect|null}>({ show: false, acc: null, anchorRect: null })
 const exportingData = ref(false)
@@ -1387,8 +1378,7 @@ const isAnyModalOpen = computed(() => {
     showTest.value ||
     showStats.value ||
     !!claudeCodeFlagsAcc.value ||
-    showSchedulePanel.value ||
-    !!timerAccount.value ||
+    !!scheduleAcc.value ||
     !!automationAccount.value ||
     !!webSessionAccount.value ||
     showCodexDiagnostic.value ||
@@ -2426,19 +2416,10 @@ const closeTestModal = () => {
 }
 const closeStatsModal = () => { showStats.value = false; statsAcc.value = null }
 const closeReAuthModal = () => { showReAuth.value = false; reAuthAcc.value = null }
-const handleSchedule = async (a: Account) => {
-  scheduleAcc.value = a
-  scheduleModelOptions.value = []
-  showSchedulePanel.value = true
-  try {
-    const models = await adminAPI.accounts.getAvailableModels(a.id)
-    if (scheduleAcc.value?.id !== a.id) return
-    scheduleModelOptions.value = models.map((m: ClaudeModel) => ({ value: m.id, label: m.display_name || m.id }))
-  } catch {
-    if (scheduleAcc.value?.id === a.id) scheduleModelOptions.value = []
-  }
+const handleSchedule = (account: Account, tab: 'timer' | 'tests' = 'tests') => {
+  scheduleTab.value = tab
+  scheduleAcc.value = account
 }
-const closeSchedulePanel = () => { showSchedulePanel.value = false; scheduleAcc.value = null; scheduleModelOptions.value = [] }
 const handleReAuth = (a: Account) => { reAuthAcc.value = a; showReAuth.value = true }
 const duplicatingAccountIDs = new Set<number>()
 const handleDuplicateAccount = async (a: Account) => {

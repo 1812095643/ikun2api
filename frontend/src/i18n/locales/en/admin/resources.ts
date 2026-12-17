@@ -2,6 +2,11 @@ import sharedAdmin from '../sharedAdmin'
 
 export default {
     scheduledTests: {
+      frequency: 'Test frequency',
+      retention: 'Only the most recent results are kept. Older results are removed automatically.',
+      planCount: 'Test plans ({count})',
+      operationFailed: 'Unable to update the test plan. Please retry.',
+      resultsUnavailable: 'Unable to load test results. Please retry.',
       title: 'Scheduled Tests',
       addPlan: 'Add Plan',
       editPlan: 'Edit Plan',

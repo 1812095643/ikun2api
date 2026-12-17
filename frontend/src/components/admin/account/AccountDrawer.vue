@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import AntDrawer from 'ant-design-vue/es/drawer'
 import { ref, watch } from 'vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
+import type { Account } from '@/types'
 import '@/styles/account-drawer.css'
 
 const props = withDefaults(defineProps<{
   show: boolean
   title: string
+  account?: Pick<Account, 'platform' | 'name'> | null
   width?: 'normal' | 'wide' | 'extra-wide'
   busy?: boolean
   blocked?: boolean
@@ -43,10 +46,18 @@ watch(() => [props.show, props.page], () => {
 <template>
   <!-- 抽屉在顶栏之上，二级抽屉和确认弹窗仍可独立处理操作。 -->
   <AntDrawer
-    :open="show" :title="title" :width="`min(100%, ${widths[width]}px)`" :root-style="{ zIndex: nested ? 49 : 48 }"
+    :open="show" :title="account ? undefined : title" :width="`min(100%, ${widths[width]}px)`" :root-style="{ zIndex: nested ? 49 : 48 }"
     root-class-name="account-drawer" destroy-on-close :push="false" :mask-closable="false"
     :keyboard="keyboard && !busy && !blocked" :closable="!busy && !blocked" @close="close"
   >
+    <template v-if="account" #title>
+      <div class="account-drawer-identity">
+        <PlatformBrandIcon :platform="account.platform" :size="21" />
+        <span>{{ title }}</span>
+        <span class="account-drawer-name" :title="account.name">{{ account.name }}</span>
+        <slot name="status" />
+      </div>
+    </template>
     <template v-if="$slots.extra" #extra><slot name="extra" /></template>
     <div ref="body" @keydown.esc.capture="rememberOpenSelect" @keydown.esc="handleEscape" :class="flush ? 'account-drawer-flush' : 'account-drawer-main'" :aria-busy="busy">
       <slot />

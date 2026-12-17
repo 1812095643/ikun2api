@@ -2,6 +2,11 @@ import sharedAdmin from '../sharedAdmin'
 
 export default {
     scheduledTests: {
+      frequency: '测试频率',
+      retention: '超出上限时自动清理最早的记录。',
+      planCount: '测试计划（{count}）',
+      operationFailed: '暂时无法更新测试计划，请重试。',
+      resultsUnavailable: '暂时无法读取测试结果，请重试。',
       title: '定时测试',
       addPlan: '添加计划',
       editPlan: '编辑计划',

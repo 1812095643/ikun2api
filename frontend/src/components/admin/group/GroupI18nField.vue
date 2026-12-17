@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div ref="fieldRef">
     <div class="group-i18n-label-row flex items-center justify-between gap-2">
       <label :for="controlId" class="input-label mb-0">{{ label }}</label>
       <AntDropdown v-model:open="menuOpen" :trigger="['click']" placement="bottomRight"
@@ -24,8 +24,10 @@
           <AntMenu v-if="menuOpen" :selected-keys="[activeLocale || 'default']">
             <AntMenuItem v-for="option in options" :key="option.code || 'default'"
               :data-locale="option.code || 'default'" @click="selectLocale(option.code)">
-              {{ option.label }}
-              <Icon v-if="option.active" name="check" size="sm" class="ml-2 text-primary-500" />
+              <span class="group-i18n-option">
+                <span>{{ option.label }}</span>
+                <CheckOutlined v-if="option.active" aria-hidden="true" />
+              </span>
             </AntMenuItem>
           </AntMenu>
         </template>
@@ -58,13 +60,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { DownOutlined, GlobalOutlined } from '@ant-design/icons-vue'
+import { CheckOutlined, DownOutlined, GlobalOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
 import AntDropdown from 'ant-design-vue/es/dropdown'
 import AntInput from 'ant-design-vue/es/input'
 import AntTextarea from 'ant-design-vue/es/input/TextArea'
 import AntMenu, { MenuItem as AntMenuItem } from 'ant-design-vue/es/menu'
-import Icon from '@/components/icons/Icon.vue'
 import { availableLocales } from '@/i18n'
 import type { GroupI18n } from '@/types'
 
@@ -155,8 +156,10 @@ async function selectLocale(code: string) {
 }
 
 const menuOpen = ref(false)
-function getPopupContainer(trigger: HTMLElement) {
-  return trigger.parentElement ?? document.body
+// 弹层挂到字段外层，避免其容器参与标题行的两端对齐。
+const fieldRef = ref<HTMLElement | null>(null)
+function getPopupContainer() {
+  return fieldRef.value ?? document.body
 }
 </script>
 
@@ -176,4 +179,11 @@ function getPopupContainer(trigger: HTMLElement) {
 }
 .group-i18n-trigger.ant-btn > :is(span, .anticon) { margin: 0; }
 .group-i18n-trigger.ant-btn > .anticon:last-child { font-size: 10px; }
+.group-i18n-option {
+  display: grid;
+  grid-template-columns: 1fr 14px;
+  align-items: center;
+  column-gap: 12px;
+  white-space: nowrap;
+}
 </style>
