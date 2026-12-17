@@ -231,24 +231,30 @@ func downstreamRange(c *gin.Context) (time.Time, time.Time, error) {
 }
 
 type downstreamGroupRate struct {
-	GroupID   int64   `json:"group_id"`
-	GroupName string  `json:"group_name"`
-	Rate      float64 `json:"rate"`
+	GroupID         int64   `json:"group_id"`
+	GroupName       string  `json:"group_name"`
+	Rate            float64 `json:"rate"`
+	BaseRate        float64 `json:"base_rate"`
+	DiscountPercent float64 `json:"discount_percent"`
+	ManualOverride  bool    `json:"manual_override"`
 }
 
 type downstreamUser struct {
-	GroupRates   []downstreamGroupRate `json:"group_rates"`
-	ID           int64                 `json:"id"`
-	Email        string                `json:"email"`
-	Username     string                `json:"username"`
-	Status       string                `json:"status"`
-	RechargeOnly bool                  `json:"downstream_recharge_only"`
-	Balance      string                `json:"balance"`
-	Outstanding  string                `json:"outstanding"`
-	Requests     int64                 `json:"requests"`
-	Tokens       int64                 `json:"tokens"`
-	Cost         string                `json:"cost"`
-	LastUsed     *time.Time            `json:"last_used_at"`
+	GroupRates          []downstreamGroupRate `json:"group_rates"`
+	ID                  int64                 `json:"id"`
+	Email               string                `json:"email"`
+	Username            string                `json:"username"`
+	Status              string                `json:"status"`
+	RechargeOnly        bool                  `json:"downstream_recharge_only"`
+	Balance             string                `json:"balance"`
+	Outstanding         string                `json:"outstanding"`
+	Requests            int64                 `json:"requests"`
+	Tokens              int64                 `json:"tokens"`
+	Cost                string                `json:"cost"`
+	LifetimeSpend       string                `json:"lifetime_spend"`
+	TierName            string                `json:"tier_name"`
+	TierDiscountPercent float64               `json:"tier_discount_percent"`
+	LastUsed            *time.Time            `json:"last_used_at"`
 }
 
 func downstreamOrderClause(key, direction string) (string, bool, error) {
@@ -313,13 +319,30 @@ func (h *Handler) listDownstreams(c *gin.Context) {
 	rows, err := h.db.QueryContext(ctx, `WITH selected AS (SELECT u.id,u.email,u.username,u.status,u.balance,u.downstream_recharge_only`+filter+selectedPage+`),
  measured AS (SELECT s.*,
  COALESCE((SELECT SUM(CASE WHEN kind IN ('credit','manual_credit') THEN amount ELSE -amount END) FROM admin_receivable_entries WHERE user_id=s.id),0) outstanding,
- x.requests,x.tokens,x.cost,x.last_used
+ x.requests,x.tokens,x.cost,x.last_used,x.lifetime_spend,
+ COALESCE(tier.name,'') tier_name,COALESCE(tier.discount_percent,100)::numeric tier_discount_percent
  FROM selected s CROSS JOIN LATERAL(
- SELECT COUNT(*) requests,COALESCE(SUM(input_tokens::bigint+output_tokens+cache_creation_tokens+cache_read_tokens),0)::bigint tokens,COALESCE(SUM(actual_cost),0) cost,MAX(created_at) last_used FROM usage_logs WHERE user_id=s.id AND created_at >=$4 AND created_at <$5) x)
+ SELECT COUNT(*) requests,COALESCE(SUM(input_tokens::bigint+output_tokens+cache_creation_tokens+cache_read_tokens),0)::bigint tokens,
+ COALESCE(SUM(actual_cost),0) cost,MAX(created_at) last_used,
+ (SELECT COALESCE(SUM(actual_cost),0) FROM usage_logs WHERE user_id=s.id) lifetime_spend
+ FROM usage_logs WHERE user_id=s.id AND created_at >=$4 AND created_at <$5) x
+ LEFT JOIN LATERAL(
+ SELECT name,discount_percent FROM downstream_rate_tiers
+ WHERE spend_threshold<=x.lifetime_spend ORDER BY spend_threshold DESC LIMIT 1) tier ON TRUE)
  SELECT s.id,s.email,s.username,s.status,s.balance::text,s.downstream_recharge_only,
- s.outstanding::text,s.requests,s.tokens,s.cost::text,s.last_used,
- COALESCE((SELECT jsonb_agg(jsonb_build_object('group_id',r.group_id,'group_name',g.name,'rate',r.rate_multiplier) ORDER BY g.name,r.group_id)
- FROM user_group_rate_multipliers r JOIN groups g ON g.id=r.group_id WHERE r.user_id=s.id AND r.rate_multiplier IS NOT NULL AND g.deleted_at IS NULL),'[]'::jsonb)
+ s.outstanding::text,s.requests,s.tokens,s.cost::text,s.last_used,s.lifetime_spend::text,s.tier_name,s.tier_discount_percent::float8,
+ COALESCE((SELECT jsonb_agg(jsonb_build_object(
+  'group_id',g.id,'group_name',g.name,
+  'rate',CASE WHEN manual.rate_multiplier IS NOT NULL THEN manual.rate_multiplier
+              ELSE COALESCE(snapshot.base_rate_multiplier,default_rate.rate_multiplier,g.rate_multiplier)*s.tier_discount_percent/100 END,
+  'base_rate',COALESCE(snapshot.base_rate_multiplier,default_rate.rate_multiplier,g.rate_multiplier),
+  'discount_percent',s.tier_discount_percent,
+  'manual_override',manual.rate_multiplier IS NOT NULL) ORDER BY g.name,g.id)
+ FROM groups g
+ LEFT JOIN user_group_rate_multipliers manual ON manual.user_id=s.id AND manual.group_id=g.id
+ LEFT JOIN downstream_user_group_rate_snapshots snapshot ON snapshot.user_id=s.id AND snapshot.group_id=g.id
+ LEFT JOIN downstream_group_rate_defaults default_rate ON default_rate.group_id=g.id
+ WHERE g.deleted_at IS NULL),'[]'::jsonb)
  FROM measured s ORDER BY `+orderBy+resultPage, search, size, (page-1)*size, from, to)
 	if err != nil {
 		fail(c, err)
@@ -330,7 +353,7 @@ func (h *Handler) listDownstreams(c *gin.Context) {
 	for rows.Next() {
 		var d downstreamUser
 		var rates []byte
-		if err = rows.Scan(&d.ID, &d.Email, &d.Username, &d.Status, &d.Balance, &d.RechargeOnly, &d.Outstanding, &d.Requests, &d.Tokens, &d.Cost, &d.LastUsed, &rates); err != nil {
+		if err = rows.Scan(&d.ID, &d.Email, &d.Username, &d.Status, &d.Balance, &d.RechargeOnly, &d.Outstanding, &d.Requests, &d.Tokens, &d.Cost, &d.LastUsed, &d.LifetimeSpend, &d.TierName, &d.TierDiscountPercent, &rates); err != nil {
 			fail(c, err)
 			return
 		}

@@ -101,6 +101,7 @@ type vaultRecord struct {
 	AccountID      *int64             `json:"account_id"`
 	Email          string             `json:"email"`
 	AuxiliaryEmail string             `json:"auxiliary_email"`
+	Login          string             `json:"login,omitempty"`
 	Fields         map[string]bool    `json:"fields"`
 	Version        int64              `json:"version"`
 	UpdatedAt      time.Time          `json:"updated_at"`
@@ -121,35 +122,36 @@ func (h *Handler) listVault(c *gin.Context) {
 		fail(c, badRequest("搜索内容过长。"))
 		return
 	}
-	hashes := []string{}
-	if email, err := vaultEmail(q); err == nil {
-		if platform != "" {
-			hashes = append(hashes, v.index(platform, email))
-		} else {
-			pr, e := h.db.QueryContext(ctx, "SELECT DISTINCT platform FROM workspace_account_vault")
-			if e != nil {
-				fail(c, e)
-				return
-			}
-			for pr.Next() {
-				var name string
-				if e = pr.Scan(&name); e != nil {
-					pr.Close()
-					fail(c, e)
-					return
-				}
+	platform = vaultPlatform(platform)
+	platformRows, err := h.db.QueryContext(ctx, "SELECT DISTINCT platform FROM workspace_account_vault ORDER BY platform")
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	var platforms, hashes []string
+	email, _ := vaultEmail(q)
+	for platformRows.Next() {
+		var name string
+		if err = platformRows.Scan(&name); err != nil {
+			platformRows.Close()
+			fail(c, err)
+			return
+		}
+		platforms = append(platforms, name)
+		if q != "" && (platform == "" || vaultPlatform(name) == platform) {
+			if email != "" {
 				hashes = append(hashes, v.index(name, email))
 			}
-			e = pr.Err()
-			pr.Close()
-			if e != nil {
-				fail(c, e)
-				return
-			}
+			hashes = append(hashes, v.index(name, "login\x00"+q))
 		}
 	}
+	platformRows.Close()
+	if err = platformRows.Err(); err != nil {
+		fail(c, err)
+		return
+	}
 	status := c.Query("status")
-	where := "($1='' OR platform=$1) AND ($2='' OR title ILIKE '%'||$2||'%' OR tags ILIKE '%'||$2||'%' OR email_hash=ANY($3::text[])) AND ($4='' OR status=$4)"
+	where := "($1='' OR platform=$1 OR ($1='claude' AND platform='anthropic')) AND ($2='' OR title ILIKE '%'||$2||'%' OR tags ILIKE '%'||$2||'%' OR email_hash=ANY($3::text[])) AND ($4='' OR status=$4)"
 	var count int
 	if err = h.db.QueryRowContext(ctx, "SELECT count(*) FROM workspace_account_vault WHERE "+where, platform, q, pq.Array(hashes), status).Scan(&count); err != nil {
 		fail(c, err)
@@ -175,8 +177,12 @@ func (h *Handler) listVault(c *gin.Context) {
 			return
 		}
 		item.Email = s.Email
+		item.Login = s.Login
 		item.AuxiliaryEmail = s.AuxiliaryEmail
-		item.Fields = map[string]bool{"password": s.Password != "", "auxiliary_password": s.AuxiliaryPassword != "", "session_key": s.SessionKey != "", "api_key": s.APIKey != "", "mail_url": s.MailURL != "", "auxiliary_url": s.AuxiliaryURL != "", "notes": s.Notes != ""}
+		item.Fields = map[string]bool{
+			"mfa_secret": s.MFASecret != "", "access_token": s.AccessToken != "", "refresh_token": s.RefreshToken != "",
+			"id_token": s.IDToken != "", "client_id": s.ClientID != "", "client_secret": s.ClientSecret != "", "extra": s.Extra != "",
+			"password": s.Password != "", "auxiliary_password": s.AuxiliaryPassword != "", "session_key": s.SessionKey != "", "api_key": s.APIKey != "", "mail_url": s.MailURL != "", "auxiliary_url": s.AuxiliaryURL != "", "notes": s.Notes != ""}
 		items = append(items, item)
 	}
 	if err = rows.Err(); err != nil {
@@ -191,43 +197,80 @@ func (h *Handler) listVault(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	response.Success(c, gin.H{"items": items, "total": count, "page": page, "page_size": size})
+	response.Success(c, gin.H{"items": items, "total": count, "page": page, "page_size": size, "platforms": platforms})
 }
 func (h *Handler) previewVault(c *gin.Context) {
 	var p struct {
-		Raw string `json:"raw"`
+		Raw       string         `json:"raw"`
+		Platform  string         `json:"platform"`
+		Platforms map[int]string `json:"platforms"`
+		Fields    map[int]string `json:"fields"`
 	}
-	if err := body(c, &p, 3<<20); err != nil {
+	if err := body(c, &p, 5<<20); err != nil {
 		fail(c, err)
 		return
 	}
-	rows := parseVaultImport(p.Raw)
+	rows := parseVaultWithFields(p.Raw, p.Fields)
+	if err := h.inferVaultPlatforms(c.Request.Context(), rows); err != nil {
+		fail(c, err)
+		return
+	}
 	v, err := h.vaultKey()
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	seen := map[string]bool{}
+	// 一次查重，修改一条识别结果时无需为每条资料单独往返数据库。
+	matches := map[string]*vaultEntry{}
+	hashes := make([]string, 0, len(rows))
 	for i := range rows {
 		row := &rows[i]
+		e := &row.Entry
+		row.Unmapped = e.Platform == "" && (row.Error == "" || row.UnknownColumn > 0)
+		if override := p.Platforms[row.Line]; override != "" {
+			e.Platform = override
+		} else if row.Unmapped {
+			e.Platform = p.Platform
+		}
 		if row.Error != "" {
 			continue
 		}
-		e := &row.Entry
-		hash := v.index(e.Platform, e.Email)
-		if seen[hash] {
-			row.Error = "本批次存在重复邮箱，请保留一条或先合并。"
+		if err := validateVaultEntry(e); err != nil {
+			row.Error = err.Error()
 			continue
 		}
-		seen[hash] = true
-		err = h.db.QueryRowContext(c.Request.Context(), "SELECT id,version FROM workspace_account_vault WHERE platform=$1 AND email_hash=$2", e.Platform, hash).Scan(&e.ExistingID, &e.ExpectedVersion)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		hash := v.index(e.Platform, e.identity())
+		if matches[hash] != nil {
+			row.Error = "本批次有相同平台的重复资料，请合并后导入。"
+			continue
+		}
+		e.Action = "insert"
+		matches[hash] = e
+		hashes = append(hashes, hash)
+	}
+	if len(hashes) > 0 {
+		existing, err := h.db.QueryContext(c.Request.Context(), "SELECT email_hash,id,version FROM workspace_account_vault WHERE email_hash=ANY($1::text[])", pq.Array(hashes))
+		if err != nil {
 			fail(c, err)
 			return
 		}
-		e.Action = "insert"
-		if e.ExistingID != "" {
-			e.Action = "skip"
+		defer existing.Close()
+		for existing.Next() {
+			var hash, id string
+			var version int64
+			if err = existing.Scan(&hash, &id, &version); err != nil {
+				fail(c, err)
+				return
+			}
+			if e := matches[hash]; e != nil {
+				e.ExistingID = id
+				e.ExpectedVersion = version
+				e.Action = "skip"
+			}
+		}
+		if err = existing.Err(); err != nil {
+			fail(c, err)
+			return
 		}
 	}
 	response.Success(c, gin.H{"rows": rows})
@@ -270,7 +313,7 @@ func (h *Handler) importVault(c *gin.Context) {
 	digest := v.index("batch", string(raw))
 	for i := range p.Items {
 		if err = validateVaultEntry(&p.Items[i]); err != nil {
-			fail(c, err)
+			fail(c, badRequest(err.Error()))
 			return
 		}
 	}
@@ -309,9 +352,9 @@ func (h *Handler) importVault(c *gin.Context) {
 		return
 	}
 	for _, e := range p.Items {
-		hash := v.index(e.Platform, e.Email)
+		hash := v.index(e.Platform, e.identity())
 		if seen[hash] {
-			fail(c, badRequest("批次内邮箱重复。"))
+			fail(c, badRequest("批次内同一平台的资料重复。"))
 			return
 		}
 		seen[hash] = true
@@ -395,7 +438,7 @@ func (h *Handler) revealVault(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	allowed := map[string]bool{"all": true, "password": true, "auxiliary_password": true, "session_key": true, "api_key": true, "mail_url": true, "auxiliary_url": true, "notes": true}
+	allowed := map[string]bool{"all": true, "mfa_secret": true, "access_token": true, "refresh_token": true, "id_token": true, "client_id": true, "client_secret": true, "extra": true, "password": true, "auxiliary_password": true, "session_key": true, "api_key": true, "mail_url": true, "auxiliary_url": true, "notes": true}
 	if !allowed[p.Field] {
 		fail(c, badRequest("字段无效。"))
 		return
@@ -437,12 +480,12 @@ func (h *Handler) revealVault(c *gin.Context) {
 }
 func (h *Handler) updateVault(c *gin.Context) {
 	var e vaultEntry
-	if err := body(c, &e, 64<<10); err != nil {
+	if err := body(c, &e, 1<<20); err != nil {
 		fail(c, err)
 		return
 	}
 	if err := validateVaultEntry(&e); err != nil {
-		fail(c, err)
+		fail(c, badRequest(err.Error()))
 		return
 	}
 	v, err := h.vaultKey()
@@ -466,9 +509,9 @@ func (h *Handler) updateVault(c *gin.Context) {
 		return
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(c.Request.Context(), "UPDATE workspace_account_vault SET platform=$2,title=$3,tags=$4,status=$5,account_id=$6,email_hash=$7,secret_blob=$8,key_id=$9,version=version+1,updated_at=NOW() WHERE id=$1 AND version=$10", c.Param("id"), e.Platform, e.Title, e.Tags, e.Status, e.AccountID, v.index(e.Platform, e.Email), blob, v.keyID, e.ExpectedVersion)
+	res, err := tx.ExecContext(c.Request.Context(), "UPDATE workspace_account_vault SET platform=$2,title=$3,tags=$4,status=$5,account_id=$6,email_hash=$7,secret_blob=$8,key_id=$9,version=version+1,updated_at=NOW() WHERE id=$1 AND version=$10", c.Param("id"), e.Platform, e.Title, e.Tags, e.Status, e.AccountID, v.index(e.Platform, e.identity()), blob, v.keyID, e.ExpectedVersion)
 	if err != nil {
-		fail(c, badRequest("无法保存，请检查邮箱是否重复。"))
+		fail(c, badRequest("无法保存，请检查同一平台的资料是否重复。"))
 		return
 	}
 	n, _ := res.RowsAffected()

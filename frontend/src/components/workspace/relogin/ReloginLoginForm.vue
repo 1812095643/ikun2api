@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { reactive } from 'vue'
+import AntInput, { InputPassword } from 'ant-design-vue/es/input'
+import AntButton from 'ant-design-vue/es/button'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntSelect from 'ant-design-vue/es/select'
 import type { LoginSecret, ReloginAccount } from '@/api/relogin'
 const props = defineProps<{ account: ReloginAccount | null; busy: boolean }>()
 const emit = defineEmits<{
@@ -14,79 +18,27 @@ const draft = reactive<LoginSecret & { apply: boolean }>({
   auth_mode: 'password_2fa',
   apply: true
 })
+const options = [{ value: 'password_2fa', label: '密码 / 两步验证' }, { value: 'email_otp', label: '邮箱验证码' }]
+function submit() {
+  if (props.busy) return
+  const common = { email: draft.email, auth_mode: draft.auth_mode, account_id: props.account?.id, apply: draft.apply }
+  emit('start', draft.auth_mode === 'email_otp' ? { ...common, inbox_url: draft.inbox_url }
+    : { ...common, password: draft.password, mfa_secret: draft.mfa_secret, mfa_code: draft.mfa_code })
+}
 </script>
+
 <template>
-  <form
-    class="space-y-4"
-    @submit.prevent="emit('start', { ...draft, account_id: account?.id })"
-  >
-    <fieldset class="space-y-4" :disabled="busy">
-    <label class="ws-field"
-      >账号邮箱<input
-        v-model="draft.email"
-        type="email"
-        required
-        class="ws-input"
-        :readonly="!!account"
-        autocomplete="off" /></label
-    ><label class="ws-field"
-      >验证方式<select
-        v-model="draft.auth_mode"
-        class="ws-input"
-      >
-        <option value="password_2fa">密码 / 两步验证</option>
-        <option value="email_otp">邮箱验证码</option>
-      </select></label
-    ><template v-if="draft.auth_mode === 'password_2fa'"
-      ><label class="ws-field"
-        >密码<input
-          v-model="draft.password"
-          type="password"
-          required
-          class="ws-input"
-          autocomplete="new-password"
-      /></label>
-      <div class="ws-form-grid">
-        <label class="ws-field"
-          >MFA 密钥（选填）<input
-            v-model="draft.mfa_secret"
-            type="password"
-            class="ws-input"
-            autocomplete="off" /></label
-        ><label class="ws-field"
-          >当前验证码（选填）<input
-            v-model="draft.mfa_code"
-            class="ws-input"
-            inputmode="numeric"
-            maxlength="12"
-            autocomplete="one-time-code"
-        /></label></div></template
-    ><label
-      v-else
-      class="ws-field"
-      >收件箱地址（选填）<input
-        v-model="draft.inbox_url"
-        type="url"
-        class="ws-input"
-        placeholder="https://…"
-      /><small>不填写时，在下一步手动输入邮箱验证码。</small></label
-    ><label class="flex items-center gap-2 text-sm"
-      ><input
-        v-model="draft.apply"
-        type="checkbox"
-      />验证成功后写回本站账号</label
-    >
-    <p class="ws-muted">
-      登录资料将发送至原有授权服务 session.ameng2027.xyz 完成验证。此表单不会保存密码。
-    </p>
-    </fieldset>
-    <div class="ws-actions justify-end">
-      <button
-        class="ws-button ws-button-primary"
-        :disabled="busy"
-      >
-        {{ busy ? '提交中…' : '开始授权' }}
-      </button>
-    </div>
+  <form class="vault-form" @submit.prevent="submit">
+    <label>账号邮箱<AntInput v-model:value="draft.email" type="email" required :disabled="busy" :readonly="!!account" autocomplete="off" /></label>
+    <label>验证方式<AntSelect v-model:value="draft.auth_mode" :options="options" :disabled="busy" /></label>
+    <template v-if="draft.auth_mode === 'password_2fa'">
+      <label>密码<InputPassword v-model:value="draft.password" required autocomplete="new-password" :disabled="busy" /></label>
+      <label>MFA 密钥（选填）<InputPassword v-model:value="draft.mfa_secret" autocomplete="off" :disabled="busy" /></label>
+      <label>当前验证码（选填）<AntInput v-model:value="draft.mfa_code" inputmode="numeric" :maxlength="12" autocomplete="one-time-code" :disabled="busy" /></label>
+    </template>
+    <label v-else>收件箱地址（选填）<AntInput v-model:value="draft.inbox_url" type="url" placeholder="留空可手动输入邮箱验证码" :disabled="busy" /></label>
+    <AntCheckbox v-model:checked="draft.apply" :disabled="busy">验证成功后写回本站账号</AntCheckbox>
+    <p class="vault-muted">登录资料将发送至原有授权服务 session.ameng2027.xyz 完成验证。此表单不会保存密码。</p>
+    <div class="vault-buttons"><AntButton type="primary" html-type="submit" :loading="busy">开始授权</AntButton></div>
   </form>
 </template>

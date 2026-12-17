@@ -211,6 +211,7 @@ export default {
         changeCount: '{count} settings selected'
       },
       createAccount: 'Create Account',
+      relogin: 'Reauthorize',
       autoRefresh: 'Auto Refresh',
       enableAutoRefresh: 'Enable auto refresh',
       refreshInterval5s: '5 seconds',

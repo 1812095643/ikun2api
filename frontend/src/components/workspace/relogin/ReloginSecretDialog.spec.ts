@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import ReloginSecretDialog from './ReloginSecretDialog.vue'
 const secret = { email: 'owner@example.test', password: 'synthetic-password', mfa_secret: 'SYNTHETIC-MFA', inbox_url: 'https://mail.example.test/inbox', auth_mode: 'password_2fa' as const }
-function setup() { return mount(ReloginSecretDialog, { props: { secret: { ...secret }, busy: false }, global: { stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } } } }) }
+function setup() { return mount(ReloginSecretDialog, { props: { secret: { ...secret }, busy: false }, global: { stubs: { AccountDrawer: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } } } }) }
 describe('失效重登资料查看', () => {
   it('直接查看并编辑关联资料，保存前不修改传入资料', async () => {
     const wrapper = setup()

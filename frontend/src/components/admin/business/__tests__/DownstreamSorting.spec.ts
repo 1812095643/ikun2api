@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import DownstreamManager from '../DownstreamManager.vue'
 import DownstreamTable from '../DownstreamTable.vue'
 import DataTable from '@/components/common/DataTable.vue'
-import Pagination from '@/components/common/Pagination.vue'
+import Pagination from '@/components/usage/UsagePagination.vue'
 
 const downstreams = vi.hoisted(() => vi.fn().mockResolvedValue({items: [], total: 30, page: 1, page_size: 20, summary:{balance:'0'}}))
 vi.mock('@/api/admin/business', () => ({businessAPI: {downstreams}}))
@@ -15,7 +15,7 @@ describe('下游全列表排序', () => {
     downstreams.mockClear()
     const wrapper = mount(DownstreamManager, {global:{stubs:{
       TablePageLayout:{template:'<main><slot name="filters"/><slot name="table"/><slot name="pagination"/></main>'},
-      DataTable:true, Pagination:true, DownstreamActionDialog:true, DownstreamUsageDialog:true,
+      DataTable:true, UsagePagination:true, UsageDateRange:true, DownstreamActionDialog:true, DownstreamUsageDialog:true,
       ReceivableHistoryDialog:true, UserBalanceModal:true, Select:true, Icon:true, RouterLink:true
     }}})
     await flushPromises()

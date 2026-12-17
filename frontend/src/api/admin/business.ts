@@ -46,10 +46,16 @@ export interface DownstreamGroupRate {
   group_id: number
   group_name: string
   rate: number
+  base_rate?: number
+  discount_percent?: number
+  manual_override?: boolean
 }
 export interface DownstreamUser {
   downstream_recharge_only: boolean
   group_rates: DownstreamGroupRate[]
+  lifetime_spend?: string
+  tier_name?: string
+  tier_discount_percent?: number
   id: number
   email: string
   username: string
@@ -65,6 +71,27 @@ export interface DownstreamPage extends BusinessPage<DownstreamUser> {
   summary: { balance: string }
   from: string
   to: string
+}
+export interface DownstreamPricingGroup {
+  group_id: number
+  group_name: string
+  platform: string
+  group_rate_multiplier: number
+  default_rate_multiplier: number | null
+}
+export interface DownstreamRateTier {
+  id?: number
+  name: string
+  spend_threshold: number
+  discount_percent: number
+}
+export interface DownstreamPricingConfig {
+  groups: DownstreamPricingGroup[]
+  tiers: DownstreamRateTier[]
+}
+export interface DownstreamPricingUpdate {
+  group_rates: Record<number, number | null>
+  tiers: DownstreamRateTier[]
 }
 export interface DownstreamApply {
   downstream_recharge_only?: boolean
@@ -131,6 +158,12 @@ export const businessAPI = {
         signal
       })
     ).data
+  },
+  async downstreamPricing(signal?: AbortSignal) {
+    return (await apiClient.get<DownstreamPricingConfig>(`${base}/downstreams/pricing`, { signal })).data
+  },
+  async updateDownstreamPricing(request: DownstreamPricingUpdate) {
+    return (await apiClient.put<{ updated: boolean }>(`${base}/downstreams/pricing`, request)).data
   },
   async apply(request: DownstreamApply) {
     return (

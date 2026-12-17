@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntTable from 'ant-design-vue/es/table'
+import BusinessDrawer from './BusinessDrawer.vue'
 import BusinessError from './BusinessError.vue'
 import {
   businessAPI,
@@ -32,62 +34,28 @@ watch(
     if (user) reload()
   }
 )
+const columns = computed(() => ['group', 'model', 'requests', 'tokens', 'cost'].map(key => ({
+  key, dataIndex: key === 'group' ? 'group_name' : key, title: t(`business.${key}`),
+  align: ['group', 'model'].includes(key) ? 'left' as const : 'right' as const
+})))
+const rowKey = (row: DownstreamUsage) => `${row.group_id}-${row.model}`
 </script>
 <template>
-  <BaseDialog
-    :show="!!user"
-    :title="`${t('business.usage')} · ${user?.email || ''}`"
-    width="extra-wide"
-    @close="$emit('close')"
-    ><BusinessError v-if="error" :message="error" @retry="reload" />
-    <div v-else-if="loading" class="py-12 text-center text-gray-400">
-      {{ t('common.loading') }}
-    </div>
-    <div v-else class="overflow-x-auto">
-      <table class="w-full text-sm">
-        <thead>
-          <tr
-            class="border-b border-gray-200 text-left text-xs text-gray-500 dark:border-dark-600"
-          >
-            <th
-              v-for="key in ['group', 'model', 'requests', 'tokens', 'cost']"
-              :key="key"
-              class="px-3 py-3"
-            >
-              {{ t(`business.${key}`) }}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="row in data?.items"
-            :key="`${row.group_id}-${row.model}`"
-            class="border-b border-gray-100 dark:border-dark-700"
-          >
-            <td class="px-3 py-3">{{ row.group_name }}</td>
-            <td class="px-3 py-3">{{ row.model }}</td>
-            <td class="px-3 py-3 tabular-nums">
-              {{ row.requests.toLocaleString() }}
-            </td>
-            <td class="px-3 py-3 tabular-nums">
-              {{ row.tokens.toLocaleString() }}
-            </td>
-            <td class="px-3 py-3 tabular-nums">
-              {{ businessMoney(row.cost) }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="!data?.items.length" class="py-12 text-center text-gray-400">
-        {{ t('business.noUsage') }}
-      </p>
-    </div>
-    <template #footer
-      ><router-link
-        :to="{ path: '/admin/usage', query: { user_id: user?.id } }"
-        class="btn btn-secondary"
-        >{{ t('business.usageDetails') }}</router-link
-      ></template
-    ></BaseDialog
-  >
+  <BusinessDrawer :open="!!user" :title="`${t('business.usage')} · ${user?.email || ''}`" @close="$emit('close')">
+    <BusinessError v-if="error" :message="error" @retry="reload" />
+    <AntTable v-else :columns="columns" :data-source="data?.items || []" :loading="loading" :pagination="false"
+      :row-key="rowKey" :scroll="{ x: 660 }" size="middle">
+      <template #bodyCell="{ column, text }">
+        <span v-if="column.key === 'cost'" class="tabular-nums">{{ businessMoney(text) }}</span>
+        <span v-else-if="column.key === 'tokens' || column.key === 'requests'" class="tabular-nums">{{ text.toLocaleString() }}</span>
+        <span v-else class="break-all">{{ text }}</span>
+      </template>
+      <template #emptyText>{{ t('business.noUsage') }}</template>
+    </AntTable>
+    <template #footer>
+      <router-link v-if="user" v-slot="{ href, navigate }" custom :to="{ path: '/admin/usage', query: { user_id: user.id } }">
+        <AntButton :href="href" type="primary" @click="navigate">{{ t('business.usageDetails') }}</AntButton>
+      </router-link>
+    </template>
+  </BusinessDrawer>
 </template>

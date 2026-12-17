@@ -1,86 +1,86 @@
 <template>
-  <BaseDialog :show="show" :title="t('admin.groups.rpmOverridesTitle')" width="wide" @close="handleClose">
-    <div v-if="group" class="space-y-4">
-      <!-- 分组信息 -->
-      <div class="flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-4 py-2.5 text-sm dark:bg-dark-700">
-        <span class="inline-flex items-center gap-1.5 font-medium text-gray-900 dark:text-white">
-          <PlatformBrandIcon :platform="group.platform" :size="17" />
-          {{ t('admin.groups.platforms.' + group.platform, platformLabel(group.platform)) }}
-        </span>
-        <span class="text-gray-400">|</span>
-        <span class="font-medium text-gray-900 dark:text-white">{{ group.name }}</span>
-        <span class="text-gray-400">|</span>
-        <span class="text-gray-600 dark:text-gray-400">
-          {{ t('admin.groups.groupRpmDefault') }}: {{ group.rpm_limit || 0 }}
-        </span>
+  <AntDrawer
+    :open="show"
+    :title="t('admin.groups.rpmOverridesTitle')"
+    width="min(100vw, 1040px)"
+    root-class-name="group-rpm-overrides-drawer"
+    :body-style="{ padding: '0' }"
+    :footer-style="{ padding: '12px 24px max(12px, env(safe-area-inset-bottom))' }"
+    :mask-closable="false"
+    :keyboard="!saving"
+    :closable="!saving"
+    @close="handleClose"
+  >
+    <div v-if="group" class="group-rpm-panel">
+      <div class="group-rpm-context">
+        <PlatformBrandIcon :platform="group.platform" :size="24" />
+        <div class="group-rpm-context-copy">
+          <strong>{{ group.name }}</strong>
+          <span>
+            {{ t('admin.groups.platforms.' + group.platform, platformLabel(group.platform)) }}
+            <i aria-hidden="true">·</i>
+            {{ t('admin.groups.groupRpmDefault') }} {{ group.rpm_limit || 0 }}
+          </span>
+        </div>
       </div>
 
       <!-- 操作区：添加用户 -->
-      <div class="rounded-lg border border-gray-200 p-3 dark:border-dark-600">
-        <h4 class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-          {{ t('admin.groups.addUserRpm') }}
-        </h4>
-        <div class="flex items-end gap-2">
-          <div class="relative flex-1">
-            <input
-              v-model="searchQuery"
-              type="text"
-              autocomplete="off"
-              class="input w-full"
-              :placeholder="t('admin.groups.searchUserPlaceholder')"
-              @input="handleSearchUsers"
-              @focus="showDropdown = true"
-            />
-            <div
-              v-if="showDropdown && searchResults.length > 0"
-              class="absolute left-0 right-0 top-full z-10 mt-1 max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-500 dark:bg-dark-700"
-            >
-              <button
-                v-for="user in searchResults"
-                :key="user.id"
-                type="button"
-                class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-gray-50 dark:hover:bg-dark-600"
-                @click="selectUser(user)"
-              >
-                <span class="text-gray-400">#{{ user.id }}</span>
-                <span class="text-gray-900 dark:text-white">{{ user.username || user.email }}</span>
-                <span v-if="user.username" class="text-xs text-gray-400">{{ user.email }}</span>
-              </button>
+      <section class="group-rpm-section">
+        <h3 class="group-rpm-heading">{{ t('admin.groups.addUserRpm') }}</h3>
+        <div class="group-rpm-add-form">
+          <label class="group-rpm-field">
+            <span>{{ t('admin.groups.columns.userEmail') }}</span>
+            <div class="group-rpm-user-search">
+              <AntInput
+                v-model:value="searchQuery"
+                :placeholder="t('admin.groups.searchUserPlaceholder')"
+                @input="handleSearchUsers"
+                @focus="showDropdown = true"
+              />
+              <div v-if="showDropdown && searchResults.length > 0" class="group-rpm-user-results">
+                <button
+                  v-for="user in searchResults"
+                  :key="user.id"
+                  type="button"
+                  class="group-rpm-user-result"
+                  @click="selectUser(user)"
+                >
+                  <span class="group-rpm-user-id">#{{ user.id }}</span>
+                  <span class="group-rpm-user-name">{{ user.username || user.email }}</span>
+                  <span v-if="user.username" class="group-rpm-user-email">{{ user.email }}</span>
+                </button>
+              </div>
             </div>
-          </div>
-          <div class="w-24">
-            <input
-              v-model.number="newRpm"
-              type="number"
-              step="1"
-              min="0"
-              autocomplete="off"
-              class="hide-spinner input w-full"
+          </label>
+          <label class="group-rpm-field">
+            <span>{{ t('admin.groups.columns.rpmOverride') }}</span>
+            <AntInputNumber
+              :value="newRpm ?? undefined"
+              :precision="0"
+              :controls="false"
               placeholder="100"
+              class="group-rpm-number"
+              @update:value="newRpm = $event == null ? null : Number($event)"
             />
-          </div>
-          <button
-            type="button"
-            class="btn btn-primary shrink-0"
+          </label>
+          <AntButton
+            type="primary"
             :disabled="!selectedUser || newRpm == null || !Number.isInteger(newRpm) || newRpm < 0"
             @click="handleAddLocal"
           >
+            <template #icon><PlusOutlined aria-hidden="true" /></template>
             {{ t('common.add') }}
-          </button>
+          </AntButton>
         </div>
 
-        <div v-if="localEntries.length > 0" class="mt-3 flex items-center justify-end border-t border-gray-100 pt-3 dark:border-dark-600">
-          <button
-            type="button"
-            :disabled="clearing"
-            class="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-100 disabled:opacity-50 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40"
-            @click="clearAllLocal"
-          >
-            <Icon v-if="clearing" name="refresh" size="sm" class="mr-1 inline animate-spin" />
+        <div v-if="localEntries.length > 0" class="group-rpm-tools">
+          <span class="group-rpm-count">{{ t('admin.groups.rpmOverrides') }} ({{ localEntries.length }})</span>
+          <AntButton danger :loading="clearing" @click="clearAllLocal">
+            <template #icon><DeleteOutlined aria-hidden="true" /></template>
             {{ t('admin.groups.clearAll') }}
-          </button>
+          </AntButton>
         </div>
-      </div>
+      </section>
 
       <!-- 加载状态 -->
       <div v-if="loading" class="flex justify-center py-6">
@@ -92,18 +92,15 @@
 
       <!-- 列表 -->
       <div v-else>
-        <h4 class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-          {{ t('admin.groups.rpmOverrides') }} ({{ localEntries.length }})
-        </h4>
-
-        <div v-if="localEntries.length === 0" class="py-6 text-center text-sm text-gray-400 dark:text-gray-500">
+        <h3 v-if="localEntries.length === 0" class="group-rpm-list-heading">{{ t('admin.groups.rpmOverrides') }} (0)</h3>
+        <div v-if="localEntries.length === 0" class="group-rpm-empty">
           {{ t('admin.groups.noRpmOverrides') }}
         </div>
 
         <div v-else>
-          <div class="overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600">
-            <div class="max-h-[420px] overflow-auto">
-              <table class="w-full min-w-max text-sm">
+          <div class="group-rpm-table-shell">
+            <div class="group-rpm-table-scroll">
+              <table class="group-rpm-table">
                 <thead class="sticky top-0 z-[1]">
                   <tr class="border-b border-gray-200 bg-gray-50 dark:border-dark-600 dark:bg-dark-700">
                     <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.userEmail') }}</th>
@@ -138,24 +135,19 @@
                       </span>
                     </td>
                     <td class="whitespace-nowrap px-3 py-2">
-                      <input
-                        type="number"
-                        step="1"
-                        min="0"
-                        autocomplete="off"
+                      <AntInputNumber
                         :value="entry.rpm_override"
-                        class="hide-spinner w-20 rounded border border-gray-200 bg-white px-2 py-1 text-center text-sm font-medium transition-colors focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
-                        @change="updateLocalRpm(entry.user_id, ($event.target as HTMLInputElement).value)"
+                        :min="0"
+                        :precision="0"
+                        :controls="false"
+                        class="group-rpm-number"
+                        @update:value="updateLocalRpm(entry.user_id, $event == null ? '' : String($event))"
                       />
                     </td>
                     <td class="px-2 py-2">
-                      <button
-                        type="button"
-                        class="rounded p-1 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-                        @click="removeLocal(entry.user_id)"
-                      >
-                        <Icon name="trash" size="sm" />
-                      </button>
+                      <AntButton type="text" danger :aria-label="t('common.delete')" @click="removeLocal(entry.user_id)">
+                        <template #icon><DeleteOutlined aria-hidden="true" /></template>
+                      </AntButton>
                     </td>
                   </tr>
                 </tbody>
@@ -173,48 +165,39 @@
         </div>
       </div>
 
-      <!-- 底部 -->
-      <div class="flex items-center gap-3 border-t border-gray-200 pt-4 dark:border-dark-600">
-        <template v-if="isDirty">
-          <span class="text-xs text-amber-600 dark:text-amber-400">{{ t('admin.groups.unsavedChanges') }}</span>
-          <button
-            type="button"
-            class="text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
-            @click="handleCancel"
-          >
+    </div>
+    <template #footer>
+      <div class="group-rpm-footer">
+        <div class="group-rpm-footer-state" role="status">
+          <span v-if="isDirty" class="group-rpm-dirty">{{ t('admin.groups.unsavedChanges') }}</span>
+          <AntButton v-if="isDirty" type="link" :disabled="saving" @click="handleCancel">
             {{ t('admin.groups.revertChanges') }}
-          </button>
-        </template>
-        <div class="ml-auto flex items-center gap-3">
-          <button type="button" class="btn btn-sm px-4 py-1.5" @click="handleClose">
-            {{ t('common.close') }}
-          </button>
-          <button
-            v-if="isDirty"
-            type="button"
-            class="btn btn-primary btn-sm px-4 py-1.5"
-            :disabled="saving"
-            @click="handleSave"
-          >
-            <Icon v-if="saving" name="refresh" size="sm" class="mr-1 animate-spin" />
+          </AntButton>
+        </div>
+        <div class="group-rpm-footer-actions">
+          <AntButton :disabled="saving" @click="handleClose">{{ t('common.close') }}</AntButton>
+          <AntButton v-if="isDirty" type="primary" :loading="saving" @click="handleSave">
             {{ t('common.save') }}
-          </button>
+          </AntButton>
         </div>
       </div>
-    </div>
-  </BaseDialog>
+    </template>
+  </AntDrawer>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntDrawer from 'ant-design-vue/es/drawer'
+import AntInput from 'ant-design-vue/es/input'
+import AntInputNumber from 'ant-design-vue/es/input-number'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { GroupRPMOverrideEntry } from '@/api/admin/groups'
 import type { AdminGroup, AdminUser } from '@/types'
-import BaseDialog from '@/components/common/BaseDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
-import Icon from '@/components/icons/Icon.vue'
 import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import { platformLabel } from '@/utils/platformColors'
 
@@ -429,12 +412,193 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.hide-spinner::-webkit-outer-spin-button,
-.hide-spinner::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
+:global(.group-rpm-overrides-drawer .ant-drawer-content) {
+  background: var(--ikun-panel);
+  color: var(--ikun-text);
 }
-.hide-spinner {
-  -moz-appearance: textfield;
+:global(.group-rpm-overrides-drawer .ant-drawer-header),
+:global(.group-rpm-overrides-drawer .ant-drawer-footer) {
+  border-color: var(--ikun-line);
+}
+:global(.group-rpm-overrides-drawer .ant-drawer-header) { padding: 16px 24px; }
+:global(.group-rpm-overrides-drawer .ant-drawer-header-title) {
+  flex-direction: row-reverse;
+  gap: 12px;
+}
+:global(.group-rpm-overrides-drawer .ant-drawer-close) { margin: 0; }
+:global(.group-rpm-overrides-drawer .ant-drawer-body) { overscroll-behavior: contain; }
+:global(.group-rpm-overrides-drawer .ant-drawer-footer) { background: var(--ikun-panel); }
+:global(.group-rpm-overrides-drawer .ant-btn) { font-family: var(--ikun-font-ui); }
+
+.group-rpm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  padding: 20px 24px 24px;
+  color: var(--ikun-text);
+  font-family: var(--ikun-font-ui);
+}
+.group-rpm-context {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--ikun-nav-hover);
+}
+.group-rpm-context-copy { display: grid; gap: 4px; min-width: 0; }
+.group-rpm-context-copy strong {
+  color: var(--ikun-text);
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.group-rpm-context-copy > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  color: var(--ikun-muted);
+  font-size: 13px;
+}
+.group-rpm-context-copy i { font-style: normal; }
+.group-rpm-section { padding: 18px; border: 1px solid var(--ikun-line); border-radius: 8px; }
+.group-rpm-heading,
+.group-rpm-list-heading {
+  margin: 0;
+  color: var(--ikun-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.group-rpm-heading { margin-block-end: 14px; }
+.group-rpm-add-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px auto;
+  align-items: end;
+  gap: 14px;
+}
+.group-rpm-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ikun-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.group-rpm-user-search { position: relative; min-width: 0; }
+.group-rpm-user-search :deep(.ant-input),
+.group-rpm-number :deep(.ant-input-number-input) { font-family: inherit; }
+.group-rpm-number { width: 100%; }
+.group-rpm-user-results {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  z-index: 20;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--ikun-line);
+  border-radius: 7px;
+  background: var(--ikun-panel);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+.group-rpm-user-result {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ikun-text);
+  text-align: left;
+  cursor: pointer;
+}
+.group-rpm-user-result + .group-rpm-user-result { border-block-start: 1px solid var(--ikun-line); }
+.group-rpm-user-result:hover,
+.group-rpm-user-result:focus-visible { background: var(--ikun-nav-hover); }
+.group-rpm-user-id,
+.group-rpm-user-email { color: var(--ikun-muted); font-size: 12px; }
+.group-rpm-user-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-rpm-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block-start: 18px;
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--ikun-line);
+}
+.group-rpm-count { color: var(--ikun-muted); font-size: 13px; }
+.group-rpm-list-heading { margin-block-end: 12px; }
+.group-rpm-empty {
+  padding: 36px 16px;
+  border: 1px dashed var(--ikun-line);
+  border-radius: 8px;
+  color: var(--ikun-muted);
+  font-size: 14px;
+  text-align: center;
+}
+.group-rpm-table-shell { overflow: hidden; border: 1px solid var(--ikun-line); border-radius: 8px; }
+.group-rpm-table-scroll { max-height: min(56vh, 620px); overflow: auto; }
+.group-rpm-table {
+  width: 100%;
+  min-width: 920px;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--ikun-text);
+  font-size: 13px;
+}
+.group-rpm-table thead { position: sticky; inset-block-start: 0; z-index: 1; background: var(--ikun-nav-hover); }
+.group-rpm-table th {
+  padding: 11px 12px;
+  border-block-end: 1px solid var(--ikun-line);
+  color: var(--ikun-muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+.group-rpm-table td { padding: 9px 12px; border-block-end: 1px solid var(--ikun-line); }
+.group-rpm-table tbody tr:last-child td { border-block-end: 0; }
+.group-rpm-table tbody tr:hover { background: color-mix(in srgb, var(--ikun-nav-hover) 55%, transparent); }
+.group-rpm-table td:first-child,
+.group-rpm-table td:nth-child(4) { overflow-wrap: anywhere; }
+.group-rpm-table td:first-child { max-width: 240px; }
+.group-rpm-table td:nth-child(4) { max-width: 180px; }
+.group-rpm-table :deep(.ant-input-number) { width: 112px; }
+.group-rpm-table :deep(.ant-btn) { width: 32px; height: 32px; }
+.group-rpm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  font-family: var(--ikun-font-ui);
+}
+.group-rpm-footer-state,
+.group-rpm-footer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.group-rpm-dirty { color: var(--ikun-vendor-warning); font-size: 13px; }
+
+@media (max-width: 720px) {
+  .group-rpm-panel { gap: 16px; padding: 16px 14px 20px; }
+  .group-rpm-section { padding: 14px; }
+  .group-rpm-add-form {
+    grid-template-columns: minmax(0, 1fr) minmax(120px, 0.55fr);
+    gap: 12px;
+  }
+  .group-rpm-add-form > .ant-btn { grid-column: 1 / -1; justify-self: end; }
+  .group-rpm-footer { align-items: flex-start; flex-direction: column; }
+  .group-rpm-footer-actions { width: 100%; justify-content: flex-end; }
+  :global(.group-rpm-overrides-drawer .ant-drawer-header) { padding: 14px; }
+  :global(.group-rpm-overrides-drawer .ant-drawer-footer) { padding-inline: 14px !important; }
 }
 </style>

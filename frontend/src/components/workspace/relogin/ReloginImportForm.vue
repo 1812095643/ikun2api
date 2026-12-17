@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Textarea } from 'ant-design-vue/es/input'
+import AntButton from 'ant-design-vue/es/button'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntAlert from 'ant-design-vue/es/alert'
+import { UploadOutlined } from '@ant-design/icons-vue'
 import { parseReloginImport } from '@/utils/reloginImport'
 import type { LoginSecret } from '@/api/relogin'
 const props = defineProps<{ busy: boolean; accountEmail?: string }>()
@@ -32,51 +37,27 @@ async function fileChanged(event: Event) {
     (event.target as HTMLInputElement).value = ''
   }
 }
+const picker = ref<HTMLInputElement>()
 </script>
+
 <template>
-  <form
-    class="space-y-4"
-    @submit.prevent="submit()"
-  >
-    <p v-if="accountEmail" class="ws-muted">当前账号：{{ accountEmail }}</p>
-    <label class="ws-field"
-      >账号资料<textarea
-        v-model="input"
-        class="ws-input font-mono"
-        rows="6"
-        :disabled="busy"
-        :maxlength="2 * 1024 * 1024"
-        spellcheck="false"
-        autocomplete="off"
-        placeholder="邮箱----密码----2FA 密钥&#10;每行一条，2FA 密钥可省略"
-      /><small>支持直接粘贴，或选择 JSON / TXT 文件；每次最多 100 条。</small></label
-    ><input
-      type="file"
-      accept=".json,.txt"
-      class="ws-file"
-      aria-label="选择资料文件"
-      :disabled="busy"
-      @change="fileChanged"
-    />
-    <label class="flex items-center gap-2 text-sm">
-      <input v-model="apply" type="checkbox" :disabled="busy" />验证成功后写回本站账号
+  <form class="vault-form" @submit.prevent="submit()">
+    <p v-if="accountEmail">当前账号 · {{ accountEmail }}</p>
+    <label>账号资料
+      <Textarea v-model:value="input" :rows="6" :disabled="busy" :maxlength="2 * 1024 * 1024" spellcheck="false" autocomplete="off"
+        placeholder="邮箱----密码----2FA 密钥&#10;每行一条，密钥可省略" />
     </label>
-    <p class="ws-muted">资料在本站加密保存，授权沿用原有验证服务。</p>
-    <p
-      v-if="error"
-      class="ws-error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
-    <div class="ws-actions justify-end">
-      <button type="button" class="ws-button" :disabled="busy" @click="submit(false)">仅保存资料</button>
-      <button
-        class="ws-button ws-button-primary"
-        :disabled="busy"
-      >
-        {{ busy ? '提交中…' : '导入并授权' }}
-      </button>
+    <div class="flex flex-wrap items-center gap-2">
+      <input ref="picker" type="file" accept=".json,.txt" hidden :disabled="busy" @change="fileChanged" />
+      <AntButton size="small" :disabled="busy" @click="picker?.click()"><template #icon><UploadOutlined /></template>选择文件</AntButton>
+      <span class="vault-muted">JSON / TXT，每次最多 100 条。</span>
+    </div>
+    <AntCheckbox v-model:checked="apply" :disabled="busy">验证成功后写回本站账号</AntCheckbox>
+    <p class="vault-muted">资料加密保存到 GPT 重登资料。选择授权时会发送至原有授权服务 session.ameng2027.xyz。</p>
+    <AntAlert v-if="error" type="warning" :message="error" role="alert" show-icon />
+    <div class="vault-buttons">
+      <AntButton :disabled="busy" @click="submit(false)">仅保存资料</AntButton>
+      <AntButton type="primary" html-type="submit" :loading="busy">导入并授权</AntButton>
     </div>
   </form>
 </template>

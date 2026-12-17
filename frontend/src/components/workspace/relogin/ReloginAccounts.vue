@@ -1,124 +1,73 @@
 <script setup lang="ts">
-import Icon from '@/components/icons/Icon.vue'
+import { computed } from 'vue'
+import AntBadge from 'ant-design-vue/es/badge'
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
+import { DeleteOutlined, HistoryOutlined, KeyOutlined, ReloadOutlined } from '@ant-design/icons-vue'
+import DataTable from '@/components/common/DataTable.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
 import { formatTime } from '@/api/workspace'
 import type { LoginRun, ReloginAccount } from '@/api/relogin'
-defineProps<{ accounts: ReloginAccount[]; runs: LoginRun[]; busy: boolean; usageRefreshToken?: number }>()
-const emit = defineEmits<{ saved: [account: ReloginAccount]; login: [account: ReloginAccount]; view: [account: ReloginAccount]; remove: [account: ReloginAccount]; refresh: [] }>()
+import type { Column } from '@/components/common/types'
+const props = defineProps<{ accounts: ReloginAccount[]; runs: LoginRun[]; busy: boolean; loading?: boolean; usageRefreshToken?: number }>()
+const emit = defineEmits<{ saved: [account: ReloginAccount]; login: [account: ReloginAccount]; view: [account: ReloginAccount]; remove: [account: ReloginAccount]; refresh: []; history: [email: string] }>()
+const columns: Column[] = [
+  { key: 'name', label: '渠道账号' }, { key: 'status', label: '当前状态' }, { key: 'plan', label: '套餐 / 调度' },
+  { key: 'quota', label: '5h / 7d 额度' }, { key: 'saved', label: '重登资料' },
+  { key: 'actions', label: '操作', align: 'center' }
+]
+const running = computed(() => new Set(props.runs.filter(run => ['running', 'challenge'].includes(run.status)).map(run => run.email)))
 </script>
+
 <template>
-  <div class="ws-table-wrap">
-    <table class="ws-table">
-      <thead>
-        <tr>
-          <th>渠道账号</th>
-          <th>当前状态</th>
-          <th>套餐 / 调度</th>
-          <th>5h / 7d 额度</th>
-          <th>登录资料</th>
-          <th>最近更新</th>
-          <th class="text-right">操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr
-          v-for="account in accounts"
-          :key="account.id"
-        >
-          <td>
-            <strong class="font-medium">{{ account.email || account.name }}</strong>
-            <p class="ws-muted mt-1">#{{ account.id }} · {{ account.name }}</p>
-          </td>
-          <td>
-            <span
-              class="ws-label"
-              :class="{ 'ws-label-active': account.status === 'active' }"
-              >{{
-                account.status === 'active'
-                  ? '正常'
-                  : account.status === 'error'
-                    ? '需要处理'
-                    : '已暂停'
-              }}</span
-            >
-            <p
-              v-if="account.error_message"
-              class="account-error"
-              :title="account.error_message"
-            >
-              {{ account.error_message }}
-            </p>
-          </td>
-          <td>
-            <span>{{ account.plan_type || '未识别' }}</span>
-            <p class="ws-muted mt-1">{{ account.schedulable ? '参与调度' : '暂停调度' }}</p>
-          </td>
-          <td>
-            <AccountUsageCell
-              :account="account"
-              :manual-refresh-token="usageRefreshToken"
-              @account-updated="emit('refresh')"
-            />
-          </td>
-          <td>
-            <button v-if="account.has_imported" type="button" class="text-sm text-primary-600 hover:underline" :disabled="busy" @click="emit('view', account)">查看资料</button>
-            <button v-else type="button" class="text-sm text-gray-500 hover:underline" :disabled="busy || !account.email" @click="emit('view', account)">补充资料</button>
-          </td>
-          <td class="whitespace-nowrap ws-muted">{{ formatTime(account.updated_at) }}</td>
-          <td>
-            <div class="ws-actions justify-end flex-nowrap">
-              <span
-                v-if="runs.some((run) => run.email === account.email && run.status === 'running')"
-                class="ws-label ws-label-active"
-                ><Icon
-                  name="refresh"
-                  size="xs"
-                  class="ws-spin mr-1"
-                />重登中</span
-              ><template v-else
-                ><button
-                  v-if="account.has_imported"
-                  class="ws-button"
-                  :disabled="busy"
-                  @click="emit('saved', account)"
-                >
-                  使用资料重登</button
-                ><button
-                  class="ws-button ws-button-quiet"
-                  :disabled="busy || !account.email"
-                  @click="emit('login', account)"
-                >
-                  重新授权
-                </button></template
-              >
-              <button type="button" class="ws-button ws-button-danger" :disabled="busy || runs.some(run => run.email === account.email && (run.status === 'running' || run.status === 'challenge'))" @click="emit('remove', account)">删除</button>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <div
-      v-if="!accounts.length"
-      class="ws-empty"
-    >
-      <Icon
-        name="checkCircle"
-        size="lg"
-      />
-      <h2>没有匹配的账号</h2>
-      <p>可以调整筛选条件，或通过 Refresh Token 导入账号。</p>
-    </div>
-  </div>
+  <DataTable :columns="columns" :loading="loading" :data="accounts" row-key="id" :expandable-actions="false">
+    <template #cell-name="{ row }">
+      <div class="vault-text">{{ row.email || row.name }}
+        <span class="vault-muted">#{{ row.id }} {{ row.name !== row.email && row.email ? '· ' + row.name : '' }}</span>
+        <span class="vault-time">更新于 {{ formatTime(row.updated_at) }}</span>
+      </div>
+    </template>
+    <template #cell-status="{ row }">
+      <AntBadge :status="row.status === 'active' ? 'success' : row.status === 'error' ? 'warning' : 'default'"
+        :text="row.status === 'active' ? '正常' : row.status === 'error' ? '需要处理' : '已暂停'" />
+      <div v-if="row.error_message" class="account-error" :title="row.error_message">{{ row.error_message }}</div>
+    </template>
+    <template #cell-plan="{ row }">{{ row.plan_type || '未识别' }}<div class="vault-muted">{{ row.schedulable ? '参与调度' : '暂停调度' }}</div></template>
+    <template #cell-quota="{ row }">
+      <div class="relogin-quota">
+        <AccountUsageCell :account="row" :manual-refresh-token="usageRefreshToken" @account-updated="emit('refresh')" />
+      </div>
+    </template>
+    <template #cell-saved="{ row }">
+      <AntButton size="small" type="link" :disabled="busy || !row.email" @click="emit('view', row)">{{ row.has_imported ? '查看资料' : '补充资料' }}</AntButton>
+    </template>
+    <template #cell-actions="{ row }">
+      <div class="vault-actions">
+        <AntButton v-if="running.has(row.email)" type="link" size="small" @click="emit('history', row.email)">查看进度</AntButton>
+        <template v-else>
+          <AntButton v-if="row.has_imported" type="text" class="vault-primary" :disabled="busy" title="使用已保存的 GPT 资料重登" @click="emit('saved', row)">
+            <template #icon><ReloadOutlined /></template>重登
+          </AntButton>
+          <AntButton type="text" :disabled="busy || !row.email" title="重新授权" @click="emit('login', row)"><template #icon><KeyOutlined /></template>授权</AntButton>
+          <AntButton type="text" :disabled="!row.email" title="查看授权记录" @click="emit('history', row.email)"><template #icon><HistoryOutlined /></template>记录</AntButton>
+        </template>
+        <AntButton type="text" danger :disabled="busy || running.has(row.email)" @click="emit('remove', row)"><template #icon><DeleteOutlined /></template>删除</AntButton>
+      </div>
+    </template>
+    <template #empty><AntEmpty v-if="!loading" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" description="没有匹配的 GPT 渠道账号" /></template>
+  </DataTable>
 </template>
+
 <style scoped>
-.account-error {
-  max-width: 220px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: #ea580c;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-top: 6px;
+.relogin-quota { max-width: 298px; text-align: left; }
+.relogin-quota :deep(.space-y-1 > *) { margin-block: 0; }
+.relogin-quota :deep(.flex:has(> .account-inline-btn)) { gap: 1px 3px; flex-wrap: wrap; }
+.relogin-quota :deep(.ant-btn.account-inline-btn) {
+  display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 2px;
+  color: var(--ikun-accent); font-size: 12px; line-height: 1.2; border: 0;
 }
+.relogin-quota :deep(.account-inline-btn:disabled) { color: var(--ikun-muted); }
+@media (max-width: 767px) { .relogin-quota { max-width: 100%; } }
+.account-error { max-width: 102px; color: var(--ikun-vendor-warning); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.ant-btn-link { padding-inline: 0; }
 </style>

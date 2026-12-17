@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntInput, { InputPassword } from 'ant-design-vue/es/input'
+import AntButton from 'ant-design-vue/es/button'
+import AntSelect from 'ant-design-vue/es/select'
+import { CopyOutlined, SaveOutlined } from '@ant-design/icons-vue'
 import type { LoginSecret } from '@/api/relogin'
 import { workspaceError } from '@/api/workspace'
 
@@ -19,24 +24,32 @@ async function copy(value: string) {
   catch (error) { copyError.value = workspaceError(error) }
 }
 function save() { if (draft.value && !props.busy) emit('save', { ...draft.value }) }
+const fields = [
+  { key: 'password', label: '密码' }, { key: 'mfa_secret', label: 'MFA 密钥' }, { key: 'inbox_url', label: '收件箱地址' }
+] as const
+const options = [{ value: 'password_2fa', label: '密码 / MFA' }, { value: 'email_otp', label: '邮箱验证码' }]
 </script>
+
 <template>
-  <BaseDialog :show="Boolean(secret)" :title="`账号资料 · ${secret?.email || email || ''}`" :show-close-button="!busy" :close-on-escape="!busy" @close="emit('close')">
-    <form v-if="draft" id="relogin-secret-form" class="workspace space-y-4" autocomplete="off" spellcheck="false" @submit.prevent="save">
-      <p v-if="error || copyError" class="ws-error" role="alert">{{ error || copyError }}</p>
-      <p v-if="copied" class="text-sm text-emerald-600" role="status">{{ copied }}</p>
-      <fieldset :disabled="busy" class="space-y-4">
-        <label class="ws-field">邮箱<div class="flex gap-2"><input :value="draft.email" class="ws-input flex-1" readonly aria-label="资料邮箱" /><button type="button" class="ws-button" @click="copy(draft.email)">复制</button></div></label>
-        <label class="ws-field">登录方式<select v-model="draft.auth_mode" class="ws-input" aria-label="资料登录方式"><option value="password_2fa">密码 / MFA</option><option value="email_otp">邮箱验证码</option></select></label>
-        <label class="ws-field">密码<div class="flex gap-2"><input v-model="draft.password" class="ws-input flex-1 font-mono" autocomplete="off" aria-label="资料密码" /><button type="button" class="ws-button" :disabled="!draft.password" @click="copy(draft.password || '')">复制</button></div></label>
-        <label class="ws-field">MFA 密钥<div class="flex gap-2"><input v-model="draft.mfa_secret" class="ws-input flex-1 font-mono" autocomplete="off" aria-label="资料MFA密钥" /><button type="button" class="ws-button" :disabled="!draft.mfa_secret" @click="copy(draft.mfa_secret || '')">复制</button></div></label>
-        <label class="ws-field">收件箱地址<div class="flex gap-2"><input v-model="draft.inbox_url" class="ws-input flex-1" autocomplete="off" aria-label="资料收件箱地址" /><button type="button" class="ws-button" :disabled="!draft.inbox_url" @click="copy(draft.inbox_url || '')">复制</button></div></label>
-      </fieldset>
+  <AccountDrawer v-if="draft" :show="true" title="GPT 重登资料" :busy="busy" @close="emit('close')">
+    <form id="relogin-secret-form" class="vault-form" autocomplete="off" spellcheck="false" @submit.prevent="save">
+      <AntAlert v-if="error || copyError" :message="error || copyError" type="error" role="alert" show-icon />
+      <AntAlert v-if="copied" type="success" role="status" :message="copied" />
+      <label>邮箱<div class="flex gap-2"><AntInput :value="draft.email" readonly aria-label="资料邮箱" />
+        <AntButton :disabled="busy" @click="copy(draft.email)"><template #icon><CopyOutlined /></template>复制</AntButton></div></label>
+      <label>登录方式<AntSelect v-model:value="draft.auth_mode" :options="options" :disabled="busy" aria-label="资料登录方式" /></label>
+      <div v-for="field in fields" :key="field.key">
+        <label class="input-label" :for="'saved-' + field.key">{{ field.label }}</label>
+        <div class="flex gap-2">
+          <InputPassword :id="'saved-' + field.key" v-model:value="draft[field.key]" :disabled="busy" autocomplete="new-password" :aria-label="'资料' + field.label" />
+          <AntButton :disabled="busy || !draft[field.key]" @click="copy(draft[field.key] || '')"><template #icon><CopyOutlined /></template>复制</AntButton>
+        </div>
+      </div>
     </form>
     <template #footer>
-      <button class="ws-button" :disabled="busy" @click="emit('close')">关闭</button>
-      <button v-if="draft" type="button" class="ws-button" :disabled="busy" @click="copy([draft.email, draft.password || '', draft.mfa_secret || draft.mfa_code || '', ...(draft.inbox_url ? [draft.inbox_url] : [])].join('----'))">复制整行</button>
-      <button class="ws-button ws-button-primary" type="submit" form="relogin-secret-form" :disabled="busy">保存资料</button>
+      <AntButton :disabled="busy" @click="emit('close')">关闭</AntButton>
+      <AntButton :disabled="busy" @click="copy([draft.email, draft.password || '', draft.mfa_secret || draft.mfa_code || '', ...(draft.inbox_url ? [draft.inbox_url] : [])].join('----'))">复制整行</AntButton>
+      <AntButton type="primary" html-type="submit" form="relogin-secret-form" :loading="busy"><template #icon><SaveOutlined /></template>保存资料</AntButton>
     </template>
-  </BaseDialog>
+  </AccountDrawer>
 </template>

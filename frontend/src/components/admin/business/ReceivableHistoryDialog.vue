@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Pagination from '@/components/common/Pagination.vue'
+import AntTable from 'ant-design-vue/es/table'
+import AntTag from 'ant-design-vue/es/tag'
+import BusinessDrawer from './BusinessDrawer.vue'
+import Pagination from '@/components/usage/UsagePagination.vue'
 import BusinessError from './BusinessError.vue'
 import {
   businessAPI,
@@ -34,97 +36,38 @@ watch(
   { immediate: true }
 )
 watch(page, reload)
+const columns = computed(() => [
+  ['date', 'occurred_at'], ['mark', 'kind'], ['amount', 'amount'], ['balanceAfter', 'outstanding_after'],
+  ['method', 'payment_method'], ['operator', 'actor_name'], ['notes', 'notes']
+].map(([key, dataIndex]) => ({ key, dataIndex, title: t(`business.${key}`) })))
 </script>
 <template>
-  <BaseDialog
-    :show="!!user"
-    :title="`${t('business.statement')} · ${user?.email || ''}`"
-    width="extra-wide"
-    @close="$emit('close')"
-  >
+  <BusinessDrawer :open="!!user" :title="`${t('business.statement')} · ${user?.email || ''}`" :width="1000" @close="$emit('close')">
     <BusinessError v-if="error" :message="error" @retry="reload" />
-    <div v-else-if="loading" class="py-12 text-center text-gray-400">
-      {{ t('common.loading') }}
-    </div>
-    <div v-else-if="data" class="space-y-5">
-      <dl class="flex flex-wrap gap-x-10 gap-y-3 text-sm">
-        <div
-          v-for="key in ['outstanding', 'credited', 'received'] as const"
-          :key="key"
-        >
-          <dt class="text-xs text-gray-500">{{ t(`business.${key}`) }}</dt>
-          <dd class="mt-1 font-semibold tabular-nums">
-            {{ businessMoney(data.account[key]) }}
-          </dd>
+    <template v-else>
+      <dl v-if="data" class="totals">
+        <div v-for="key in ['outstanding', 'credited', 'received'] as const" :key="key">
+          <dt>{{ t(`business.${key}`) }}</dt>
+          <dd>{{ businessMoney(data.account[key]) }}</dd>
         </div>
       </dl>
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-          <thead>
-            <tr
-              class="border-b border-gray-200 text-left text-xs text-gray-500 dark:border-dark-600"
-            >
-              <th
-                v-for="key in [
-                  'date',
-                  'mark',
-                  'amount',
-                  'balanceAfter',
-                  'method',
-                  'operator',
-                  'notes'
-                ]"
-                :key="key"
-                class="whitespace-nowrap px-3 py-3"
-              >
-                {{ t(`business.${key}`) }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="entry in data.items"
-              :key="entry.id"
-              class="border-b border-gray-100 dark:border-dark-700"
-            >
-              <td class="whitespace-nowrap px-3 py-3 text-xs">
-                {{ formatDateTime(entry.occurred_at) }}
-              </td>
-              <td class="whitespace-nowrap px-3 py-3">
-                <span
-                  class="badge"
-                  :class="
-                    entry.kind === 'payment' ? 'badge-success' : 'badge-warning'
-                  "
-                  >{{ t(`business.${entry.kind}`) }}</span
-                >
-              </td>
-              <td class="px-3 py-3 tabular-nums">
-                {{ entry.kind === 'payment' ? '−' : '+'
-                }}{{ businessMoney(entry.amount) }}
-              </td>
-              <td class="px-3 py-3 tabular-nums">
-                {{ businessMoney(entry.outstanding_after) }}
-              </td>
-              <td class="px-3 py-3">{{ entry.payment_method || '—' }}</td>
-              <td class="px-3 py-3">{{ entry.actor_name }}</td>
-              <td
-                class="min-w-40 max-w-sm whitespace-pre-wrap break-words px-3 py-3 text-gray-500"
-              >
-                {{ entry.notes || '—' }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <Pagination
-        v-if="data.total > 30"
-        :page="page"
-        :page-size="30"
-        :total="data.total"
-        :show-page-size-selector="false"
-        @update:page="page = $event"
-      />
-    </div>
-  </BaseDialog>
+      <AntTable :columns="columns" :data-source="data?.items || []" :loading="loading" :pagination="false"
+        row-key="id" :scroll="{ x: 820 }" size="middle">
+        <template #bodyCell="{ column, record, text }">
+          <span v-if="column.key === 'date'">{{ formatDateTime(text) }}</span>
+          <AntTag v-else-if="column.key === 'mark'" :color="text === 'payment' ? 'success' : 'warning'">{{ t(`business.${text}`) }}</AntTag>
+          <span v-else-if="column.key === 'amount'" class="tabular-nums">{{ record.kind === 'payment' ? '−' : '+' }}{{ businessMoney(text) }}</span>
+          <span v-else-if="column.key === 'balanceAfter'" class="tabular-nums">{{ businessMoney(text) }}</span>
+          <span v-else class="whitespace-pre-wrap break-all">{{ text || '—' }}</span>
+        </template>
+        <template #emptyText>{{ t('business.emptyDebt') }}</template>
+      </AntTable>
+      <Pagination v-if="data && data.total > 30" :page="page" :page-size="30" :total="data.total" :loading="loading" fixed-size @update:page="page = $event" />
+    </template>
+  </BusinessDrawer>
 </template>
+<style scoped>
+.totals { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0 0 20px; font-variant-numeric: tabular-nums; }
+dt { color: var(--ikun-muted); }
+dd { margin: 4px 0 0; font-size: 18px; }
+</style>

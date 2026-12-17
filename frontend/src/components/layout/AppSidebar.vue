@@ -68,7 +68,6 @@ import {
   ToolOutlined,
   UserAddOutlined,
   UserOutlined,
-  UserSwitchOutlined,
   WalletOutlined,
 } from '@ant-design/icons-vue'
 import { useI18n } from 'vue-i18n'
@@ -310,8 +309,7 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/accounts', label: t('nav.accounts'), icon: IdcardOutlined },
         { path: '/admin/groups', label: t('nav.groups'), icon: FolderOpenOutlined },
         { path: '/admin/proxies', label: t('nav.proxies'), icon: CloudServerOutlined },
-        { path: '/admin/account-vault', label: '账号资料库', icon: LockOutlined },
-        { path: '/admin/relogin', label: '失效重登', icon: UserSwitchOutlined },
+        { path: '/admin/account-vault', label: '资料与重登', icon: LockOutlined },
         { path: '/admin/account-warmup', label: '自动热身', icon: ThunderboltOutlined },
         { path: '/admin/upstream-balances', label: '上游余额', icon: WalletOutlined },
         { path: '/admin/pool', label: t('admin.pool.title'), icon: DatabaseOutlined },

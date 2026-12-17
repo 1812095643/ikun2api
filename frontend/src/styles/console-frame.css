@@ -9,6 +9,10 @@
 .lottery-blindbox-modal,
 .keys-drawer,
 .account-drawer,
+.group-rate-multipliers-drawer,
+.group-rpm-overrides-drawer,
+.downstream-pricing-rules-drawer,
+.downstream-drawer,
 .account-action-popup,
 .team-drawer,
 .reset-context-drawer,
@@ -57,7 +61,7 @@
   --ikun-nav-font-size: var(--ikun-text-sm);
 }
 
-html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .account-drawer, .account-action-popup, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .model-square-drawer, .ikun-announcement-drawer, .ikun-announcement-modal, .ikun-support-modal, .ikun-auth-page, .ikun-onboarding-modal, .ikun-tour-dock, .tutorial-site, .tutorial-search-dialog, .keys-overlay, .keys-group-select-popup) {
+html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .account-drawer, .group-rate-multipliers-drawer, .group-rpm-overrides-drawer, .downstream-pricing-rules-drawer, .downstream-drawer, .account-action-popup, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .model-square-drawer, .ikun-announcement-drawer, .ikun-announcement-modal, .ikun-support-modal, .ikun-auth-page, .ikun-onboarding-modal, .ikun-tour-dock, .tutorial-site, .tutorial-search-dialog, .keys-overlay, .keys-group-select-popup) {
   --ikun-canvas: #141414;
   --ikun-panel: #1f1f1f;
   --ikun-line: #303030;
@@ -631,22 +635,32 @@ html.dark :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar { backgr
 }
 .ikun-sidebar [role="menuitem"]:focus-visible { outline-offset: -2px; }
 
-:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page, .usage-records-head, .usage-range-trigger) .ant-btn:has(> :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon)) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+:is(.vault-page, .proxy-page, .downstream-page, .downstream-drawer, .downstream-pricing-rules-drawer, .group-rate-multipliers-drawer, .group-rpm-overrides-drawer) .ant-btn:is(.ant-btn-text, .ant-btn-link) {
+  border-color: transparent;
+  box-shadow: none;
 }
-:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page, .usage-records-head, .usage-range-trigger) .ant-btn > :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon) {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  line-height: 1;
+
+:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page,
+    .usage-records-head, .usage-range-trigger, .group-list, .group-editor-drawer, .group-rate-multipliers-drawer,
+    .group-rpm-overrides-drawer, .vault-page, .proxy-page, .account-drawer:has(.vault-form, .proxy-form, .binding-panel, .proxy-import, .quality-report), .downstream-page, .downstream-drawer, .downstream-pricing-rules-drawer) {
+  & .ant-btn:has(> :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon)) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  & .ant-btn > :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon) {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    line-height: 1;
+    vertical-align: middle;
+  }
+  & .ant-btn > :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon) + span {
+    margin-inline-start: 0;
+  }
+  & .ant-btn .anticon > svg { display: block; }
 }
-:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page, .usage-records-head, .usage-range-trigger) .ant-btn > :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon) + span {
-  margin-inline-start: 0;
-}
-:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page, .usage-records-head, .usage-range-trigger) .ant-btn .anticon > svg { display: block; }
 
 @media (min-width: 1024px) {
   .ikun-topbar:not(.ikun-topbar--standalone)::after {

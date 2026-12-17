@@ -1,51 +1,62 @@
 <template>
-  <BaseDialog :show="true" :title="t('admin.proxies.accountsTitle', { name: proxy.name })" width="wide" @close="close">
-    <div class="space-y-4">
-      <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn" :class="mode === 'linked' ? 'btn-primary' : 'btn-secondary'" :disabled="saving" @click="changeMode('linked')">{{ t('admin.proxies.linkedAccounts') }}</button>
-        <button type="button" class="btn" :class="mode === 'available' ? 'btn-primary' : 'btn-secondary'" :disabled="saving || proxy.status !== 'active'" @click="changeMode('available')">{{ t('admin.proxies.linkAccounts') }}</button>
+  <AccountDrawer :show="true" :title="t('admin.proxies.accountsDrawer', { name: proxy.name })" width="wide" :busy="saving" @close="close">
+    <div class="binding-panel">
+      <div class="binding-filters">
+        <AntSegmented :value="mode" :disabled="saving" :options="[
+          { value: 'linked', label: t('admin.proxies.linkedAccounts') },
+          { value: 'available', label: t('admin.proxies.linkAccounts'), disabled: proxy.status !== 'active' }
+        ]" @change="value => changeMode(value === 'available' ? 'available' : 'linked')" />
+        <AntInput v-model:value="search" allow-clear :placeholder="t('admin.proxies.searchAccounts')"
+          :aria-label="t('admin.proxies.searchAccounts')" :disabled="saving">
+          <template #prefix><SearchOutlined /></template>
+        </AntInput>
       </div>
-      <p class="text-sm text-gray-500">{{ t('admin.proxies.accountBindingHint') }}</p>
-      <input v-model="search" class="input" :placeholder="t('admin.proxies.searchAccounts')" :aria-label="t('admin.proxies.searchAccounts')" :disabled="saving" @input="page = 1" />
-      <div v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</div>
-      <div v-if="resultMessage" role="status" class="text-sm">{{ resultMessage }}</div>
-      <div v-if="loading" class="py-8 text-center">{{ t('common.loading') }}</div>
-      <template v-else>
-        <div class="flex flex-wrap items-center gap-3 text-sm">
-          <button type="button" class="btn btn-secondary" :disabled="saving || !selectable.length" @click="selectFiltered">{{ t('admin.proxies.selectFilteredAccounts', { count: selectable.length }) }}</button>
-          <button type="button" class="btn btn-secondary" :disabled="saving || !selected.size" @click="selected = new Set()">{{ t('admin.proxies.clearAccountSelection') }}</button>
-          <span>{{ t('admin.proxies.selectedAccounts', { count: selected.size }) }}</span>
-        </div>
-        <div class="max-h-80 overflow-auto">
-          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-dark-700">
-            <thead><tr>
-              <th class="px-3 py-2"><input type="checkbox" :aria-label="t('admin.proxies.selectAccountPage')" :checked="pageSelected" :disabled="saving || !selectablePage.length" @change="togglePage" /></th>
-              <th class="px-3 py-2 text-left">{{ t('admin.proxies.accountName') }}</th>
-              <th class="px-3 py-2 text-left">{{ t('admin.proxies.accountPlatform') }}</th>
-              <th class="px-3 py-2 text-left">{{ t('admin.proxies.currentProxy') }}</th>
-            </tr></thead>
-            <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
-              <tr v-for="account in visible" :key="account.id">
-                <td class="px-3 py-2"><input type="checkbox" :aria-label="`${account.name} #${account.id}`" :checked="selected.has(account.id)" :disabled="saving || !!account.parent_account_id" @change="toggle(account.id)" /></td>
-                <td class="px-3 py-2">{{ account.name }} <span class="text-gray-400">#{{ account.id }}</span><span v-if="account.parent_account_id" class="block text-xs text-gray-500">{{ t('admin.proxies.inheritedProxy') }}</span><span v-if="account.notes" class="block text-xs text-gray-500">{{ account.notes }}</span></td>
-                <td class="px-3 py-2"><PlatformTypeBadge :platform="account.platform" :type="account.type" /></td>
-                <td class="px-3 py-2">{{ account.proxy?.name || (account.proxy_id ? `#${account.proxy_id}` : t('admin.proxies.directConnection')) }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="!filtered.length" class="py-6 text-center text-gray-500">{{ t('admin.proxies.noMatchingAccounts') }}</p>
-        </div>
-        <Pagination v-if="filtered.length" :page="page" :page-size="50" :total="filtered.length" :show-page-size-selector="false" @update:page="page = $event" />
-      </template>
+      <p class="hint">{{ t('admin.proxies.accountBindingHint') }}</p>
+      <AntAlert v-if="error" role="alert" show-icon type="error" :message="error" />
+      <AntAlert v-if="resultMessage" role="status" show-icon :type="error ? 'warning' : 'success'" :message="resultMessage" />
+      <div class="selection-bar">
+        <span>{{ t('admin.proxies.selectedAccounts', { count: selected.size }) }}</span>
+        <AntButton type="link" size="small" :disabled="saving || loading || !selectable.length" @click="selectFiltered">
+          {{ t('admin.proxies.selectFilteredAccounts', { count: selectable.length }) }}
+        </AntButton>
+        <AntButton v-if="selected.size" type="text" size="small" :disabled="saving" @click="selected = new Set()">
+          {{ t('admin.proxies.clearAccountSelection') }}
+        </AntButton>
+      </div>
+      <AntTable size="small" row-key="id" :columns="columns" :data-source="visible" :pagination="false" :loading="loading"
+        table-layout="fixed" :scroll="{ x: 520 }">
+        <template #headerCell="{ column }">
+          <AntCheckbox v-if="column.key === 'select'" :aria-label="t('admin.proxies.selectAccountPage')" :checked="pageSelected"
+            :indeterminate="!pageSelected && selectablePage.some(row => selected.has(row.id))"
+            :disabled="saving || !selectablePage.length" @change="togglePage" />
+        </template>
+        <template #bodyCell="{ column, record }">
+          <AntCheckbox v-if="column.key === 'select'" :aria-label="`${record.name} #${record.id}`" :checked="selected.has(record.id)"
+            :disabled="saving || !!record.parent_account_id" @change="toggle(record.id)" />
+          <div v-else-if="column.key === 'name'" class="account-name">
+            {{ record.name }} <span class="hint">#{{ record.id }}</span>
+            <div v-if="record.parent_account_id" class="hint">{{ t('admin.proxies.inheritedProxy') }}</div>
+            <div v-if="record.notes" class="hint">{{ record.notes }}</div>
+          </div>
+          <PlatformTypeBadge v-else-if="column.key === 'platform'" :platform="record.platform" :type="record.type" />
+          <span v-else>{{ record.proxy?.name || (record.proxy_id ? `#${record.proxy_id}` : t('admin.proxies.directConnection')) }}</span>
+        </template>
+        <template #emptyText>
+          <AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t(!search && mode === 'linked' ? 'admin.proxies.accountsEmpty' : 'admin.proxies.noMatchingAccounts')" />
+        </template>
+      </AntTable>
+      <UsagePagination :page="page" :page-size="50" fixed-size :loading="saving" :total="filtered.length" @update:page="page = $event" />
     </div>
     <template #footer>
-      <div v-if="confirming" class="mb-3 text-sm" role="alert">{{ t(mode === 'linked' ? 'admin.proxies.unlinkAccountsConfirm' : 'admin.proxies.linkAccountsConfirm', { count: selected.size, name: proxy.name, replaced: replacedCount }) }}</div>
-      <div class="flex justify-end gap-3">
-        <button type="button" class="btn btn-secondary" :disabled="saving" @click="confirming ? confirming = false : close()">{{ confirming ? t('common.cancel') : t('common.close') }}</button>
-        <button type="button" class="btn" :class="mode === 'linked' ? 'btn-danger' : 'btn-primary'" :disabled="loading || saving || !selected.size" @click="confirming ? apply() : confirming = true">{{ saving ? t('common.loading') : confirming ? t('common.confirm') : t(mode === 'linked' ? 'admin.proxies.unlinkAccounts' : 'admin.proxies.linkAccounts') }}</button>
-      </div>
+      <AntAlert v-if="confirming" class="confirm-binding" show-icon type="warning" role="alert"
+        :message="t(mode === 'linked' ? 'admin.proxies.unlinkAccountsConfirm' : 'admin.proxies.linkAccountsConfirm', { count: selected.size, name: proxy.name, replaced: replacedCount })" />
+      <AntButton :disabled="saving" @click="confirming ? confirming = false : close()">{{ confirming ? t('common.cancel') : t('common.close') }}</AntButton>
+      <AntButton type="primary" :danger="mode === 'linked'" :disabled="loading || !selected.size" :loading="saving"
+        @click="confirming ? apply() : confirming = true">
+        {{ confirming ? t('common.confirm') : t(mode === 'linked' ? 'admin.proxies.unlinkAccounts' : 'admin.proxies.linkAccounts') }}
+      </AntButton>
     </template>
-  </BaseDialog>
+  </AccountDrawer>
 </template>
 
 <script setup lang="ts">
@@ -54,15 +65,29 @@ import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import type { AccountListItem, Proxy } from '@/types'
 import { extractApiErrorMessage } from '@/utils/apiError'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Pagination from '@/components/common/Pagination.vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntInput from 'ant-design-vue/es/input'
+import AntSegmented from 'ant-design-vue/es/segmented'
+import AntTable from 'ant-design-vue/es/table'
+import { SearchOutlined } from '@ant-design/icons-vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
+import UsagePagination from '@/components/usage/UsagePagination.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 
 const props = defineProps<{ proxy: Proxy }>()
 const emit = defineEmits<{ close: []; updated: [] }>()
 const { t } = useI18n()
 const accounts = ref<AccountListItem[]>([])
-const mode = ref<'linked' | 'available'>('linked')
+const mode = ref<'linked' | 'available'>(props.proxy.account_count === 0 && props.proxy.status === 'active' ? 'available' : 'linked')
+const columns = computed(() => [
+  { key: 'select', width: 40 },
+  { key: 'name', title: t('admin.proxies.accountName') },
+  { key: 'platform', title: t('admin.proxies.accountPlatform'), width: 172 },
+  { key: 'proxy', title: t('admin.proxies.currentProxy'), width: 138 }
+])
 const search = ref('')
 const page = ref(1)
 const selected = ref(new Set<number>())
@@ -83,6 +108,7 @@ const selectable = computed(() => filtered.value.filter(account => !account.pare
 const replacedCount = computed(() => accounts.value.filter(account => selected.value.has(account.id) && account.proxy_id != null && account.proxy_id !== props.proxy.id).length)
 const selectablePage = computed(() => visible.value.filter(account => !account.parent_account_id))
 const pageSelected = computed(() => selectablePage.value.length > 0 && selectablePage.value.every(account => selected.value.has(account.id)))
+watch(search, () => { page.value = 1 })
 watch([selected, search], () => { confirming.value = false })
 function toggle(id: number) {
   const next = new Set(selected.value)
@@ -102,6 +128,8 @@ function togglePage() {
 function selectFiltered() { selected.value = new Set([...selected.value, ...selectable.value.map(account => account.id)]) }
 function changeMode(value: 'linked' | 'available') {
   mode.value = value
+  resultMessage.value = ''
+  if (accounts.value.length) error.value = ''
   selected.value = new Set()
   confirming.value = false
   page.value = 1
@@ -171,3 +199,21 @@ async function apply() {
 onMounted(load)
 onUnmounted(() => controller.abort())
 </script>
+
+<style scoped>
+.binding-panel { display: grid; gap: 12px; min-width: 0; }
+.binding-filters, .selection-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.binding-filters .ant-input-affix-wrapper { flex: 1 1 200px; min-width: 0; }
+.binding-filters :deep(.ant-input-prefix) { color: var(--ikun-muted); margin-inline-end: 6px; }
+.hint { font-size: var(--ikun-text-xs, 13px); color: var(--ikun-muted); }
+.selection-bar { gap: 4px; }
+.selection-bar .ant-btn-text { margin-inline-start: auto; }
+.confirm-binding { width: 100%; }
+.binding-panel :deep(.ant-table-cell) { overflow-wrap: anywhere; }
+.binding-panel :deep(.ant-table-wrapper) { min-width: 0; }
+.binding-panel .usage-pagination { padding-inline: 0; border: 0; }
+@media (max-width: 540px) {
+  .binding-filters .ant-segmented { width: 100%; }
+  .binding-filters :deep(.ant-segmented-item) { flex: 1; }
+}
+</style>

@@ -1,261 +1,205 @@
 <template>
-  <BaseDialog :show="show" :title="t('admin.groups.rateMultipliersTitle')" width="wide" @close="handleClose">
-    <div v-if="group" class="space-y-4">
-      <!-- 分组信息 -->
-      <div class="flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-4 py-2.5 text-sm dark:bg-dark-700">
-        <span class="inline-flex items-center gap-1.5 font-medium text-gray-900 dark:text-white">
-          <PlatformBrandIcon :platform="group.platform" :size="17" />
-          {{ t('admin.groups.platforms.' + group.platform, platformLabel(group.platform)) }}
-        </span>
-        <span class="text-gray-400">|</span>
-        <span class="font-medium text-gray-900 dark:text-white">{{ group.name }}</span>
-        <span class="text-gray-400">|</span>
-        <span class="text-gray-600 dark:text-gray-400">
-          {{ t('admin.groups.columns.rateMultiplier') }}: {{ group.rate_multiplier }}x
-        </span>
+  <AntDrawer
+    :open="show"
+    :title="t('admin.groups.rateMultipliersTitle')"
+    width="min(100vw, 1040px)"
+    root-class-name="group-rate-multipliers-drawer"
+    :body-style="{ padding: '0' }"
+    :footer-style="{ padding: '12px 24px max(12px, env(safe-area-inset-bottom))' }"
+    :mask-closable="false"
+    :keyboard="!saving"
+    :closable="!saving"
+    @close="handleClose"
+  >
+    <div class="group-override-panel">
+      <template v-if="selectable">
+        <AntAlert v-if="groupsError" type="error" show-icon :message="t('admin.groups.failedToLoad')">
+          <template #action><AntButton type="link" @click="loadGroups">{{ t('business.refresh') }}</AntButton></template>
+        </AntAlert>
+        <AntSelect v-else v-model:value="selectedGroupID" show-search option-filter-prop="label" size="large"
+          :placeholder="t('business.chooseGroup')" :aria-label="t('business.chooseGroup')" :options="groupOptions"
+          :loading="groupsLoading" :disabled="saving || isDirty" class="group-selector">
+          <template #optionLabel>
+            <div v-if="group" class="group-option">
+              <PlatformBrandIcon :platform="group.platform" :size="20" /><span>{{ group.name }}</span><span>{{ group.rate_multiplier }}×</span>
+            </div>
+          </template>
+          <template #option="{ label, platform, rate }">
+            <div class="group-option">
+              <PlatformBrandIcon :platform="platform" :size="20" /><span>{{ label }}</span><span>{{ rate }}×</span>
+            </div>
+          </template>
+        </AntSelect>
+      </template>
+      <div v-else-if="group" class="group-override-context">
+        <PlatformBrandIcon :platform="group.platform" :size="24" />
+        <div class="group-override-context-copy">
+          <strong>{{ group.name }}</strong>
+          <span>
+            {{ t('admin.groups.platforms.' + group.platform, platformLabel(group.platform)) }}
+            <i aria-hidden="true">·</i>
+            {{ t('admin.groups.columns.rateMultiplier') }} {{ group.rate_multiplier }}×
+          </span>
+        </div>
       </div>
 
-      <!-- 操作区 -->
-      <div class="rounded-lg border border-gray-200 p-3 dark:border-dark-600">
-        <!-- 添加用户 -->
-        <h4 class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-          {{ t('admin.groups.addUserRate') }}
-        </h4>
-        <div class="flex items-end gap-2">
-          <div class="relative flex-1">
-            <input
-              v-model="searchQuery"
-              type="text"
-              autocomplete="off"
-              class="input w-full"
-              :placeholder="t('admin.groups.searchUserPlaceholder')"
-              @input="handleSearchUsers"
-              @focus="showDropdown = true"
-            />
-            <div
-              v-if="showDropdown && searchResults.length > 0"
-              class="absolute left-0 right-0 top-full z-10 mt-1 max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-500 dark:bg-dark-700"
+      <AntAlert v-if="entriesError" type="error" show-icon :message="t('admin.groups.failedToLoad')">
+        <template #action><AntButton type="link" @click="loadEntries">{{ t('business.refresh') }}</AntButton></template>
+      </AntAlert>
+      <AntSpin v-else-if="loading || groupsLoading" class="py-6" />
+      <AntEmpty v-else-if="selectable && !groupsError && !groups.length" :description="t('business.noPricingGroups')" />
+      <template v-else-if="group">
+        <section class="group-override-section">
+          <h3 class="group-override-heading">{{ t('admin.groups.addUserRate') }}</h3>
+          <div class="group-override-add-form">
+            <label class="group-override-field">
+              <span>{{ t('admin.groups.columns.userEmail') }}</span>
+              <div class="group-override-user-search">
+                <AntInput
+                  v-model:value="searchQuery"
+                  :placeholder="t('admin.groups.searchUserPlaceholder')"
+                  @input="handleSearchUsers"
+                  @focus="showDropdown = true"
+                />
+                <div
+                  v-if="showDropdown && searchResults.length > 0"
+                  class="group-override-user-results"
+                >
+                  <AntButton
+                    v-for="user in searchResults"
+                    :key="user.id"
+                    type="text"
+                    class="group-override-user-result"
+                    @click="selectUser(user)"
+                  >
+                    <span class="group-override-user-id">#{{ user.id }}</span>
+                    <span class="group-override-user-name">{{ user.username || user.email }}</span>
+                    <span v-if="user.username" class="group-override-user-email">{{ user.email }}</span>
+                  </AntButton>
+                </div>
+              </div>
+            </label>
+            <label class="group-override-field">
+              <span>{{ t('admin.groups.columns.rateMultiplier') }}</span>
+              <AntInputNumber
+                :value="newRate ?? undefined"
+                :step="0.1"
+                :precision="4"
+                :controls="false"
+                placeholder="1.0"
+                class="group-override-number"
+                @update:value="newRate = $event == null ? null : Number($event)"
+              />
+            </label>
+            <AntButton
+              type="primary"
+              :disabled="!selectedUser || newRate == null || newRate <= 0"
+              @click="handleAddLocal"
             >
-              <button
-                v-for="user in searchResults"
-                :key="user.id"
-                type="button"
-                class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-gray-50 dark:hover:bg-dark-600"
-                @click="selectUser(user)"
-              >
-                <span class="text-gray-400">#{{ user.id }}</span>
-                <span class="text-gray-900 dark:text-white">{{ user.username || user.email }}</span>
-                <span v-if="user.username" class="text-xs text-gray-400">{{ user.email }}</span>
-              </button>
-            </div>
+              <template #icon><PlusOutlined aria-hidden="true" /></template>
+              {{ t('common.add') }}
+            </AntButton>
           </div>
-          <div class="w-24">
-            <input
-              v-model.number="newRate"
-              type="number"
-              step="0.001"
-              min="0"
-              autocomplete="off"
-              class="hide-spinner input w-full"
-              placeholder="1.0"
-            />
-          </div>
-          <button
-            type="button"
-            class="btn btn-primary shrink-0"
-            :disabled="!selectedUser || newRate == null || newRate <= 0"
-            @click="handleAddLocal"
-          >
-            {{ t('common.add') }}
-          </button>
-        </div>
 
-        <!-- 批量调整 + 全部清空 -->
-        <div v-if="localEntries.length > 0" class="mt-3 flex items-center gap-3 border-t border-gray-100 pt-3 dark:border-dark-600">
-          <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.batchAdjust') }}</span>
-          <div class="flex items-center gap-1.5">
-            <span class="text-xs text-gray-400">×</span>
-            <input
-              v-model.number="batchFactor"
-              type="number"
-              step="0.1"
-              min="0"
-              autocomplete="off"
-              class="hide-spinner w-20 rounded border border-gray-200 bg-white px-2 py-1 text-center text-sm transition-colors focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
+          <!-- 批量调整 + 全部清空 -->
+          <div v-if="localEntries.length > 0" class="group-rate-batch-tools">
+            <span class="group-rate-batch-label">{{ t('admin.groups.batchAdjust') }}</span>
+            <span class="group-rate-batch-symbol" aria-hidden="true">×</span>
+            <AntInputNumber
+              :value="batchFactor ?? undefined"
+              :step="0.1"
+              :precision="4"
+              :controls="false"
               placeholder="0.5"
+              class="group-rate-batch-number"
+              @update:value="batchFactor = $event == null ? null : Number($event)"
             />
-            <button
-              type="button"
-              class="btn btn-primary btn-sm shrink-0 px-2.5 py-1 text-xs"
+            <AntButton
+              type="primary"
+              size="small"
               :disabled="!batchFactor || batchFactor <= 0"
               @click="applyBatchFactor"
             >
               {{ t('admin.groups.applyMultiplier') }}
-            </button>
-          </div>
-          <div class="ml-auto">
-            <button
-              type="button"
-              class="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-100 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40"
-              @click="clearAllLocal"
-            >
+            </AntButton>
+            <AntButton class="group-rate-clear-all" danger @click="clearAllLocal">
+              <template #icon><DeleteOutlined aria-hidden="true" /></template>
               {{ t('admin.groups.clearAll') }}
-            </button>
+            </AntButton>
+          </div>
+        </section>
+
+        <div>
+          <h3 class="group-override-list-heading">{{ t('admin.groups.rateMultipliers') }} ({{ localEntries.length }})</h3>
+          <AntEmpty v-if="!localEntries.length" :description="t('admin.groups.noRateMultipliers')" />
+          <div v-else class="group-override-table-shell">
+            <AntTable :data-source="paginatedLocalEntries" :columns="columns" :pagination="false" size="middle"
+              row-key="user_id" :scroll="{ x: 880 }" table-layout="fixed">
+              <template #bodyCell="{ column, record, text }">
+                <AntTag v-if="column.key === 'user_status'" :color="text === 'active' ? 'success' : undefined">{{ text === 'active' || text === 'inactive' ? t(`common.${text}`) : text }}</AntTag>
+                <AntInputNumber v-else-if="column.key === 'rate_multiplier'" :value="text ?? undefined"
+                  :step="0.0001" :precision="4" :controls="false" :aria-label="`${record.user_email} ${column.title}`"
+                  :placeholder="String(group.rate_multiplier)" class="group-override-number"
+                  @update:value="updateLocalRate(record.user_id, $event == null ? '' : String($event))" />
+                <span v-else-if="column.key === 'final'" class="group-final-rate">{{ computeFinalRate(record.rate_multiplier) }}</span>
+                <AntButton v-else-if="column.key === 'action'" type="text" danger :aria-label="t('common.delete')" @click="removeLocal(record.user_id)">
+                  <template #icon><DeleteOutlined /></template>
+                </AntButton>
+                <span v-else class="break-all">{{ text || '—' }}</span>
+              </template>
+            </AntTable>
+            <Pagination :total="localEntries.length" :page="currentPage" :page-size="pageSize"
+              @update:page="currentPage = $event" @update:page-size="handlePageSizeChange" />
           </div>
         </div>
-      </div>
-
-      <!-- 加载状态 -->
-      <div v-if="loading" class="flex justify-center py-6">
-        <svg class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
-          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-        </svg>
-      </div>
-
-      <!-- 已设置的用户列表 -->
-      <div v-else>
-        <h4 class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-          {{ t('admin.groups.rateMultipliers') }} ({{ localEntries.length }})
-        </h4>
-
-        <div v-if="localEntries.length === 0" class="py-6 text-center text-sm text-gray-400 dark:text-gray-500">
-          {{ t('admin.groups.noRateMultipliers') }}
-        </div>
-
-        <div v-else>
-          <!-- 表格 -->
-          <div class="overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600">
-            <div class="max-h-[420px] overflow-auto">
-              <table class="w-full min-w-max text-sm">
-                <thead class="sticky top-0 z-[1]">
-                  <tr class="border-b border-gray-200 bg-gray-50 dark:border-dark-600 dark:bg-dark-700">
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.userEmail') }}</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">ID</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.userName') }}</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.userNotes') }}</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.userStatus') }}</th>
-                    <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.groups.columns.rateMultiplier') }}</th>
-                    <th v-if="showFinalRate" class="px-3 py-2 text-left text-xs font-medium text-primary-600 dark:text-primary-400">{{ t('admin.groups.finalRate') }}</th>
-                    <th class="w-10 px-2 py-2"></th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-dark-600">
-                  <tr
-                    v-for="entry in paginatedLocalEntries"
-                    :key="entry.user_id"
-                    class="hover:bg-gray-50 dark:hover:bg-dark-700/50"
-                  >
-                    <td class="px-3 py-2 text-gray-600 dark:text-gray-400">{{ entry.user_email }}</td>
-                    <td class="whitespace-nowrap px-3 py-2 text-gray-400 dark:text-gray-500">{{ entry.user_id }}</td>
-                    <td class="whitespace-nowrap px-3 py-2 text-gray-900 dark:text-white">{{ entry.user_name || '-' }}</td>
-                    <td class="max-w-[160px] truncate px-3 py-2 text-gray-500 dark:text-gray-400" :title="entry.user_notes">{{ entry.user_notes || '-' }}</td>
-                    <td class="whitespace-nowrap px-3 py-2">
-                      <span
-                        :class="[
-                          'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
-                          entry.user_status === 'active'
-                            ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                            : 'bg-gray-100 text-gray-600 dark:bg-dark-600 dark:text-gray-400'
-                        ]"
-                      >
-                        {{ entry.user_status }}
-                      </span>
-                    </td>
-                    <td class="whitespace-nowrap px-3 py-2">
-                      <input
-                        type="number"
-                        step="0.001"
-                        min="0.001"
-                        autocomplete="off"
-                        :value="entry.rate_multiplier ?? ''"
-                        :placeholder="String(props.group?.rate_multiplier ?? 1)"
-                        class="hide-spinner w-20 rounded border border-gray-200 bg-white px-2 py-1 text-center text-sm font-medium transition-colors focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
-                        @change="updateLocalRate(entry.user_id, ($event.target as HTMLInputElement).value)"
-                      />
-                    </td>
-                    <td v-if="showFinalRate" class="whitespace-nowrap px-3 py-2 font-medium text-primary-600 dark:text-primary-400">
-                      {{ computeFinalRate(entry.rate_multiplier) }}
-                    </td>
-                    <td class="px-2 py-2">
-                      <button
-                        type="button"
-                        class="rounded p-1 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-                        @click="removeLocal(entry.user_id)"
-                      >
-                        <Icon name="trash" size="sm" />
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- 分页 -->
-          <Pagination
-            :total="localEntries.length"
-            :page="currentPage"
-            :page-size="pageSize"
-            @update:page="currentPage = $event"
-            @update:pageSize="handlePageSizeChange"
-          />
-        </div>
-      </div>
-
-      <!-- 底部操作栏 -->
-      <div class="flex items-center gap-3 border-t border-gray-200 pt-4 dark:border-dark-600">
-        <!-- 左侧：未保存提示 + 撤销 -->
-        <template v-if="isDirty">
-          <span class="text-xs text-amber-600 dark:text-amber-400">{{ t('admin.groups.unsavedChanges') }}</span>
-          <button
-            type="button"
-            class="text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
-            @click="handleCancel"
-          >
-            {{ t('admin.groups.revertChanges') }}
-          </button>
-        </template>
-        <!-- 右侧：关闭 / 保存 -->
-        <div class="ml-auto flex items-center gap-3">
-          <button type="button" class="btn btn-sm px-4 py-1.5" @click="handleClose">
-            {{ t('common.close') }}
-          </button>
-          <button
-            v-if="isDirty"
-            type="button"
-            class="btn btn-primary btn-sm px-4 py-1.5"
-            :disabled="saving"
-            @click="handleSave"
-          >
-            <Icon v-if="saving" name="refresh" size="sm" class="mr-1 animate-spin" />
-            {{ t('common.save') }}
-          </button>
-        </div>
-      </div>
+      </template>
     </div>
-  </BaseDialog>
+    <template #footer>
+      <div class="group-override-footer">
+        <div class="group-override-footer-state" role="status">
+          <span v-if="isDirty" class="group-override-dirty">{{ t('admin.groups.unsavedChanges') }}</span>
+          <AntButton v-if="isDirty" type="link" :disabled="saving" @click="handleCancel">
+            {{ t('admin.groups.revertChanges') }}
+          </AntButton>
+        </div>
+        <div class="group-override-footer-actions">
+          <AntButton :disabled="saving" @click="handleClose">{{ t('common.close') }}</AntButton>
+          <AntButton v-if="isDirty" type="primary" :disabled="!canSave" :loading="saving" @click="handleSave">
+            {{ t('common.save') }}
+          </AntButton>
+        </div>
+      </div>
+    </template>
+  </AntDrawer>
 
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntSelect from 'ant-design-vue/es/select'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntTable from 'ant-design-vue/es/table'
+import AntTag from 'ant-design-vue/es/tag'
+import AntButton from 'ant-design-vue/es/button'
+import AntDrawer from 'ant-design-vue/es/drawer'
+import AntInput from 'ant-design-vue/es/input'
+import AntInputNumber from 'ant-design-vue/es/input-number'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { GroupRateMultiplierEntry } from '@/api/admin/groups'
 import type { AdminGroup, AdminUser } from '@/types'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Pagination from '@/components/common/Pagination.vue'
-import Icon from '@/components/icons/Icon.vue'
+import Pagination from '@/components/usage/UsagePagination.vue'
 import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import { platformLabel } from '@/utils/platformColors'
-
-interface LocalEntry extends GroupRateMultiplierEntry {}
 
 const props = defineProps<{
   show: boolean
   group: AdminGroup | null
+  selectable?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -266,10 +210,33 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const appStore = useAppStore()
 
+const groups = ref<AdminGroup[]>([])
+const groupsLoading = ref(false)
+const groupsError = ref(false)
+const entriesError = ref(false)
+const selectedGroupID = ref<number>()
+const group = computed(() => props.group ?? groups.value.find(item => item.id === selectedGroupID.value))
+const groupOptions = computed(() => groups.value.map(item => ({
+  value: item.id, label: item.name, platform: item.platform, rate: item.rate_multiplier
+})))
+
+async function loadGroups() {
+  groupsLoading.value = true
+  groupsError.value = false
+  try {
+    groups.value = await adminAPI.groups.getAllIncludingInactive()
+    selectedGroupID.value = groups.value[0]?.id
+  } catch {
+    groupsError.value = true
+  } finally {
+    groupsLoading.value = false
+  }
+}
+
 const loading = ref(false)
 const saving = ref(false)
 const serverEntries = ref<GroupRateMultiplierEntry[]>([])
-const localEntries = ref<LocalEntry[]>([])
+const localEntries = ref<GroupRateMultiplierEntry[]>([])
 const searchQuery = ref('')
 const searchResults = ref<AdminUser[]>([])
 const showDropdown = ref(false)
@@ -289,9 +256,9 @@ const showFinalRate = computed(() => {
 
 // 计算最终倍率预览
 const computeFinalRate = (rate: number | null | undefined) => {
-  const base = rate ?? props.group?.rate_multiplier ?? 1
+  const base = rate ?? group.value?.rate_multiplier ?? 1
   if (!batchFactor.value) return base
-  return parseFloat((base * batchFactor.value).toFixed(6))
+  return parseFloat((base * batchFactor.value).toFixed(4))
 }
 
 // 检测是否有未保存的修改
@@ -301,32 +268,45 @@ const isDirty = computed(() => {
   return localEntries.value.some(e => serverMap.get(e.user_id) !== (e.rate_multiplier ?? null))
 })
 
+const canSave = computed(() => !!group.value && !entriesError.value && !loading.value && !saving.value && isDirty.value &&
+  localEntries.value.every(entry => entry.rate_multiplier == null || entry.rate_multiplier > 0))
+const columns = computed(() => [
+  { key: 'user_email', title: t('admin.groups.columns.userEmail') },
+  { key: 'user_id', title: 'ID', width: 76 },
+  { key: 'user_name', title: t('admin.groups.columns.userName'), width: 128 },
+  { key: 'user_notes', title: t('admin.groups.columns.userNotes'), width: 130, ellipsis: true },
+  { key: 'user_status', title: t('admin.groups.columns.userStatus'), width: 94 },
+  { key: 'rate_multiplier', title: t('admin.groups.columns.rateMultiplier'), width: 134 },
+  ...(showFinalRate.value ? [{ key: 'final', title: t('admin.groups.finalRate'), width: 104 }] : []),
+  { key: 'action', title: '', width: 58 }
+].map(item => ({ ...item, dataIndex: item.key })))
+
 const paginatedLocalEntries = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value
   return localEntries.value.slice(start, start + pageSize.value)
 })
 
-const cloneEntries = (entries: GroupRateMultiplierEntry[]): LocalEntry[] => {
+const cloneEntries = (entries: GroupRateMultiplierEntry[]): GroupRateMultiplierEntry[] => {
   return entries.map(e => ({ ...e }))
 }
 
 const loadEntries = async () => {
-  if (!props.group) return
-  const version = loadVersion
+  if (!group.value) return
+  const version = ++loadVersion
+  entriesError.value = false
   loading.value = true
   serverEntries.value = []
   localEntries.value = []
   try {
-    const raw = await adminAPI.groups.getGroupRateMultipliers(props.group.id)
+    const raw = await adminAPI.groups.getGroupRateMultipliers(group.value.id)
     if (version !== loadVersion) return
     // 仅显示已设置 rate_multiplier 的条目；rpm_override 在另一个弹窗管理，保留不动
     serverEntries.value = raw.filter(e => e.rate_multiplier != null)
     localEntries.value = cloneEntries(serverEntries.value)
     adjustPage()
-  } catch (error) {
+  } catch {
     if (version !== loadVersion) return
-    appStore.showError(t('admin.groups.failedToLoad'))
-    console.error('Error loading group rate multipliers:', error)
+    entriesError.value = true
   } finally {
     if (version === loadVersion) loading.value = false
   }
@@ -339,18 +319,24 @@ const adjustPage = () => {
   }
 }
 
-watch([() => props.show, () => props.group?.id], ([show]) => {
+watch(() => props.show, show => {
+  if (show && props.selectable) void loadGroups()
+}, { immediate: true })
+
+watch([() => props.show, () => group.value?.id], ([show]) => {
   loadVersion++
-  if (show && props.group) {
+  clearTimeout(searchTimeout)
+  showDropdown.value = false
+  if (show && group.value) {
     currentPage.value = 1
     batchFactor.value = null
     searchQuery.value = ''
     searchResults.value = []
     selectedUser.value = null
     newRate.value = null
-    loadEntries()
+    void loadEntries()
   }
-})
+}, { immediate: true })
 
 const handlePageSizeChange = (newSize: number) => {
   pageSize.value = newSize
@@ -365,12 +351,17 @@ const handleSearchUsers = () => {
     showDropdown.value = false
     return
   }
+  searchResults.value = []
+  const version = loadVersion
+  const query = searchQuery.value.trim()
   searchTimeout = setTimeout(async () => {
     try {
-      const res = await adminAPI.users.list(1, 10, { search: searchQuery.value.trim() })
+      const res = await adminAPI.users.list(1, 10, { search: query })
+      if (version !== loadVersion || searchQuery.value.trim() !== query) return
       searchResults.value = res.items
       showDropdown.value = true
     } catch {
+      if (version !== loadVersion || searchQuery.value.trim() !== query) return
       searchResults.value = []
     }
   }, 300)
@@ -388,7 +379,7 @@ const handleAddLocal = () => {
   if (!selectedUser.value || newRate.value == null || newRate.value <= 0) return
   const user = selectedUser.value
   const idx = localEntries.value.findIndex(e => e.user_id === user.id)
-  const entry: LocalEntry = {
+  const entry: GroupRateMultiplierEntry = {
     user_id: user.id,
     user_name: user.username || '',
     user_email: user.email,
@@ -417,7 +408,7 @@ const updateLocalRate = (userId: number, value: string) => {
     return
   }
   const num = parseFloat(value)
-  if (!Number.isFinite(num) || num <= 0) return
+  if (!Number.isFinite(num)) return
   entry.rate_multiplier = num
 }
 
@@ -432,7 +423,7 @@ const applyBatchFactor = () => {
   if (!batchFactor.value || batchFactor.value <= 0) return
   for (const entry of localEntries.value) {
     if (entry.rate_multiplier != null) {
-      entry.rate_multiplier = parseFloat((entry.rate_multiplier * batchFactor.value).toFixed(6))
+      entry.rate_multiplier = parseFloat((entry.rate_multiplier * batchFactor.value).toFixed(4))
     }
   }
   batchFactor.value = null
@@ -441,6 +432,7 @@ const applyBatchFactor = () => {
 // 本地清空
 const clearAllLocal = () => {
   localEntries.value = []
+  currentPage.value = 1
 }
 
 // 取消：恢复到服务器数据
@@ -452,7 +444,7 @@ const handleCancel = () => {
 
 // 保存：一次性提交所有数据（只提交 rate_multiplier；rpm_override 由独立弹窗管理）
 const handleSave = async () => {
-  if (!props.group) return
+  if (!group.value || !canSave.value) return
   saving.value = true
   try {
     const entries = localEntries.value
@@ -461,7 +453,7 @@ const handleSave = async () => {
         user_id: e.user_id,
         rate_multiplier: e.rate_multiplier as number
       }))
-    await adminAPI.groups.batchSetGroupRateMultipliers(props.group.id, entries)
+    await adminAPI.groups.batchSetGroupRateMultipliers(group.value.id, entries)
     appStore.showSuccess(t('admin.groups.rateSaved'))
     emit('success')
     emit('close')
@@ -497,12 +489,165 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.hide-spinner::-webkit-outer-spin-button,
-.hide-spinner::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
+:global(.group-rate-multipliers-drawer .ant-drawer-content) {
+  background: var(--ikun-panel);
+  color: var(--ikun-text);
 }
-.hide-spinner {
-  -moz-appearance: textfield;
+:global(.group-rate-multipliers-drawer .ant-drawer-header),
+:global(.group-rate-multipliers-drawer .ant-drawer-footer) {
+  border-color: var(--ikun-line);
+}
+:global(.group-rate-multipliers-drawer .ant-drawer-header) { padding: 16px 24px; }
+:global(.group-rate-multipliers-drawer .ant-drawer-header-title) {
+  flex-direction: row-reverse;
+  gap: 12px;
+}
+:global(.group-rate-multipliers-drawer .ant-drawer-close) { margin: 0; }
+:global(.group-rate-multipliers-drawer .ant-drawer-body) { overscroll-behavior: contain; }
+:global(.group-rate-multipliers-drawer .ant-drawer-footer) { background: var(--ikun-panel); }
+:global(.group-rate-multipliers-drawer .ant-btn) { font-family: var(--ikun-font-ui); }
+
+.group-override-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  padding: 20px 24px 24px;
+  color: var(--ikun-text);
+  font-family: var(--ikun-font-ui);
+}
+.group-override-context {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--ikun-nav-hover);
+}
+.group-override-context-copy { display: grid; gap: 4px; min-width: 0; }
+.group-override-context-copy strong {
+  color: var(--ikun-text);
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.group-override-context-copy > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  color: var(--ikun-muted);
+  font-size: 13px;
+}
+.group-override-context-copy i { font-style: normal; }
+.group-override-section { padding: 18px; border: 1px solid var(--ikun-line); border-radius: 8px; }
+.group-override-heading,
+.group-override-list-heading {
+  margin: 0;
+  color: var(--ikun-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.group-override-heading { margin-block-end: 14px; }
+.group-override-add-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px auto;
+  align-items: end;
+  gap: 14px;
+}
+.group-override-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ikun-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.group-override-user-search { position: relative; min-width: 0; }
+.group-override-user-search :deep(.ant-input),
+.group-override-number :deep(.ant-input-number-input) { font-family: inherit; }
+.group-override-number { width: 100%; }
+.group-override-user-results {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  z-index: 20;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--ikun-line);
+  border-radius: 7px;
+  background: var(--ikun-panel);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+.group-override-user-result {
+  display: grid;
+  height: auto;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ikun-text);
+  text-align: left;
+  cursor: pointer;
+}
+.group-override-user-result + .group-override-user-result { border-block-start: 1px solid var(--ikun-line); }
+.group-override-user-result:hover,
+.group-override-user-result:focus-visible { background: var(--ikun-nav-hover); }
+.group-override-user-id,
+.group-override-user-email { color: var(--ikun-muted); font-size: 12px; }
+.group-override-user-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-rate-batch-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin-block-start: 18px;
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--ikun-line);
+}
+.group-rate-batch-label { margin-inline-end: 2px; color: var(--ikun-muted); font-size: 13px; }
+.group-rate-batch-symbol { color: var(--ikun-muted); font-size: 15px; }
+.group-rate-batch-number { width: 140px; }
+.group-rate-clear-all { margin-inline-start: auto; }
+.group-override-list-heading { margin-block-end: 12px; }
+.group-selector { width: 100%; }
+.group-option { display: flex; align-items: center; gap: 10px; }
+.group-option > span:nth-last-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.group-final-rate { color: var(--ikun-accent); }
+.group-override-table-shell { overflow: hidden; border: 1px solid var(--ikun-line); border-radius: 8px; }
+.group-override-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  font-family: var(--ikun-font-ui);
+}
+.group-override-footer-state,
+.group-override-footer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.group-override-dirty { color: var(--ikun-vendor-warning); font-size: 13px; }
+
+@media (max-width: 720px) {
+  .group-override-panel { gap: 16px; padding: 16px 14px 20px; }
+  .group-override-section { padding: 14px; }
+  .group-override-add-form {
+    grid-template-columns: minmax(0, 1fr) minmax(120px, 0.55fr);
+    gap: 12px;
+  }
+  .group-override-add-form > .ant-btn { grid-column: 1 / -1; justify-self: end; }
+  .group-rate-clear-all { margin-inline-start: 0; }
+  .group-override-footer { align-items: flex-start; flex-direction: column; }
+  .group-override-footer-actions { width: 100%; justify-content: flex-end; }
+  :global(.group-rate-multipliers-drawer .ant-drawer-header) { padding: 14px; }
+  :global(.group-rate-multipliers-drawer .ant-drawer-footer) { padding-inline: 14px !important; }
 }
 </style>

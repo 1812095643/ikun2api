@@ -5,7 +5,7 @@ import AntDropdown from 'ant-design-vue/es/dropdown'
 import AntMenu, { MenuDivider, MenuItem } from 'ant-design-vue/es/menu'
 import {
   CheckOutlined, ClockCircleOutlined, CloudSyncOutlined, DownOutlined, DownloadOutlined,
-  LockOutlined, PlusOutlined, ReloadOutlined, SafetyOutlined, UploadOutlined,
+  LockOutlined, PlusOutlined, ReloadOutlined, SafetyOutlined, UploadOutlined, UserSwitchOutlined,
 } from '@ant-design/icons-vue'
 import UsageSettingsMenu from '@/components/usage/UsageSettingsMenu.vue'
 
@@ -74,6 +74,11 @@ const { t } = useI18n()
         </AntMenu>
       </template>
     </AntDropdown>
+    <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'AdminAccountVault', query: { tab: 'accounts' } }">
+      <AntButton class="account-relogin" :href="href" @click="navigate">
+        <template #icon><UserSwitchOutlined /></template>{{ t('admin.accounts.relogin') }}
+      </AntButton>
+    </RouterLink>
     <AntButton type="primary" @click="emit('create')">
       <template #icon><PlusOutlined /></template>{{ t('admin.accounts.createAccount') }}
     </AntButton>
@@ -98,14 +103,21 @@ const { t } = useI18n()
   .account-tools :deep(.ant-btn) { padding-inline: 9px; }
   .account-refresh .refresh-label { display: none; }
 }
+@container (min-width: 556px) and (max-width: 840px) {
+  .account-tools :deep(.ant-btn) { padding-inline: 6px; }
+}
 @container (max-width: 555px) {
   .account-tools { width: 100%; justify-content: space-between; }
   .account-tools :deep(.ant-btn) { padding-inline: 7px; font-size: 13px; }
 }
-@container (max-width: 390px) {
-  .account-tools { display: grid; grid-template-columns: auto 1fr 1fr; }
-  .account-tools > .ant-btn-primary { grid-column: 1 / -1; }
-  .account-tools :deep(.ant-btn) { padding-inline: 5px; font-size: 12px; }
+@container (max-width: 480px) {
+  .account-tools { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .account-tools > * { grid-column: span 2; }
+  .account-tools > :is(.account-relogin, .ant-btn-primary) { grid-column: span 3; }
+  .account-refresh > .ant-btn:first-child { flex: 1; }
   .account-tools :deep(.usage-settings-trigger .ant-btn) { width: 100%; }
+}
+@container (max-width: 390px) {
+  .account-tools :deep(.ant-btn) { padding-inline: 5px; font-size: 12px; }
 }
 </style>

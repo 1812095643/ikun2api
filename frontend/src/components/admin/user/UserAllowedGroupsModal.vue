@@ -11,6 +11,9 @@
           <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ t('admin.users.groupConfigHint', { email: user.email }) }}</p>
         </div>
       </div>
+      <p v-if="user.is_downstream" class="text-xs text-gray-500 dark:text-gray-400">
+        {{ t('business.rateManagedInDownstreams') }}
+      </p>
 
       <!-- 加载状态 -->
       <div v-if="loading" class="flex justify-center py-12">
@@ -76,6 +79,7 @@
                 </div>
 
                 <!-- 专属倍率输入 -->
+                <template v-if="!user.is_downstream">
                 <div class="flex flex-shrink-0 items-center gap-3">
                   <label class="text-sm font-medium text-gray-600 dark:text-gray-400">{{ t('admin.users.customRate') }}</label>
                   <input
@@ -88,6 +92,7 @@
                     class="hide-spinner w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium transition-colors focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
                   />
                 </div>
+                </template>
               </div>
             </div>
           </div>
@@ -156,6 +161,7 @@
                 </div>
 
                 <!-- 专属倍率输入 -->
+                <template v-if="!user.is_downstream">
                 <div class="flex flex-shrink-0 items-center gap-3">
                   <label class="text-sm font-medium text-gray-600 dark:text-gray-400">{{ t('admin.users.customRate') }}</label>
                   <input
@@ -168,6 +174,7 @@
                     class="hide-spinner w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium transition-colors focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-dark-500 dark:bg-dark-700 dark:focus:border-primary-500"
                   />
                 </div>
+                </template>
               </div>
             </div>
           </div>
@@ -350,7 +357,7 @@ const handleSave = async () => {
     await adminAPI.users.update(props.user.id, {
       allowed_groups: allowedGroups,
       restrict_public_groups: restrictPublicGroups.value,
-      group_rates: Object.keys(groupRates).length > 0 ? groupRates : undefined,
+      group_rates: !props.user.is_downstream && Object.keys(groupRates).length > 0 ? groupRates : undefined,
     })
 
     appStore.showSuccess(t('admin.users.groupConfigUpdated'))

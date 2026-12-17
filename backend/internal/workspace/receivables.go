@@ -29,6 +29,8 @@ func (h *Handler) registerBusinessAdmin(r *gin.RouterGroup) {
 	ledger.POST("/:id/credits", h.recordManualReceivable)
 	downstream := r.Group("/downstreams", requireFinanceAdmin)
 	downstream.GET("", h.listDownstreams)
+	downstream.GET("/pricing", h.getDownstreamPricing)
+	downstream.PUT("/pricing", h.updateDownstreamPricing)
 	downstream.POST("/apply", h.applyDownstreamChanges)
 	downstream.GET("/:id/usage", h.downstreamUsage)
 }

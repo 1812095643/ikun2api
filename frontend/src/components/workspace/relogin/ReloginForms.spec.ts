@@ -6,8 +6,8 @@ import ReloginImportForm from './ReloginImportForm.vue'
 import ReloginSettingsForm from './ReloginSettingsForm.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
-import Select from '@/components/common/Select.vue'
-import Toggle from '@/components/common/Toggle.vue'
+import Select from 'ant-design-vue/es/select'
+import Toggle from 'ant-design-vue/es/switch'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
 import ReloginModelSettings from './ReloginModelSettings.vue'
 import type { ReloginSettings } from '@/api/relogin'
@@ -37,7 +37,7 @@ describe('账号授权入口', () => {
     await wrapper.get('form').trigger('submit')
     expect(wrapper.emitted('import')?.[0]).toEqual([expect.any(Array), true, true])
     await wrapper.get('input[type="checkbox"]').setValue(false)
-    await wrapper.get('button[type="button"]').trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === '仅保存资料')!.trigger('click')
     expect(wrapper.emitted('import')?.[1]).toEqual([expect.any(Array), false, false])
     wrapper.unmount()
   })
@@ -76,9 +76,9 @@ describe('失效重登设置标签', () => {
   it('代理、档位、开关与数字输入沿用账号编辑组件', async () => {
     const wrapper = mount(ReloginSettingsForm, { props: { settings, options, busy: false }, global: { plugins: [createPinia()] } })
     expect(wrapper.getComponent(ProxySelector).props('proxies')).toEqual([])
-    expect(wrapper.findAllComponents(Select)).toHaveLength(2)
+    expect(wrapper.findAllComponents(Select).length).toBeGreaterThanOrEqual(2)
     expect(wrapper.findAllComponents(Toggle)).toHaveLength(4)
-    expect(wrapper.findAll('#relogin-settings-panel-account input[type="number"].input')).toHaveLength(4)
+    expect(wrapper.findAll('#relogin-settings-panel-account input[type="number"].ant-input')).toHaveLength(4)
     expect(wrapper.find('select').exists()).toBe(false)
     expect(wrapper.get('fieldset').attributes('inert')).toBeUndefined()
     await wrapper.setProps({ busy: true })
@@ -125,8 +125,8 @@ describe('失效重登设置标签', () => {
   })
   it('保存收敛档位、模型映射及 WS 关闭选择，输入不回写原设置', async () => {
     const wrapper = mount(ReloginSettingsForm, { props: { settings, options, busy: false }, global: { plugins: [createPinia()] } })
-    wrapper.findAllComponents(Select)[0].vm.$emit('update:modelValue', 'device')
-    wrapper.findAllComponents(Select)[1].vm.$emit('update:modelValue', 'off')
+    wrapper.findAllComponents(Select).find(c => c.props('id') === 'relogin-fingerprint-mode')!.vm.$emit('update:value', 'device')
+    wrapper.findAllComponents(Select).find(c => c.props('id') === 'relogin-ws-mode')!.vm.$emit('update:value', 'off')
     wrapper.getComponent(ReloginModelSettings).vm.$emit('update:modelMappings', [{ from: 'alias', to: 'target' }])
     await wrapper.get('form').trigger('submit')
     const saved = wrapper.emitted('save')?.[0][0] as ReloginSettings

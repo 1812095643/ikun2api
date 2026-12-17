@@ -81,8 +81,8 @@ export const workspaceRoutes: RouteRecordRaw[] = [
   {
     path: '/admin/relogin',
     name: 'WorkspaceRelogin',
-    component: () => import('@/views/workspace/ReloginView.vue'),
-    meta: { requiresAuth: true, requiresAdmin: true, title: '失效重登' }
+    redirect: to => ({ path: '/admin/account-vault', query: { ...to.query, tab: to.query.tab || 'accounts' }, hash: to.hash }),
+    meta: { requiresAuth: true, requiresAdmin: true, title: '资料与重登' }
   },
   { path: '/relogin', redirect: '/admin/relogin' },
   ...Object.entries(aliases).map(([id, target]) => ({ path: `/custom/${id}`, redirect: target }))

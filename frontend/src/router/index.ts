@@ -602,7 +602,7 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.accounts.description'
     }
   },
-  { path: '/admin/account-vault', name: 'AdminAccountVault', component: () => import('@/views/admin/AccountVaultView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '账号资料库' } },
+  { path: '/admin/account-vault', name: 'AdminAccountVault', component: () => import('@/views/admin/AccountVaultView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '资料与重登' } },
   { path: '/admin/account-warmup', name: 'AdminAccountWarmup', component: () => import('@/views/admin/AccountWarmupView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '自动热身' } },
   {
     path: '/admin/upstream-balances',

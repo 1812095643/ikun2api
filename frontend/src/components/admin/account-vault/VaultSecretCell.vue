@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { shallowRef, onMounted, onBeforeUnmount } from 'vue'
+import AntButton from 'ant-design-vue/es/button'
+import { EyeInvisibleOutlined, EyeOutlined } from '@ant-design/icons-vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore } from '@/stores/app'
 const props = defineProps<{ id: string; field: string; present: boolean; read: (id: string, field: string) => Promise<string> }>()
@@ -14,10 +16,10 @@ async function act(copy: boolean) {
  busy.value = true
  try {
   const text = await props.read(props.id, props.field)
-  if (!alive) return
+  if (!alive || document.hidden) return
   if (copy) { if (await copyToClipboard(text)) app.showSuccess('已复制') }
   else { value.value = text; timer = setTimeout(clear, 60000) }
- } catch { /* shared authorization flow displays a sanitized error */ }
+ } catch { /* 由统一验证流程提示。 */ }
  finally { busy.value = false }
 }
 function visibility() { if (document.hidden) clear() }
@@ -25,8 +27,17 @@ onMounted(() => document.addEventListener('visibilitychange', visibility))
 onBeforeUnmount(() => { alive = false; clear(); document.removeEventListener('visibilitychange', visibility) })
 </script>
 <template>
- <div v-if="present" class="flex min-w-[100px] max-w-[240px] items-center gap-2">
-  <button type="button" class="min-w-0 flex-1 truncate text-left font-mono text-xs text-gray-700 hover:text-primary-600 dark:text-gray-200" :disabled="busy" :aria-label="'复制 ' + field" @click="act(true)">{{ value || '••••••••' }}</button>
-  <button type="button" class="shrink-0 text-xs text-gray-500 hover:text-primary-600 dark:text-gray-400" :disabled="busy" :aria-label="(value ? '隐藏 ' : '查看 ') + field" @click="act(false)">{{ busy ? '…' : value ? '隐藏' : '查看' }}</button>
- </div><span v-else class="text-gray-400">—</span>
+  <div v-if="present" class="vault-secret">
+    <AntButton type="text" size="small" :disabled="busy" :aria-label="'复制 ' + field" title="复制" @click="act(true)">{{ value || '••••••' }}</AntButton>
+    <AntButton type="text" size="small" :loading="busy" :aria-label="(value ? '隐藏 ' : '查看 ') + field" :title="value ? '隐藏' : '查看 60 秒'" @click="act(false)">
+      <template #icon><EyeInvisibleOutlined v-if="value" /><EyeOutlined v-else /></template>
+    </AntButton>
+  </div>
+  <span v-else class="vault-muted">—</span>
 </template>
+
+<style scoped>
+.vault-secret { display: inline-flex; align-items: center; min-width: 82px; max-width: 170px; }
+.vault-secret .ant-btn:first-child { padding-inline: 3px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vault-secret .ant-btn:last-child { flex: none; color: var(--ikun-muted); }
+</style>

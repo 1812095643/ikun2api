@@ -1,93 +1,39 @@
 <template>
-  <BaseDialog
-    :show="show"
-    :title="t('admin.proxies.dataImportTitle')"
-    width="normal"
-    close-on-click-outside
-    @close="handleClose"
-  >
-    <form id="import-proxy-data-form" class="space-y-4" @submit.prevent="handleImport">
-      <div class="text-sm text-gray-600 dark:text-dark-300">
-        {{ t('admin.proxies.dataImportHint') }}
-      </div>
-      <div
-        class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-600 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-400"
-      >
-        {{ t('admin.proxies.dataImportWarning') }}
-      </div>
-
-      <div>
-        <label class="input-label">{{ t('admin.proxies.dataImportFile') }}</label>
-        <div
-          class="flex items-center justify-between gap-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 dark:border-dark-600 dark:bg-dark-800"
-        >
-          <div class="min-w-0">
-            <div class="truncate text-sm text-gray-700 dark:text-dark-200">
-              {{ fileName || t('admin.proxies.dataImportSelectFile') }}
-            </div>
-            <div class="text-xs text-gray-500 dark:text-dark-400">JSON (.json)</div>
+  <AccountDrawer :show="show" :title="t('admin.proxies.dataImportTitle')" :busy="importing" @close="handleClose">
+    <form id="import-proxy-data-form" class="proxy-import" @submit.prevent="handleImport">
+      <UploadDragger accept="application/json,.json" :show-upload-list="false" :disabled="importing" :before-upload="chooseFile">
+        <div class="upload-content">
+          <FileTextOutlined v-if="file" /><InboxOutlined v-else />
+          <span>{{ file?.name || t('admin.proxies.dataImportSelectFile') }}</span>
+          <span class="hint">{{ t('admin.proxies.dataImportHint') }}</span>
+        </div>
+      </UploadDragger>
+      <AntAlert show-icon type="info" :message="t('admin.proxies.dataImportWarning')" />
+      <AntAlert v-if="result" show-icon type="warning" :message="t('admin.proxies.dataImportResultSummary', result)">
+        <template v-if="errorItems.length" #description>
+          <div class="import-errors">
+            <div v-for="(item, idx) in errorItems" :key="idx">{{ item.kind }} {{ item.name || item.proxy_key || '—' }} · {{ item.message }}</div>
           </div>
-          <button type="button" class="btn btn-secondary shrink-0" @click="openFilePicker">
-            {{ t('common.chooseFile') }}
-          </button>
-        </div>
-        <input
-          ref="fileInput"
-          type="file"
-          class="hidden"
-          accept="application/json,.json"
-          @change="handleFileChange"
-        />
-      </div>
-
-      <div
-        v-if="result"
-        class="space-y-2 rounded-xl border border-gray-200 p-4 dark:border-dark-700"
-      >
-        <div class="text-sm font-medium text-gray-900 dark:text-white">
-          {{ t('admin.proxies.dataImportResult') }}
-        </div>
-        <div class="text-sm text-gray-700 dark:text-dark-300">
-          {{ t('admin.proxies.dataImportResultSummary', result) }}
-        </div>
-
-        <div v-if="errorItems.length" class="mt-2">
-          <div class="text-sm font-medium text-red-600 dark:text-red-400">
-            {{ t('admin.proxies.dataImportErrors') }}
-          </div>
-          <div
-            class="mt-2 max-h-48 overflow-auto rounded-lg bg-gray-50 p-3 font-mono text-xs dark:bg-dark-800"
-          >
-            <div v-for="(item, idx) in errorItems" :key="idx" class="whitespace-pre-wrap">
-              {{ item.kind }} {{ item.name || item.proxy_key || '-' }} — {{ item.message }}
-            </div>
-          </div>
-        </div>
-      </div>
+        </template>
+      </AntAlert>
     </form>
-
     <template #footer>
-      <div class="flex justify-end gap-3">
-        <button class="btn btn-secondary" type="button" :disabled="importing" @click="handleClose">
-          {{ t('common.cancel') }}
-        </button>
-        <button
-          class="btn btn-primary"
-          type="submit"
-          form="import-proxy-data-form"
-          :disabled="importing"
-        >
-          {{ importing ? t('admin.proxies.dataImporting') : t('admin.proxies.dataImportButton') }}
-        </button>
-      </div>
+      <AntButton :disabled="importing" @click="handleClose">{{ t(result ? 'common.close' : 'common.cancel') }}</AntButton>
+      <AntButton type="primary" html-type="submit" form="import-proxy-data-form" :disabled="!file" :loading="importing">
+        <template #icon><UploadOutlined /></template>{{ t('admin.proxies.dataImportButton') }}
+      </AntButton>
     </template>
-  </BaseDialog>
+  </AccountDrawer>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import { UploadDragger } from 'ant-design-vue/es/upload'
+import { FileTextOutlined, InboxOutlined, UploadOutlined } from '@ant-design/icons-vue'
+import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
 import type { AdminDataImportResult } from '@/types'
@@ -112,9 +58,6 @@ const hasImportedData = ref(false)
 const file = ref<File | null>(null)
 const result = ref<AdminDataImportResult | null>(null)
 
-const fileInput = ref<HTMLInputElement | null>(null)
-const fileName = computed(() => file.value?.name || '')
-
 const errorItems = computed(() => result.value?.errors || [])
 
 watch(
@@ -124,20 +67,15 @@ watch(
       file.value = null
       hasImportedData.value = false
       result.value = null
-      if (fileInput.value) {
-        fileInput.value.value = ''
-      }
     }
   }
 )
 
-const openFilePicker = () => {
-  fileInput.value?.click()
-}
-
-const handleFileChange = (event: Event) => {
-  const target = event.target as HTMLInputElement
-  file.value = target.files?.[0] || null
+// 仅在确认时提交解析后的 JSON，禁止组件直接上传文件。
+function chooseFile(selected: File) {
+  file.value = selected
+  result.value = null
+  return false
 }
 
 const handleClose = () => {
@@ -168,6 +106,7 @@ const readFileAsText = async (sourceFile: File): Promise<string> => {
 }
 
 const handleImport = async () => {
+  if (importing.value) return
   if (!file.value) {
     appStore.showError(t('admin.proxies.dataImportSelectFile'))
     return
@@ -207,3 +146,11 @@ const handleImport = async () => {
   }
 }
 </script>
+
+<style scoped>
+.proxy-import { display: grid; gap: 16px; }
+.upload-content { display: grid; justify-items: center; gap: 6px; padding: 18px; overflow-wrap: anywhere; }
+.upload-content .anticon { font-size: 32px; color: var(--ikun-accent); }
+.hint { color: var(--ikun-muted); font-size: var(--ikun-text-xs, 13px); }
+.import-errors { max-height: 42vh; overflow-y: auto; white-space: pre-wrap; }
+</style>

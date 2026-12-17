@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/adminaccess"
+	"github.com/MACOS-DO/sub4api/internal/repository"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -34,12 +35,12 @@ func downstreamFixture(t *testing.T) *sql.DB {
 	require.NoError(t, e)
 	t.Cleanup(func() { db.Close(); base.Exec(`DROP SCHEMA ` + schema + ` CASCADE`); base.Close() })
 	_, e = db.Exec(`CREATE TABLE users(id bigint PRIMARY KEY,email text,username text DEFAULT '',status text DEFAULT 'active',balance numeric DEFAULT 0,updated_at timestamptz DEFAULT now(),deleted_at timestamptz);
- CREATE TABLE groups(id bigint PRIMARY KEY,name text,deleted_at timestamptz);
+ CREATE TABLE groups(id bigint PRIMARY KEY,name text,deleted_at timestamptz,platform text DEFAULT 'openai',rate_multiplier numeric DEFAULT 1);
  CREATE TABLE user_group_rate_multipliers(user_id bigint,group_id bigint,rate_multiplier numeric(10,4),rpm_override integer,created_at timestamptz,updated_at timestamptz,PRIMARY KEY(user_id,group_id));
  CREATE TABLE redeem_codes(id bigint PRIMARY KEY,credit_source text DEFAULT 'legacy');CREATE TABLE channel_model_pricing(id bigint PRIMARY KEY);
  CREATE TABLE usage_logs(user_id bigint,group_id bigint,model text,input_tokens integer DEFAULT 0,output_tokens integer DEFAULT 0,cache_creation_tokens integer DEFAULT 0,cache_read_tokens integer DEFAULT 0,actual_cost numeric,created_at timestamptz DEFAULT NOW());
  INSERT INTO users(id,email,balance) VALUES(1,'admin@example.invalid',0),(8,'reseller@example.invalid',40),(9,'regular@example.invalid',20);
- INSERT INTO groups VALUES(10,'Claude',NULL),(11,'GPT',NULL);
+ INSERT INTO groups(id,name,deleted_at,platform,rate_multiplier) VALUES(10,'Claude',NULL,'anthropic',1),(11,'GPT',NULL,'openai',0.8);
  INSERT INTO user_group_rate_multipliers VALUES(8,10,0.8,25,NOW(),NOW()),(8,11,0.9,12,NOW(),NOW());`)
 	require.NoError(t, e)
 	migration, e := os.ReadFile("../../migrations/272_admin_receivables_downstreams.sql")
@@ -53,6 +54,10 @@ func downstreamFixture(t *testing.T) *sql.DB {
 	purchaseMigration, e := os.ReadFile("../../migrations/277_downstream_recharge_only.sql")
 	require.NoError(t, e)
 	_, e = db.Exec(string(purchaseMigration))
+	require.NoError(t, e)
+	pricingMigration, e := os.ReadFile("../../migrations/308_downstream_pricing_rules.sql")
+	require.NoError(t, e)
+	_, e = db.Exec(string(pricingMigration))
 	require.NoError(t, e)
 	return db
 }
@@ -235,4 +240,77 @@ func TestDownstreamValidationRejectsSilentPriceRounding(t *testing.T) {
 	c.Request = httptest.NewRequest("GET", "/?from=2026-01-01T00:00:00Z&to=2025-01-01T00:00:00Z", nil)
 	_, _, e := downstreamRange(c)
 	require.Error(t, e)
+}
+
+func TestDownstreamTierRatesUseOnboardingBaselineAndManualOverrides(t *testing.T) {
+	db := downstreamFixture(t)
+	_, err := db.Exec(`
+		INSERT INTO downstream_group_rate_defaults(group_id, rate_multiplier) VALUES(10,0.9),(11,0.7);
+		INSERT INTO downstream_rate_tiers(name,spend_threshold,discount_percent,sort_order) VALUES
+		('Silver',1,95,0),('Gold',10,80,1);
+		INSERT INTO usage_logs(user_id,actual_cost) VALUES(9,5);`)
+	require.NoError(t, err)
+	h := &Handler{db: db}
+	enable := true
+	_, err = h.applyDownstream(context.Background(), 1, downstreamApply{UserIDs: []int64{9}, IsDownstream: &enable, Key: uuid.NewString()})
+	require.NoError(t, err)
+
+	rateRepo := repository.NewUserGroupRateRepository(db)
+	rate, err := rateRepo.GetByUserAndGroup(context.Background(), 9, 10)
+	require.NoError(t, err)
+	require.NotNil(t, rate)
+	require.InDelta(t, 0.855, *rate, 0.00001)
+
+	_, err = db.Exec(`INSERT INTO usage_logs(user_id,actual_cost) VALUES(9,10)`)
+	require.NoError(t, err)
+	rate, err = rateRepo.GetByUserAndGroup(context.Background(), 9, 10)
+	require.NoError(t, err)
+	require.NotNil(t, rate)
+	require.InDelta(t, 0.72, *rate, 0.00001)
+
+	manual := 0.3333
+	_, err = h.applyDownstream(context.Background(), 1, downstreamApply{UserIDs: []int64{9}, GroupRates: map[int64]*float64{10: &manual}, Key: uuid.NewString()})
+	require.NoError(t, err)
+	rate, err = rateRepo.GetByUserAndGroup(context.Background(), 9, 10)
+	require.NoError(t, err)
+	require.NotNil(t, rate)
+	require.InDelta(t, manual, *rate, 0.00001)
+}
+
+func TestNormalizeDownstreamPricingValidatesTierProgression(t *testing.T) {
+	req := downstreamPricingUpdate{Tiers: []downstreamPricingTier{
+		{Name: "Gold", SpendThreshold: 100, DiscountPercent: 80},
+		{Name: "Silver", SpendThreshold: 10, DiscountPercent: 95},
+	}}
+	require.NoError(t, normalizeDownstreamPricing(&req))
+	require.Equal(t, "Silver", req.Tiers[0].Name)
+	require.Equal(t, "Gold", req.Tiers[1].Name)
+
+	invalid := downstreamPricingUpdate{Tiers: []downstreamPricingTier{
+		{Name: "Silver", SpendThreshold: 10, DiscountPercent: 80},
+		{Name: "Gold", SpendThreshold: 100, DiscountPercent: 95},
+	}}
+	require.Error(t, normalizeDownstreamPricing(&invalid))
+}
+
+func TestDownstreamUserManagementSnapshots(t *testing.T) {
+	db := downstreamFixture(t)
+	_, err := db.Exec(`INSERT INTO downstream_group_rate_defaults(group_id,rate_multiplier) VALUES(10,0.75);
+		UPDATE users SET is_downstream=TRUE WHERE id=8;
+		INSERT INTO users(id,email,is_downstream) VALUES(12,'new@example.invalid',TRUE);
+		UPDATE downstream_group_rate_defaults SET rate_multiplier=0.65 WHERE group_id=10;
+		UPDATE users SET is_downstream=TRUE WHERE id=8`)
+	require.NoError(t, err)
+	var count int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM downstream_user_group_rate_snapshots WHERE user_id IN (8,12) AND group_id=10 AND base_rate_multiplier=0.75`).Scan(&count))
+	require.Equal(t, 2, count)
+	_, err = db.Exec(`UPDATE users SET is_downstream=FALSE WHERE id=8`)
+	require.NoError(t, err)
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM downstream_user_group_rate_snapshots WHERE user_id=8`).Scan(&count))
+	require.Zero(t, count)
+	_, err = db.Exec(`UPDATE users SET is_downstream=TRUE WHERE id=8`)
+	require.NoError(t, err)
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM downstream_user_group_rate_snapshots s JOIN user_group_rate_multipliers m USING(user_id, group_id)
+		WHERE user_id=8 AND group_id=10 AND s.base_rate_multiplier=0.65 AND m.rate_multiplier=0.8 AND m.rpm_override=25`).Scan(&count))
+	require.Equal(t, 1, count)
 }

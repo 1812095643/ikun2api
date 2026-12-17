@@ -17,8 +17,8 @@ describe('balance operation error feedback', () => {
   ])('shows the available API error and keeps the dialog open', async (error, message) => {
     mocks.updateBalance.mockRejectedValueOnce(error)
     const w = mount(UserBalanceModal, { props: { show: true, operation: 'add', user: { id: 1, email: 'a@example.com', balance: 5 } as AdminUser },
-      global: { stubs: { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } } } })
-    await w.get('input[type="number"]').setValue('1')
+      global: { stubs: { ADrawer: { template: '<div><slot /><slot name="footer" /></div>' } } } })
+    await w.get('#balance-amount').setValue('1')
     await w.get('form').trigger('submit'); await flushPromises()
     expect(mocks.showError).toHaveBeenCalledWith(message)
     expect(w.emitted('success')).toBeUndefined(); expect(w.emitted('close')).toBeUndefined()
@@ -31,8 +31,8 @@ describe('credit on account', () => {
   it('submits a credit flag and keeps the operation id stable across an ambiguous retry', async () => {
     mocks.updateBalance.mockRejectedValue({ message: 'timeout' })
     const w = mount(UserBalanceModal, { props: { show: true, operation: 'add', user: { id: 8, email: 'reseller@example.invalid', balance: 5 } as AdminUser },
-      global: { stubs: { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } } } })
-    await w.get('input[type="number"]').setValue('10.12345678')
+      global: { stubs: { ADrawer: { template: '<div><slot /><slot name="footer" /></div>' } } } })
+    await w.get('#balance-amount').setValue('10.12345678')
     await w.get('[data-test="on-account-toggle"]').setValue(true)
     await w.get('form').trigger('submit'); await flushPromises()
     await w.get('form').trigger('submit'); await flushPromises()
@@ -44,7 +44,7 @@ describe('credit on account', () => {
   })
   it('does not allow a recharge to be a gift and credit at the same time', async () => {
     const w = mount(UserBalanceModal, { props: { show: true, operation: 'add', user: { id: 8, email: 'reseller@example.invalid', balance: 5 } as AdminUser },
-      global: { stubs: { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } } } })
+      global: { stubs: { ADrawer: { template: '<div><slot /><slot name="footer" /></div>' } } } })
     const boxes = w.findAll('input[type="checkbox"]')
     await boxes[0].setValue(true)
     await w.get('[data-test="on-account-toggle"]').setValue(true)

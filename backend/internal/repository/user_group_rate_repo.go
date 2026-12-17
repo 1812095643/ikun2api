@@ -180,7 +180,20 @@ func (r *userGroupRateRepository) GetByGroupID(ctx context.Context, groupID int6
 
 // GetByUserAndGroup 获取用户在特定分组的专属 rate_multiplier（NULL 返回 nil）
 func (r *userGroupRateRepository) GetByUserAndGroup(ctx context.Context, userID, groupID int64) (*float64, error) {
-	query := `SELECT rate_multiplier FROM user_group_rate_multipliers WHERE user_id = $1 AND group_id = $2`
+	query := `SELECT COALESCE(
+		(SELECT rate_multiplier FROM user_group_rate_multipliers WHERE user_id=$1 AND group_id=$2),
+		(SELECT COALESCE(snapshot.base_rate_multiplier,default_rate.rate_multiplier,g.rate_multiplier) * COALESCE((
+			SELECT tier.discount_percent / 100.0
+			FROM downstream_rate_tiers tier
+			WHERE tier.spend_threshold <= COALESCE((SELECT SUM(actual_cost) FROM usage_logs WHERE user_id=$1),0)
+			ORDER BY tier.spend_threshold DESC LIMIT 1
+		),1.0)
+		FROM users u
+		JOIN groups g ON g.id=$2 AND g.deleted_at IS NULL
+		LEFT JOIN downstream_user_group_rate_snapshots snapshot ON snapshot.user_id=u.id AND snapshot.group_id=$2
+		LEFT JOIN downstream_group_rate_defaults default_rate ON default_rate.group_id=$2
+		WHERE u.id=$1 AND u.is_downstream)
+	)`
 	var rate sql.NullFloat64
 	err := scanSingleRow(ctx, r.sql, query, []any{userID, groupID}, &rate)
 	if err == sql.ErrNoRows {

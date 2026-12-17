@@ -1,6 +1,6 @@
 import type { VaultEntry } from '@/api/accountVault'
 export function mapVaultColumns(raw: string, fields: string[], delimiter: string): string {
- if (!fields.includes('email')) throw new Error('列映射必须包含主邮箱。')
+ if (!fields.some(field => ['email', 'login', 'api_key', 'access_token', 'refresh_token', 'id_token', 'session_key'].includes(field))) throw new Error('请指定主邮箱、登录名或凭据列。')
  const used = fields.filter(Boolean)
  if (new Set(used).size !== used.length) throw new Error('同一个字段不能映射到多列。')
  const rows = raw.replace(/\r\n/g, '\n').split('\n').filter(line => line.trim()).map((line, index) => {

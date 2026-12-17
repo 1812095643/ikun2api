@@ -211,6 +211,7 @@ export default {
         changeCount: '已选择 {count} 项修改'
       },
       createAccount: '添加账号',
+      relogin: '失效重登',
       autoRefresh: '自动刷新',
       enableAutoRefresh: '启用自动刷新',
       refreshInterval5s: '5 秒',

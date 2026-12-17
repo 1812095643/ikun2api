@@ -43,7 +43,7 @@ describe('Proxy ImportDataModal', () => {
       props: { show: true },
       global: {
         stubs: {
-          BaseDialog: { template: '<div><slot /><footer><slot name="footer" /></footer></div>' }
+          AccountDrawer: { template: '<div><slot /><footer><slot name="footer" /></footer></div>' }
         }
       }
     })
@@ -52,6 +52,7 @@ describe('Proxy ImportDataModal', () => {
     Object.defineProperty(file, 'text', { value: () => Promise.resolve('{}') })
     Object.defineProperty(input.element, 'files', { value: [file] })
     await input.trigger('change')
+    await flushPromises()
     return wrapper
   }
 
@@ -135,7 +136,7 @@ describe('Proxy ImportDataModal', () => {
       props: { show: true },
       global: {
         stubs: {
-          BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }
+          AccountDrawer: { template: '<div><slot /><slot name="footer" /></div>' }
         }
       }
     })
@@ -149,7 +150,7 @@ describe('Proxy ImportDataModal', () => {
       props: { show: true },
       global: {
         stubs: {
-          BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }
+          AccountDrawer: { template: '<div><slot /><slot name="footer" /></div>' }
         }
       }
     })
@@ -164,6 +165,7 @@ describe('Proxy ImportDataModal', () => {
     })
 
     await input.trigger('change')
+    await flushPromises()
     await wrapper.find('form').trigger('submit')
     await Promise.resolve()
 

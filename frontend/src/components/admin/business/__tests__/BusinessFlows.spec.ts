@@ -4,7 +4,7 @@ import ReceivablePaymentDialog from '../ReceivablePaymentDialog.vue'
 import DownstreamActionDialog from '../DownstreamActionDialog.vue'
 import ReceivableCreditDialog from '../ReceivableCreditDialog.vue'
 import Select from '@/components/common/Select.vue'
-import Toggle from '@/components/common/Toggle.vue'
+import AntSwitch from 'ant-design-vue/es/switch'
 import type { ReceivableAccount } from '@/api/admin/business'
 const mocks = vi.hoisted(() => ({
   history: vi.fn(),
@@ -43,6 +43,10 @@ const user: ReceivableAccount = {
 }
 const global = {
   stubs: {
+    ADrawer: {
+      props: ['open'],
+      template: '<div v-if="open"><slot /><slot name="footer" /></div>'
+    },
     BaseDialog: {
       props: ['show'],
       template: '<div v-if="show"><slot /><slot name="footer" /></div>'
@@ -64,14 +68,14 @@ beforeEach(() => {
 describe('下游购买限制', () => {
   it('默认关闭，批量开启与关闭都只修改选中下游的购买限制', async () => {
     const wrapper = mount(DownstreamActionDialog, { props: { mode: 'purchase', userIds: [8, 9] }, global })
-    expect(wrapper.getComponent(Toggle).props('modelValue')).toBe(false)
-    wrapper.getComponent(Toggle).vm.$emit('update:modelValue', true)
+    expect(wrapper.getComponent(AntSwitch).props('checked')).toBe(false)
+    wrapper.getComponent(AntSwitch).vm.$emit('update:checked', true)
     await wrapper.vm.$nextTick()
     const confirm = wrapper.findAll('button').find(button => button.text() === 'common.confirm')!
     await confirm.trigger('click')
     await flushPromises()
     expect(mocks.apply).toHaveBeenCalledWith({ user_ids: [8, 9], downstream_recharge_only: true, operation_key: expect.any(String) })
-    wrapper.getComponent(Toggle).vm.$emit('update:modelValue', false)
+    wrapper.getComponent(AntSwitch).vm.$emit('update:checked', false)
     await wrapper.vm.$nextTick()
     await confirm.trigger('click')
     await flushPromises()
@@ -181,5 +185,52 @@ describe('existing per-group multiplier shortcut', () => {
       .find((button) => button.text() === 'common.confirm')!
     expect(confirm.attributes('disabled')).toBeDefined()
     expect(mocks.apply).not.toHaveBeenCalled()
+  })
+})
+describe('下游快捷折扣', () => {
+  const groups = [
+    { id: 10, name: 'Claude', platform: 'anthropic', rate_multiplier: 1 },
+    { id: 11, name: 'GPT', platform: 'openai', rate_multiplier: 0.8 }
+  ]
+  const users = [{
+    id: 8,
+    group_rates: [
+      { group_id: 10, group_name: 'Claude', rate: 0.5 },
+      { group_id: 11, group_name: 'GPT', rate: 0.6 }
+    ]
+  }] as import('@/api/admin/business').DownstreamUser[]
+
+  beforeEach(() => {
+    mocks.getAllIncludingInactive.mockResolvedValue(groups)
+  })
+
+  it('对勾选分组按公开倍率应用输入折扣', async () => {
+    const wrapper = mount(DownstreamActionDialog, {
+      props: { mode: null, userIds: [8], initialGroup: 10, users }, global
+    })
+    await wrapper.setProps({ mode: 'price' })
+    await flushPromises()
+    await wrapper.get('#downstream-quick-discount').setValue('95')
+    await wrapper.findAll('button').find(button => button.text() === 'business.applyToSelectedGroups')!.trigger('click')
+    expect((wrapper.get('#downstream-rate-10').element as HTMLInputElement).value).toBe('0.95')
+    expect((wrapper.get('#downstream-rate-11').element as HTMLInputElement).value).toBe('0.6')
+    await wrapper.findAll('button').find(button => button.text() === 'common.confirm')!.trigger('click')
+    await flushPromises()
+    expect(mocks.apply).toHaveBeenCalledWith({ user_ids: [8], group_rates: { 10: 0.95 }, operation_key: expect.any(String) })
+  })
+
+  it('按公开倍率将折扣应用到全部分组', async () => {
+    const wrapper = mount(DownstreamActionDialog, {
+      props: { mode: null, userIds: [8], users }, global
+    })
+    await wrapper.setProps({ mode: 'price' })
+    await flushPromises()
+    await wrapper.get('#downstream-quick-discount').setValue('90')
+    await wrapper.findAll('button').find(button => button.text() === 'business.applyToAllGroups')!.trigger('click')
+    expect((wrapper.get('#downstream-rate-10').element as HTMLInputElement).value).toBe('0.9')
+    expect((wrapper.get('#downstream-rate-11').element as HTMLInputElement).value).toBe('0.72')
+    await wrapper.findAll('button').find(button => button.text() === 'common.confirm')!.trigger('click')
+    await flushPromises()
+    expect(mocks.apply).toHaveBeenCalledWith({ user_ids: [8], group_rates: { 10: 0.9, 11: 0.72 }, operation_key: expect.any(String) })
   })
 })

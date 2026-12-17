@@ -2,14 +2,18 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
-import Select from '@/components/common/Select.vue'
-import Pagination from '@/components/common/Pagination.vue'
-import Icon from '@/components/icons/Icon.vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import { DollarOutlined, ReloadOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons-vue'
+import UsagePagination from '@/components/usage/UsagePagination.vue'
+import UsageDateRange from '@/components/usage/UsageDateRange.vue'
+import GroupRateMultipliersModal from '@/components/admin/group/GroupRateMultipliersModal.vue'
 import BusinessError from './BusinessError.vue'
 import DownstreamTable from './DownstreamTable.vue'
 import DownstreamActionDialog, {
   type DownstreamAction
 } from './DownstreamActionDialog.vue'
+import DownstreamPricingRulesDrawer from './DownstreamPricingRulesDrawer.vue'
 import DownstreamUsageDialog from './DownstreamUsageDialog.vue'
 import ReceivableHistoryDialog from './ReceivableHistoryDialog.vue'
 import UserBalanceModal from '@/components/admin/user/UserBalanceModal.vue'
@@ -25,6 +29,7 @@ import { useBusinessRequest } from '@/composables/useBusinessRequest'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { AdminUser } from '@/types'
+import { usageRangeInstant } from '@/utils/usageDateRange'
 import { newBusinessOperationKey } from '@/utils/business'
 const { t } = useI18n()
 const app = useAppStore()
@@ -43,10 +48,11 @@ const filter = reactive({
   from: day(start),
   to: day(today)
 })
-const preset = ref('last30')
+const showGroupRates = ref(false)
 const search = ref('')
 const selected = ref<number[]>([])
 const mode = ref<DownstreamAction | null>(null)
+const showPricingRules = ref(false)
 const targetIDs = ref<number[]>([])
 const initialGroup = ref<number | null>(null)
 const usageUser = ref<DownstreamUser | null>(null)
@@ -56,29 +62,16 @@ const creditLoading = ref(false)
 const policyBusy = reactive(new Set<number>())
 const { data, loading, error, load } = useBusinessRequest<DownstreamPage>()
 
-const presets = computed(() =>
-  ['today', 'last7', 'last30'].map((value) => ({
-    value,
-    label: t(`business.${value}`)
-  }))
-)
-const invalidRange = computed(
-  () => !filter.from || !filter.to || filter.from > filter.to
-)
-const range = computed(() => {
-  if (invalidRange.value) return {}
-  const from = new Date(`${filter.from}T00:00:00`)
-  const to = new Date(`${filter.to}T00:00:00`)
-  to.setDate(to.getDate() + 1)
-  return { from: from.toISOString(), to: to.toISOString() }
-})
+const range = computed(() => ({
+  from: usageRangeInstant(filter.from)?.toISOString(),
+  to: usageRangeInstant(filter.to, true)?.toISOString()
+}))
 function updatePageSize(size: number) {
-  filter.page_size = size
+  filter.page_size = Math.min(size, 100)
   filter.page = 1
 }
 function reload() {
   selected.value = []
-  if (invalidRange.value) return
   const params = {
     search: filter.search,
     page: filter.page,
@@ -89,16 +82,6 @@ function reload() {
   }
   void load((signal) => businessAPI.downstreams(params, signal))
 }
-watch(preset, (value) => {
-  const current = new Date()
-  const from = new Date(current)
-  from.setDate(
-    current.getDate() - (value === 'last30' ? 29 : value === 'last7' ? 6 : 0)
-  )
-  filter.from = day(from)
-  filter.to = day(current)
-  filter.page = 1
-})
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(search, (value) => {
   clearTimeout(timer)
@@ -130,7 +113,12 @@ async function setPurchasePolicy(row: DownstreamUser, enabled: boolean) {
   policyBusy.add(row.id)
   try {
     await businessAPI.apply({ user_ids: [row.id], downstream_recharge_only: enabled, operation_key: newBusinessOperationKey() })
-    row.downstream_recharge_only = enabled
+    if (data.value) {
+      data.value = {
+        ...data.value,
+        items: data.value.items.map(item => item.id === row.id ? { ...item, downstream_recharge_only: enabled } : item)
+      }
+    }
   } catch (error) {
     app.showError(extractApiErrorMessage(error, t('business.loadingFailed')))
   } finally { policyBusy.delete(row.id) }
@@ -161,107 +149,34 @@ function debt(row: DownstreamUser) {
 }
 </script>
 <template>
-  <TablePageLayout>
-    <template #actions
-      ><div class="flex flex-wrap items-center justify-between gap-3">
-        <span class="text-sm text-gray-500"
-          >{{ t('business.countUsers') }}
-          <strong class="ml-1 text-gray-900 dark:text-gray-100">{{
-            data && !loading ? data.total : '—'
-          }}</strong></span
-        >
-        <div class="flex flex-wrap gap-2">
-          <router-link to="/admin/receivables" class="btn btn-secondary">{{
-            t('business.ledger')
-          }}</router-link
-          ><button class="btn btn-primary" @click="action('add')">
-            <Icon name="plus" size="sm" />{{ t('business.addDownstream') }}
-          </button>
+  <TablePageLayout class="downstream-page">
+    <template #table>
+      <header class="downstream-toolbar">
+        <AntInput v-model:value="search" allow-clear :placeholder="t('business.searchUser')" :aria-label="t('business.searchUser')">
+          <template #prefix><SearchOutlined /></template>
+        </AntInput>
+        <UsageDateRange date-only :start-date="filter.from" :end-date="filter.to"
+          @change="({ startDate, endDate }) => { filter.from = startDate; filter.to = endDate }" />
+        <div class="downstream-tools">
+          <AntButton :loading="loading" @click="reload">
+            <template #icon><ReloadOutlined /></template>{{ t('business.refresh') }}
+          </AntButton>
+          <AntButton @click="showGroupRates = true">
+            <template #icon><DollarOutlined /></template>{{ t('business.groupPricing') }}
+          </AntButton>
+          <AntButton type="primary" @click="showPricingRules = true">
+            <template #icon><SettingOutlined /></template>{{ t('business.pricingRules') }}
+          </AntButton>
         </div>
-      </div></template
-    >
-    <template #filters
-      ><div class="space-y-3">
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="relative w-full sm:w-60">
-            <Icon
-              name="search"
-              size="sm"
-              class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            /><input
-              v-model="search"
-              class="input pl-9"
-              :placeholder="t('business.searchUser')"
-              :aria-label="t('business.searchUser')"
-            />
-          </div>
-          <div class="w-36">
-            <Select
-              v-model="preset"
-              :options="presets"
-              :searchable="false"
-              :aria-label="t('business.date')"
-            />
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <input
-              v-model="filter.from"
-              type="date"
-              class="input w-40"
-              :aria-label="t('business.from')"
-            /><span class="text-gray-400">—</span
-            ><input
-              v-model="filter.to"
-              type="date"
-              class="input w-40"
-              :aria-label="t('business.to')"
-            />
-          </div>
-          <button
-            class="btn btn-secondary ml-auto"
-            :disabled="loading || invalidRange"
-            :aria-label="t('business.refresh')"
-            @click="reload"
-          >
-            <Icon name="refresh" size="sm" />
-          </button>
-        </div>
-        <div
-          v-if="selected.length"
-          class="flex flex-wrap items-center gap-2 rounded-xl bg-primary-50 px-3 py-2 dark:bg-primary-900/20"
-        >
-          <span class="mr-3 text-sm text-primary-700 dark:text-primary-300">{{
-            t('business.selected', { count: selected.length })
-          }}</span
-          ><button
-            class="btn btn-secondary btn-sm"
-            :disabled="loading"
-            @click="action('price')"
-          >
-            {{ t('business.pricing') }}</button
-          ><button class="btn btn-secondary btn-sm" :disabled="loading" @click="action('purchase')">{{ t('business.purchasePolicy') }}</button
-          ><button
-            class="btn btn-ghost btn-sm text-red-600"
-            :disabled="loading"
-            @click="action('remove')"
-          >
-            {{ t('business.removeDownstream') }}
-          </button>
-        </div>
-      </div></template
-    >
-    <template #table
-      ><BusinessError
-        v-if="error"
-        class="m-4"
-        :message="error"
-        @retry="reload" />
-      <div
-        v-else-if="invalidRange"
-        class="p-8 text-center text-sm text-gray-500"
-      >
-        {{ t('business.from') }} ≤ {{ t('business.to') }}
+      </header>
+      <div v-if="selected.length" class="downstream-batch">
+        <span>{{ t('business.selected', { count: selected.length }) }}</span>
+        <AntButton type="link" size="small" @click="action('price')">{{ t('business.pricing') }}</AntButton>
+        <AntButton type="link" size="small" @click="action('purchase')">{{ t('business.purchasePolicy') }}</AntButton>
+        <AntButton type="link" size="small" danger @click="action('remove')">{{ t('business.removeDownstream') }}</AntButton>
+        <AntButton type="text" size="small" class="deselect" @click="selected = []">{{ t('common.cancel') }}</AntButton>
       </div>
+      <BusinessError v-if="error" class="m-4" :message="error" @retry="reload" />
       <DownstreamTable
         v-else
         :items="data?.items || []"
@@ -275,17 +190,22 @@ function debt(row: DownstreamUser) {
         @debt="debt"
         @sort="sort"
         @policy="setPurchasePolicy"
-    /></template>
-    <template #pagination
-      ><Pagination
-        v-if="data && !error && !invalidRange"
+      />
+    </template>
+    <template #pagination>
+      <UsagePagination
+        v-if="data && !error"
+        :loading="loading"
         :page="filter.page"
         :page-size="filter.page_size"
         :total="data.total"
         @update:page="filter.page = $event"
         @update:page-size="updatePageSize"
-    /></template>
+      />
+    </template>
   </TablePageLayout>
+  <GroupRateMultipliersModal v-if="showGroupRates" :show="showGroupRates" :group="null" selectable
+    @close="showGroupRates = false" @success="reload" />
   <DownstreamActionDialog
     :mode="mode"
     :user-ids="targetIDs"
@@ -294,6 +214,7 @@ function debt(row: DownstreamUser) {
     @close="mode = null"
     @saved="reload"
   />
+  <DownstreamPricingRulesDrawer :open="showPricingRules" @close="showPricingRules = false" @saved="reload" />
   <DownstreamUsageDialog
     :user="usageUser"
     :range="range"
@@ -308,3 +229,43 @@ function debt(row: DownstreamUser) {
     @success="reload"
   />
 </template>
+
+<style scoped>
+.downstream-page.table-page-layout {
+  container-type: inline-size;
+  gap: 0;
+  height: auto;
+  overflow: hidden;
+  border: 1px solid var(--ikun-line);
+  border-radius: var(--ikun-radius);
+  background: var(--ikun-panel);
+}
+.downstream-page :deep(.card.table-scroll-container) { height: auto; flex: 1; border: 0; border-radius: 0; background: transparent; }
+@media (min-width: 1024px) and (min-height: 620px) {
+  .downstream-page.table-page-layout { max-height: calc(100dvh - var(--ikun-header-height, 64px) - 2 * var(--ikun-space-y, 24px)); }
+}
+.downstream-toolbar, .downstream-tools, .downstream-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.downstream-toolbar, .downstream-batch { flex: none; padding: 10px 16px; border-bottom: 1px solid var(--ikun-line); }
+.downstream-tools { margin-inline-start: auto; }
+.downstream-toolbar .ant-input-affix-wrapper { flex: 1 1 190px; min-width: 0; }
+.downstream-toolbar :deep(.ant-input-prefix) { margin-inline-end: 8px; color: var(--ikun-muted); }
+.downstream-batch { color: var(--ikun-accent); background: color-mix(in srgb, var(--ikun-accent) 6%, transparent); }
+.deselect { margin-inline-start: auto; }
+@container (min-width: 641px) and (max-width: 820px) {
+  .downstream-toolbar { gap: 6px; padding-inline: 10px; }
+  .downstream-tools { gap: 6px; }
+  .downstream-toolbar .ant-input-affix-wrapper { flex-basis: 164px; }
+  .downstream-toolbar :deep(.ant-btn) { padding-inline: 8px; }
+}
+@container (max-width: 640px) {
+  .downstream-toolbar, .downstream-batch { padding: 10px 12px; }
+  .downstream-tools { gap: 6px; width: 100%; }
+  .downstream-tools .ant-btn { flex: 1 0 auto; padding-inline: 8px; }
+  .downstream-toolbar :deep(.usage-range-trigger), .downstream-toolbar :deep(.usage-range-trigger .ant-btn) { width: 100%; }
+}
+</style>

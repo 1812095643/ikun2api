@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntAlert from 'ant-design-vue/es/alert'
 import ReloginImportForm from './ReloginImportForm.vue'
 import ReloginLoginForm from './ReloginLoginForm.vue'
 import type { LoginSecret, ReloginAccount } from '@/api/relogin'
@@ -15,15 +17,15 @@ const modes = [{ value: 'paste', label: '粘贴资料' }, { value: 'manual', lab
 
 <template>
   <div>
-    <div class="ws-tabs" role="tablist" aria-label="账号授权方式">
-      <button v-for="item in modes" :id="`relogin-auth-tab-${item.value}`" :key="item.value"
-        type="button" class="ws-tab" role="tab" :aria-selected="mode === item.value"
+    <div class="relogin-tabs" role="tablist" aria-label="账号授权方式">
+      <AntButton v-for="item in modes" :id="`relogin-auth-tab-${item.value}`" :key="item.value"
+        type="text" role="tab" :aria-selected="mode === item.value"
         :aria-controls="`relogin-auth-panel-${item.value}`" :disabled="busy" @click="mode = item.value">
         {{ item.label }}
-      </button>
+      </AntButton>
     </div>
-    <p v-if="error" class="ws-error mb-4" role="alert">{{ error }}</p>
-    <p v-if="progress" class="ws-muted mb-4" role="status">{{ progress }}</p>
+    <AntAlert v-if="error" type="error" show-icon class="mb-4" role="alert" :message="error" />
+    <p v-if="progress" class="vault-muted mb-4" role="status">{{ progress }}</p>
     <div id="relogin-auth-panel-paste" v-show="mode === 'paste'" role="tabpanel" aria-labelledby="relogin-auth-tab-paste">
       <ReloginImportForm :account-email="account?.email" :busy="busy"
         @import="(items, authorize, apply) => emit('import', items, authorize, apply)" />

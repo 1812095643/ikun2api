@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ProxyAccountsDialog from '../proxy/ProxyAccountsDialog.vue'
 import type { AccountListItem, Proxy } from '@/types'
 
@@ -12,13 +12,16 @@ const account = (id: number, proxyID: number | null = 9, parent?: number) => ({
 let rows: AccountListItem[]
 let wrapper: VueWrapper
 function mountDialog() {
-  return shallowMount(ProxyAccountsDialog, {
+  return mount(ProxyAccountsDialog, {
     props: { proxy: { id: 9, name: 'proxy', status: 'active' } as Proxy },
-    global: { stubs: { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } } }
+    global: { stubs: { PlatformTypeBadge: true, UsagePagination: true, AccountDrawer: { template: '<div><slot /><slot name="footer" /></div>' } } }
   })
 }
 async function button(key: string, index = 0) {
-  await wrapper.findAll('button').filter(item => item.text() === key)[index].trigger('click')
+  const controls = wrapper.findAll('button, .ant-segmented-item').filter(item => item.text() === key)
+  const control = controls[index]
+  if (control.classes().includes('ant-segmented-item')) await control.get('input[type="radio"]').setValue(true)
+  else await control.trigger('click')
   await flushPromises()
 }
 beforeEach(() => {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import Toggle from '@/components/common/Toggle.vue'
+import AntSwitch from 'ant-design-vue/es/switch'
+import AntButton from 'ant-design-vue/es/button'
 import { accountVaultAPI } from '@/api/accountVault'
 import { isStepUpCancelled } from '@/composables/useStepUp'
 import { useAppStore } from '@/stores/app'
@@ -23,10 +24,13 @@ async function change(value:boolean){
 onMounted(load)
 </script>
 <template>
-  <div class="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-dark-300">
-    <Toggle :model-value="enabled" :disabled="busy || !ready" aria-label="资料库两步验证保护" @update:model-value="change" />
-    <span title="仅控制资料库导入、查看凭据、编辑与删除的二次验证。开启前需配置并验证两步验证；关闭时也需验证。资料仍加密且仅管理员可访问。">两步验证保护</span>
-    <span v-if="busy" class="text-xs text-gray-400">处理中…</span>
-    <button v-if="error" type="button" class="text-xs text-red-600 underline dark:text-red-400" @click="load">{{ error }} · 重试</button>
+  <div class="vault-security" title="保护资料库的导入、查看、编辑与删除。更改保护设置需要两步验证。">
+    <AntSwitch size="small" :checked="enabled" :loading="busy" :disabled="busy || !ready" aria-label="资料库两步验证保护" @update:checked="change(Boolean($event))" />
+    <span v-if="!error">两步验证</span>
+    <AntButton v-else type="link" size="small" danger :title="error" @click="load">重试</AntButton>
   </div>
 </template>
+
+<style scoped>
+.vault-security { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding-inline: 5px; }
+</style>
