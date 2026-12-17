@@ -51,7 +51,7 @@ func (s *GatewayService) compatMessagesBody(raw []byte, protocol string) ([]byte
 		effort = request.Reasoning.Effort
 	}
 	if protocol == "responses" {
-		if turnEffort := latestResponsesInputEffort(raw); turnEffort != "" {
+		if _, turnEffort := latestResponsesInputEffort(raw, nil); turnEffort != "" {
 			effort = turnEffort
 		}
 	}
@@ -164,8 +164,11 @@ func (s *GatewayService) forwardClaudeWebCompatible(ctx context.Context, c *gin.
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		turnEffortOverride := protocol == "responses" && latestResponsesInputEffort(raw) != ""
-		result, err := s.settingService.claudeWeb.forward(ctx, inner, account, messages, turnEffortOverride)
+		var turnEffort string
+		if protocol == "responses" {
+			_, turnEffort = latestResponsesInputEffort(raw, nil)
+		}
+		result, err := s.settingService.claudeWeb.forward(ctx, inner, account, messages, turnEffort != "")
 		var switchAccount *claudeWebAccountSwitch
 		if errors.As(err, &switchAccount) {
 			sink.WriteHeader(http.StatusServiceUnavailable)

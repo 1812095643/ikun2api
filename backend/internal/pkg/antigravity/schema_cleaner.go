@@ -3,6 +3,8 @@ package antigravity
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -548,7 +550,7 @@ func mergeAllOf(m map[string]any) {
 			}
 		}
 		// append new
-		for r := range mergedReq {
+		for _, r := range slices.Sorted(maps.Keys(mergedReq)) {
 			validReqs = append(validReqs, r)
 		}
 		m["required"] = validReqs

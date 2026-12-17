@@ -317,6 +317,9 @@ describe('user KeysView column settings', () => {
   it.each([
     { platform: 'openai', choice: 'codexHttp', app: 'codex', webSocket: false },
     { platform: 'openai', choice: 'codexWebSocket', app: 'codex', webSocket: true },
+    { platform: 'composite', choice: 'claudeCode', app: 'claude', webSocket: undefined },
+    { platform: 'composite', choice: 'codexHttp', app: 'codex', webSocket: false },
+    { platform: 'composite', choice: 'geminiCli', app: 'gemini', webSocket: undefined },
     { platform: 'antigravity', choice: 'geminiCli', app: 'gemini', webSocket: undefined },
   ])('imports a $platform key to CC Switch after choosing $choice', async ({ platform, choice, app, webSocket }) => {
     listKeys.mockResolvedValueOnce({
@@ -341,7 +344,7 @@ describe('user KeysView column settings', () => {
       await flushPromises()
       expect(open).not.toHaveBeenCalled()
       await openImport()
-      const value = choice === 'codexHttp' ? 'codex-http' : choice === 'codexWebSocket' ? 'codex-websocket' : 'gemini'
+      const value = choice === 'codexHttp' ? 'codex-http' : choice === 'codexWebSocket' ? 'codex-websocket' : choice === 'claudeCode' ? 'claude' : 'gemini'
       await wrapper.get('#ccs-client').setValue(value)
       await flushPromises()
       await wrapper.get('#ccs-model').setValue(app === 'gemini' ? 'gemini-3.1-pro' : 'gpt-5.4')
@@ -353,8 +356,8 @@ describe('user KeysView column settings', () => {
       expect(params.get('app')).toBe(app)
 
       if (webSocket === undefined) {
-        expect(params.get('endpoint')).toBe(`${window.location.origin}/antigravity`)
-        expect(params.has('config')).toBe(false)
+        expect(params.get('endpoint')).toBe(platform === 'antigravity' ? `${window.location.origin}/antigravity` : window.location.origin)
+        expect(params.has('config')).toBe(app === 'claude')
       } else {
         const config = atob(params.get('config') || '')
         const [, provider] = config.split('[model_providers.ikun]\n')

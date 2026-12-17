@@ -620,6 +620,7 @@ export default {
         noTasks: '暂无清理任务',
         range: '时间范围',
         deletedRows: '删除数量',
+        webChatFilter: '清理不支持仅筛选网页对话。请清除网页对话筛选或选择具体密钥。',
         missingRange: '请选择时间范围',
         submitSuccess: '清理任务已创建',
         submitFailed: '创建清理任务失败',

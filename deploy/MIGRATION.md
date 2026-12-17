@@ -57,6 +57,8 @@ docker compose -f docker-compose.yml -f ikun2api.override.yml up -d
 
 ## 兼容边界
 
+本次同步 Sub2API 0.2.30 未新增数据库迁移。升级范围仍限已有 IKUN2api 实例，不支持直接迁入官方 0.2.30 数据库。
+
 IKUN2api 2.0.8 支持从现有 IKUN2api 2.0.7 原地升级。本版不新增数据库迁移，升级前请备份 PostgreSQL、配置和持久化目录。默认只保留最近一份校验通过的网页更新备份，可在「版本与更新」面板调整。
 
 IKUN2api 2.0.7 支持从现有 IKUN2api 2.0.6 原地升级。本版不新增数据库迁移，升级前请备份 PostgreSQL、配置和持久化目录。

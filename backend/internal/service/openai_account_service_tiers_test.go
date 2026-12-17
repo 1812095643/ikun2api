@@ -317,6 +317,49 @@ func TestOpenAIAccountTierReservationUsesHighestApplicablePrice(t *testing.T) {
 	require.InDelta(t, baseline.ActualCost, cost, 1e-12)
 }
 
+func TestOpenAIAccountTierDowngradeCapsEachTurnCustomCharge(t *testing.T) {
+	usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
+	svc := newOpenAIRecordUsageServiceForTest(usageRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+	account := tierTestAccount(AccountTypeOAuth, map[string]any{"fast_multiplier": 10.0, "ultrafast_multiplier": 6.0})
+	requestedTier := "ultrafast"
+	turns := []OpenAIUsage{
+		{InputTokens: 400, OutputTokens: 100, RequestedServiceTier: requestedTier, ObservedServiceTier: "priority", HasTurnServiceTier: true},
+		{InputTokens: 600, OutputTokens: 200, RequestedServiceTier: requestedTier, ObservedServiceTier: "priority", HasTurnServiceTier: true},
+	}
+	result := &OpenAIForwardResult{
+		RequestID: "fixture-tier-downgrade-turns", Model: "gpt-6.1-sol", ServiceTier: &requestedTier,
+		TurnUsages: turns,
+		Usage:      OpenAIUsage{InputTokens: 1000, OutputTokens: 300},
+	}
+	key := &APIKey{ID: 2, User: &User{ID: 1}}
+	ctx := context.Background()
+	require.NoError(t, svc.RecordUsage(ctx, &OpenAIRecordUsageInput{APIKey: key, User: key.User, Account: account, Result: result}))
+
+	expected, err := svc.calculateOpenAIRecordUsageTokenCost(ctx, key, "gpt-6.1-sol", 1.1, time.Now(), result.Usage.billingUsageTokens(), requestedTier, "", nil, false, account)
+	require.NoError(t, err)
+	require.InDelta(t, expected.ActualCost, usageRepo.lastLog.ActualCost, 1e-12)
+	require.NotNil(t, usageRepo.lastLog.ServiceTierMultiplier)
+	require.Equal(t, 6.0, *usageRepo.lastLog.ServiceTierMultiplier)
+	require.Equal(t, &requestedTier, usageRepo.lastLog.ServiceTier)
+	for _, turn := range result.TurnUsages {
+		require.Equal(t, requestedTier, turn.BillingServiceTier)
+		require.True(t, turn.HasBillingServiceTier)
+	}
+
+	// 第一轮的 Fast 昂于请求价，第二轮确实降至标准价，两次降档须独立结算。
+	account.Type = AccountTypeAPIKey
+	result.RequestID = "fixture-tier-mixed-downgrades"
+	result.TurnUsages = []OpenAIUsage{
+		{InputTokens: 500, OutputTokens: 150, RequestedServiceTier: requestedTier, ObservedServiceTier: "priority", HasTurnServiceTier: true},
+		{InputTokens: 500, OutputTokens: 150, RequestedServiceTier: requestedTier, ObservedServiceTier: "default", HasTurnServiceTier: true},
+	}
+	require.NoError(t, svc.RecordUsage(ctx, &OpenAIRecordUsageInput{APIKey: key, User: key.User, Account: account, Result: result}))
+	require.InDelta(t, expected.ActualCost*7/12, usageRepo.lastLog.ActualCost, 1e-12)
+	require.Nil(t, usageRepo.lastLog.ServiceTierMultiplier)
+	require.Equal(t, requestedTier, result.TurnUsages[0].BillingServiceTier)
+	require.Equal(t, "default", result.TurnUsages[1].BillingServiceTier)
+}
+
 func TestOpenAIAccountTierDowngradeCannotIncreaseCustomCharge(t *testing.T) {
 	usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
 	svc := newOpenAIRecordUsageServiceForTest(usageRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)

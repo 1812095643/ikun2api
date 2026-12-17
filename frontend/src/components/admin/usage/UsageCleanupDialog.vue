@@ -2,6 +2,7 @@
   <UsageDrawer :open="show" :title="t('admin.usage.cleanup.title')" :busy="submitting || canceling" @close="handleClose">
     <div class="usage-cleanup-content">
       <AntAlert type="warning" show-icon :message="t('admin.usage.cleanup.warning')" />
+      <p class="usage-cleanup-scope break-words text-sm text-gray-600 dark:text-gray-300">{{ cleanupScope }}</p>
       <UsageDateRange :start-date="localStartDate" :end-date="localEndDate" date-only @change="setRange" />
       <UsageFilters v-if="show" v-model="localFilters" mode="cleanup" :model-options="modelOptions" />
       <AntCard size="small" :title="t('admin.usage.cleanup.recentTasks')">
@@ -40,7 +41,7 @@
     <template #footer>
       <div class="usage-cleanup-actions">
         <AntButton :disabled="submitting || canceling" @click="handleClose">{{ t('common.cancel') }}</AntButton>
-        <AntButton danger type="primary" :loading="submitting" :disabled="canceling || !localStartDate || !localEndDate" @click="openConfirm">
+        <AntButton danger type="primary" :loading="submitting" :disabled="canceling || !cleanupPayload" @click="openConfirm">
           {{ t('admin.usage.cleanup.submit') }}
         </AntButton>
       </div>
@@ -49,7 +50,8 @@
   <AntModal :open="confirmVisible" :title="t('admin.usage.cleanup.confirmTitle')" centered :mask-closable="false"
     :ok-text="t('admin.usage.cleanup.confirmSubmit')" :cancel-text="t('common.cancel')" :ok-button-props="{ danger: true }"
     @ok="submitCleanup" @cancel="confirmVisible = false">
-    {{ t('admin.usage.cleanup.confirmMessage') }}
+    <p class="break-words text-sm text-gray-700 dark:text-gray-200">{{ t('admin.usage.cleanup.confirmMessage') }}</p>
+    <p class="usage-cleanup-scope mt-3 break-words text-sm text-gray-600 dark:text-gray-300">{{ cleanupScope }}</p>
   </AntModal>
   <AntModal :open="cancelConfirmVisible" :title="t('admin.usage.cleanup.cancelConfirmTitle')" centered :mask-closable="false"
     :ok-text="t('admin.usage.cleanup.cancelConfirm')" :cancel-text="t('common.cancel')" :ok-button-props="{ danger: true }"
@@ -59,7 +61,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { ReloadOutlined } from '@ant-design/icons-vue'
@@ -76,7 +78,8 @@ import UsagePagination from '@/components/usage/UsagePagination.vue'
 import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import { adminUsageAPI } from '@/api/admin/usage'
 import type { AdminUsageQueryParams, UsageCleanupTask, CreateUsageCleanupTaskRequest } from '@/api/admin/usage'
-import { requestTypeToLegacyStream } from '@/utils/usageRequestType'
+import { requestTypeLabelKey } from '@/utils/errorBadges'
+import { requestTypeToLegacyStream, resolveUsageRequestType } from '@/utils/usageRequestType'
 import { isUsageCalendarDate } from '@/utils/usageDateRange'
 
 interface Props {
@@ -108,6 +111,7 @@ const cancelConfirmVisible = ref(false)
 const canceling = ref(false)
 const cancelTarget = ref<UsageCleanupTask | null>(null)
 let pollTimer: number | null = null
+let taskRequestId = 0
 
 function setRange(range: { startDate: string; endDate: string }) {
   localStartDate.value = range.startDate
@@ -115,7 +119,8 @@ function setRange(range: { startDate: string; endDate: string }) {
 }
 
 const resetFilters = () => {
-  localFilters.value = { ...props.filters }
+  const { user_id, api_key_id, account_id, group_id, model, request_type, stream, billing_type } = props.filters
+  localFilters.value = { user_id, api_key_id, account_id, group_id, model, request_type, stream, billing_type }
   // 清理接口以整天为单位，精确时段由管理员重新选定清理日期。
   const isWholeDayRange = isUsageCalendarDate(props.startDate) && isUsageCalendarDate(props.endDate)
   localStartDate.value = isWholeDayRange ? props.startDate : ''
@@ -134,6 +139,7 @@ const startPolling = () => {
 }
 
 const stopPolling = () => {
+  taskRequestId++
   if (pollTimer !== null) {
     window.clearInterval(pollTimer)
     pollTimer = null
@@ -195,12 +201,14 @@ const getUserTimezone = () => {
 
 const loadTasks = async () => {
   if (!props.show) return
+  const requestId = ++taskRequestId
   tasksLoading.value = true
   try {
     const res = await adminUsageAPI.listCleanupTasks({
       page: tasksPage.value,
       page_size: tasksPageSize.value
     })
+    if (requestId !== taskRequestId) return
     tasks.value = res.items || []
     tasksTotal.value = res.total || 0
     if (res.page) {
@@ -210,10 +218,11 @@ const loadTasks = async () => {
       tasksPageSize.value = res.page_size
     }
   } catch (error) {
+    if (requestId !== taskRequestId) return
     console.error('Failed to load cleanup tasks:', error)
     appStore.showError(t('admin.usage.cleanup.loadFailed'))
   } finally {
-    tasksLoading.value = false
+    if (requestId === taskRequestId) tasksLoading.value = false
   }
 }
 
@@ -223,6 +232,7 @@ const handleTaskPageChange = (page: number) => {
 }
 
 const openConfirm = () => {
+  if (!cleanupPayload.value) return
   confirmVisible.value = true
 }
 
@@ -235,12 +245,10 @@ const openCancelConfirm = (task: UsageCleanupTask) => {
   cancelConfirmVisible.value = true
 }
 
-const buildPayload = (): CreateUsageCleanupTaskRequest | null => {
-  if (!localStartDate.value || !localEndDate.value) {
-    appStore.showError(t('admin.usage.cleanup.missingRange'))
-    return null
-  }
-
+const cleanupPayload = computed<CreateUsageCleanupTaskRequest | null>(() => {
+  if (!localStartDate.value || !localEndDate.value) return null
+  // 网页对话的 -1 仅用于查询，清理接口会忽略它，不能放大为全部密钥。
+  if (localFilters.value.api_key_id === -1) return null
   const payload: CreateUsageCleanupTaskRequest = {
     start_date: localStartDate.value,
     end_date: localEndDate.value,
@@ -276,10 +284,28 @@ const buildPayload = (): CreateUsageCleanupTaskRequest | null => {
   }
 
   return payload
-}
+})
+
+const cleanupScope = computed(() => {
+  if (localFilters.value.api_key_id === -1) return t('admin.usage.cleanup.webChatFilter')
+  const payload = cleanupPayload.value
+  if (!payload) return t('admin.usage.cleanup.missingRange')
+  const billingTypes = [t('admin.usage.billingTypeBalance'), t('admin.usage.billingTypeSubscription')]
+  const hasRequestType = payload.request_type != null || payload.stream != null
+  return [
+    `${t('admin.usage.cleanup.range')}: ${payload.start_date} – ${payload.end_date} (${payload.timezone})`,
+    `${t('usage.model')}: ${payload.model?.trim() || t('admin.usage.allModels')}`,
+    payload.user_id && `${t('admin.usage.userFilter')} #${payload.user_id}`,
+    payload.api_key_id && `${t('usage.apiKeyFilter')} #${payload.api_key_id}`,
+    payload.account_id && `${t('admin.usage.account')} #${payload.account_id}`,
+    payload.group_id && `${t('admin.usage.group')} #${payload.group_id}`,
+    hasRequestType && `${t('usage.type')}: ${t(requestTypeLabelKey(resolveUsageRequestType(payload)))}`,
+    payload.billing_type != null && `${t('admin.usage.billingType')}: ${billingTypes[payload.billing_type] ?? payload.billing_type}`
+  ].filter(Boolean).join(' · ')
+})
 
 const submitCleanup = async () => {
-  const payload = buildPayload()
+  const payload = cleanupPayload.value
   if (!payload) {
     confirmVisible.value = false
     return
@@ -324,12 +350,15 @@ watch(
   (show) => {
     if (show) {
       resetFilters()
-      loadTasks()
       startPolling()
+      loadTasks()
     } else {
       stopPolling()
+      confirmVisible.value = false
+      cancelConfirmVisible.value = false
     }
-  }
+  },
+  { immediate: true }
 )
 
 onUnmounted(() => {

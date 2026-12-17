@@ -826,6 +826,21 @@
         </div>
       </div>
 
+      <div v-if="allOpenAIOAuthOnly" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div class="mb-3 flex items-center justify-between">
+          <label id="bulk-edit-codex-video-read-bridge-label" class="input-label mb-0" for="bulk-edit-codex-video-read-bridge-enabled">
+            {{ t('admin.accounts.openai.codexVideoReadBridge') }}
+          </label>
+          <AntCheckbox id="bulk-edit-codex-video-read-bridge-enabled" v-model:checked="enableCodexVideoReadBridge"
+            aria-controls="bulk-edit-codex-video-read-bridge-body" />
+        </div>
+        <div id="bulk-edit-codex-video-read-bridge-body" v-if="enableCodexVideoReadBridge">
+          <p class="input-hint">{{ t('admin.accounts.openai.codexVideoReadBridgeDesc') }}</p>
+          <AntSelect v-model:value="codexVideoReadBridgeMode" data-testid="bulk-codex-video-read-bridge-select"
+            :options="codexVideoReadBridgeModeOptions" aria-labelledby="bulk-edit-codex-video-read-bridge-label" class="w-full" />
+        </div>
+      </div>
+
       <!-- Codex 指纹收敛模式（仅 OpenAI OAuth） -->
       <div v-if="allOpenAIOAuth" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="mb-3 flex items-center justify-between">
@@ -1432,6 +1447,14 @@ const openaiAPIKeyResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OF
 const upstreamBillingAutoProbeMode = ref<'enabled' | 'disabled'>('enabled')
 const codexCLIOnlyEnabled = ref(false)
 const codexCLIOnlyAppServerEnabled = ref(false)
+type CodexVideoReadBridgeMode = 'inherit' | 'enabled' | 'disabled'
+const enableCodexVideoReadBridge = ref(false)
+const codexVideoReadBridgeMode = ref<CodexVideoReadBridgeMode>('inherit')
+const codexVideoReadBridgeModeOptions = computed(() => [
+  { value: 'inherit' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeInherit') },
+  { value: 'enabled' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeEnabled') },
+  { value: 'disabled' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeDisabled') },
+])
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const enableCodexFingerprintMode = ref(false)
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
@@ -1827,6 +1850,14 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     extra.codex_cli_only_allow_app_server = codexCLIOnlyAppServerEnabled.value
   }
 
+  if (enableCodexVideoReadBridge.value && allOpenAIOAuthOnly.value) {
+    const extra = ensureExtra()
+    extra.codex_video_read_bridge_enabled = null
+    if (codexVideoReadBridgeMode.value === 'enabled') extra.codex_video_read_bridge = true
+    else if (codexVideoReadBridgeMode.value === 'disabled') extra.codex_video_read_bridge = false
+    else extra.codex_video_read_bridge = null
+  }
+
   if (enableCodexFingerprintMode.value) {
     const extra = ensureExtra()
     // off 必须显式落键，不能靠删本地键表达。批量更新走 JSONB 顶层合并
@@ -1959,6 +1990,7 @@ const changeCount = computed(() => [
   enableUpstreamBillingAutoProbe.value,
   enableCodexCLIOnly.value,
   enableCodexCLIOnlyAppServer.value,
+  (enableCodexVideoReadBridge.value && allOpenAIOAuthOnly.value),
   enableCodexFingerprintMode.value,
   enableOpenAICompactMode.value,
   enableOpenAICompactModelMapping.value,
@@ -2127,6 +2159,8 @@ watch(
       enableUpstreamBillingAutoProbe.value = false
       enableCodexCLIOnly.value = false
       enableCodexCLIOnlyAppServer.value = false
+      enableCodexVideoReadBridge.value = false
+      codexVideoReadBridgeMode.value = 'inherit'
       enableCodexFingerprintMode.value = false
       codexFingerprintMode.value = 'off'
       enableOpenAICompactMode.value = false

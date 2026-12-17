@@ -623,6 +623,7 @@ export default {
         noTasks: 'No cleanup tasks yet',
         range: 'Range',
         deletedRows: 'Deleted',
+        webChatFilter: 'Cleanup cannot target web chat alone. Clear the web chat filter or choose an API key.',
         missingRange: 'Please select a date range',
         submitSuccess: 'Cleanup task created',
         submitFailed: 'Failed to create cleanup task',

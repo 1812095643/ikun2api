@@ -105,6 +105,22 @@ describe('CC Switch v4 provider import', () => {
   it('filters media-only models without inventing IDs', () => {
     expect(parseCcSwitchModels({ data: [{ id: 'claude-sonnet-4-6' }, { id: 'gpt-image-1' }, { id: 'glm-5' }, { id: '{file:secret}' }] })).toEqual(['claude-sonnet-4-6', 'glm-5'])
   })
+
+  it.each([
+    ['claude', 'anthropic', 'claude', 'https://api.example.com'],
+    ['gemini', 'gemini_native', 'gemini', 'https://api.example.com'],
+    ['codex-http', 'openai_responses', 'codex', 'https://api.example.com/v1'],
+  ] as const)('组合分组按用户选择导入 %s', (client, format, app, endpoint) => {
+    expect(getCcSwitchFormats(client, group('composite'))).toContain(format)
+    const result = link(client, format, 'selected-model', { platform: 'composite' })
+    expect(result.get('app')).toBe(app)
+    expect(result.get('endpoint')).toBe(endpoint)
+    expect(result.get('model')).toBe('selected-model')
+    if (app === 'codex') {
+      expect(result.get('configFormat')).toBe('toml')
+      expect(atob(result.get('config') || '')).toContain('supports_websockets = false')
+    }
+  })
 })
 
 describe('CCS balance extraction', () => {

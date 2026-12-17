@@ -178,7 +178,7 @@ function searchRemote(key: RemoteKey, query: string) {
 
 function remoteOptions(key: RemoteKey): Option[] {
   const options = [...searches[key].options.value]
-  if (key === 'api_key_id' && props.mode === 'usage') {
+  if (key === 'api_key_id' && (props.mode === 'usage' || (props.mode === 'cleanup' && props.modelValue.api_key_id === -1))) {
     const name = t('nav.webChat')
     options.unshift({ value: -1, name, label: name })
   }

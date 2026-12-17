@@ -2013,6 +2013,17 @@
         <p id="codex-image-bridge-help" class="input-hint">{{ codexImageToolHint }}</p>
       </div>
 
+      <div v-if="account?.platform === 'openai' && account.type === 'oauth' && !isSparkShadow" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0">
+            <label class="input-label mb-0" for="edit-codex-video-read-bridge">{{ t('admin.accounts.openai.codexVideoReadBridge') }}</label>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.openai.codexVideoReadBridgeDesc') }}</p>
+          </div>
+          <AntSelect id="edit-codex-video-read-bridge" data-testid="edit-codex-video-read-bridge-select"
+            v-model:value="codexVideoReadBridgeMode" :options="codexVideoReadBridgeModeOptions" class="w-full sm:w-60 sm:shrink-0" />
+        </div>
+      </div>
+
       <!-- OpenAI WS Mode 三态（off/ctx_pool/passthrough） -->
       <div
         v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
@@ -3426,6 +3437,13 @@ type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
 type CodexImageToolMode = 'inherit' | 'enabled' | 'disabled' | 'block'
 const codexImageToolMode = ref<CodexImageToolMode>('inherit')
+type CodexVideoReadBridgeMode = 'inherit' | 'enabled' | 'disabled'
+const codexVideoReadBridgeMode = ref<CodexVideoReadBridgeMode>('inherit')
+const codexVideoReadBridgeModeOptions = computed(() => [
+  { value: 'inherit' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeInherit') },
+  { value: 'enabled' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeEnabled') },
+  { value: 'disabled' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeDisabled') },
+])
 type AnthropicAPIKeyAuthScheme = 'x_api_key' | 'authorization_bearer'
 const anthropicPassthroughEnabled = ref(false)
 const anthropicAPIKeyAuthScheme = ref<AnthropicAPIKeyAuthScheme>('x_api_key')
@@ -3968,6 +3986,21 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         openAIResponsesMode.value = 'auto'
       }
     }
+    codexVideoReadBridgeMode.value = 'inherit'
+    const nestedVideoExtra = extra?.openai && typeof extra.openai === 'object' && !Array.isArray(extra.openai)
+      ? extra.openai as Record<string, unknown>
+      : undefined
+    const savedVideoBridge = typeof extra?.codex_video_read_bridge === 'boolean'
+      ? extra.codex_video_read_bridge
+      : typeof extra?.codex_video_read_bridge_enabled === 'boolean'
+        ? extra.codex_video_read_bridge_enabled
+        : typeof nestedVideoExtra?.codex_video_read_bridge === 'boolean'
+          ? nestedVideoExtra.codex_video_read_bridge
+          : nestedVideoExtra?.codex_video_read_bridge_enabled
+    if (newAccount.type === 'oauth' && extra?.codex_video_read_bridge !== null && typeof savedVideoBridge === 'boolean') {
+      codexVideoReadBridgeMode.value = savedVideoBridge ? 'enabled' : 'disabled'
+    }
+
     const codexImageGenerationBridgeValue = typeof extra?.codex_image_generation_bridge === 'boolean'
       ? extra.codex_image_generation_bridge
       : extra?.codex_image_generation_bridge_enabled
@@ -5610,6 +5643,20 @@ const prepareSubmission = async () => {
       } else {
         delete newExtra.openai_responses_flatten_namespaces
       }
+      if (props.account.type === 'oauth' && !isSparkShadow.value) {
+        delete newExtra.codex_video_read_bridge_enabled
+        if (newExtra.openai && typeof newExtra.openai === 'object' && !Array.isArray(newExtra.openai)) {
+          const openaiExtra = { ...(newExtra.openai as Record<string, unknown>) }
+          delete openaiExtra.codex_video_read_bridge
+          delete openaiExtra.codex_video_read_bridge_enabled
+          if (Object.keys(openaiExtra).length > 0) newExtra.openai = openaiExtra
+          else delete newExtra.openai
+        }
+        if (codexVideoReadBridgeMode.value === 'enabled') newExtra.codex_video_read_bridge = true
+        else if (codexVideoReadBridgeMode.value === 'disabled') newExtra.codex_video_read_bridge = false
+        else delete newExtra.codex_video_read_bridge
+      }
+
       if (isSparkShadow.value) {
         delete newExtra.openai_long_context_billing_enabled
       } else {
