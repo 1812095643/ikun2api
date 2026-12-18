@@ -471,6 +471,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.GET("/:id/temp-unschedulable", h.Admin.Account.GetTempUnschedulable)
 		accounts.DELETE("/:id/temp-unschedulable", h.Admin.Account.ClearTempUnschedulable)
 		accounts.POST("/:id/schedulable", h.Admin.Account.SetSchedulable)
+		accounts.POST("/schedule-summaries/batch", h.Admin.Account.ScheduleSummaries)
 		accounts.GET("/:id/schedulable-timers", h.Admin.Account.ListSchedulableTimers)
 		accounts.POST("/:id/schedulable-timers/preview", h.Admin.Account.PreviewSchedulableTimer)
 		accounts.POST("/:id/schedulable-timers", h.Admin.Account.SaveSchedulableTimer)

@@ -1,5 +1,17 @@
 export default {
     accounts: {
+      summaryUnavailable: '暂时无法读取，打开配置重试',
+      operationsTitle: '计划与自动化',
+      operationsLoadError: '暂时无法读取账号配置，请刷新重试。',
+      allAccounts: '全部账号',
+      automationApiKeyOnly: '倍率保护与模型同步仅适用于 API Key 账号。',
+      modelSyncEnabled: '模型自动同步已启用',
+      modelSyncDisabled: '模型自动同步未启用',
+      viewAccountSettings: '按账号配置',
+      configureOperations: '配置',
+      warmupUnsupported: '此账号暂不支持自动热身，可返回全部账号管理全局规则。',
+      warmupTitle: '自动热身',
+      warmupAccount: '配置账号热身策略',
       claudeCodeFlags: {
         autoCheck: '定期检查此账号',
         saveError: '设置未保存，请重试。',

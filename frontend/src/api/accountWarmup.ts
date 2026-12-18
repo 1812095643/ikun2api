@@ -37,6 +37,6 @@ export const accountWarmupAPI = {
  run: async (id: number, request_id: string) => (await apiClient.post<{ queued: number }>(base + '/rules/' + id + '/run', { request_id, confirm: true })).data,
  overrides: async (ids: number[], mode: string, rule_id: number | null) => (await apiClient.put(base + '/accounts', { ids, mode, rule_id })).data,
  cancel: async () => (await apiClient.post(base + '/cancel')).data,
- runs: async (page: number, page_size: number) => (await apiClient.get<{ items: WarmupRun[]; total: number }>(base + '/runs', { params: { page, page_size } })).data,
+ runs: async (page: number, page_size: number, account_id?: number) => (await apiClient.get<{ items: WarmupRun[]; total: number }>(base + '/runs', { params: { page, page_size, account_id } })).data,
 }
 export const warmupStatus: Record<string, string> = { queued: '等待执行', checking: '主动刷新额度', running: '执行中', success: '请求成功', skipped: '已跳过', cancelled: '已取消', unknown: '结果未知', failed: '失败', rate_limited: '上游限流' }

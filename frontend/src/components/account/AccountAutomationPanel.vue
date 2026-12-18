@@ -14,7 +14,7 @@ import type { Account } from '@/types'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { useAppStore } from '@/stores/app'
 
-const props = defineProps<{ account: Account | null }>()
+const props = defineProps<{ account: Account | null; embedded?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, locale } = useI18n()
 const app = useAppStore()
@@ -82,10 +82,11 @@ async function apply(sync: boolean) {
 function time(stamp: number) {
   return new Date(stamp * 1000).toLocaleString(locale.value, { dateStyle: 'short', timeStyle: 'short' })
 }
+defineExpose({ busy })
 </script>
 
 <template>
-  <AccountDrawer :show="!!account" :title="t('admin.accounts.automation.title')" :account="account"
+  <AccountDrawer :embedded="embedded" :show="!!account" :title="t('admin.accounts.automation.title')" :account="account"
     :busy="busy" @close="emit('close')">
     <div v-if="form" class="automation-settings">
       <AntAlert v-if="state?.rate_paused" type="warning" show-icon :message="t('admin.accounts.automation.paused')"

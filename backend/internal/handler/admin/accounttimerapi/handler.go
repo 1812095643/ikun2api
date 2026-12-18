@@ -17,10 +17,23 @@ type Handler struct {
 	Identity   func(*gin.Context) (int64, string)
 }
 
-func (h *Handler) access(c *gin.Context) (accounttimer.Repository, int64, int64, bool) {
+func (h *Handler) adminRepository(c *gin.Context) (accounttimer.Repository, int64, bool) {
 	actor, role := h.Identity(c)
 	if actor <= 0 || role != "admin" {
 		response.Forbidden(c, "Administrator access required")
+		return nil, 0, false
+	}
+	repo := h.Repository()
+	if repo == nil {
+		response.Error(c, http.StatusServiceUnavailable, "Account timers unavailable")
+		return nil, 0, false
+	}
+	return repo, actor, true
+}
+
+func (h *Handler) access(c *gin.Context) (accounttimer.Repository, int64, int64, bool) {
+	repo, actor, ok := h.adminRepository(c)
+	if !ok {
 		return nil, 0, 0, false
 	}
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -28,13 +41,31 @@ func (h *Handler) access(c *gin.Context) (accounttimer.Repository, int64, int64,
 		response.BadRequest(c, "Invalid account ID")
 		return nil, 0, 0, false
 	}
-	repo := h.Repository()
-	if repo == nil {
-		response.Error(c, http.StatusServiceUnavailable, "Account timers unavailable")
-		return nil, 0, 0, false
-	}
 	return repo, id, actor, true
 }
+
+func (h *Handler) Summaries(c *gin.Context) {
+	repo, _, ok := h.adminRepository(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		AccountIDs []int64 `json:"account_ids" binding:"min=1,max=1000,dive,gt=0"`
+	}
+	if c.ShouldBindJSON(&req) != nil {
+		response.BadRequest(c, "请提供 1 至 1000 个有效的账号编号。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	result, err := repo.Summaries(ctx, req.AccountIDs)
+	if err != nil {
+		accountTimerError(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 func accountTimerError(c *gin.Context, err error) {
 	var typed *accounttimer.Error
 	if !errors.As(err, &typed) {

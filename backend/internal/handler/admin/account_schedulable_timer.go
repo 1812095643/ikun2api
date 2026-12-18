@@ -35,6 +35,7 @@ func (h *AccountHandler) schedulableTimerAPI() *accounttimerapi.Handler {
 		},
 	}
 }
+func (h *AccountHandler) ScheduleSummaries(c *gin.Context)       { h.schedulableTimerAPI().Summaries(c) }
 func (h *AccountHandler) ListSchedulableTimers(c *gin.Context)   { h.schedulableTimerAPI().List(c) }
 func (h *AccountHandler) PreviewSchedulableTimer(c *gin.Context) { h.schedulableTimerAPI().Preview(c) }
 func (h *AccountHandler) SaveSchedulableTimer(c *gin.Context)    { h.schedulableTimerAPI().Save(c) }

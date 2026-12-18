@@ -21,6 +21,11 @@ type fakeRepo struct {
 	err                error
 }
 
+func (r *fakeRepo) Summaries(_ context.Context, ids []int64) (map[int64]json.RawMessage, error) {
+	r.calls++
+	r.id = ids[0]
+	return map[int64]json.RawMessage{ids[0]: json.RawMessage(`{"tasks":[],"tests":[]}`)}, r.err
+}
 func (r *fakeRepo) List(_ context.Context, id int64) (accounttimer.Snapshot, error) {
 	r.calls++
 	r.id = id
@@ -53,12 +58,33 @@ func router(repo *fakeRepo, role string, actor int64) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	h := &Handler{Repository: func() accounttimer.Repository { return repo }, Identity: func(*gin.Context) (int64, string) { return actor, role }}
+	r.POST("/accounts/schedule-summaries/batch", h.Summaries)
 	r.GET("/accounts/:id/timers", h.List)
 	r.POST("/accounts/:id/timers/preview", h.Preview)
 	r.POST("/accounts/:id/timers", h.Save)
 	r.DELETE("/accounts/:id/timers/:action", h.Cancel)
 	return r
 }
+func TestScheduleSummaries(t *testing.T) {
+	for _, tc := range []struct {
+		role, body    string
+		status, calls int
+	}{
+		{"observer", `{"account_ids":[7]}`, 403, 0},
+		{"admin", `{}`, 400, 0},
+		{"admin", `{"account_ids":[7,0]}`, 400, 0},
+		{"admin", `{"account_ids":[` + strings.Repeat("7,", 1000) + `8]}`, 400, 0},
+		{"admin", `{"account_ids":[7,8]}`, 200, 1},
+	} {
+		repo := &fakeRepo{}
+		w := httptest.NewRecorder()
+		router(repo, tc.role, 9).ServeHTTP(w, httptest.NewRequest("POST", "/accounts/schedule-summaries/batch", strings.NewReader(tc.body)))
+		if w.Code != tc.status || repo.calls != tc.calls || (tc.calls > 0 && !strings.Contains(w.Body.String(), `"7":{"tasks":[],"tests":[]}`)) {
+			t.Fatalf("%s: status %d calls %d body %s", tc.role, w.Code, repo.calls, w.Body.String())
+		}
+	}
+}
+
 func TestAllTimerAPIsRejectNonAdminBeforeAccess(t *testing.T) {
 	endpoints := []struct{ method, path string }{{"GET", "/accounts/7/timers"}, {"POST", "/accounts/7/timers/preview"}, {"POST", "/accounts/7/timers"}, {"DELETE", "/accounts/7/timers/open?version=1"}}
 	for _, role := range []string{"", "user", "observer"} {

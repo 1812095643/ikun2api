@@ -29,6 +29,7 @@ describe('menu visibility', () => {
     const paths = menuPageGroups.flatMap(group => group.pages.map(page => page.path))
     expect(new Set(paths).size).toBe(paths.length)
     expect(paths).toContain('/model-square')
+    expect(paths).not.toContain('/admin/account-warmup')
     expect(paths).not.toContain('/model-plaza')
     expect(menuPageGroups.find(group => group.id === 'user')?.pages.some(page => page.path === '/announcements')).toBe(false)
     expect(menuPageGroups.find(group => group.id === 'site')?.pages.some(page => page.path === '/announcements')).toBe(true)

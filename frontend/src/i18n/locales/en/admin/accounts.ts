@@ -1,5 +1,17 @@
 export default {
     accounts: {
+      summaryUnavailable: 'Could not load. Open settings to retry.',
+      operationsTitle: 'Schedules & automation',
+      operationsLoadError: 'Could not load the account settings. Refresh and try again.',
+      allAccounts: 'All accounts',
+      automationApiKeyOnly: 'Rate protection and model sync are available for API Key accounts.',
+      modelSyncEnabled: 'Automatic model sync enabled',
+      modelSyncDisabled: 'Automatic model sync disabled',
+      viewAccountSettings: 'Account settings',
+      configureOperations: 'Configure',
+      warmupUnsupported: 'Warmup is unavailable for this account. Return to all accounts to manage global rules.',
+      warmupTitle: 'Account warmup',
+      warmupAccount: 'Configure account warmup',
       claudeCodeFlags: {
         autoCheck: 'Monitor this account periodically',
         saveError: 'Could not save this setting. Try again.',

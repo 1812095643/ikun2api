@@ -31,7 +31,7 @@ export const menuPageGroups = [
     ['/admin/channels', '渠道管理', 'Channels'], ['/admin/channels/pricing', '渠道定价', 'Channel pricing'],
     ['/admin/channels/monitor', '渠道监控', 'Channel monitor'],
     ['/admin/subscriptions', '订阅管理', 'Subscriptions'], ['/admin/accounts', '账号管理', 'Accounts'],
-    ['/admin/account-vault', '资料与重登', 'Account vault & relogin'], ['/admin/account-warmup', '自动热身', 'Account warmup'],
+    ['/admin/account-vault', '资料与重登', 'Account vault & relogin'],
     ['/admin/pool', '实时号池', 'Live account pool'],
     ['/admin/upstream-balances', '上游余额', 'Upstream balances'],
     ['/admin/tickets', '工单管理', 'Tickets'], ['/admin/lottery', '抽奖管理', 'Lottery'],

@@ -38,6 +38,14 @@ func TestUpstreamBalanceDisplayValidation(t *testing.T) {
 	}
 }
 
+func TestUpstreamBalanceDisplayKeepsLegacyPreferences(t *testing.T) {
+	display := defaultUpstreamBalanceDisplay()
+	display.HiddenColumns = []string{"models", "monitor"}
+	if err := normalizeUpstreamBalanceDisplay(&display); err != nil || len(display.HiddenColumns) != 1 || display.HiddenColumns[0] != "monitor" {
+		t.Fatalf("legacy display preferences were not normalized: %+v, %v", display, err)
+	}
+}
+
 func TestUpstreamBalanceDisplayIsScopedToAdmin(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, admin := range []bool{false, true} {

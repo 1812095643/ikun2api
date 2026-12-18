@@ -236,6 +236,43 @@ func (e *toolsWarmupExecutor) RunAccountWarmup(ctx context.Context, id int64, _,
 	e.sends++
 	return service.WarmupAttemptResult{Status: "success", InputTokens: 4, OutputTokens: 2}, nil
 }
+func TestWarmupAccountScopeAndPreview(t *testing.T) {
+	h, router := toolsPostgresFixture(t)
+	router.POST("/rules/:id/preview", h.previewWarmupRule)
+	h.admin = &toolsFixtureAdmin{accounts: []service.Account{{ID: 1}, {ID: 2}, {ID: 3}}}
+	_, err := h.db.Exec(`INSERT INTO workspace_warmup_rules(id,name,enabled,config)
+ VALUES(1,'scope',FALSE,'{"timezone":"UTC","account_ids":[1,2],"count":2}');
+ INSERT INTO workspace_warmup_overrides(account_id,mode,rule_id) VALUES(2,'disabled',NULL),(3,'rule',1);
+ INSERT INTO workspace_warmup_runs(rule_id,account_id,occurrence,planned_at,deadline)
+ VALUES(1,1,'a',NOW(),NOW()),(1,2,'b',NOW(),NOW()),(1,1,'c',NOW(),NOW())`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, body := toolsRequest(t, router, "POST", "/rules/1/preview", nil)
+	if status != 200 {
+		t.Fatalf("preview returned %d", status)
+	}
+	preview := body["data"].(map[string]any)
+	items := preview["accounts"].([]any)
+	if len(items) != 2 || items[0].(map[string]any)["id"] != float64(1) || items[1].(map[string]any)["id"] != float64(3) || preview["max_requests"] != float64(4) {
+		t.Fatalf("preview disregarded account policy: %v", preview)
+	}
+	for path, total := range map[string]int{"/runs": 3, "/runs?account_id=1&page=2&page_size=1": 2, "/runs?account_id=4": 0} {
+		status, body := toolsRequest(t, router, "GET", path, nil)
+		if status != 200 {
+			t.Fatalf("%s returned %d", path, status)
+		}
+		data := body["data"].(map[string]any)
+		rows := data["items"].([]any)
+		if data["total"] != float64(total) || (total == 2 && (len(rows) != 1 || rows[0].(map[string]any)["account_id"] != float64(1))) {
+			t.Fatalf("unexpected page for %s: %v", path, data)
+		}
+	}
+	if code, _ := toolsRequest(t, router, "GET", "/runs?account_id=0", nil); code != 400 {
+		t.Fatalf("invalid scope returned %d", code)
+	}
+}
+
 func TestWarmupPostgresSerialPreflightAndSkip(t *testing.T) {
 	h, _ := toolsPostgresFixture(t)
 	now := time.Now()

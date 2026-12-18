@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/service"
+	"github.com/lib/pq"
 )
 
 func digestString(s string) string { d := sha256.Sum256([]byte(s)); return hex.EncodeToString(d[:]) }
@@ -108,23 +109,33 @@ func (h *Handler) discoverUpstreamBalances(ctx context.Context) ([]upstreamBalan
 	return upstreamBalanceGroups(accounts), nil
 }
 func (h *Handler) syncUpstreamBalances(ctx context.Context, groups []upstreamBalanceGroup) error {
-	config, _ := json.Marshal(defaultUpstreamBalanceConfig())
-	for _, g := range groups {
-		_, err := h.db.ExecContext(ctx, `INSERT INTO workspace_upstream_balances(id,url,name,config,source_hash) VALUES($1,$2,$3,$4,$5)
-   ON CONFLICT(id) DO UPDATE SET source_hash=EXCLUDED.source_hash,revision=workspace_upstream_balances.revision+1,snapshot='{}',alert='{}',last_checked_at=NULL,next_check_at=NOW(),updated_at=NOW()
-   WHERE workspace_upstream_balances.source_hash<>EXCLUDED.source_hash`, g.ID, g.URL, g.Name, string(config), g.SourceHash)
-		if err != nil {
-			return err
-		}
-		if _, err = h.db.ExecContext(ctx, `INSERT INTO workspace_upstream_models(upstream_id) VALUES($1) ON CONFLICT DO NOTHING`, g.ID); err != nil {
-			return err
-		}
+	if len(groups) == 0 {
+		return nil
 	}
-	return nil
+	defaults, err := h.upstreamBalanceDefaults(ctx)
+	if err != nil {
+		return err
+	}
+	cfg := defaultUpstreamBalanceConfig()
+	cfg.MonitorEnabled, cfg.IntervalMinutes, cfg.Threshold, cfg.Recipients = defaults.Enabled, defaults.IntervalMinutes, defaults.Threshold, defaults.Recipients
+	cfg.Thresholds = defaults.Thresholds
+	config, _ := json.Marshal(cfg)
+	// 一次同步整批目录，仅在地址新增或来源变化时更新，避免每完成一个查询就逐站写库。
+	ids, urls, names, hashes := make([]string, len(groups)), make([]string, len(groups)), make([]string, len(groups)), make([]string, len(groups))
+	for i, group := range groups {
+		ids[i], urls[i], names[i], hashes[i] = group.ID, group.URL, group.Name, group.SourceHash
+	}
+	_, err = h.db.ExecContext(ctx, `INSERT INTO workspace_upstream_balances(id,url,name,config,source_hash,refresh_requested)
+	 SELECT g.id,g.url,g.name,$5::jsonb,g.hash,$6 FROM unnest($1::text[],$2::text[],$3::text[],$4::text[]) AS g(id,url,name,hash)
+	 LEFT JOIN workspace_upstream_balances existing ON existing.id=g.id
+	 WHERE existing.source_hash IS DISTINCT FROM g.hash
+	 ON CONFLICT(id) DO UPDATE SET source_hash=EXCLUDED.source_hash,config=workspace_upstream_balances.config - 'wallet_labels',
+	 revision=workspace_upstream_balances.revision+1,snapshot='{}',alert='{}',last_checked_at=NULL,next_check_at=NOW(),updated_at=NOW()
+	 WHERE workspace_upstream_balances.source_hash<>EXCLUDED.source_hash`, pq.Array(ids), pq.Array(urls), pq.Array(names), pq.Array(hashes), string(config), defaults.FirstCheck)
+	return err
 }
 
 type upstreamBalanceRecord struct {
-	Models          upstreamModelSummary     `json:"models"`
 	ID              string                   `json:"id"`
 	URL             string                   `json:"url"`
 	Name            string                   `json:"name"`
@@ -174,12 +185,15 @@ func (h *Handler) loadUpstreamBalanceRecords(ctx context.Context, groups []upstr
 			return nil, err
 		}
 		if len(r.Snapshot.Readings) > 0 {
+			last := r.Snapshot.LastValid
 			r.Snapshot = summarizeUpstreamBalances(r.Snapshot.Readings, r.Config.PreferredAccountID)
+			r.Snapshot.LastValid = last
 		}
 		if err = json.Unmarshal(a, &r.storedAlert); err != nil {
 			return nil, err
 		}
 		r.Alert = r.storedAlert.upstreamBalanceAlert
+		r.Alert.Low = r.Config.MonitorEnabled && r.Snapshot.Balance != nil && *r.Snapshot.Balance < r.Config.thresholdFor(r.Snapshot.Unit)
 		r.TokenConfigured = r.secret != ""
 		r.Accounts = g.Accounts
 		r.Checking = r.leaseUntil != nil && r.leaseUntil.After(time.Now())
@@ -209,8 +223,5 @@ func (h *Handler) prepareUpstreamBalances(ctx context.Context) ([]upstreamBalanc
 		return nil, nil, err
 	}
 	records, err := h.loadUpstreamBalanceRecords(ctx, groups)
-	if err == nil {
-		err = h.attachModelSummaries(ctx, groups, records)
-	}
 	return groups, records, err
 }

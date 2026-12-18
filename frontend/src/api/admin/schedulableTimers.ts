@@ -1,4 +1,5 @@
 import { apiClient } from '../client'
+import type { ScheduledTestPlan } from '@/types'
 
 export type TimerAction = 'open' | 'close' | 'recurring'
 export interface TimerInput {
@@ -66,7 +67,18 @@ export interface RecurringSchedule {
   last_applied_state?: boolean | null
   last_applied_at?: string | null
 }
+export interface ScheduleSummary {
+  tasks: Pick<SchedulableTimer, 'action' | 'execute_at'>[]
+  recurring: Pick<RecurringSchedule, 'timezone' | 'weekdays_only' | 'periods'> | null
+  tests: Pick<ScheduledTestPlan, 'id' | 'model_id' | 'cron_expression' | 'enabled'>[]
+}
 export const schedulableTimersAPI = {
+  async summaries(ids: number[], signal?: AbortSignal) {
+    const { data } = await apiClient.post<Record<number, ScheduleSummary>>(
+      '/admin/accounts/schedule-summaries/batch', { account_ids: ids }, { signal },
+    )
+    return data
+  },
   async list(id: number) {
     return (await apiClient.get<TimerSnapshot>(`/admin/accounts/${id}/schedulable-timers`)).data
   },

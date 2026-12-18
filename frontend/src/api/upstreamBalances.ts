@@ -1,5 +1,4 @@
 import { apiClient } from './client'
-import type { ModelSummary } from './upstreamModels'
 
 export interface BalanceAccount { id: number; name: string; platform: string }
 export interface BalanceMonitorConfig {
@@ -10,6 +9,8 @@ export interface BalanceMonitorConfig {
   monitor_enabled: boolean
   interval_minutes: number
   threshold: number
+  thresholds?: Record<string, number>
+  wallet_labels?: Record<number, string>
   recipients: string[]
 }
 export interface BalanceReading {
@@ -24,6 +25,7 @@ export interface BalanceReading {
   error?: string
 }
 export interface BalanceSnapshot {
+  last_valid?: { balance: number | null; unit: string; scope: string; unlimited: boolean; at: string }
   readings: BalanceReading[]
   comparison: string
   balance: number | null
@@ -35,7 +37,6 @@ export interface BalanceSnapshot {
   error?: string
 }
 export interface UpstreamBalance {
-  models?: ModelSummary
   id: string
   url: string
   name: string
@@ -57,8 +58,9 @@ export interface UpstreamBalanceDraft {
   clear_wallet_token?: boolean
 }
 export type BalanceSort = 'manual' | 'name' | 'balance_asc' | 'balance_desc' | 'recent'
-export type BalanceMonitoring = Pick<BalanceMonitorConfig, 'monitor_enabled' | 'interval_minutes' | 'threshold' | 'recipients'>
-export type BalanceColumn = 'comparison' | 'monitor' | 'models' | 'last_checked_at'
+export type BalanceMonitoring = Pick<BalanceMonitorConfig, 'monitor_enabled' | 'interval_minutes' | 'threshold' | 'thresholds' | 'recipients'>
+export type BalanceDefaults = BalanceMonitoring & { first_check: boolean }
+export type BalanceColumn = 'comparison' | 'monitor' | 'last_checked_at'
 export interface UpstreamBalanceDisplay {
   order: string[]
   hidden: string[]
@@ -67,29 +69,33 @@ export interface UpstreamBalanceDisplay {
   sort_by: BalanceSort
 }
 export const balanceColumns: { key: BalanceColumn; label: string }[] = [
-  { key: 'comparison', label: 'Key 校验' }, { key: 'monitor', label: '余额监控' },
-  { key: 'models', label: '模型变更' }, { key: 'last_checked_at', label: '最近查询' }
+  { key: 'comparison', label: '状态' }, { key: 'monitor', label: '余额监控' },
+  { key: 'last_checked_at', label: '最近查询' }
 ]
 export const defaultBalanceDisplay = (): UpstreamBalanceDisplay => ({ order: [], hidden: [], hidden_columns: [], compact: true, sort_by: 'manual' })
 
 const base = '/admin/workspace/upstream-balances'
 export const upstreamBalancesAPI = {
   async list(signal?: AbortSignal) {
-    return (await apiClient.get<{ items: UpstreamBalance[]; total: number; display?: UpstreamBalanceDisplay; monitoring?: BalanceMonitoring }>(base, { signal })).data
+    return (await apiClient.get<{ items: UpstreamBalance[]; total: number; display?: UpstreamBalanceDisplay; monitoring?: BalanceMonitoring; defaults?: BalanceDefaults }>(base, { signal })).data
   },
   async save(id: string, draft: UpstreamBalanceDraft) {
     await apiClient.put(`${base}/${id}`, draft)
   },
   async refresh(id?: string, ids?: string[]) {
-    return (await apiClient.post<{ queued: number }>(id ? `${base}/${id}/refresh` : `${base}/refresh`, ids ? { ids } : {})).data
+    return (await apiClient.post<{ queued: number; ids?: string[] }>(id ? `${base}/${id}/refresh` : `${base}/refresh`, ids ? { ids } : {})).data
   },
   async saveDisplay(display: UpstreamBalanceDisplay) {
     return (await apiClient.put<UpstreamBalanceDisplay>(`${base}/display`, display)).data
   },
-  async saveMonitoring(config: BalanceMonitoring, ids?: string[]) {
-    return (await apiClient.put<{ saved: boolean; affected: number }>(`${base}/monitoring`, {
-      ...config, all: !ids, ...(ids ? { ids } : {})
-    })).data
+  async setMonitorEnabled(id: string, enabled: boolean) {
+    await apiClient.put(`${base}/${id}/monitoring`, { monitor_enabled: enabled })
+  },
+  async saveDefaults(config: BalanceDefaults) {
+    return (await apiClient.put<BalanceDefaults>(`${base}/defaults`, config)).data
+  },
+  async patchMonitoring(config: Partial<BalanceMonitoring>, ids: string[]) {
+    return (await apiClient.patch<{ saved: boolean; affected: number }>(`${base}/monitoring`, { ...config, ids })).data
   }
 }
 export const balanceKindLabel = (kind: string) => ({ auto: '自动识别', sub2api: 'Sub2API', newapi: 'New API' }[kind] || '待识别')

@@ -7,6 +7,7 @@ import '@/styles/account-drawer.css'
 
 const props = withDefaults(defineProps<{
   show: boolean
+  embedded?: boolean
   title: string
   account?: Pick<Account, 'platform' | 'name'> | null
   width?: 'normal' | 'wide' | 'extra-wide'
@@ -38,14 +39,18 @@ function handleEscape(event: KeyboardEvent) {
 
 // 切到授权或预览步骤时，避免沿用长表单末尾的滚动位置。
 watch(() => [props.show, props.page], () => {
-  const viewport = body.value?.closest('.ant-drawer-body')
+  const viewport = props.embedded ? body.value : body.value?.closest('.ant-drawer-body')
   if (props.show && viewport) viewport.scrollTop = 0
 }, { flush: 'post' })
 </script>
 
 <template>
   <!-- 抽屉在顶栏之上，二级抽屉和确认弹窗仍可独立处理操作。 -->
-  <AntDrawer
+  <section v-if="embedded" class="account-embedded">
+    <div ref="body" class="account-embedded-body"><slot /></div>
+    <div v-if="$slots.footer" class="account-embedded-footer account-drawer-footer"><slot name="footer" /></div>
+  </section>
+  <AntDrawer v-else
     :open="show" :title="account ? undefined : title" :width="`min(100%, ${widths[width]}px)`" :root-style="{ zIndex: nested ? 49 : 48 }"
     root-class-name="account-drawer" destroy-on-close :push="false" :mask-closable="false"
     :keyboard="keyboard && !busy && !blocked" :closable="!busy && !blocked" @close="close"

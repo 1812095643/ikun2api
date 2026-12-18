@@ -3,10 +3,13 @@ package workspace
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/response"
 	"github.com/gin-gonic/gin"
+	"github.com/lib/pq"
 )
 
 func (h *Handler) listUpstreamBalances(c *gin.Context) {
@@ -31,7 +34,12 @@ func (h *Handler) listUpstreamBalances(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	response.Success(c, gin.H{"items": records, "total": len(records), "display": display, "monitoring": monitoring})
+	defaults, err := h.upstreamBalanceDefaults(c.Request.Context())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	response.Success(c, gin.H{"items": records, "total": len(records), "display": display, "monitoring": monitoring, "defaults": defaults})
 }
 func findUpstreamBalanceRecord(records []upstreamBalanceRecord, id string) (upstreamBalanceRecord, error) {
 	for _, r := range records {
@@ -84,6 +92,12 @@ func (h *Handler) saveUpstreamBalance(c *gin.Context) {
 			return
 		}
 	}
+	for id := range req.Config.WalletLabels {
+		if !slices.ContainsFunc(r.Accounts, func(a upstreamBalanceAccount) bool { return a.ID == id }) {
+			fail(c, badRequest("钱包分组中包含不属于当前上游的账号，请刷新。"))
+			return
+		}
+	}
 	secret := r.secret
 	if req.ClearWalletToken {
 		secret = ""
@@ -105,9 +119,18 @@ func (h *Handler) saveUpstreamBalance(c *gin.Context) {
 		}
 	}
 	config, _ := json.Marshal(req.Config)
-	// A revision fences off in-flight requests using an old token or old source.
+	old := r.Config
+	sourceChanged := secret != r.secret || req.Config.Kind != old.Kind || req.Config.AuthMode != old.AuthMode ||
+		req.Config.NewAPIUserID != old.NewAPIUserID || req.Config.PreferredAccountID != old.PreferredAccountID
+	monitorChanged := req.Config.MonitorEnabled != old.MonitorEnabled || req.Config.IntervalMinutes != old.IntervalMinutes ||
+		req.Config.Threshold != old.Threshold || !maps.Equal(req.Config.Thresholds, old.Thresholds) || !slices.Equal(req.Config.Recipients, old.Recipients)
+	// 只有查询来源变更才作废旧读数。改名或调整提醒时，继续显示上次查询结果。
 	result, err := h.db.ExecContext(c.Request.Context(), `UPDATE workspace_upstream_balances SET name=$2,config=$3,secret_blob=$4,revision=revision+1,
-  snapshot='{}',alert='{}',last_checked_at=NULL,next_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND revision=$5`, r.ID, name, string(config), secret, r.revision)
+  snapshot=CASE WHEN $6 THEN '{}'::jsonb ELSE snapshot END,
+  last_checked_at=CASE WHEN $6 THEN NULL ELSE last_checked_at END,
+  alert=CASE WHEN $7 THEN '{}'::jsonb ELSE alert END,
+  next_check_at=CASE WHEN $7 THEN NOW() ELSE next_check_at END,updated_at=NOW() WHERE id=$1 AND revision=$5`,
+		r.ID, name, string(config), secret, r.revision, sourceChanged, sourceChanged || monitorChanged)
 	if err != nil {
 		fail(c, err)
 		return
@@ -120,39 +143,57 @@ func (h *Handler) saveUpstreamBalance(c *gin.Context) {
 	response.Success(c, gin.H{"saved": true})
 	h.wakeUpstreamBalances()
 }
-func (h *Handler) queueUpstreamBalances(ctx context.Context, id string, selection ...string) (int, error) {
-	_, records, err := h.prepareUpstreamBalances(ctx)
+
+// nil 表示既有的全量入口。先校验完整范围，再同步目标站点，避免读取全站的余额快照。
+func (h *Handler) upstreamRefreshTargets(ctx context.Context, selection []string) ([]string, error) {
+	groups, err := h.discoverUpstreamBalances(ctx)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	if id != "" {
-		if _, err = findUpstreamBalanceRecord(records, id); err != nil {
-			return 0, err
+	selected := make(map[string]bool, len(selection))
+	for _, id := range selection {
+		selected[id] = true
+	}
+	ids := make([]string, 0, len(groups))
+	targets := make([]upstreamBalanceGroup, 0, len(groups))
+	for _, group := range groups {
+		if selection == nil || selected[group.ID] {
+			ids = append(ids, group.ID)
+			targets = append(targets, group)
 		}
 	}
-	selected := map[string]bool{}
-	for _, selectedID := range selection {
-		if _, err = findUpstreamBalanceRecord(records, selectedID); err != nil {
-			return 0, err
-		}
-		selected[selectedID] = true
+	if selection != nil && len(ids) != len(selected) {
+		return nil, notFound()
 	}
-	count := 0
-	for _, r := range records {
-		if (id != "" && r.ID != id) || (len(selected) > 0 && !selected[r.ID]) {
-			continue
+	return ids, h.syncUpstreamBalances(ctx, targets)
+}
+
+func (h *Handler) queueUpstreamBalances(ctx context.Context, selection []string) ([]string, error) {
+	ids, err := h.upstreamRefreshTargets(ctx, selection)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := h.db.QueryContext(ctx, `UPDATE workspace_upstream_balances SET refresh_requested=TRUE,requested_at=NOW() WHERE id=ANY($1) AND refresh_requested=FALSE
+   AND (lease_until IS NULL OR lease_until<=NOW()) AND (requested_at IS NULL OR requested_at<NOW()-INTERVAL '30 seconds') RETURNING id`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	queued := []string{}
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
 		}
-		result, e := h.db.ExecContext(ctx, `UPDATE workspace_upstream_balances SET refresh_requested=TRUE,requested_at=NOW() WHERE id=$1 AND refresh_requested=FALSE
-   AND (lease_until IS NULL OR lease_until<=NOW()) AND (requested_at IS NULL OR requested_at<NOW()-INTERVAL '30 seconds')`, r.ID)
-		if e != nil {
-			return count, e
-		}
-		n, _ := result.RowsAffected()
-		count += int(n)
+		queued = append(queued, id)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
 	}
 	h.wakeUpstreamBalances()
-	return count, nil
+	return queued, nil
 }
+
 func (h *Handler) refreshUpstreamBalances(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	var req struct {
@@ -176,12 +217,19 @@ func (h *Handler) refreshUpstreamBalances(c *gin.Context) {
 		fail(c, badRequest("单次最多查询 5000 个上游。"))
 		return
 	}
-	count, err := h.queueUpstreamBalances(c.Request.Context(), c.Param("id"), selected...)
+	if id := c.Param("id"); id != "" {
+		if selected != nil {
+			fail(c, badRequest("单个上游查询不能同时指定批量范围。"))
+			return
+		}
+		selected = []string{id}
+	}
+	queued, err := h.queueUpstreamBalances(c.Request.Context(), selected)
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	response.Accepted(c, gin.H{"queued": count})
+	response.Accepted(c, gin.H{"queued": len(queued), "ids": queued})
 }
 func (h *Handler) wakeUpstreamBalances() {
 	if h.balanceWake != nil {

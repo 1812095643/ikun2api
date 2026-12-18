@@ -3,6 +3,7 @@ package accounttimer
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -443,5 +444,38 @@ func TestIntegrationEditRacingExecutionFencesTheOldCandidate(t *testing.T) {
 	}
 	if scalar(t, s.DB, "SELECT count(*) FROM fixture_outbox") != effects {
 		t.Fatal("old candidate overwrote replacement")
+	}
+}
+
+func TestScheduleSummariesIntegration(t *testing.T) {
+	s, _, _ := integrationStore(t)
+	saveRelative(t, s, "open", 1)
+	_, err := s.DB.Exec(`CREATE TABLE scheduled_test_plans (id bigint PRIMARY KEY, account_id bigint, model_id text, cron_expression text, enabled boolean);
+ INSERT INTO accounts (id) VALUES (8),(9),(10);
+ UPDATE accounts SET deleted_at=NOW() WHERE id=10;
+ INSERT INTO scheduled_test_plans VALUES (1,7,'a','0 * * * *',true),(2,7,'b','30 * * * *',false),(3,9,'c','0 * * * *',true);
+ INSERT INTO account_schedulable_recurring (account_id,version,timezone,weekdays_only,periods,requested_by) VALUES (8,1,'UTC',true,'[{"start":"08:00","end":"18:00"}]',1);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.Summaries(context.Background(), []int64{7, 8, 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("unexpected accounts: %v", rows)
+	}
+	var summary struct {
+		Tasks     []Task             `json:"tasks"`
+		Recurring *RecurringSchedule `json:"recurring"`
+		Tests     []struct {
+			Enabled bool `json:"enabled"`
+		} `json:"tests"`
+	}
+	if err := json.Unmarshal(rows[7], &summary); err != nil || len(summary.Tasks) != 1 || summary.Tasks[0].Action != "open" || len(summary.Tests) != 2 || !summary.Tests[0].Enabled || summary.Tests[1].Enabled {
+		t.Fatalf("one-shot: %s (%v)", rows[7], err)
+	}
+	if err := json.Unmarshal(rows[8], &summary); err != nil || len(summary.Tasks) != 0 || len(summary.Tests) != 0 || summary.Recurring == nil || !summary.Recurring.WeekdaysOnly || len(summary.Recurring.Periods) != 1 {
+		t.Fatalf("recurring: %s (%v)", rows[8], err)
 	}
 }

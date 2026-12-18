@@ -21,7 +21,7 @@ import { extractApiErrorCode } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
 import type { Account } from '@/types'
 
-const props = defineProps<{ account: Account | null; initialTab: 'tests' | 'timer' }>()
+const props = defineProps<{ account: Account | null; initialTab: 'tests' | 'timer'; embedded?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, te } = useI18n()
 const app = useAppStore()
@@ -159,6 +159,8 @@ watch(() => props.account?.id, () => {
   action.value = 'open'
   tab.value = props.initialTab
 }, { immediate: true })
+watch(() => props.initialTab, value => { tab.value = value })
+defineExpose({ busy, confirming: computed(() => !!tests.value?.confirming) })
 // 两类计划按需读取，切换页签时保留当前账号的草稿。
 watch([() => props.account?.id, tab], ([id, active]) => {
   if (id && active !== 'tests' && !snapshot.value && !loading.value) void load()
@@ -166,7 +168,7 @@ watch([() => props.account?.id, tab], ([id, active]) => {
 </script>
 
 <template>
-  <AccountDrawer :show="!!account" :title="t('accountTimer.schedules')" :account="account" width="wide"
+  <AccountDrawer :embedded="embedded" :show="!!account" :title="t('accountTimer.schedules')" :account="account" width="wide"
     :page="tab === 'tests' && tests?.editing ? 'editor' : tab" :busy="busy" :blocked="tests?.confirming" @close="emit('close')">
     <AntTabs v-if="account" :key="account.id" v-model:active-key="tab" class="schedule-tabs" :tab-bar-gutter="24">
       <AntTabPane key="timer" :tab="t('accountTimer.title')" :disabled="busy && tab !== 'timer'">

@@ -46,6 +46,20 @@ describe('上游列表交互', () => {
     expect(api.refresh).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
+  it('优先使用勾选范围，轮询后离开筛选的上游不会被意外操作', async () => {
+    const { state, wrapper } = setup(); await flushPromises()
+    expect(state.targetIDs.value).toEqual(['a', 'c'])
+    state.selectedIDs.value = ['c']
+    expect(state.targetIDs.value).toEqual(['c'])
+    state.search.value = 'a.example'
+    await flushPromises()
+    expect(state.targetIDs.value).toEqual(['a'])
+    expect(state.counts.value.all).toBe(1)
+    state.filter.value = 'low'
+    await flushPromises()
+    expect(state.targetIDs.value).toEqual([])
+    wrapper.unmount()
+  })
   it('刷新失败保留已显示的数据和显隐设置', async () => {
     const { state, wrapper } = setup(); await flushPromises()
     api.list.mockRejectedValue(new Error('network'))

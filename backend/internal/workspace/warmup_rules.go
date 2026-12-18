@@ -427,10 +427,17 @@ func (h *Handler) previewWarmupRule(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	overrides, err := h.warmupOverrides(c.Request.Context())
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
 	items := []gin.H{}
-	for _, r := range rules {
+	for i, r := range rules {
 		if r.ID == id {
+			// 暂停规则只在本次预览中模拟启用。与入队共用优先级、排除和指定规则的判定。
+			rules[i].Enabled = true
 			next := []string{}
 			now := time.Now().Truncate(time.Minute)
 			for i := 0; i < 8*24*60 && len(next) < 8; i++ {
@@ -439,7 +446,7 @@ func (h *Handler) previewWarmupRule(c *gin.Context) {
 				}
 			}
 			for _, a := range accounts {
-				if warmupMatches(r, a) {
+				if effective := effectiveWarmup(rules, a, overrides[a.ID]); effective != nil && effective.ID == id {
 					items = append(items, gin.H{"id": a.ID, "name": a.Name, "rate_limited": a.IsRateLimited(), "schedulable": a.IsSchedulable()})
 				}
 			}
@@ -565,12 +572,21 @@ func (h *Handler) cancelWarmupRuns(c *gin.Context) {
 func (h *Handler) listWarmupRuns(c *gin.Context) {
 	page, size := pageNumber(c.Query("page"), 1, 100000), pageNumber(c.Query("page_size"), 30, 100)
 	ctx := c.Request.Context()
+	var accountID int64
+	if raw, ok := c.GetQuery("account_id"); ok {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			fail(c, badRequest("请检查账号编号。"))
+			return
+		}
+		accountID = id
+	}
 	var total int
-	if err := h.db.QueryRowContext(ctx, "SELECT count(*) FROM workspace_warmup_runs").Scan(&total); err != nil {
+	if err := h.db.QueryRowContext(ctx, "SELECT count(*) FROM workspace_warmup_runs WHERE $1::bigint = 0 OR account_id = $1", accountID).Scan(&total); err != nil {
 		fail(c, err)
 		return
 	}
-	rows, err := h.db.QueryContext(ctx, "SELECT r.id,r.account_id,a.name,r.rule_id,COALESCE(w.name,'规则已删除'),r.status,r.reason,r.planned_at,r.attempts,r.input_tokens,r.output_tokens,r.snapshot,r.updated_at FROM workspace_warmup_runs r JOIN accounts a ON a.id=r.account_id LEFT JOIN workspace_warmup_rules w ON w.id=r.rule_id ORDER BY r.id DESC LIMIT $1 OFFSET $2", size, (page-1)*size)
+	rows, err := h.db.QueryContext(ctx, "SELECT r.id,r.account_id,a.name,r.rule_id,COALESCE(w.name,'规则已删除'),r.status,r.reason,r.planned_at,r.attempts,r.input_tokens,r.output_tokens,r.snapshot,r.updated_at FROM workspace_warmup_runs r JOIN accounts a ON a.id=r.account_id LEFT JOIN workspace_warmup_rules w ON w.id=r.rule_id WHERE $3::bigint = 0 OR r.account_id = $3 ORDER BY r.id DESC LIMIT $1 OFFSET $2", size, (page-1)*size, accountID)
 	if err != nil {
 		fail(c, err)
 		return

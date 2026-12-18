@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
+	"sort"
+	"sync"
 	"time"
 )
 
@@ -54,28 +56,82 @@ func (h *Handler) processUpstreamBalance(ctx context.Context) error {
 	if err = lock.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(748315206)`).Scan(&acquired); err != nil || !acquired {
 		return err
 	}
-	groups, records, err := h.prepareUpstreamBalances(ctx)
-	if err != nil {
-		return err
+	// 全集群共用一个调度锁，站点任务仍独立领取租约。空位优先交给新提交的手动查询。
+	const parallelism = 3
+	type completion struct {
+		id  string
+		err error
 	}
-	var chosen *upstreamBalanceRecord
-	// Manual requests first; then process the oldest scheduled record. Avoid
-	// starvation when a slow provider is due again before others were checked.
-	for i := range records {
-		r := &records[i]
-		if !upstreamBalanceDue(*r, time.Now()) {
-			continue
+	finished := make(chan completion, parallelism)
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	active := map[string]bool{}
+	for {
+		if len(active) < parallelism {
+			groups, records, err := h.prepareUpstreamBalances(ctx)
+			if err != nil {
+				return err
+			}
+			byID := make(map[string]upstreamBalanceGroup, len(groups))
+			for _, g := range groups {
+				byID[g.ID] = g
+			}
+			for _, r := range pendingUpstreamBalances(records, time.Now()) {
+				if len(active) == parallelism {
+					break
+				}
+				if active[r.ID] {
+					continue
+				}
+				group := byID[r.ID]
+				workers.Add(1)
+				active[r.ID] = true
+				go func() {
+					defer workers.Done()
+					finished <- completion{r.ID, h.checkUpstreamBalance(ctx, group, r)}
+				}()
+			}
 		}
-		if chosen == nil || (r.Queued && !chosen.Queued) || (r.Queued == chosen.Queued && r.NextCheckAt.Before(*chosen.NextCheckAt)) {
-			chosen = r
+		if len(active) == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-h.balanceWake:
+		case done := <-finished:
+			delete(active, done.id)
+			if done.err != nil {
+				return done.err
+			}
 		}
 	}
-	if chosen == nil {
-		return nil
+}
+
+func pendingUpstreamBalances(records []upstreamBalanceRecord, now time.Time) []upstreamBalanceRecord {
+	pending := make([]upstreamBalanceRecord, 0)
+	for _, r := range records {
+		if upstreamBalanceDue(r, now) {
+			pending = append(pending, r)
+		}
 	}
-	r := *chosen
+	sort.SliceStable(pending, func(i, j int) bool {
+		a, b := pending[i], pending[j]
+		if a.Queued != b.Queued {
+			return a.Queued
+		}
+		if a.NextCheckAt == nil || b.NextCheckAt == nil {
+			return a.NextCheckAt == nil && b.NextCheckAt != nil
+		}
+		return a.NextCheckAt.Before(*b.NextCheckAt)
+	})
+	return pending
+}
+
+func (h *Handler) checkUpstreamBalance(ctx context.Context, group upstreamBalanceGroup, r upstreamBalanceRecord) error {
 	claim, err := h.db.ExecContext(ctx, `UPDATE workspace_upstream_balances SET lease_until=NOW()+INTERVAL '5 minutes',refresh_requested=FALSE
-  WHERE id=$1 AND revision=$2 AND (lease_until IS NULL OR lease_until<=NOW())`, r.ID, r.revision)
+  WHERE id=$1 AND revision=$2 AND (lease_until IS NULL OR lease_until<=NOW())
+  AND (refresh_requested OR ((config->>'monitor_enabled')::boolean AND next_check_at<=NOW()))`, r.ID, r.revision)
 	if err != nil {
 		return err
 	}
@@ -88,13 +144,6 @@ func (h *Handler) processUpstreamBalance(ctx context.Context) error {
 		defer cancel()
 		_, _ = h.db.ExecContext(cleanup, `UPDATE workspace_upstream_balances SET lease_until=NULL WHERE id=$1`, r.ID)
 	}()
-	var group upstreamBalanceGroup
-	for _, g := range groups {
-		if g.ID == r.ID {
-			group = g
-			break
-		}
-	}
 	queryCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	snapshot := h.queryUpstreamBalanceGroup(queryCtx, group, r)
 	cancel()
@@ -112,6 +161,7 @@ func (h *Handler) processUpstreamBalance(ctx context.Context) error {
 	if !matching {
 		return h.syncUpstreamBalances(ctx, current)
 	}
+	snapshot.keepLastValid(r.Snapshot, r.LastCheckedAt)
 	raw, _ := json.Marshal(snapshot)
 	saved, err := h.db.ExecContext(ctx, `UPDATE workspace_upstream_balances SET snapshot=$3,last_checked_at=NOW(),next_check_at=NOW()+($4*INTERVAL '1 minute')
   WHERE id=$1 AND revision=$2 AND source_hash=$5`, r.ID, r.revision, string(raw), r.Config.IntervalMinutes, group.SourceHash)
@@ -189,7 +239,7 @@ func upstreamBalanceAlertPlan(r upstreamBalanceRecord, s upstreamBalanceSnapshot
 		a.Error = s.Error
 		return a, nil
 	}
-	low := s.Balance != nil && *s.Balance < r.Config.Threshold
+	low := s.Balance != nil && *s.Balance < r.Config.thresholdFor(s.Unit)
 	if !low {
 		a.Low = false
 		a.RecipientsSent = []string{}
@@ -244,7 +294,7 @@ func (h *Handler) notifyUpstreamBalance(ctx context.Context, r upstreamBalanceRe
 			return err
 		}
 		// Reuse system SMTP. Never include keys, raw upstream responses or mail credentials.
-		content := "<p>" + html.EscapeString(r.Name) + " 的余额低于设置的阈值。</p><p>当前余额：" + html.EscapeString(fmt.Sprintf("%.4f %s", *s.Balance, s.Unit)) + "；提醒阈值：" + html.EscapeString(fmt.Sprintf("%g %s", r.Config.Threshold, s.Unit)) + "。</p><p>上游：" + html.EscapeString(r.URL) + "</p>"
+		content := "<p>" + html.EscapeString(r.Name) + " 的余额低于设置的阈值。</p><p>当前余额：" + html.EscapeString(fmt.Sprintf("%.4f %s", *s.Balance, s.Unit)) + "；提醒阈值：" + html.EscapeString(fmt.Sprintf("%g %s", r.Config.thresholdFor(s.Unit), s.Unit)) + "。</p><p>上游：" + html.EscapeString(r.URL) + "</p>"
 		if h.email == nil || h.email.SendEmail(ctx, to, "[IKUN2api] 上游余额提醒", content) != nil {
 			a.Error = "提醒邮件发送失败，请检查系统邮件设置；将在后续检查中重试。"
 		} else {

@@ -11,14 +11,16 @@ import (
 // Keys remain in accounts. Only an optional New API personal wallet token is
 // stored separately, using the existing SecretEncryptor.
 type upstreamBalanceConfig struct {
-	Kind               string   `json:"kind"`
-	AuthMode           string   `json:"auth_mode"`
-	NewAPIUserID       int64    `json:"new_api_user_id"`
-	PreferredAccountID int64    `json:"preferred_account_id"`
-	MonitorEnabled     bool     `json:"monitor_enabled"`
-	IntervalMinutes    int      `json:"interval_minutes"`
-	Threshold          float64  `json:"threshold"`
-	Recipients         []string `json:"recipients"`
+	Kind               string             `json:"kind"`
+	AuthMode           string             `json:"auth_mode"`
+	NewAPIUserID       int64              `json:"new_api_user_id"`
+	PreferredAccountID int64              `json:"preferred_account_id"`
+	MonitorEnabled     bool               `json:"monitor_enabled"`
+	IntervalMinutes    int                `json:"interval_minutes"`
+	Threshold          float64            `json:"threshold"`
+	Recipients         []string           `json:"recipients"`
+	Thresholds         map[string]float64 `json:"thresholds,omitempty"`
+	WalletLabels       map[int64]string   `json:"wallet_labels,omitempty"`
 }
 
 func defaultUpstreamBalanceConfig() upstreamBalanceConfig {
@@ -37,6 +39,21 @@ func normalizeUpstreamBalanceConfig(c *upstreamBalanceConfig) error {
 	}
 	if c.IntervalMinutes < 5 || c.IntervalMinutes > 1440 || !finiteBalance(c.Threshold) || c.Threshold < 0 || c.Threshold > 1e12 {
 		return badRequest("检查间隔为 5～1440 分钟，余额阈值须为有效的非负数。")
+	}
+	if len(c.Thresholds) > 32 || len(c.WalletLabels) > 5000 {
+		return badRequest("币种或钱包分组过多。")
+	}
+	for unit, threshold := range c.Thresholds {
+		if len(unit) == 0 || len(unit) > 16 || unit != strings.TrimSpace(unit) || strings.ContainsAny(unit, "\r\n\x00") || !finiteBalance(threshold) || threshold < 0 || threshold > 1e12 {
+			return badRequest("请检查币种名称和阈值。")
+		}
+	}
+	for id, label := range c.WalletLabels {
+		name, err := trimText(label, 40)
+		if err != nil || id < 1 || name == "" || strings.ContainsAny(name, "\r\n\x00") {
+			return badRequest("钱包名称须为 1 至 40 个字符。")
+		}
+		c.WalletLabels[id] = name
 	}
 	if len(c.Recipients) > 10 {
 		return badRequest("提醒邮箱最多填写 10 个。")
@@ -89,7 +106,23 @@ type upstreamBalanceReading struct {
 	Error        string   `json:"error,omitempty"`
 }
 
+func (c upstreamBalanceConfig) thresholdFor(unit string) float64 {
+	if n, ok := c.Thresholds[unit]; ok {
+		return n
+	}
+	return c.Threshold
+}
+
+type balanceLastValid struct {
+	Balance   *float64  `json:"balance"`
+	Unit      string    `json:"unit"`
+	Scope     string    `json:"scope"`
+	Unlimited bool      `json:"unlimited"`
+	At        time.Time `json:"at"`
+}
+
 type upstreamBalanceSnapshot struct {
+	LastValid  *balanceLastValid        `json:"last_valid,omitempty"`
 	Readings   []upstreamBalanceReading `json:"readings"`
 	Comparison string                   `json:"comparison"`
 	Balance    *float64                 `json:"balance"`
@@ -172,6 +205,17 @@ func summarizeUpstreamBalances(readings []upstreamBalanceReading, preferred int6
 		}
 	}
 	return s
+}
+
+// 旧读数只供界面参考，不写入本次余额，也不参与阈值计算。
+func (s *upstreamBalanceSnapshot) keepLastValid(previous upstreamBalanceSnapshot, checked *time.Time) {
+	if s.Balance != nil || s.Unlimited {
+		return
+	}
+	s.LastValid = previous.LastValid
+	if checked != nil && (previous.Balance != nil || previous.Unlimited) {
+		s.LastValid = &balanceLastValid{previous.Balance, previous.Unit, previous.Scope, previous.Unlimited, *checked}
+	}
 }
 
 func sameUpstreamBalance(a, b upstreamBalanceReading) bool {

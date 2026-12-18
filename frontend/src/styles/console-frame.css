@@ -635,14 +635,14 @@ html.dark :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar { backgr
 }
 .ikun-sidebar [role="menuitem"]:focus-visible { outline-offset: -2px; }
 
-:is(.vault-page, .proxy-page, .downstream-page, .downstream-drawer, .downstream-pricing-rules-drawer, .group-rate-multipliers-drawer, .group-rpm-overrides-drawer) .ant-btn:is(.ant-btn-text, .ant-btn-link) {
+:is(.vault-page, .proxy-page, .upstream-page, .downstream-page, .downstream-drawer, .downstream-pricing-rules-drawer, .group-rate-multipliers-drawer, .group-rpm-overrides-drawer) .ant-btn:is(.ant-btn-text, .ant-btn-link) {
   border-color: transparent;
   box-shadow: none;
 }
 
 :is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page,
     .usage-records-head, .usage-range-trigger, .group-list, .group-editor-drawer, .group-rate-multipliers-drawer,
-    .group-rpm-overrides-drawer, .vault-page, .proxy-page, .account-drawer:has(.vault-form, .proxy-form, .binding-panel, .proxy-import, .quality-report), .downstream-page, .downstream-drawer, .downstream-pricing-rules-drawer) {
+    .group-rpm-overrides-drawer, .vault-page, .proxy-page, .upstream-page, .account-drawer:has(.vault-form, .proxy-form, .binding-panel, .proxy-import, .quality-report, .balance-detail-summary, #upstream-balance-form, #upstream-balance-monitoring), .downstream-page, .downstream-drawer, .downstream-pricing-rules-drawer) {
   & .ant-btn:has(> :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon)) {
     display: inline-flex;
     align-items: center;

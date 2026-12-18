@@ -53,6 +53,13 @@ func balanceRejected(p map[string]any) bool {
 	}
 	return p["error"] != nil
 }
+func walletUserID(data map[string]any, fields ...string) int64 {
+	if id, ok := balanceNumber(data, fields...); ok && id > 0 && id < 1<<53 && float64(int64(id)) == id {
+		return int64(id)
+	}
+	return 0
+}
+
 func parseSubUpstreamBalance(p map[string]any) (upstreamBalanceReading, error) {
 	r := upstreamBalanceReading{Kind: "sub2api", Scope: "wallet", Unit: "USD"}
 	if balanceRejected(p) {
@@ -62,6 +69,7 @@ func parseSubUpstreamBalance(p map[string]any) (upstreamBalanceReading, error) {
 	if valid, ok := d["isValid"].(bool); ok && !valid {
 		return r, balanceError("Sub2API 返回 Key 已失效。")
 	}
+	r.WalletUserID = walletUserID(d, "wallet_user_id", "user_id")
 	if unit := balanceText(d, "unit"); unit != "" && len(unit) <= 16 {
 		r.Unit = unit
 	}
@@ -155,6 +163,10 @@ func parseNewAPITokenBalance(p, status map[string]any) (upstreamBalanceReading, 
 	if wallet, ok := d["user_quota"].(map[string]any); ok {
 		q = wallet
 		r.Scope = "wallet"
+		r.WalletUserID = walletUserID(wallet, "user_id", "wallet_user_id")
+		if r.WalletUserID == 0 {
+			r.WalletUserID = walletUserID(d, "user_id", "wallet_user_id")
+		}
 	} else if unlimited, ok := d["unlimited_quota"].(bool); ok && unlimited {
 		_, unit, err := convertNewAPIQuota(0, status)
 		r.Unit = unit
@@ -189,8 +201,6 @@ func parseNewAPIWalletBalance(p, status map[string]any) (upstreamBalanceReading,
 	}
 	r.Balance = &n
 	r.Unit = unit
-	if id, ok := balanceNumber(d, "id"); ok && id > 0 && id < 1<<53 {
-		r.WalletUserID = int64(id)
-	}
+	r.WalletUserID = walletUserID(d, "id")
 	return r, nil
 }

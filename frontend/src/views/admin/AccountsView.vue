@@ -45,6 +45,7 @@
             @export="openExportDataDialog"
             @error-rules="showErrorPassthrough = true"
             @tls-profiles="showTLSFingerprintProfiles = true"
+            @operations="openOperations()"
           />
         </header>
         <AccountTableFilters
@@ -184,7 +185,10 @@
               <span v-if="isRateGuardPaused(row)"
                 class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">{{ t('admin.accounts.automation.paused') }}</span>
               <AntButton type="text" size="small" v-if="row.type === 'apikey'"
-                :aria-label="t('admin.accounts.automation.title')" :title="t('admin.accounts.automation.title')" @click.stop="automationAccount = row"><Icon name="cog" size="sm" /></AntButton>
+                :aria-label="t('admin.accounts.automation.title')" :title="t('admin.accounts.automation.title')" @click.stop="openOperations('automation', row)"><Icon name="cog" size="sm" /></AntButton>
+              <AntButton v-if="row.platform === 'anthropic' && row.type === 'oauth' && !row.parent_account_id && row.extra?.synthetic_ui_test !== true"
+                type="text" size="small" :aria-label="t('admin.accounts.warmupAccount')" :title="t('admin.accounts.warmupAccount')"
+                @click.stop="openOperations('warmup', row)"><ThunderboltOutlined /></AntButton>
               <AntButton type="text" size="small" :aria-label="t('accountTimer.title')" :title="t('accountTimer.title')" @click.stop="handleSchedule(row, 'timer')"><Icon name="clock" size="sm" /></AntButton>
             </div>
           </template>
@@ -356,8 +360,7 @@
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @completed="handleAccountTestCompleted" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
-    <AccountTimerModal :account="scheduleAcc" :initial-tab="scheduleTab" @close="scheduleAcc = null" />
-    <AccountAutomationPanel :account="automationAccount" @close="closeAutomation" />
+    <AccountOperationsDrawer v-if="showOperations" :account="operationsAccount" :initial-tab="operationsTab" @close="closeOperations" />
     <CodexTicketDashboard v-if="CODEX_TICKET_ENABLED" :show="showCodexTickets" :account="codexTicketAcc" @close="showCodexTickets = false" @updated="handleAccountUpdated" />
     <CodexDiagnosticModal :show="showCodexDiagnostic" :account="codexDiagnosticAcc" @close="showCodexDiagnostic = false" @completed="handleCodexDiagnosticCompleted" />
     <ClaudeCodeFlagsModal :show="!!claudeCodeFlagsAcc" :account="claudeCodeFlagsAcc" @close="closeClaudeCodeFlags" />
@@ -390,7 +393,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -411,7 +414,7 @@ import AntAlert from 'ant-design-vue/es/alert'
 import AntButton from 'ant-design-vue/es/button'
 import AntCheckbox from 'ant-design-vue/es/checkbox'
 import AntSwitch from 'ant-design-vue/es/switch'
-import { EditOutlined, EllipsisOutlined, PlayCircleOutlined } from '@ant-design/icons-vue'
+import { EditOutlined, EllipsisOutlined, PlayCircleOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
 import ConfirmDialog from '@/components/admin/account/AccountConfirmDialog.vue'
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
@@ -427,8 +430,7 @@ import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
 import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
 import AccountStatsModal from '@/components/admin/account/AccountStatsModal.vue'
-import AccountTimerModal from '@/components/admin/account/AccountTimerModal.vue'
-import AccountAutomationPanel from '@/components/account/AccountAutomationPanel.vue'
+import AccountOperationsDrawer from '@/components/admin/account/AccountOperationsDrawer.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
@@ -505,12 +507,20 @@ const selTypes = computed<AccountType[]>(() => {
 })
 const showCreate = ref(false)
 const showEdit = ref(false)
-const automationAccount = ref<Account | null>(null)
+const showOperations = ref(false)
+const operationsAccount = ref<Account | null>(null)
+const operationsTab = ref<'warmup' | 'timer' | 'tests' | 'automation'>('warmup')
+function openOperations(tab: 'warmup' | 'timer' | 'tests' | 'automation' = 'warmup', account?: Account) {
+  operationsAccount.value = account ?? null
+  operationsTab.value = tab
+  showOperations.value = true
+}
 function isRateGuardPaused(row: Account) {
   return (row.extra?.account_automation_state as { rate_paused?: boolean } | undefined)?.rate_paused === true
 }
-function closeAutomation() {
-  automationAccount.value = null
+function closeOperations() {
+  showOperations.value = false
+  operationsAccount.value = null
   void reload()
 }
 
@@ -589,8 +599,6 @@ const creatingShadowAcc = ref<Account | null>(null)
 const reAuthAcc = ref<Account | null>(null)
 const testingAcc = ref<Account | null>(null)
 const statsAcc = ref<Account | null>(null)
-const scheduleAcc = ref<Account | null>(null)
-const scheduleTab = ref<'timer' | 'tests'>('timer')
 const togglingSchedulable = ref<number | null>(null)
 const menu = reactive<{show:boolean, acc:Account|null, anchorRect:DOMRect|null}>({ show: false, acc: null, anchorRect: null })
 const exportingData = ref(false)
@@ -1378,8 +1386,7 @@ const isAnyModalOpen = computed(() => {
     showTest.value ||
     showStats.value ||
     !!claudeCodeFlagsAcc.value ||
-    !!scheduleAcc.value ||
-    !!automationAccount.value ||
+    showOperations.value ||
     !!webSessionAccount.value ||
     showCodexDiagnostic.value ||
     showCodexTickets.value ||
@@ -1848,6 +1855,13 @@ watch([tableViewport, rowIds, cols], ([viewport], _, onCleanup) => {
 }, { flush: 'post' })
 
 const accountRoute = useRoute()
+const accountRouter = useRouter()
+watch(() => accountRoute?.query?.panel, value => {
+  if (value !== 'automation') return
+  openOperations()
+  // 旧收藏链接只在进入时打开一次，关闭抽屉后刷新不再重复弹出。
+  void accountRouter.replace({ query: { ...accountRoute.query, panel: undefined }, hash: accountRoute.hash })
+}, { immediate: true })
 type DetailAction = 'edit' | 'test' | 'stats'
 const detailPending = ref<{ id: number; action: DetailAction } | null>(null)
 let detailVersion = 0
@@ -2417,8 +2431,7 @@ const closeTestModal = () => {
 const closeStatsModal = () => { showStats.value = false; statsAcc.value = null }
 const closeReAuthModal = () => { showReAuth.value = false; reAuthAcc.value = null }
 const handleSchedule = (account: Account, tab: 'timer' | 'tests' = 'tests') => {
-  scheduleTab.value = tab
-  scheduleAcc.value = account
+  openOperations(tab, account)
 }
 const handleReAuth = (a: Account) => { reAuthAcc.value = a; showReAuth.value = true }
 const duplicatingAccountIDs = new Set<number>()

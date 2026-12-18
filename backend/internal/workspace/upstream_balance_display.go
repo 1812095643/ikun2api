@@ -60,7 +60,10 @@ func normalizeUpstreamBalanceDisplay(d *upstreamBalanceDisplay) error {
 	seen := map[string]bool{}
 	for _, key := range d.HiddenColumns {
 		switch key {
-		case "comparison", "monitor", "models", "last_checked_at":
+		case "comparison", "monitor", "last_checked_at":
+		case "models":
+			// 忽略旧版本保存的模型检测列，其他展示设置仍然生效。
+			continue
 		default:
 			return badRequest("显示列无效。")
 		}

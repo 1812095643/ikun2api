@@ -3,6 +3,7 @@ package accounttimer
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -51,6 +52,7 @@ type SaveRequest struct {
 type Repository interface {
 	Preview(Input) (Preview, error)
 	List(context.Context, int64) (Snapshot, error)
+	Summaries(context.Context, []int64) (map[int64]json.RawMessage, error)
 	Save(context.Context, int64, int64, SaveRequest) (Task, error)
 	Cancel(context.Context, int64, int64, string, int64) error
 	RunDue(context.Context) error

@@ -5,7 +5,7 @@ import AntDropdown from 'ant-design-vue/es/dropdown'
 import AntMenu, { MenuDivider, MenuItem } from 'ant-design-vue/es/menu'
 import {
   CheckOutlined, ClockCircleOutlined, CloudSyncOutlined, DownOutlined, DownloadOutlined,
-  LockOutlined, PlusOutlined, ReloadOutlined, SafetyOutlined, UploadOutlined, UserSwitchOutlined,
+  LockOutlined, PlusOutlined, ReloadOutlined, SafetyOutlined, ThunderboltOutlined, UploadOutlined, UserSwitchOutlined,
 } from '@ant-design/icons-vue'
 import UsageSettingsMenu from '@/components/usage/UsageSettingsMenu.vue'
 
@@ -28,6 +28,7 @@ const emit = defineEmits<{
   export: []
   errorRules: []
   tlsProfiles: []
+  operations: []
 }>()
 const showRefresh = defineModel<boolean>('showRefresh')
 const showTools = defineModel<boolean>('showTools')
@@ -57,6 +58,9 @@ const { t } = useI18n()
         </template>
       </AntDropdown>
     </div>
+    <AntButton :title="t('admin.accounts.operationsTitle')" @click="emit('operations')">
+      <template #icon><ThunderboltOutlined /></template>{{ t('admin.accounts.operationsTitle') }}
+    </AntButton>
     <UsageSettingsMenu kind="column" :label="t('admin.users.columnSettings')" :options="columnSettings"
       @toggle="emit('toggleColumn', $event)" />
     <AntDropdown v-model:open="showTools" :trigger="['click']" placement="bottomRight">
@@ -111,13 +115,12 @@ const { t } = useI18n()
   .account-tools :deep(.ant-btn) { padding-inline: 7px; font-size: 13px; }
 }
 @container (max-width: 480px) {
-  .account-tools { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .account-tools > * { grid-column: span 2; }
-  .account-tools > :is(.account-relogin, .ant-btn-primary) { grid-column: span 3; }
+  .account-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .account-refresh > .ant-btn:first-child { flex: 1; }
   .account-tools :deep(.usage-settings-trigger .ant-btn) { width: 100%; }
 }
 @container (max-width: 390px) {
+  .account-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .account-tools :deep(.ant-btn) { padding-inline: 5px; font-size: 12px; }
 }
 </style>
