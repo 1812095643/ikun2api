@@ -16,6 +16,7 @@ export interface TeamField {
   advanced?: boolean
   when?: { field: string; value: string | number | boolean }
   placeholder?: string
+  hint?: string
   unit?: string
   inputMode?: 'numeric' | 'decimal'
   autocomplete?: string
@@ -51,7 +52,7 @@ import { teamErrorText } from '@/utils/teamFormat'
 import TeamFormField from './TeamFormField.vue'
 import '@/styles/teams-page.css'
 
-const props = defineProps<{ action: TeamAction; zIndex?: number }>()
+const props = defineProps<{ action: TeamAction; zIndex?: number; lockMask?: boolean }>()
 const emit = defineEmits<{ close: []; completed: [] }>()
 const { t } = useI18n()
 const id = useId()
@@ -116,7 +117,7 @@ function validate() {
 
 <template>
   <AntDrawer open placement="right" :width="anyFields ? 'min(100%, 520px)' : 'min(100%, 420px)'" :title="action.title"
-    :closable="!busy" :keyboard="!busy" :mask-closable="!busy" :z-index="zIndex" root-class-name="team-drawer"
+    :closable="!busy" :keyboard="!busy" :mask-closable="!busy && !lockMask" :z-index="zIndex" root-class-name="team-drawer"
     @close="!busy && emit('close')">
     <form :id="id" class="team-action-form" @submit.prevent="submit">
       <p v-if="action.message" class="team-form-message">{{ action.message }}</p>

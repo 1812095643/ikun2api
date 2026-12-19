@@ -46,6 +46,8 @@ export default {
     "dissolve": "解散团队",
     "transfer": "转让所有权",
     "newInvite": "新建邀请",
+    "inviteMember": "邀请成员",
+    "invitationRecords": "邀请记录",
     "newKey": "创建密钥",
     "rotate": "轮换密钥",
     "revoke": "撤销",
@@ -115,7 +117,13 @@ export default {
   fallbackName: '团队 #{id}',
   actions: {
     createTeam: '创建团队',
+    joinTeam: '加入团队',
     openWorkspace: '进入团队',
+  },
+  join: {
+    linkPlaceholder: '粘贴团队邀请链接',
+    checkLink: '请粘贴当前站点的完整团队邀请链接。',
+    preview: '查看邀请',
   },
   badges: {
     subsite: '站点 #{id}',
@@ -172,6 +180,7 @@ export default {
   },
   empty: {
     title: '暂无团队',
+    noMatches: '没有找到匹配的团队',
     description: '创建团队工作台即可与成员共享钱包余额、分配配额并协作管理 API 密钥。',
   },
   createDialog: {
@@ -198,6 +207,7 @@ export default {
   },
   invitationsInbox: {
     title: '待处理邀请',
+    loadRetry: '暂时无法读取收到的邀请，请刷新重试。',
     invitedBy: '由 {name} 邀请',
     expiresAt: '过期时间：{time}',
     accept: '接受加入',
@@ -211,7 +221,8 @@ export default {
     title: '团队邀请',
     description: '查看邀请详情并加入对应的团队工作台。',
     loadFailed: '加载邀请详情失败',
-    missingToken: '缺少邀请令牌',
+    missingToken: '邀请链接不完整，请联系团队管理员。',
+    loadRetry: '暂时无法读取邀请，请重试。',
     invalidTitle: '邀请不可用',
     invalidDescription: '该邀请链接无效、已被撤销或已过期。',
     inviterLabel: '邀请人',

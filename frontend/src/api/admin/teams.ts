@@ -26,13 +26,14 @@ import type {
 
 export async function listTeams(
   params?: TeamAdminListFilters,
+  signal?: AbortSignal,
 ): Promise<PaginatedResponse<TeamAdminListItem>> {
-  const { data } = await apiClient.get<PaginatedResponse<TeamAdminListItem>>('/admin/teams', { params })
+  const { data } = await apiClient.get<PaginatedResponse<TeamAdminListItem>>('/admin/teams', { params, signal })
   return data
 }
 
-export async function getTeamDetail(teamId: number): Promise<TeamAdminDetail> {
-  const { data } = await apiClient.get<TeamAdminDetail>(`/admin/teams/${teamId}`)
+export async function getTeamDetail(teamId: number, signal?: AbortSignal): Promise<TeamAdminDetail> {
+  const { data } = await apiClient.get<TeamAdminDetail>(`/admin/teams/${teamId}`, { signal })
   return data
 }
 
@@ -68,9 +69,10 @@ export async function removeMember(teamId: number, userId: number): Promise<{ re
 export async function listUsage(
   teamId: number,
   params?: TeamUsageQueryParams,
+  signal?: AbortSignal,
 ): Promise<PaginatedResponse<AdminTeamUsageLog>> {
   const { data } = await apiClient.get<PaginatedResponse<AdminTeamUsageLog>>(`/admin/teams/${teamId}/usage`, {
-    params,
+    params, signal,
   })
   return data
 }
@@ -78,9 +80,10 @@ export async function listUsage(
 export async function getUsageSummary(
   teamId: number,
   params?: TeamUsageDateRangeParams,
+  signal?: AbortSignal,
 ): Promise<TeamUsageSummary> {
   const { data } = await apiClient.get<TeamUsageSummary>(`/admin/teams/${teamId}/usage/summary`, {
-    params,
+    params, signal,
   })
   return data
 }
@@ -88,9 +91,10 @@ export async function getUsageSummary(
 export async function listLedger(
   teamId: number,
   params?: { page?: number; page_size?: number },
+  signal?: AbortSignal,
 ): Promise<PaginatedResponse<TeamWalletLedgerEntry>> {
   const { data } = await apiClient.get<PaginatedResponse<TeamWalletLedgerEntry>>(`/admin/teams/${teamId}/ledger`, {
-    params,
+    params, signal,
   })
   return data
 }

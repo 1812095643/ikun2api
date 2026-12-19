@@ -16,6 +16,12 @@ export function formatTeamUsd(value: number | null | undefined, digits = 2): str
   return `${sign}$${abs.toFixed(resolvedDigits)}`
 }
 
+const adminUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 8 })
+
+export function formatAdminTeamUsd(value: number): string {
+  return adminUsd.format(value)
+}
+
 export function formatTeamDateTime(value: string | null | undefined): string {
   if (!value) return '—'
   const formatted = formatDateTime(value)
@@ -73,13 +79,16 @@ export function teamKeyStatusColor(status: string | null | undefined): TeamBadge
 }
 
 export function teamErrorText(error: unknown, t: (key: string) => string): string {
-  const detail = error as { reason?: string; message?: string } | null
-  if (detail?.reason === 'TEAM_VERIFICATION_REQUIRED') return t('teams.ui.password') + ' / ' + t('teams.ui.authenticator')
-  if (detail?.reason === 'TEAM_INVALID_MEMBER_NICKNAME') return t('teams.ui.invalidMemberNickname')
-  if (detail?.reason === 'INVALID_IP_PATTERN') return t('teams.ui.invalidKeyAddress')
-  if (detail?.reason === 'TEAM_INSUFFICIENT_BALANCE' || detail?.reason === 'USER_INSUFFICIENT_BALANCE') {
+  const detail = error as { reason?: string; code?: string | number; message?: string } | null
+  const reason = detail?.reason || detail?.code
+  if (reason === 'STEP_UP_TOTP_NOT_ENABLED') return t('stepUp.notEnabled')
+  if (reason === 'STEP_UP_ADMIN_API_KEY_FORBIDDEN') return t('stepUp.adminApiKeyForbidden')
+  if (reason === 'TEAM_VERIFICATION_REQUIRED') return t('teams.ui.password') + ' / ' + t('teams.ui.authenticator')
+  if (reason === 'TEAM_INVALID_MEMBER_NICKNAME') return t('teams.ui.invalidMemberNickname')
+  if (reason === 'INVALID_IP_PATTERN') return t('teams.ui.invalidKeyAddress')
+  if (reason === 'TEAM_INSUFFICIENT_BALANCE' || reason === 'USER_INSUFFICIENT_BALANCE') {
     return t('teams.ui.amountExceedsBalance')
   }
-  if (detail?.reason === 'TEAM_FROZEN_BALANCE_NON_ZERO') return t('teams.ui.walletPending')
+  if (reason === 'TEAM_FROZEN_BALANCE_NON_ZERO') return t('teams.ui.walletPending')
   return detail?.message || t('teams.states.loadFailed')
 }

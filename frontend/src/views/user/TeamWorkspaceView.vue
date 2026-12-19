@@ -45,18 +45,29 @@ const loadingGroups = shallowRef(false)
 const revision = shallowRef(0)
 const isOwner = computed(() => team.value?.my_role === 'owner')
 const manager = computed(() => isOwner.value || team.value?.my_role === 'admin')
-const canCreateKey = computed(() => team.value?.status === 'active' && (manager.value || team.value.allow_member_key_creation))
+const enabled = computed(() => team.value?.status === 'active')
+const canCreateKey = computed(() => !!team.value && enabled.value && (manager.value || team.value.allow_member_key_creation))
 const tabs = computed(() => manager.value
-  ? ['keys', 'members', 'invitations', 'usage', 'wallet', 'settings']
+  ? ['keys', 'members', 'usage', 'wallet', 'settings']
   : ['keys', 'members', 'usage', 'wallet'])
-const pane = computed(() => typeof route.query.tab === 'string' && tabs.value.includes(route.query.tab) ? route.query.tab : 'keys')
+// 继续支持旧的邀请记录链接，在成员页上打开记录抽屉。
+const invitationRecordsOpen = computed(() => manager.value && route.query.tab === 'invitations')
+const pane = computed(() => {
+  const tab = route.query.tab
+  if (invitationRecordsOpen.value) return 'members'
+  return typeof tab === 'string' && tabs.value.includes(tab) ? tab : 'keys'
+})
 const teamOptions = computed(() => choices.value.filter(item => item.id !== id.value)
   .map(item => ({ value: item.id, label: item.name })))
 
 function pickTab(tab: string) {
-  if (tab !== pane.value && tabs.value.includes(tab)) {
+  if ((tab !== pane.value || invitationRecordsOpen.value) && tabs.value.includes(tab)) {
     void router.replace({ query: { ...route.query, tab: tab === 'keys' ? undefined : tab } })
   }
+}
+
+function showInvitationRecords() {
+  if (manager.value) void router.replace({ query: { ...route.query, tab: 'invitations' } })
 }
 
 function switchTeam(target: unknown) {
@@ -217,9 +228,10 @@ function ownership(row?: TeamMember) {
     } }
 }
 function invite() {
+  if (!manager.value || !enabled.value) return
   const target = id.value
   action.value = {
-    title: tr('newInvite'),
+    title: tr('inviteMember'),
     submitLabel: tr('newInvite'),
     fields: [
       { id: 'method', label: tr('invitationMethod'), type: 'choice', initial: 'direct',
@@ -332,7 +344,7 @@ function selectKeyAction(row: TeamAPIKey, act: string) {
         <div class="team-actions">
           <AntSelect v-if="team && teamOptions.length" class="team-switch" :options="teamOptions"
             :placeholder="t('teams.workspace.switchTeam')" :aria-label="t('teams.workspace.switchTeam')"
-            show-search option-filter-prop="label" @change="switchTeam">
+            show-search option-filter-prop="label" :dropdown-match-select-width="240" @change="switchTeam">
             <template #suffixIcon><SwapOutlined aria-hidden="true" /></template>
           </AntSelect>
           <RouterLink :to="{ name: 'Teams' }" custom v-slot="{ href, navigate }">
@@ -349,14 +361,13 @@ function selectKeyAction(row: TeamAPIKey, act: string) {
       <div v-else :key="team.id" class="team-section-stack">
         <TeamTabs :items="tabs" :active="pane" @select="pickTab" />
         <TeamKeysPanel v-if="pane === 'keys'" :team-id="team.id" :actor-id="auth.user?.id"
-          :can-create="canCreateKey" :enabled="team.status === 'active'" :revision="revision" :opening="loadingGroups"
+          :can-create="canCreateKey" :enabled="enabled" :revision="revision" :opening="loadingGroups"
           @create="editKey()" @edit="editKey" @action="selectKeyAction"
           @reveal="revealed = { title: tr('keySecretTitle'), value: $event }" />
         <TeamMembersPanel v-else-if="pane === 'members'" :team-id="team.id" :actor-id="auth.user?.id"
           :owner="isOwner" :manager="manager" :revision="revision" :member-count="team.member_count" :max-members="team.max_members"
+          :can-invite="manager && enabled" @invite="invite" @records="showInvitationRecords"
           @leave="leave" @edit="editMember" @action="selectMemberAction" />
-        <TeamInvitationsPanel v-else-if="pane === 'invitations' && manager" :team-id="team.id" :revision="revision"
-          :enabled="team.status === 'active'" @invite="invite" @revoke="revokeInvitation" />
         <TeamUsagePanel v-else-if="pane === 'usage'" :team-id="team.id" :manager="manager" :revision="revision" />
         <TeamWalletPanel v-else-if="pane === 'wallet'" :team="team" :manager="manager" :owner="isOwner" :revision="revision"
           :refreshing="loading" @refresh="revision++" @deposit="wallet(false)" @withdraw="wallet(true)" @edit="editTeam(true)" />
@@ -364,14 +375,20 @@ function selectKeyAction(row: TeamAPIKey, act: string) {
       </div>
     </div>
 
-    <TeamActionDialog v-if="action" :action="action" @close="action = undefined" @completed="completed" />
+    <AntDrawer v-if="team && invitationRecordsOpen" open :title="tr('invitationRecords')" width="min(100%, 880px)"
+      root-class-name="team-drawer" :closable="!action && !revealed" :keyboard="!action && !revealed"
+      :mask-closable="!action && !revealed" @close="!action && !revealed && pickTab('members')">
+      <TeamInvitationsPanel :team-id="team.id" :revision="revision" :enabled="enabled"
+        @invite="invite" @revoke="revokeInvitation" />
+    </AntDrawer>
+    <TeamActionDialog v-if="action" :action="action" :z-index="1050" lock-mask @close="action = undefined" @completed="completed" />
     <AntDrawer v-if="revealed && !action" open :title="revealed.title" width="min(100%, 520px)"
-      root-class-name="team-drawer" @close="revealed = undefined">
+      :z-index="1050" root-class-name="team-drawer" @close="revealed = undefined">
       <div class="team-secret">
         <AntAlert v-if="revealed.invite" type="info" show-icon :message="tr('inviteLinkSave')" />
         <code>{{ revealed.value }}</code>
         <AntButton type="primary" @click="copyToClipboard(revealed.value)">
-          <template #icon><CopyOutlined /></template>{{ tr('copy') }}
+          <template #icon><CopyOutlined aria-hidden="true" /></template>{{ tr('copy') }}
         </AntButton>
       </div>
     </AntDrawer>

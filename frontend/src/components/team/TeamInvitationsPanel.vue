@@ -32,13 +32,12 @@ const statusColors = { pending: 'processing', accepted: 'success', declined: 'de
 </script>
 
 <template>
-  <section class="team-surface" :aria-label="t('teams.invitations.title')">
-    <header class="team-panel-heading">
-      <h3>{{ t('teams.invitations.title') }}</h3>
+  <section class="team-invitation-records">
+    <header class="team-invitation-toolbar">
       <div class="team-actions">
-        <AntButton :loading="pending" @click="refresh"><template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}</AntButton>
+        <AntButton :loading="pending" @click="refresh"><template #icon><ReloadOutlined aria-hidden="true" /></template>{{ t('common.refresh') }}</AntButton>
         <AntButton v-if="enabled" type="primary" @click="emit('invite')">
-          <template #icon><PlusOutlined /></template>{{ t('teams.ui.newInvite') }}
+          <template #icon><PlusOutlined aria-hidden="true" /></template>{{ t('teams.ui.inviteMember') }}
         </AntButton>
       </div>
     </header>
@@ -70,5 +69,13 @@ const statusColors = { pending: 'processing', accepted: 'success', declined: 'de
 </template>
 
 <style scoped>
+.team-invitation-records { display: grid; gap: 12px; min-width: 0; }
+.team-invitation-toolbar { display: flex; }
+.team-invitations-table { border: 1px solid var(--ikun-line); border-radius: var(--ikun-radius); overflow: hidden; }
 .team-invitations-table :deep(.ant-table-content > table) { min-width: max(100%, 750px); }
+.team-invitation-records :deep(.team-pagination) { border: 0; padding: 0; }
+@media (max-width: 767px) {
+  .team-invitations-table { border: 0; }
+  .team-invitations-table :deep(.data-table-mobile) { padding-inline: 0; }
+}
 </style>

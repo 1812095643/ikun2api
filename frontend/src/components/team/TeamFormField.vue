@@ -45,9 +45,11 @@ function updateChoice(value: unknown) {
         :maxlength="field.maxLength" :placeholder="field.placeholder" :disabled="disabled"
         :autocomplete="field.autocomplete || 'off'" :inputmode="field.inputMode" :pattern="field.pattern"
         :required="field.required" :min="field.min" :max="field.max" :step="field.step"
+        :aria-describedby="field.hint ? id + '-hint' : undefined"
         @update:value="emit('update:modelValue', $event)">
         <template v-if="field.unit" #addonAfter>{{ field.unit }}</template>
       </AntInput>
+      <small v-if="field.hint" :id="id + '-hint'" class="team-caption">{{ field.hint }}</small>
     </template>
   </div>
 </template>

@@ -46,6 +46,8 @@ export default {
     "dissolve": "Dissolve team",
     "transfer": "Transfer ownership",
     "newInvite": "New invitation",
+    "inviteMember": "Invite member",
+    "invitationRecords": "Invitation history",
     "newKey": "Create key",
     "rotate": "Rotate key",
     "revoke": "Revoke",
@@ -115,7 +117,13 @@ export default {
   fallbackName: 'Team #{id}',
   actions: {
     createTeam: 'Create Team',
+    joinTeam: 'Join Team',
     openWorkspace: 'Open Workspace',
+  },
+  join: {
+    linkPlaceholder: 'Paste a team invitation link',
+    checkLink: 'Paste the full team invitation link from this site.',
+    preview: 'View invitation',
   },
   badges: {
     subsite: 'Site #{id}',
@@ -172,6 +180,7 @@ export default {
   },
   empty: {
     title: 'No teams yet',
+    noMatches: 'No matching teams',
     description: 'Create a team workspace to share balances, manage member quotas, and collaborate on API keys.',
   },
   createDialog: {
@@ -198,6 +207,7 @@ export default {
   },
   invitationsInbox: {
     title: 'Pending Invitations',
+    loadRetry: 'Could not load received invitations. Refresh to try again.',
     invitedBy: 'Invited by {name}',
     expiresAt: 'Expires at {time}',
     accept: 'Accept',
@@ -211,7 +221,8 @@ export default {
     title: 'Team Invitation',
     description: 'Review invitation details and join the team workspace.',
     loadFailed: 'Failed to load invitation details',
-    missingToken: 'Missing invitation token',
+    missingToken: 'This invitation link is incomplete. Contact your team administrator.',
+    loadRetry: 'Could not load the invitation. Please try again.',
     invalidTitle: 'Invitation Unavailable',
     invalidDescription: 'This invitation link is invalid, revoked, or expired.',
     inviterLabel: 'Invited by',

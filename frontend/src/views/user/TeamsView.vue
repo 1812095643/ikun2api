@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, shallowRef } from 'vue'
+import { computed, onMounted, onScopeDispose, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { PlusOutlined, ReloadOutlined, RightOutlined, SearchOutlined, TeamOutlined } from '@ant-design/icons-vue'
+import { BarChartOutlined, KeyOutlined, LoginOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, TeamOutlined, WalletOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
 import AntButton from 'ant-design-vue/es/button'
+import AntDrawer from 'ant-design-vue/es/drawer'
 import AntInput from 'ant-design-vue/es/input'
 import AntTag from 'ant-design-vue/es/tag'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -25,8 +27,21 @@ const invitations = shallowRef<TeamInvitation[]>([])
 const action = shallowRef<TeamAction>()
 const pending = shallowRef(true)
 const failed = shallowRef(false)
+const inboxPending = shallowRef(false)
+const inboxFailed = shallowRef(false)
 const search = shallowRef('')
+const joinOpen = shallowRef(false)
+const joinLink = shallowRef('')
+const joinError = shallowRef(false)
+const joinForm = useId()
 const controller = new AbortController()
+let inboxSequence = 0
+const shortcuts = [
+  { tab: 'keys', icon: KeyOutlined, label: 'teams.ui.keyPreview' },
+  { tab: 'members', icon: TeamOutlined, label: 'teams.ui.members' },
+  { tab: 'usage', icon: BarChartOutlined, label: 'teams.ui.usage' },
+  { tab: 'wallet', icon: WalletOutlined, label: 'teams.ui.wallet' },
+] as const
 
 const visibleTeams = computed(() => {
   const term = search.value.trim().toLocaleLowerCase()
@@ -39,21 +54,63 @@ const invitationColumns = computed<Column[]>(() => [
   { key: 'expires_at', label: t('teams.invitations.columns.expiresAt') },
   { key: 'actions', label: t('common.actions') },
 ])
-const teamRoute = (id: number) => ({ name: 'TeamWorkspace', params: { id } })
+const teamRoute = (id: number, tab = 'keys') => ({ name: 'TeamWorkspace', params: { id }, query: tab === 'keys' ? {} : { tab } })
 
-async function load() {
+async function loadTeams() {
   pending.value = true
   failed.value = false
-  const [listing, inbox] = await Promise.allSettled([
-    teamsAPI.listMyTeams(controller.signal),
-    teamsAPI.listMyInvitations(),
-  ])
-  if (controller.signal.aborted) return
-  if (listing.status === 'fulfilled') teams.value = listing.value
-  else { teams.value = []; failed.value = true }
-  if (inbox.status === 'fulfilled') invitations.value = inbox.value.filter(item => item.status === 'pending')
-  else app.showError(t('teams.invitations.loadFailed'))
-  pending.value = false
+  const { signal } = controller
+  try {
+    const listing = await teamsAPI.listMyTeams(signal)
+    if (!signal.aborted) teams.value = listing
+  } catch {
+    if (!signal.aborted) failed.value = true
+  } finally {
+    if (!signal.aborted) pending.value = false
+  }
+}
+
+async function loadInbox() {
+  const sequence = ++inboxSequence
+  inboxPending.value = true
+  inboxFailed.value = false
+  const { signal } = controller
+  try {
+    const listing = await teamsAPI.listMyInvitations(signal)
+    if (!signal.aborted && sequence === inboxSequence) invitations.value = listing.filter(item => item.status === 'pending')
+  } catch {
+    if (!signal.aborted && sequence === inboxSequence) inboxFailed.value = true
+  } finally {
+    if (!signal.aborted && sequence === inboxSequence) inboxPending.value = false
+  }
+}
+
+function load() {
+  void loadTeams()
+  void loadInbox()
+}
+
+function closeJoin() {
+  joinOpen.value = false
+  joinLink.value = ''
+  joinError.value = false
+}
+
+function previewInvitation() {
+  try {
+    const base = window.location.origin
+    const url = new URL(joinLink.value.trim(), base)
+    const invitePage = new URL(router.resolve({ name: 'TeamInvite' }).href, base)
+    // 仅打开本站的邀请预览，由用户在预览页再次确认加入。
+    if (url.origin !== invitePage.origin || url.pathname !== invitePage.pathname || url.hash.length <= 1) {
+      joinError.value = true
+      return
+    }
+    void router.push({ name: 'TeamInvite', hash: url.hash })
+    closeJoin()
+  } catch {
+    joinError.value = true
+  }
 }
 
 function create() {
@@ -91,7 +148,7 @@ function respond(invite: TeamInvitation, accept: boolean) {
 
 function completed() {
   action.value = undefined
-  if (!controller.signal.aborted) void load()
+  if (!controller.signal.aborted) void loadInbox()
 }
 
 onMounted(load)
@@ -101,6 +158,28 @@ onScopeDispose(() => controller.abort())
 <template>
   <AppLayout>
     <div class="teams-page">
+      <div class="team-list-controls">
+        <div class="team-filters">
+          <AntInput v-model:value="search" class="team-search" :placeholder="t('teams.ui.searchTeam')" :aria-label="t('teams.ui.searchTeam')" allow-clear>
+            <template #prefix><SearchOutlined class="team-muted" aria-hidden="true" /></template>
+          </AntInput>
+          <span v-if="!pending && !failed && teams.length" class="team-caption">{{ t('teams.ui.teamCount', { count: visibleTeams.length }) }}</span>
+        </div>
+        <div class="team-actions">
+          <AntButton :loading="pending || inboxPending" @click="load">
+            <template #icon><ReloadOutlined aria-hidden="true" /></template>{{ t('common.refresh') }}
+          </AntButton>
+          <AntButton @click="joinOpen = true">
+            <template #icon><LoginOutlined aria-hidden="true" /></template>{{ t('teams.actions.joinTeam') }}
+          </AntButton>
+          <AntButton type="primary" @click="create">
+            <template #icon><PlusOutlined aria-hidden="true" /></template>{{ t('teams.actions.createTeam') }}
+          </AntButton>
+        </div>
+      </div>
+      <AntAlert v-if="inboxFailed" type="warning" show-icon :message="t('teams.invitationsInbox.loadRetry')">
+        <template #action><AntButton type="link" size="small" @click="loadInbox">{{ t('common.refresh') }}</AntButton></template>
+      </AntAlert>
       <section v-if="invitations.length" class="team-surface">
         <header class="team-panel-heading">
           <h3>{{ t('teams.invitationsInbox.title') }} <AntTag color="processing" class="team-tag">{{ invitations.length }}</AntTag></h3>
@@ -120,33 +199,21 @@ onScopeDispose(() => controller.abort())
         </DataTable>
       </section>
 
-      <div class="team-list-controls">
-        <div class="team-filters">
-          <AntInput v-model:value="search" class="team-search" :placeholder="t('teams.ui.searchTeam')" :aria-label="t('teams.ui.searchTeam')" allow-clear>
-            <template #prefix><SearchOutlined class="team-muted" /></template>
-          </AntInput>
-          <span v-if="!pending && !failed" class="team-caption">{{ t('teams.ui.teamCount', { count: visibleTeams.length }) }}</span>
-        </div>
-        <div class="team-actions">
-          <AntButton :loading="pending" @click="load">
-            <template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}
-          </AntButton>
-          <AntButton type="primary" @click="create">
-            <template #icon><PlusOutlined /></template>{{ t('teams.actions.createTeam') }}
-          </AntButton>
-        </div>
-      </div>
-
-      <div v-if="visibleTeams.length" class="team-list-grid">
-        <article v-for="team in visibleTeams" :key="team.id" class="team-space-card ikun-metric-card">
-          <div>
-            <div class="team-space-card-top">
+      <div v-if="visibleTeams.length && !failed" class="team-list-grid">
+        <article v-for="team in visibleTeams" :key="team.id" class="team-space-card team-surface">
+          <header class="team-space-card-top">
+            <div class="team-identity">
               <span class="team-mark"><TeamOutlined aria-hidden="true" /></span>
-              <AntTag class="team-tag" :color="team.status === 'active' ? 'success' : 'default'">{{ t('teams.status.' + team.status) }}</AntTag>
+              <div class="team-identity-text">
+                <RouterLink class="team-space-card-name" :to="teamRoute(team.id)">{{ team.name }}</RouterLink>
+                <p v-if="team.description" class="team-space-card-description" :title="team.description">{{ team.description }}</p>
+              </div>
             </div>
-            <RouterLink class="team-space-card-name" :to="teamRoute(team.id)">{{ team.name }}</RouterLink>
-            <p v-if="team.description" class="team-space-card-description" :title="team.description">{{ team.description }}</p>
-          </div>
+            <div class="team-space-card-tags">
+              <AntTag class="team-tag" :color="team.my_role === 'owner' ? 'blue' : team.my_role === 'admin' ? 'geekblue' : 'default'">{{ t('teams.roles.' + team.my_role) }}</AntTag>
+              <AntTag v-if="team.status !== 'active'" class="team-tag" color="warning">{{ t('teams.status.' + team.status) }}</AntTag>
+            </div>
+          </header>
           <dl class="team-space-card-values">
             <div>
               <dt>{{ t('teams.cards.members') }}</dt><dd>{{ team.member_count }}</dd>
@@ -158,17 +225,36 @@ onScopeDispose(() => controller.abort())
               <dt>{{ t('teams.cards.mySpend') }}</dt><dd>{{ formatTeamUsd(team.my_quota_used) }}</dd>
             </div>
           </dl>
-          <footer class="team-space-card-bottom">
-            <AntTag class="team-tag" :color="team.my_role === 'owner' ? 'blue' : team.my_role === 'admin' ? 'geekblue' : 'default'">{{ t('teams.roles.' + team.my_role) }}</AntTag>
-          <RouterLink class="team-enter-link" :to="teamRoute(team.id)"><span>{{ t('teams.actions.openWorkspace') }}</span><RightOutlined aria-hidden="true" /></RouterLink>
+          <footer class="team-space-card-shortcuts">
+            <RouterLink v-for="item in shortcuts" :key="item.tab" :to="teamRoute(team.id, item.tab)" custom v-slot="{ href, navigate }">
+              <AntButton type="text" :href="href" @click="navigate">
+                <template #icon><component :is="item.icon" aria-hidden="true" /></template>{{ t(item.label) }}
+              </AntButton>
+            </RouterLink>
           </footer>
         </article>
       </div>
       <TeamTableEmpty v-else class="team-surface" :loading="pending" :failed="failed"
-        :description="search.trim() ? t('common.noData') : t('teams.empty.title')" @retry="load">
+        :description="t(search.trim() ? 'teams.empty.noMatches' : 'teams.empty.title')" @retry="loadTeams">
         <AntButton v-if="search.trim()" size="small" @click="search = ''">{{ t('keys.clearFilters') }}</AntButton>
       </TeamTableEmpty>
     </div>
-    <TeamActionDialog v-if="action" :action="action" @close="action = undefined" @completed="completed" />
+    <AntDrawer v-if="joinOpen" open root-class-name="team-drawer" width="min(100%, 460px)"
+      :title="t('teams.actions.joinTeam')" :mask-closable="false" @close="closeJoin">
+      <form :id="joinForm" class="team-form-field" @submit.prevent="previewInvitation">
+        <label :for="joinForm + '-link'" class="team-form-label">{{ t('teams.ui.inviteLink') }}</label>
+        <AntInput :id="joinForm + '-link'" v-model:value="joinLink" allow-clear :maxlength="2048"
+          :placeholder="t('teams.join.linkPlaceholder')" :status="joinError ? 'error' : undefined"
+          @update:value="joinError = false" />
+        <AntAlert v-if="joinError" type="warning" show-icon :message="t('teams.join.checkLink')" role="alert" />
+      </form>
+      <template #footer>
+        <div class="team-actions justify-end">
+          <AntButton @click="closeJoin">{{ t('common.cancel') }}</AntButton>
+          <AntButton type="primary" html-type="submit" :form="joinForm" :disabled="!joinLink.trim()">{{ t('teams.join.preview') }}</AntButton>
+        </div>
+      </template>
+    </AntDrawer>
+    <TeamActionDialog v-if="action" :action="action" lock-mask @close="action = undefined" @completed="completed" />
   </AppLayout>
 </template>

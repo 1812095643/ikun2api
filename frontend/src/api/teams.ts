@@ -142,8 +142,8 @@ export async function transferOwnership(
 
 // ==================== Invitations ====================
 
-export async function listMyInvitations(): Promise<TeamInvitation[]> {
-  const { data } = await apiClient.get<{ items?: TeamInvitation[] } | TeamInvitation[]>('/teams/invitations/mine')
+export async function listMyInvitations(signal?: AbortSignal): Promise<TeamInvitation[]> {
+  const { data } = await apiClient.get<{ items?: TeamInvitation[] } | TeamInvitation[]>('/teams/invitations/mine', { signal })
   if (Array.isArray(data)) return data
   return Array.isArray(data?.items) ? data.items : []
 }
