@@ -278,9 +278,26 @@ func (h *AffiliateHandler) ListTransferRecords(c *gin.Context) {
 	response.Paginated(c, items, total, filter.Page, filter.PageSize)
 }
 
+// GetRecordsSummary 只按时间和所选用户聚合，列表的关键词与流出类型不改变汇总口径。
+func (h *AffiliateHandler) GetRecordsSummary(c *gin.Context) {
+	filter := parseAffiliateRecordFilter(c, 1, 20)
+	summary, err := h.affiliateService.AdminGetRecordsSummary(c.Request.Context(), filter)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, summary)
+}
+
 func parseAffiliateRecordFilter(c *gin.Context, page, pageSize int) service.AffiliateRecordFilter {
+	userID, err := strconv.ParseInt(c.Query("user_id"), 10, 64)
+	if err != nil || userID < 0 {
+		userID = 0
+	}
 	filter := service.AffiliateRecordFilter{
 		Search:   c.Query("search"),
+		UserID:   userID,
+		Action:   c.Query("action"),
 		Page:     page,
 		PageSize: pageSize,
 		SortBy:   c.Query("sort_by"),

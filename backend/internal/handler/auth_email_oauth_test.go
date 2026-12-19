@@ -506,6 +506,10 @@ func (r *oauthEmailAffiliateRepoStub) ListAffiliateTransferRecords(context.Conte
 	panic("unexpected ListAffiliateTransferRecords call")
 }
 
+func (r *oauthEmailAffiliateRepoStub) GetAffiliateRecordsSummary(context.Context, service.AffiliateRecordFilter) (service.AffiliateRecordsSummary, error) {
+	panic("unexpected GetAffiliateRecordsSummary call")
+}
+
 func (r *oauthEmailAffiliateRepoStub) GetAffiliateUserOverview(context.Context, int64) (*service.AffiliateUserOverview, error) {
 	panic("unexpected GetAffiliateUserOverview call")
 }

@@ -548,20 +548,24 @@ LIMIT $2`, inviterID, limit)
 	return invitees, nil
 }
 
-func (r *affiliateRepository) ListAffiliateInviteRecords(ctx context.Context, filter service.AffiliateRecordFilter) ([]service.AffiliateInviteRecord, int64, error) {
-	client := clientFromContext(ctx, r.client)
-	where, args := buildAffiliateRecordWhere(filter, "ua.created_at", []string{
-		"inviter.email", "inviter.username", "invitee.email", "invitee.username",
-		"ua.inviter_id::text", "ua.user_id::text", "inviter_aff.aff_code",
-	})
-
-	total, err := queryAffiliateRecordCount(ctx, client, `
-SELECT COUNT(*)
+const affiliateInvitesJoin = `
 FROM user_affiliates ua
 JOIN users invitee ON invitee.id = ua.user_id
 JOIN users inviter ON inviter.id = ua.inviter_id
 JOIN user_affiliates inviter_aff ON inviter_aff.user_id = ua.inviter_id
-`+where, args...)
+`
+
+var affiliateInviteUserColumns = []string{"ua.inviter_id", "ua.user_id"}
+var affiliateRebateUserColumns = []string{"ual.user_id", "ual.source_user_id"}
+
+func (r *affiliateRepository) ListAffiliateInviteRecords(ctx context.Context, filter service.AffiliateRecordFilter) ([]service.AffiliateInviteRecord, int64, error) {
+	client := clientFromContext(ctx, r.client)
+	where, args := buildAffiliateRecordWhere(filter, "ua.created_at", affiliateInviteUserColumns, []string{
+		"inviter.email", "inviter.username", "invitee.email", "invitee.username",
+		"ua.inviter_id::text", "ua.user_id::text", "inviter_aff.aff_code",
+	})
+
+	total, err := queryAffiliateRecordCount(ctx, client, "SELECT COUNT(*) "+affiliateInvitesJoin+where, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -584,17 +588,14 @@ SELECT ua.inviter_id,
        COALESCE(inviter_aff.aff_code, ''),
        COALESCE(SUM(ual.amount), 0)::double precision AS total_rebate,
        ua.created_at
-FROM user_affiliates ua
-JOIN users invitee ON invitee.id = ua.user_id
-JOIN users inviter ON inviter.id = ua.inviter_id
-JOIN user_affiliates inviter_aff ON inviter_aff.user_id = ua.inviter_id
+`+affiliateInvitesJoin+`
 LEFT JOIN user_affiliate_ledger ual
        ON ual.user_id = ua.inviter_id
       AND ual.source_user_id = ua.user_id
       AND ual.action = 'accrue'
 `+where+`
 GROUP BY ua.inviter_id, inviter.email, inviter.username, ua.user_id, invitee.email, invitee.username, inviter_aff.aff_code, ua.created_at
-`+orderBy+`
+`+orderBy+`, ua.user_id DESC
 LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 	if err != nil {
 		return nil, 0, err
@@ -627,8 +628,9 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 
 func (r *affiliateRepository) ListAffiliateRebateRecords(ctx context.Context, filter service.AffiliateRecordFilter) ([]service.AffiliateRebateRecord, int64, error) {
 	client := clientFromContext(ctx, r.client)
-	where, args := buildAffiliateRecordWhere(filter, "ual.created_at", []string{
+	where, args := buildAffiliateRecordWhere(filter, "ual.created_at", affiliateRebateUserColumns, []string{
 		"inviter.email", "inviter.username", "invitee.email", "invitee.username",
+		"ual.user_id::text", "ual.source_user_id::text",
 		"po.id::text", "po.out_trade_no", "po.payment_type", "po.status",
 	})
 	// 返利记录列出全部 accrue 流水：非订单来源的流水没有订单，被邀请人账号
@@ -661,7 +663,7 @@ WHERE ual.action = 'accrue'`
 	}, "ual.created_at")
 	args = append(args, filter.PageSize, (filter.Page-1)*filter.PageSize)
 	rows, err := client.QueryContext(ctx, `
-SELECT po.id,
+SELECT ual.id, po.id,
        COALESCE(po.out_trade_no, ''),
        ual.user_id,
        COALESCE(inviter.email, ''),
@@ -676,7 +678,7 @@ SELECT po.id,
        COALESCE(po.status, ''),
        ual.created_at
 `+baseJoin+where+`
-`+orderBy+`
+`+orderBy+`, ual.id DESC
 LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 	if err != nil {
 		return nil, 0, err
@@ -691,6 +693,7 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 		var orderAmount sql.NullFloat64
 		var payAmount sql.NullFloat64
 		if err := rows.Scan(
+			&item.LedgerID,
 			&orderID,
 			&item.OutTradeNo,
 			&item.InviterID,
@@ -722,7 +725,7 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 
 func (r *affiliateRepository) ListAffiliateTransferRecords(ctx context.Context, filter service.AffiliateRecordFilter) ([]service.AffiliateTransferRecord, int64, error) {
 	client := clientFromContext(ctx, r.client)
-	where, args := buildAffiliateRecordWhere(filter, "ual.created_at", []string{
+	where, args := buildAffiliateRecordWhere(filter, "ual.created_at", []string{"ual.user_id"}, []string{
 		"u.email", "u.username", "u.id::text",
 	})
 	baseJoin := `
@@ -731,6 +734,10 @@ JOIN users u ON u.id = ual.user_id
 WHERE ual.action IN ('transfer', 'withdraw')`
 	if where != "" {
 		where = strings.Replace(where, "WHERE ", " AND ", 1)
+	}
+	if filter.Action == "transfer" || filter.Action == "withdraw" {
+		args = append(args, filter.Action)
+		where += fmt.Sprintf(" AND ual.action = $%d", len(args))
 	}
 
 	total, err := queryAffiliateRecordCount(ctx, client, "SELECT COUNT(*) "+baseJoin+where, args...)
@@ -762,7 +769,7 @@ SELECT ual.id,
        ual.aff_history_quota_after::double precision,
        ual.created_at
 `+baseJoin+where+`
-`+orderBy+`
+`+orderBy+`, ual.id DESC
 LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 	if err != nil {
 		return nil, 0, err
@@ -807,6 +814,38 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 	return items, total, nil
 }
 
+func (r *affiliateRepository) GetAffiliateRecordsSummary(ctx context.Context, filter service.AffiliateRecordFilter) (service.AffiliateRecordsSummary, error) {
+	client := clientFromContext(ctx, r.client)
+	var summary service.AffiliateRecordsSummary
+	where, args := buildAffiliateRecordWhere(filter, "ua.created_at", affiliateInviteUserColumns, nil)
+	if err := scanSingleRow(ctx, client, "SELECT COUNT(*), COUNT(DISTINCT ua.inviter_id) "+affiliateInvitesJoin+where, args,
+		&summary.InviteCount, &summary.InviterCount); err != nil {
+		return summary, err
+	}
+
+	where, args = buildAffiliateRecordWhere(filter, "ual.created_at", nil, nil)
+	if where != "" {
+		where = strings.Replace(where, "WHERE ", " AND ", 1)
+	}
+	// 查用户时，返利入账同时匹配返利获得方和来源；额度流出只匹配钱包所属用户。
+	if filter.UserID > 0 {
+		args = append(args, filter.UserID)
+		placeholder := fmt.Sprintf("$%d", len(args))
+		where += " AND (ual.user_id = " + placeholder + " OR (ual.action = 'accrue' AND ual.source_user_id = " + placeholder + "))"
+	}
+	err := scanSingleRow(ctx, client, `
+SELECT COUNT(*) FILTER (WHERE ual.action = 'accrue'),
+       COALESCE(SUM(ual.amount) FILTER (WHERE ual.action = 'accrue'), 0)::double precision,
+       COUNT(*) FILTER (WHERE ual.action = 'transfer'),
+       COALESCE(SUM(ual.amount) FILTER (WHERE ual.action = 'transfer'), 0)::double precision,
+       COUNT(*) FILTER (WHERE ual.action = 'withdraw'),
+       COALESCE(SUM(ual.amount) FILTER (WHERE ual.action = 'withdraw'), 0)::double precision
+FROM user_affiliate_ledger ual
+WHERE ual.action IN ('accrue', 'transfer', 'withdraw')`+where, args,
+		&summary.RebateCount, &summary.RebateAmount, &summary.TransferCount, &summary.TransferTotal, &summary.WithdrawCount, &summary.WithdrawTotal)
+	return summary, err
+}
+
 func (r *affiliateRepository) GetAffiliateUserOverview(ctx context.Context, userID int64) (*service.AffiliateUserOverview, error) {
 	if userID <= 0 {
 		return nil, service.ErrUserNotFound
@@ -849,9 +888,9 @@ func (r *affiliateRepository) GetAffiliateUserOverview(ctx context.Context, user
 	return &overview, rows.Err()
 }
 
-func buildAffiliateRecordWhere(filter service.AffiliateRecordFilter, timeColumn string, searchColumns []string) (string, []any) {
-	clauses := make([]string, 0, 3)
-	args := make([]any, 0, 3)
+func buildAffiliateRecordWhere(filter service.AffiliateRecordFilter, timeColumn string, userColumns, searchColumns []string) (string, []any) {
+	clauses := make([]string, 0, 4)
+	args := make([]any, 0, 4)
 	if filter.StartAt != nil {
 		args = append(args, *filter.StartAt)
 		clauses = append(clauses, fmt.Sprintf("%s >= $%d", timeColumn, len(args)))
@@ -859,6 +898,14 @@ func buildAffiliateRecordWhere(filter service.AffiliateRecordFilter, timeColumn 
 	if filter.EndAt != nil {
 		args = append(args, *filter.EndAt)
 		clauses = append(clauses, fmt.Sprintf("%s <= $%d", timeColumn, len(args)))
+	}
+	if filter.UserID > 0 && len(userColumns) > 0 {
+		args = append(args, filter.UserID)
+		parts := make([]string, 0, len(userColumns))
+		for _, col := range userColumns {
+			parts = append(parts, fmt.Sprintf("%s = $%d", col, len(args)))
+		}
+		clauses = append(clauses, "("+strings.Join(parts, " OR ")+")")
 	}
 	search := strings.TrimSpace(filter.Search)
 	if search != "" && len(searchColumns) > 0 {

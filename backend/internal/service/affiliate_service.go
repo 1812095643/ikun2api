@@ -119,6 +119,7 @@ type AffiliateRepository interface {
 	ListAffiliateInviteRecords(ctx context.Context, filter AffiliateRecordFilter) ([]AffiliateInviteRecord, int64, error)
 	ListAffiliateRebateRecords(ctx context.Context, filter AffiliateRecordFilter) ([]AffiliateRebateRecord, int64, error)
 	ListAffiliateTransferRecords(ctx context.Context, filter AffiliateRecordFilter) ([]AffiliateTransferRecord, int64, error)
+	GetAffiliateRecordsSummary(ctx context.Context, filter AffiliateRecordFilter) (AffiliateRecordsSummary, error)
 	GetAffiliateUserOverview(ctx context.Context, userID int64) (*AffiliateUserOverview, error)
 }
 
@@ -142,12 +143,26 @@ type AffiliateAdminEntry struct {
 
 type AffiliateRecordFilter struct {
 	Search   string
+	UserID   int64
+	Action   string
 	Page     int
 	PageSize int
 	StartAt  *time.Time
 	EndAt    *time.Time
 	SortBy   string
 	SortDesc bool
+}
+
+// AffiliateRecordsSummary 按事件发生时间统计，返利入账与两类额度流出分别累计。
+type AffiliateRecordsSummary struct {
+	InviteCount   int64   `json:"invite_count"`
+	InviterCount  int64   `json:"inviter_count"`
+	RebateCount   int64   `json:"rebate_count"`
+	RebateAmount  float64 `json:"rebate_amount"`
+	TransferCount int64   `json:"transfer_count"`
+	TransferTotal float64 `json:"transfer_total"`
+	WithdrawCount int64   `json:"withdraw_count"`
+	WithdrawTotal float64 `json:"withdraw_total"`
 }
 
 type AffiliateInviteRecord struct {
@@ -166,6 +181,7 @@ type AffiliateInviteRecord struct {
 // 的流水没有订单信息，OrderID/OrderAmount/PayAmount 为 nil；被邀请人账号被删除时
 // InviteeID 为 nil。
 type AffiliateRebateRecord struct {
+	LedgerID        int64     `json:"ledger_id"`
 	OrderID         *int64    `json:"order_id"`
 	OutTradeNo      string    `json:"out_trade_no"`
 	InviterID       int64     `json:"inviter_id"`
@@ -647,6 +663,14 @@ func (s *AffiliateService) AdminListTransferRecords(ctx context.Context, filter 
 		return nil, 0, infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "affiliate service unavailable")
 	}
 	return s.repo.ListAffiliateTransferRecords(ctx, normalizeAffiliateRecordFilter(filter))
+}
+
+func (s *AffiliateService) AdminGetRecordsSummary(ctx context.Context, filter AffiliateRecordFilter) (AffiliateRecordsSummary, error) {
+	if s == nil || s.repo == nil {
+		return AffiliateRecordsSummary{}, infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "affiliate service unavailable")
+	}
+	filter.Search, filter.Action = "", ""
+	return s.repo.GetAffiliateRecordsSummary(ctx, filter)
 }
 
 func (s *AffiliateService) AdminGetUserOverview(ctx context.Context, userID int64) (*AffiliateUserOverview, error) {

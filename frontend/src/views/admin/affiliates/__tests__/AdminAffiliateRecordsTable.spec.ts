@@ -1,17 +1,20 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 import AdminAffiliateRecordsTable from '../AdminAffiliateRecordsTable.vue'
+import AdminAffiliatesView from '../AdminAffiliatesView.vue'
 
-const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview } = vi.hoisted(() => ({
+const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getRecordsSummary } = vi.hoisted(() => ({
   listInviteRecords: vi.fn(),
   listRebateRecords: vi.fn(),
   listTransferRecords: vi.fn(),
   getUserOverview: vi.fn(),
+  getRecordsSummary: vi.fn(),
 }))
 
 vi.mock('@/api/admin/affiliates', () => {
-  const affiliatesAPI = { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview }
+  const affiliatesAPI = { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getRecordsSummary }
   return { affiliatesAPI, default: affiliatesAPI }
 })
 
@@ -25,6 +28,7 @@ vi.mock('vue-i18n', async (importOriginal) => {
     ...actual,
     useI18n: () => ({
       t: (key: string) => key,
+      locale: { value: 'en' },
     }),
   }
 })
@@ -58,14 +62,9 @@ function mountTable(type: 'invites' | 'rebates' | 'transfers') {
     props: { type },
     global: {
       stubs: {
-        AppLayout: { template: '<main><slot /></main>' },
-        TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
-        Pagination: true,
-        Icon: true,
+        APagination: true,
         OrderStatusBadge: true,
-        BaseDialog: true,
-        AffiliateOfflineWithdrawDialog: WithdrawDialogStub,
       },
     },
   })
@@ -105,11 +104,7 @@ describe('AdminAffiliateRecordsTable', () => {
     await flushPromises()
 
     const row = wrapper.get('[data-test="row-0"]')
-    expect(row.get('[data-test="cell-order"]').text()).toBe('-')
-    expect(row.get('[data-test="cell-order_amount"]').text()).toBe('-')
-    expect(row.get('[data-test="cell-pay_amount"]').text()).toBe('-')
-    expect(row.get('[data-test="cell-payment_type"]').text()).toBe('-')
-    expect(row.get('[data-test="cell-order_status"]').text()).toBe('-')
+    expect(row.get('[data-test="cell-order"]').text()).toBe('admin.affiliates.records.nonOrder')
     expect(row.get('[data-test="cell-rebate_amount"]').text()).toBe('$2.00')
     expect(wrapper.find('[data-test="affiliate-withdraw-open"]').exists()).toBe(false)
   })
@@ -152,28 +147,58 @@ describe('AdminAffiliateRecordsTable', () => {
     const withdrawRow = wrapper.get('[data-test="row-0"]')
     expect(withdrawRow.get('[data-test="cell-action"]').text()).toBe('admin.affiliates.outflowTypes.withdraw')
     expect(withdrawRow.get('[data-test="cell-amount"]').text()).toBe('$12.50')
+    expect(withdrawRow.get('[data-test="cell-available_quota_after"]').text()).toBe('$7.50')
+    expect(withdrawRow.get('[data-test="cell-snapshot"]').text()).toContain('$5.50')
 
     const transferRow = wrapper.get('[data-test="row-1"]')
     expect(transferRow.get('[data-test="cell-action"]').text()).toBe('admin.affiliates.outflowTypes.transfer')
   })
 
-  it('opens the offline withdrawal dialog and reloads the first page after recording', async () => {
+  it('shows the full summary with only one tab loaded, and opens the registered user’s new withdrawal list', async () => {
+    localStorage.setItem('admin-affiliate-transfers-table-sort', JSON.stringify({ key: 'amount', order: 'asc' }))
+    listInviteRecords.mockResolvedValue(page([]))
     listTransferRecords.mockResolvedValue(page([]))
+    getRecordsSummary.mockResolvedValue({
+      invite_count: 12, inviter_count: 3, rebate_count: 8, rebate_amount: 42.1,
+      transfer_count: 2, transfer_total: 6.5, withdraw_count: 1, withdraw_total: 5.25,
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/admin/affiliates', name: 'AdminAffiliates', component: AdminAffiliatesView }],
+    })
+    await router.push('/admin/affiliates')
 
-    const wrapper = mountTable('transfers')
+    const wrapper = mount(AdminAffiliatesView, {
+      global: {
+        plugins: [router],
+        stubs: {
+          AppLayout: { template: '<main><slot /></main>' },
+          TablePageLayout: TablePageLayoutStub,
+          DataTable: DataTableStub,
+          UsageDateRange: true,
+          AffiliateOfflineWithdrawDialog: WithdrawDialogStub,
+        },
+      },
+    })
+
     await flushPromises()
-    expect(listTransferRecords).toHaveBeenCalledTimes(1)
+    expect(listInviteRecords).toHaveBeenCalledTimes(1)
+    expect(listTransferRecords).not.toHaveBeenCalled()
+    expect(listRebateRecords).not.toHaveBeenCalled()
+    expect(wrapper.get('.affiliate-metrics').text()).toContain('$42.10')
 
     const button = wrapper.get('[data-test="affiliate-withdraw-open"]')
     expect(button.text()).toBe('admin.affiliates.withdraw.button')
     await button.trigger('click')
     expect(wrapper.get('[data-test="withdraw-dialog"]').attributes('data-show')).toBe('true')
 
-    wrapper.findComponent(WithdrawDialogStub).vm.$emit('success', { ledger_id: 12 })
+    wrapper.findComponent(WithdrawDialogStub).vm.$emit('success', { ledger_id: 12, user_id: 42 }, { id: 42, username: 'inviter', email: '' })
     await flushPromises()
 
     expect(wrapper.get('[data-test="withdraw-dialog"]').attributes('data-show')).toBe('false')
-    expect(listTransferRecords).toHaveBeenCalledTimes(2)
-    expect(listTransferRecords.mock.calls[1][0]).toMatchObject({ page: 1 })
+    expect(listTransferRecords).toHaveBeenCalledTimes(1)
+    expect(listTransferRecords.mock.calls[0][0]).toMatchObject({ page: 1, action: 'withdraw', user_id: 42, sort_by: 'created_at', sort_order: 'desc' })
+    expect(wrapper.get('.affiliate-scope').text()).toContain('inviter · #42')
+    expect(getRecordsSummary.mock.lastCall?.[0]).toMatchObject({ user_id: 42 })
   })
 })

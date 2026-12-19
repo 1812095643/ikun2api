@@ -23,15 +23,31 @@ export interface ListAffiliateUsersParams {
   search?: string
 }
 
-export interface ListAffiliateRecordsParams {
+export interface AffiliateRecordsScope {
+  user_id?: number
+  start_at?: string
+  end_at?: string
+  timezone?: string
+}
+
+export interface ListAffiliateRecordsParams extends AffiliateRecordsScope {
   page?: number
   page_size?: number
   search?: string
-  start_at?: string
-  end_at?: string
+  action?: AffiliateOutflowAction
   sort_by?: string
   sort_order?: 'asc' | 'desc'
-  timezone?: string
+}
+
+export interface AffiliateRecordsSummary {
+  invite_count: number
+  inviter_count: number
+  rebate_count: number
+  rebate_amount: number
+  transfer_count: number
+  transfer_total: number
+  withdraw_count: number
+  withdraw_total: number
 }
 
 export interface AffiliateInviteRecord {
@@ -52,6 +68,7 @@ export interface AffiliateInviteRecord {
  * was deleted.
  */
 export interface AffiliateRebateRecord {
+  ledger_id: number
   order_id: number | null
   out_trade_no: string
   inviter_id: number
@@ -198,6 +215,8 @@ function recordParams(params: ListAffiliateRecordsParams = {}) {
     page: params.page ?? 1,
     page_size: params.page_size ?? 20,
     search: params.search ?? '',
+    user_id: params.user_id,
+    action: params.action,
     start_at: params.start_at || undefined,
     end_at: params.end_at || undefined,
     sort_by: params.sort_by || undefined,
@@ -208,39 +227,46 @@ function recordParams(params: ListAffiliateRecordsParams = {}) {
 
 export async function listInviteRecords(
   params: ListAffiliateRecordsParams = {},
+  signal?: AbortSignal,
 ): Promise<PaginatedResponse<AffiliateInviteRecord>> {
   const { data } = await apiClient.get<PaginatedResponse<AffiliateInviteRecord>>(
     '/admin/affiliates/invites',
-    { params: recordParams(params) },
+    { params: recordParams(params), signal },
   )
   return data
 }
 
 export async function listRebateRecords(
   params: ListAffiliateRecordsParams = {},
+  signal?: AbortSignal,
 ): Promise<PaginatedResponse<AffiliateRebateRecord>> {
   const { data } = await apiClient.get<PaginatedResponse<AffiliateRebateRecord>>(
     '/admin/affiliates/rebates',
-    { params: recordParams(params) },
+    { params: recordParams(params), signal },
   )
   return data
 }
 
 export async function listTransferRecords(
   params: ListAffiliateRecordsParams = {},
+  signal?: AbortSignal,
 ): Promise<PaginatedResponse<AffiliateTransferRecord>> {
   const { data } = await apiClient.get<PaginatedResponse<AffiliateTransferRecord>>(
     '/admin/affiliates/transfers',
-    { params: recordParams(params) },
+    { params: recordParams(params), signal },
   )
   return data
 }
 
-export async function getUserOverview(
-  userId: number,
-): Promise<AffiliateUserOverview> {
+export async function getRecordsSummary(params: AffiliateRecordsScope, signal?: AbortSignal): Promise<AffiliateRecordsSummary> {
+  const { data } = await apiClient.get<AffiliateRecordsSummary>('/admin/affiliates/summary', { params, signal })
+  return data
+}
+
+export async function getUserOverview(userId: number, signal?: AbortSignal): Promise<AffiliateUserOverview> {
   const { data } = await apiClient.get<AffiliateUserOverview>(
     `/admin/affiliates/users/${userId}/overview`,
+    { signal },
   )
   return data
 }
@@ -275,6 +301,7 @@ export const affiliatesAPI = {
   listInviteRecords,
   listRebateRecords,
   listTransferRecords,
+  getRecordsSummary,
   getUserOverview,
   withdrawUserQuota,
 }

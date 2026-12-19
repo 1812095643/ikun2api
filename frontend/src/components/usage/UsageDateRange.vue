@@ -11,7 +11,7 @@ import 'dayjs/locale/zh-cn'
 import { getDateRangePresets } from '@/utils/dateInput'
 import { formatUsageRangeBound, last24Hours, usageRangeInstant, type UsageDateRangeValue } from '@/utils/usageDateRange'
 
-const props = defineProps<{ startDate: string; endDate: string; dateOnly?: boolean }>()
+const props = defineProps<{ startDate: string; endDate: string; dateOnly?: boolean; emptyLabel?: string }>()
 const emit = defineEmits<{ change: [range: UsageDateRangeValue] }>()
 const { t, locale } = useI18n()
 const panelId = useId()
@@ -26,7 +26,7 @@ const presets = getDateRangePresets()
 const visiblePresets = computed(() => presets.filter(preset => !props.dateOnly || preset.value !== 'last24Hours'))
 const calendarLocale = computed(() => locale.value.startsWith('zh') ? 'zh-cn' : 'en')
 const displayValue = computed(() => {
-  if (!props.startDate || !props.endDate) return t('dates.selectDateRange')
+  if (!props.startDate || !props.endDate) return props.emptyLabel ?? t('dates.selectDateRange')
   const format = props.dateOnly ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm'
   const start = formatUsageRangeBound(props.startDate, false, format)
   const end = formatUsageRangeBound(props.endDate, true, format)

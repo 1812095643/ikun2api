@@ -190,6 +190,10 @@ func (r *paymentFulfillmentAffiliateRepoStub) ListAffiliateTransferRecords(conte
 	panic("unexpected ListAffiliateTransferRecords call")
 }
 
+func (r *paymentFulfillmentAffiliateRepoStub) GetAffiliateRecordsSummary(context.Context, AffiliateRecordFilter) (AffiliateRecordsSummary, error) {
+	panic("unexpected GetAffiliateRecordsSummary call")
+}
+
 func (r *paymentFulfillmentAffiliateRepoStub) GetAffiliateUserOverview(context.Context, int64) (*AffiliateUserOverview, error) {
 	panic("unexpected GetAffiliateUserOverview call")
 }
