@@ -8,10 +8,12 @@ import AntCheckbox from 'ant-design-vue/es/checkbox'
 import AntDrawer from 'ant-design-vue/es/drawer'
 import AntInput from 'ant-design-vue/es/input'
 import AntInputNumber from 'ant-design-vue/es/input-number'
+import AntTag from 'ant-design-vue/es/tag'
+import { useBusinessRequest } from '@/composables/useBusinessRequest'
 import { useAppStore } from '@/stores/app'
 import DownstreamDiscountTools from './DownstreamDiscountTools.vue'
 import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
-import { businessAPI, type DownstreamPricingConfig, type DownstreamRateTier } from '@/api/admin/business'
+import { businessAPI, type DownstreamPricingConfig, type DownstreamRateTier, type DownstreamPricingUpdate, type PricingImpact } from '@/api/admin/business'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 const props = defineProps<{ open: boolean }>()
@@ -26,6 +28,8 @@ const groupRates = reactive<Record<number, number | null>>({})
 const tiers = ref<DownstreamRateTier[]>([])
 const selectedGroups = ref<number[]>([])
 const savedSnapshot = ref('')
+const initialGroupRates = ref<Record<number, number | null>>({})
+const { data: preview, error: previewError, load: loadPreview, clear: clearPreview } = useBusinessRequest<PricingImpact>()
 
 function formatField(value: number | string, info: { userTyping: boolean; input: string }) {
   return info.userTyping ? info.input : String(value ?? '')
@@ -35,6 +39,7 @@ function currentSnapshot() {
   return JSON.stringify({
     groupRates: Object.entries(groupRates).sort(([a], [b]) => Number(a) - Number(b)),
     tiers: tiers.value.map(tier => ({
+      id: tier.id ?? null,
       name: tier.name,
       spend_threshold: tier.spend_threshold,
       discount_percent: tier.discount_percent,
@@ -59,6 +64,27 @@ const valid = computed(() => {
 
 function rememberSnapshot() {
   savedSnapshot.value = currentSnapshot()
+}
+function buildRequest(): DownstreamPricingUpdate {
+  const changedRates: Record<number, number | null> = {}
+  for (const group of config.value?.groups ?? []) {
+    const current = groupRates[group.group_id] ?? null
+    const initial = initialGroupRates.value[group.group_id] ?? null
+    if (current !== initial) changedRates[group.group_id] = current
+  }
+  return {
+    group_rates: changedRates,
+    tiers: [...tiers.value].sort((a, b) => a.spend_threshold - b.spend_threshold).map(tier => ({
+      id: tier.id,
+      name: tier.name.trim(),
+      spend_threshold: tier.spend_threshold,
+      discount_percent: tier.discount_percent,
+    }))
+  }
+}
+function previewPricing() {
+  if (!valid.value || !isDirty.value || !props.open) return
+  void loadPreview(signal => businessAPI.previewDownstreamPricing(buildRequest(), signal))
 }
 function toggleGroup(groupID: number) {
   selectedGroups.value = selectedGroups.value.includes(groupID)
@@ -85,7 +111,7 @@ function addTier() {
   })
 }
 function removeTier(index: number) {
-  tiers.value.splice(index, 1)
+  if (!tiers.value[index].pinned_count) tiers.value.splice(index, 1)
 }
 async function load() {
   loading.value = true
@@ -96,7 +122,9 @@ async function load() {
     config.value = response
     for (const key of Object.keys(groupRates)) delete groupRates[Number(key)]
     for (const group of response.groups) groupRates[group.group_id] = group.default_rate_multiplier
+    initialGroupRates.value = Object.fromEntries(response.groups.map(group => [group.group_id, group.default_rate_multiplier]))
     tiers.value = response.tiers.map(tier => ({ ...tier }))
+    clearPreview()
     selectedGroups.value = []
     rememberSnapshot()
   } catch (cause) {
@@ -106,17 +134,10 @@ async function load() {
   }
 }
 async function save() {
-  if (!valid.value || saving.value || !config.value) return
+  if (!valid.value || !preview.value || !isDirty.value || saving.value) return
   saving.value = true
   try {
-    await businessAPI.updateDownstreamPricing({
-      group_rates: Object.fromEntries(config.value.groups.map(group => [group.group_id, groupRates[group.group_id] ?? null])),
-      tiers: [...tiers.value].sort((a, b) => a.spend_threshold - b.spend_threshold).map(tier => ({
-        name: tier.name.trim(),
-        spend_threshold: tier.spend_threshold,
-        discount_percent: tier.discount_percent,
-      })),
-    })
+    await businessAPI.updateDownstreamPricing(buildRequest())
     app.showSuccess(t('business.pricingRulesSaved'))
     emit('saved')
     emit('close')
@@ -129,6 +150,13 @@ async function save() {
 function close() {
   if (!saving.value) emit('close')
 }
+// 任何改动先撤销上次预览与保存资格，防止较慢的旧响应覆盖新结果。
+watch(() => props.open && valid.value && isDirty.value ? JSON.stringify(buildRequest()) : '', (request, _, cleanup) => {
+  clearPreview()
+  if (!request) return
+  const timer = setTimeout(previewPricing, 300)
+  cleanup(() => clearTimeout(timer))
+}, { flush: 'sync' })
 watch(() => props.open, open => { if (open) void load() }, { immediate: true })
 </script>
 
@@ -147,12 +175,11 @@ watch(() => props.open, open => { if (open) void load() }, { immediate: true })
   >
     <div class="downstream-pricing-rules">
       <p class="downstream-pricing-intro">{{ t('business.pricingRulesHint') }}</p>
-
       <AntAlert v-if="error" type="error" show-icon :message="error">
         <template #action><AntButton type="link" @click="load">{{ t('business.refresh') }}</AntButton></template>
       </AntAlert>
       <div v-else-if="loading" class="downstream-pricing-loading">{{ t('common.loading') }}</div>
-      <div v-else-if="config" class="downstream-pricing-config">
+      <div v-else-if="config" class="downstream-pricing-config" :inert="saving || undefined">
         <section class="downstream-pricing-section">
           <div class="downstream-pricing-heading">
             <div>
@@ -219,7 +246,9 @@ watch(() => props.open, open => { if (open) void load() }, { immediate: true })
                 <AntInputNumber :aria-label="t('business.tierDiscountPercent')" v-model:value="tier.discount_percent" :min="0.01" :max="100" :formatter="formatField" :precision="2" :controls="false" />
                 <span>%</span>
               </div>
-              <AntButton danger type="text" :aria-label="t('business.removeTier')" @click="removeTier(index)"><template #icon><DeleteOutlined /></template></AntButton>
+              <span :title="tier.pinned_count ? t('business.pinnedTier', { count: tier.pinned_count }) : undefined">
+                <AntButton danger type="text" :disabled="!!tier.pinned_count" :aria-label="t('business.removeTier')" @click="removeTier(index)"><template #icon><DeleteOutlined /></template></AntButton>
+              </span>
             </div>
           </div>
           <div v-else class="downstream-pricing-empty">{{ t('business.noTiers') }}</div>
@@ -228,11 +257,34 @@ watch(() => props.open, open => { if (open) void load() }, { immediate: true })
       </div>
     </div>
     <template #footer>
+      <div v-if="isDirty && valid" class="pricing-impact" role="status">
+        <template v-if="previewError">
+          <span class="downstream-pricing-validation">{{ previewError }}</span>
+          <AntButton type="link" size="small" @click="previewPricing">{{ t('business.refresh') }}</AntButton>
+        </template>
+        <template v-else-if="preview">
+          <strong>{{ t('business.pricingPreview') }}</strong>
+          <span v-if="!preview.affected_users">{{ t('business.noCurrentImpact') }}</span>
+          <template v-else>
+            <AntTag color="blue">{{ t('business.affectedUsers', { count: preview.affected_users }) }}</AntTag>
+            <AntTag>{{ t('business.affectedGroups', { count: preview.affected_groups }) }}</AntTag>
+            <AntTag>{{ t('business.priceChanges', { count: preview.price_changes }) }}</AntTag>
+            <AntTag v-if="preview.tier_changes">{{ t('business.tierChanges', { count: preview.tier_changes }) }}</AntTag>
+          </template>
+          <div v-if="preview.transitions.length" class="transitions">
+            <div v-for="(change, i) in preview.transitions" :key="i">
+              <span>{{ change.before || t('business.ordinaryDownstream') }} {{ change.old_discount }}% → {{ change.after || t('business.ordinaryDownstream') }} {{ change.new_discount }}%</span>
+              <span>{{ t('business.tierPath', { count: change.users }) }}</span>
+            </div>
+          </div>
+        </template>
+        <span v-else>{{ t('business.previewingPricing') }}</span>
+      </div>
       <div class="downstream-pricing-footer">
-        <span v-if="isDirty" class="downstream-pricing-dirty" role="status">{{ t('admin.groups.unsavedChanges') }}</span>
+        <span v-if="isDirty" class="downstream-pricing-dirty" role="status">{{ Object.keys(buildRequest().group_rates).length ? t('business.changedGroups', { count: Object.keys(buildRequest().group_rates).length }) : t('admin.groups.unsavedChanges') }}</span>
         <div>
           <AntButton :disabled="saving" @click="close">{{ t('common.cancel') }}</AntButton>
-          <AntButton type="primary" :disabled="!valid || !isDirty" :loading="saving" @click="save">{{ t('common.save') }}</AntButton>
+          <AntButton type="primary" :disabled="!valid || !isDirty || !preview" :loading="saving" @click="save">{{ t('common.save') }}</AntButton>
         </div>
       </div>
     </template>
@@ -249,6 +301,11 @@ watch(() => props.open, open => { if (open) void load() }, { immediate: true })
 .downstream-pricing-section :deep(.ant-input-number-input) { font-variant-numeric: tabular-nums; }
 .downstream-pricing-intro, .downstream-pricing-heading p { margin: 0; color: var(--ikun-muted); font-size: 13px; line-height: 1.5; }
 .downstream-pricing-heading p { margin-block-start: 5px; }
+.pricing-impact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-height: 24vh; overflow: auto; margin-bottom: 10px; padding: 8px 12px; font-size: 13px; border: 1px solid var(--ikun-line); border-radius: 7px; background: color-mix(in srgb, var(--ikun-accent) 5%, transparent); color: var(--ikun-text); }
+
+.transitions { flex-basis: 100%; }
+.transitions > div { display: flex; justify-content: space-between; gap: 12px; }
+.transitions > div span:last-child { flex: none; }
 .downstream-pricing-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-block-end: 16px; }
 .downstream-pricing-heading h3 { margin: 0; color: var(--ikun-text); font-size: 16px; font-weight: 600; }
 .downstream-pricing-grid { display: grid; grid-template-columns: 28px minmax(200px, 1fr) 120px minmax(230px, 1.2fr); align-items: center; gap: 12px; }
@@ -300,7 +357,7 @@ watch(() => props.open, open => { if (open) void load() }, { immediate: true })
   .downstream-tier-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; }
   .downstream-tier-grid-heading > :first-child { display: none; }
   .downstream-tier-row > .ant-input { grid-column: 1 / 3; }
-  .downstream-tier-row > .ant-btn { grid-column: 3; grid-row: 1; }
+  .downstream-tier-row > span { grid-column: 3; grid-row: 1; }
   .downstream-tier-row { padding-block: 12px; }
 }
 </style>

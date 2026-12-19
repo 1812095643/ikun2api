@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"math"
 	"sort"
 	"strconv"
@@ -23,6 +24,7 @@ type downstreamPricingGroup struct {
 }
 
 type downstreamPricingTier struct {
+	PinnedCount     int     `json:"pinned_count,omitempty"`
 	ID              int64   `json:"id,omitempty"`
 	Name            string  `json:"name"`
 	SpendThreshold  float64 `json:"spend_threshold"`
@@ -82,8 +84,8 @@ func (h *Handler) loadDownstreamPricing(ctx context.Context) (downstreamPricingC
 	rows.Close()
 
 	tierRows, err := h.db.QueryContext(ctx, `
-		SELECT id, name, spend_threshold, discount_percent
-		FROM downstream_rate_tiers
+		SELECT id, name, spend_threshold, discount_percent, (SELECT COUNT(*) FROM downstream_user_tier_overrides p JOIN users u ON u.id=p.user_id WHERE p.tier_id=t.id AND u.deleted_at IS NULL AND u.is_downstream)
+		FROM downstream_rate_tiers t
 		ORDER BY spend_threshold, id`)
 	if err != nil {
 		return config, err
@@ -91,7 +93,7 @@ func (h *Handler) loadDownstreamPricing(ctx context.Context) (downstreamPricingC
 	defer tierRows.Close()
 	for tierRows.Next() {
 		var tier downstreamPricingTier
-		if err = tierRows.Scan(&tier.ID, &tier.Name, &tier.SpendThreshold, &tier.DiscountPercent); err != nil {
+		if err = tierRows.Scan(&tier.ID, &tier.Name, &tier.SpendThreshold, &tier.DiscountPercent, &tier.PinnedCount); err != nil {
 			return config, err
 		}
 		config.Tiers = append(config.Tiers, tier)
@@ -108,6 +110,10 @@ func validDownstreamSpendThreshold(value float64) bool {
 }
 
 func normalizeDownstreamPricing(req *downstreamPricingUpdate) error {
+	// 等级按整套配置保存，仅显式空数组表示清空，防止遗漏字段误删已有等级。
+	if req.Tiers == nil {
+		return badRequest("请提交完整的等级配置，清空等级时请传入空数组")
+	}
 	if len(req.GroupRates) > 1000 {
 		return badRequest("分组过多")
 	}
@@ -122,7 +128,7 @@ func normalizeDownstreamPricing(req *downstreamPricingUpdate) error {
 	for i := range req.Tiers {
 		tier := &req.Tiers[i]
 		tier.Name = strings.TrimSpace(tier.Name)
-		if tier.Name == "" || len([]rune(tier.Name)) > 32 || !validDownstreamSpendThreshold(tier.SpendThreshold) ||
+		if tier.ID < 0 || tier.Name == "" || len([]rune(tier.Name)) > 32 || !validDownstreamSpendThreshold(tier.SpendThreshold) ||
 			math.IsNaN(tier.DiscountPercent) || math.IsInf(tier.DiscountPercent, 0) || tier.DiscountPercent <= 0 || tier.DiscountPercent > 100 {
 			return badRequest("下游等级名称、累计消费门槛或折扣比例无效")
 		}
@@ -131,6 +137,9 @@ func normalizeDownstreamPricing(req *downstreamPricingUpdate) error {
 			return badRequest("等级折扣比例最多保留两位小数")
 		}
 		for j := 0; j < i; j++ {
+			if tier.ID > 0 && tier.ID == req.Tiers[j].ID {
+				return badRequest("等级编号不能重复")
+			}
 			if strings.EqualFold(tier.Name, req.Tiers[j].Name) {
 				return badRequest("下游等级名称不能重复")
 			}
@@ -150,7 +159,10 @@ func normalizeDownstreamPricing(req *downstreamPricingUpdate) error {
 	return nil
 }
 
-func (h *Handler) updateDownstreamPricing(c *gin.Context) {
+func (h *Handler) updateDownstreamPricing(c *gin.Context)  { h.processDownstreamPricing(c, false) }
+func (h *Handler) previewDownstreamPricing(c *gin.Context) { h.processDownstreamPricing(c, true) }
+
+func (h *Handler) processDownstreamPricing(c *gin.Context, preview bool) {
 	var req downstreamPricingUpdate
 	if err := body(c, &req, 128<<10); err != nil {
 		fail(c, err)
@@ -161,7 +173,7 @@ func (h *Handler) updateDownstreamPricing(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	tx, err := h.db.BeginTx(ctx, nil)
+	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: preview})
 	if err != nil {
 		fail(c, err)
 		return
@@ -173,6 +185,26 @@ func (h *Handler) updateDownstreamPricing(c *gin.Context) {
 	}
 	if err = validateDownstreamGroups(ctx, tx, groupIDs); err != nil {
 		fail(c, err)
+		return
+	}
+	if !preview {
+		// 等级表原先整表重建；串行保存并保留原 ID，确保改名、改门槛时固定等级仍指向同一档。
+		if _, err = tx.ExecContext(ctx, `LOCK TABLE downstream_rate_tiers IN EXCLUSIVE MODE`); err != nil {
+			fail(c, err)
+			return
+		}
+	}
+	if err = resolveTierIDs(ctx, tx, req.Tiers); err != nil {
+		fail(c, err)
+		return
+	}
+	if preview {
+		impact, previewErr := pricingImpact(ctx, tx, req)
+		if previewErr != nil {
+			fail(c, previewErr)
+			return
+		}
+		response.Success(c, impact)
 		return
 	}
 	for groupID, rate := range req.GroupRates {
@@ -196,8 +228,8 @@ func (h *Handler) updateDownstreamPricing(c *gin.Context) {
 	}
 	for i, tier := range req.Tiers {
 		if _, err = tx.ExecContext(ctx, `
-			INSERT INTO downstream_rate_tiers(name, spend_threshold, discount_percent, sort_order, updated_at)
-			VALUES($1, $2, $3, $4, NOW())`, tier.Name, tier.SpendThreshold, tier.DiscountPercent, i); err != nil {
+			INSERT INTO downstream_rate_tiers(id,name, spend_threshold, discount_percent, sort_order, updated_at)
+			VALUES(COALESCE(NULLIF($5::bigint,0),nextval(pg_get_serial_sequence('downstream_rate_tiers','id'))),$1,$2,$3,$4,NOW())`, tier.Name, tier.SpendThreshold, tier.DiscountPercent, i, tier.ID); err != nil {
 			fail(c, err)
 			return
 		}
@@ -208,4 +240,95 @@ func (h *Handler) updateDownstreamPricing(c *gin.Context) {
 	}
 	service.InvalidateUserGroupRateCache()
 	response.Success(c, gin.H{"updated": true})
+}
+
+func resolveTierIDs(ctx context.Context, tx *sql.Tx, tiers []downstreamPricingTier) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id,name,EXISTS(SELECT 1 FROM downstream_user_tier_overrides p WHERE p.tier_id=t.id) FROM downstream_rate_tiers t`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	existing := map[int64]bool{}
+	names := map[string]int64{}
+	for rows.Next() {
+		var id int64
+		var name string
+		var pinned bool
+		if err = rows.Scan(&id, &name, &pinned); err != nil {
+			return err
+		}
+		existing[id] = pinned
+		names[strings.ToLower(name)] = id
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, tier := range tiers {
+		if tier.ID == 0 {
+			continue
+		}
+		if _, ok := existing[tier.ID]; !ok {
+			return badRequest("等级已变更，请刷新后重试")
+		}
+		delete(existing, tier.ID)
+	}
+	// 兼容未发送 ID 的旧客户端。
+	for index, tier := range tiers {
+		if id := names[strings.ToLower(tier.Name)]; tier.ID == 0 && id != 0 {
+			if _, ok := existing[id]; ok {
+				tiers[index].ID = id
+				delete(existing, id)
+			}
+		}
+	}
+	for _, pinned := range existing {
+		if pinned {
+			return badRequest("仍有用户固定在此等级，请先切换用户等级")
+		}
+	}
+	return nil
+}
+
+// 只读比较现价与草稿。已保存的入驻基准和个人专属倍率均不被默认倍率覆盖。
+func pricingImpact(ctx context.Context, tx *sql.Tx, req downstreamPricingUpdate) (gin.H, error) {
+	tiers, err := json.Marshal(req.Tiers)
+	if err != nil {
+		return nil, err
+	}
+	rates, err := json.Marshal(req.GroupRates)
+	if err != nil {
+		return nil, err
+	}
+	var affectedUsers, affectedGroups, priceChanges, tierChanges int
+	var transitions json.RawMessage
+	err = tx.QueryRowContext(ctx, `WITH draft AS (
+ SELECT * FROM jsonb_to_recordset(NULLIF($1::jsonb,'null')) AS d(id bigint,name text,spend_threshold numeric,discount_percent numeric)
+ ), users_spend AS (
+ SELECT u.id,p.tier_id,p.user_id IS NOT NULL fixed,
+ COALESCE((SELECT SUM(actual_cost) FROM usage_logs WHERE user_id=u.id),0) spend
+ FROM users u LEFT JOIN downstream_user_tier_overrides p ON p.user_id=u.id WHERE u.is_downstream AND u.deleted_at IS NULL
+ ), changes AS (
+ SELECT u.id, COALESCE(a.name,'') old_name,COALESCE(b.name,'') new_name,
+ COALESCE(a.discount_percent,100) old_discount,COALESCE(b.discount_percent,100) new_discount
+ FROM users_spend u
+ LEFT JOIN LATERAL (SELECT * FROM downstream_rate_tiers WHERE CASE WHEN u.fixed THEN id=u.tier_id ELSE spend_threshold<=u.spend END ORDER BY spend_threshold DESC LIMIT 1) a ON true
+ LEFT JOIN LATERAL (SELECT * FROM draft WHERE CASE WHEN u.fixed THEN id=u.tier_id ELSE spend_threshold<=u.spend END ORDER BY spend_threshold DESC LIMIT 1) b ON true
+ ), changed_tiers AS (SELECT * FROM changes WHERE old_name<>new_name OR old_discount<>new_discount),
+ changed_prices AS (
+ SELECT c.id,g.id group_id FROM changes c CROSS JOIN groups g
+ LEFT JOIN downstream_user_group_rate_snapshots s ON s.user_id=c.id AND s.group_id=g.id
+ LEFT JOIN downstream_group_rate_defaults d ON d.group_id=g.id
+ LEFT JOIN user_group_rate_multipliers m ON m.user_id=c.id AND m.group_id=g.id
+ WHERE g.deleted_at IS NULL AND m.rate_multiplier IS NULL AND
+ (c.old_discount<>c.new_discount OR (s.user_id IS NULL AND $2::jsonb ? g.id::text)) AND
+ COALESCE(s.base_rate_multiplier,d.rate_multiplier,g.rate_multiplier)*c.old_discount <>
+ COALESCE(s.base_rate_multiplier,CASE WHEN $2::jsonb ? g.id::text THEN ($2::jsonb->>g.id::text)::numeric ELSE d.rate_multiplier END,g.rate_multiplier)*c.new_discount
+ ), paths AS (
+ SELECT old_name AS before,new_name AS after,old_discount,new_discount,count(*) users FROM changed_tiers GROUP BY old_name,new_name,old_discount,new_discount)
+ SELECT (SELECT COUNT(*) FROM (SELECT id FROM changed_tiers UNION SELECT id FROM changed_prices) users_changed),
+ COUNT(DISTINCT group_id),COUNT(DISTINCT id),(SELECT COUNT(*) FROM changed_tiers),COALESCE((SELECT json_agg(paths ORDER BY users DESC,before,after) FROM paths),'[]') FROM changed_prices`, string(tiers), string(rates)).Scan(&affectedUsers, &affectedGroups, &priceChanges, &tierChanges, &transitions)
+	if err != nil {
+		return nil, err
+	}
+	return gin.H{"affected_users": affectedUsers, "affected_groups": affectedGroups, "price_changes": priceChanges, "tier_changes": tierChanges, "transitions": transitions}, nil
 }

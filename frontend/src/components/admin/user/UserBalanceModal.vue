@@ -12,8 +12,8 @@ import AntCheckbox from 'ant-design-vue/es/checkbox'
 import AntInput from 'ant-design-vue/es/input'
 import AntInputNumber from 'ant-design-vue/es/input-number'
 
-const props = defineProps<{ show: boolean, user: AdminUser | null, operation: 'add' | 'subtract' }>()
-const emit = defineEmits(['close', 'success']); const { t } = useI18n(); const appStore = useAppStore()
+const props = defineProps<{ show: boolean, user: AdminUser | null, operation: 'add' | 'subtract'; embedded?: boolean }>()
+const emit = defineEmits(['close', 'success', 'busy']); const { t } = useI18n(); const appStore = useAppStore()
 
 const operationKey = ref(newBusinessOperationKey())
 const submitting = ref(false); const form = reactive({ amount: 0, notes: '', gift: false, onAccount: false })
@@ -59,21 +59,22 @@ const handleBalanceSubmit = async () => {
     return
   }
   submitting.value = true
+  emit('busy', true)
   try {
-    await adminAPI.users.updateBalance(props.user.id, form.amount, props.operation, form.notes, form.gift, form.onAccount ? { operationKey: operationKey.value } : undefined)
-    appStore.showSuccess(t('common.success')); emit('success'); emit('close')
+    const updated = await adminAPI.users.updateBalance(props.user.id, form.amount, props.operation, form.notes, form.gift, form.onAccount ? { operationKey: operationKey.value } : undefined)
+    appStore.showSuccess(t('common.success')); emit('success', updated); emit('close')
   } catch (e: any) {
     console.error('Failed to update balance:', e)
     appStore.showError(extractApiErrorMessage(e, t('common.error')))
-  } finally { submitting.value = false }
+  } finally { submitting.value = false; emit('busy', false) }
 }
 </script>
 
 <template>
-  <BusinessDrawer :open="show" :title="operation === 'add' ? t('admin.users.deposit') : t('admin.users.withdraw')"
+  <component :is="embedded ? 'section' : BusinessDrawer" :open="show" :title="operation === 'add' ? t('admin.users.deposit') : t('admin.users.withdraw')"
     :width="480" :busy="submitting" @close="$emit('close')">
     <form v-if="user" id="balance-form" class="balance-form" @submit.prevent="handleBalanceSubmit">
-      <div class="balance-user">
+      <div v-if="!embedded" class="balance-user">
         <span>{{ user.email }}</span>
         <span>{{ t('admin.users.currentBalance') }} ${{ formatBalance(user.balance) }}</span>
       </div>
@@ -98,15 +99,20 @@ const handleBalanceSubmit = async () => {
       <div v-if="form.amount > 0" class="balance-preview">
         <span>{{ t('admin.users.newBalance') }}</span><span>${{ formatBalance(calculateNewBalance()) }}</span>
       </div>
+      <div v-if="embedded" class="inline-actions">
+        <AntButton :disabled="submitting" @click="emit('close')">{{ t('common.cancel') }}</AntButton>
+        <AntButton type="primary" html-type="submit" :loading="submitting" :danger="operation === 'subtract'" :disabled="!form.amount || form.amount <= 0">{{ t(operation === 'add' ? 'admin.users.confirmDeposit' : 'admin.users.confirmWithdraw') }}</AntButton>
+      </div>
     </form>
-    <template #footer>
+    <template v-if="!embedded" #footer>
       <AntButton :disabled="submitting" @click="$emit('close')">{{ t('common.cancel') }}</AntButton>
       <AntButton html-type="submit" form="balance-form" type="primary" :danger="operation === 'subtract'"
         :loading="submitting" :disabled="!user || !form.amount || form.amount < 0">{{ t('common.confirm') }}</AntButton>
     </template>
-  </BusinessDrawer>
+  </component>
 </template>
 <style scoped>
+.inline-actions { display:flex; justify-content:flex-end; gap:8px; }
 .balance-form { display: grid; gap: 18px; }
 .balance-form label[for] { display: block; margin-bottom: 6px; }
 .balance-form .ant-checkbox-wrapper { margin-inline: 0; }

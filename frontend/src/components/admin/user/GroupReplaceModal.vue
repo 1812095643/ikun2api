@@ -1,80 +1,3 @@
-<template>
-  <BaseDialog :show="show" :title="t('admin.users.replaceGroupTitle')" width="narrow" @close="$emit('close')">
-    <div v-if="oldGroup" class="space-y-4">
-      <!-- 提示信息 -->
-      <p class="text-sm text-gray-600 dark:text-gray-400">
-        {{ t('admin.users.replaceGroupHint', { old: oldGroup.name }) }}
-      </p>
-
-      <!-- 当前分组 -->
-      <div class="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-dark-600 dark:bg-dark-800">
-        <div class="flex items-center gap-2">
-          <Icon name="shield" size="sm" class="text-purple-500" />
-          <span class="font-medium text-gray-900 dark:text-white">{{ oldGroup.name }}</span>
-          <Icon name="arrowRight" size="sm" class="ml-auto text-gray-400" />
-          <span v-if="selectedGroupId" class="font-medium text-primary-600 dark:text-primary-400">
-            {{ availableGroups.find(g => g.id === selectedGroupId)?.name }}
-          </span>
-          <span v-else class="text-sm text-gray-400">?</span>
-        </div>
-      </div>
-
-      <!-- 可选分组列表 -->
-      <div v-if="availableGroups.length > 0" class="max-h-64 space-y-2 overflow-y-auto">
-        <label
-          v-for="group in availableGroups"
-          :key="group.id"
-          class="flex cursor-pointer items-center gap-3 rounded-lg border-2 p-3 transition-all"
-          :class="selectedGroupId === group.id
-            ? 'border-primary-400 bg-primary-50/50 dark:border-primary-500 dark:bg-primary-900/20'
-            : 'border-gray-200 hover:border-gray-300 dark:border-dark-600 dark:hover:border-dark-500'"
-        >
-          <input
-            type="radio"
-            :value="group.id"
-            v-model="selectedGroupId"
-            class="sr-only"
-          />
-          <div
-            class="flex h-5 w-5 items-center justify-center rounded-full border-2 transition-all"
-            :class="selectedGroupId === group.id
-              ? 'border-primary-500 bg-primary-500'
-              : 'border-gray-300 dark:border-dark-500'"
-          >
-            <div v-if="selectedGroupId === group.id" class="h-2 w-2 rounded-full bg-white"></div>
-          </div>
-          <div class="flex-1">
-            <span class="font-medium text-gray-900 dark:text-white">{{ group.name }}</span>
-            <span class="ml-2 text-xs text-gray-400">{{ group.platform }}</span>
-          </div>
-        </label>
-      </div>
-
-      <!-- 无可选分组 -->
-      <div v-else class="py-6 text-center text-sm text-gray-400">
-        {{ t('admin.users.noOtherGroups') }}
-      </div>
-    </div>
-
-    <template #footer>
-      <div class="flex justify-end gap-3">
-        <button @click="$emit('close')" class="btn btn-secondary px-5">{{ t('common.cancel') }}</button>
-        <button
-          @click="handleReplace"
-          :disabled="!selectedGroupId || submitting"
-          class="btn btn-primary px-6"
-        >
-          <svg v-if="submitting" class="-ml-1 mr-2 h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-          {{ submitting ? t('common.saving') : t('admin.users.replaceGroupConfirm') }}
-        </button>
-      </div>
-    </template>
-  </BaseDialog>
-</template>
-
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -82,8 +5,12 @@ import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { AdminUser, AdminGroup } from '@/types'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Icon from '@/components/icons/Icon.vue'
+
+import AntSelect from 'ant-design-vue/es/select'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntButton from 'ant-design-vue/es/button'
+import type { ApiKey } from '@/types'
 
 interface Props {
   show: boolean
@@ -93,11 +20,11 @@ interface Props {
 }
 
 const props = defineProps<Props>()
-const emit = defineEmits(['close', 'success'])
+const emit = defineEmits(['close', 'success', 'busy', 'ready'])
 const { t } = useI18n()
 const appStore = useAppStore()
 
-const selectedGroupId = ref<number | null>(null)
+const selectedGroupId = ref<number>()
 const submitting = ref(false)
 
 // 可选的专属标准分组（排除当前 oldGroup）
@@ -108,15 +35,46 @@ const availableGroups = computed(() => {
   )
 })
 
-watch(() => props.show, (v) => {
-  if (v) {
-    selectedGroupId.value = null
+const affected = ref<Pick<ApiKey, 'id' | 'name'>[]>([])
+const loading = ref(false)
+const failed = ref(false)
+let request = 0
+async function preview() {
+  const version = ++request
+  const userId = props.user?.id
+  const groupId = props.oldGroup?.id
+  if (!userId || !groupId) return
+  loading.value = true
+  failed.value = false
+  affected.value = []
+  try {
+    let page = 1
+    let pages = 1
+    do {
+      const result = await adminAPI.users.getUserApiKeys(userId, page, 100)
+      if (version !== request) return
+      affected.value.push(...result.items.filter(key => key.group_id === groupId).map(({ id, name }) => ({ id, name })))
+      pages = result.pages
+      page++
+    } while (page <= pages)
+  } catch {
+    if (version === request) failed.value = true
+  } finally {
+    if (version === request) loading.value = false
   }
+}
+watch([() => props.show, () => props.user?.id, () => props.oldGroup?.id], ([open], _, cleanup) => {
+  cleanup(() => { request++ })
+  selectedGroupId.value = undefined
+  if (open) void preview()
+}, { immediate:true })
+watch([selectedGroupId, loading, failed], () => {
+  emit('ready', !!selectedGroupId.value && !loading.value && !failed.value)
 })
-
 const handleReplace = async () => {
-  if (!props.user || !props.oldGroup || !selectedGroupId.value) return
+  if (failed.value || loading.value || submitting.value || !props.user || !props.oldGroup || !selectedGroupId.value) return
   submitting.value = true
+  emit('busy', true)
 
   try {
     const result = await adminAPI.users.replaceGroup(props.user.id, props.oldGroup.id, selectedGroupId.value)
@@ -128,6 +86,19 @@ const handleReplace = async () => {
     console.error('Failed to replace group:', error)
   } finally {
     submitting.value = false
+    emit('busy', false)
   }
 }
 </script>
+<template>
+  <form id="replace-user-group" class="replace" @submit.prevent="handleReplace">
+    <h3>{{ t('admin.users.replaceGroupTitle') }} · {{ oldGroup?.name }}</h3>
+    <AntSelect v-if="availableGroups.length" v-model:value="selectedGroupId" show-search option-filter-prop="label" :placeholder="t('admin.users.selectNewGroup')" :options="availableGroups.map(g => ({ value:g.id, label:g.name }))" />
+    <AntAlert v-else type="info" :message="t('admin.users.noOtherGroups')" />
+    <AntAlert type="warning" :message="t('admin.users.replaceGroupHint', { old: oldGroup?.name })" />
+    <AntSpin v-if="loading" />
+    <AntAlert v-else-if="failed" type="warning" :message="t('admin.users.failedToLoadApiKeys')"><template #action><AntButton @click="preview">{{ t('common.refresh') }}</AntButton></template></AntAlert>
+    <template v-else><div>{{ t('admin.users.migratingKeys', { count: affected.length }) }}</div><div v-for="key in affected" :key="key.id">#{{ key.id }} · {{ key.name }}</div></template>
+  </form>
+</template>
+<style scoped>.replace { display:grid; gap:14px; overflow-wrap:anywhere; grid-template-columns:minmax(0,1fr); }</style>

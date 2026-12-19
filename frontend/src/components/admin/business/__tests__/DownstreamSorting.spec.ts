@@ -6,7 +6,7 @@ import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/usage/UsagePagination.vue'
 
 const downstreams = vi.hoisted(() => vi.fn().mockResolvedValue({items: [], total: 30, page: 1, page_size: 20, summary:{balance:'0'}}))
-vi.mock('@/api/admin/business', () => ({businessAPI: {downstreams}}))
+vi.mock('@/api/admin/business', () => ({businessAPI: {downstreams,downstreamPricing:vi.fn().mockResolvedValue({groups:[],tiers:[]})}}))
 vi.mock('@/stores/app', () => ({useAppStore: () => ({showError:vi.fn()})}))
 vi.mock('vue-i18n', async original => ({...await original<typeof import('vue-i18n')>(),useI18n: () => ({t:(key:string)=>key})}))
 enableAutoUnmount(afterEach)
@@ -21,7 +21,7 @@ describe('下游全列表排序', () => {
     await flushPromises()
     const table=wrapper.getComponent(DownstreamTable)
     expect(table.getComponent(DataTable).props('serverSideSort')).toBe(true)
-    expect(table.getComponent(DataTable).props('columns').filter((col:{sortable:boolean})=>col.sortable).map((col:{key:string})=>col.key)).toEqual(['user','downstream_recharge_only','balance','outstanding','requests','tokens','cost','last_used_at'])
+    expect(table.getComponent(DataTable).props('columns').filter((col:{sortable:boolean})=>col.sortable).map((col:{key:string})=>col.key)).toEqual(['user','lifetime_spend','downstream_recharge_only','balance','outstanding','requests','tokens','cost','last_used_at'])
     wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
     await flushPromises()
     table.vm.$emit('sort','cost','asc')

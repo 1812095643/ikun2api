@@ -1,252 +1,21 @@
-<template>
-  <BaseDialog :show="show" :title="t('admin.users.attributes.title')" width="wide" @close="emit('close')">
-    <div class="space-y-4">
-      <!-- Header with Add Button -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <p class="text-sm text-gray-500 dark:text-dark-400">
-          {{ t('admin.users.attributes.description') }}
-        </p>
-        <button @click="openCreateModal" class="btn btn-primary btn-sm">
-          <Icon name="plus" size="sm" class="mr-1.5" :stroke-width="2" />
-          {{ t('admin.users.attributes.addAttribute') }}
-        </button>
-      </div>
-
-      <!-- Loading State -->
-      <div v-if="loading" class="flex justify-center py-12">
-        <svg class="h-8 w-8 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
-          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
-          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-        </svg>
-      </div>
-
-      <!-- Empty State -->
-      <div v-else-if="attributes.length === 0" class="py-12 text-center">
-        <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 005.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 009.568 3z" />
-          <path stroke-linecap="round" stroke-linejoin="round" d="M6 6h.008v.008H6V6z" />
-        </svg>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
-          {{ t('admin.users.attributes.noAttributes') }}
-        </p>
-        <p class="text-xs text-gray-400 dark:text-dark-500">
-          {{ t('admin.users.attributes.noAttributesHint') }}
-        </p>
-      </div>
-
-      <!-- Attributes List -->
-      <div v-else class="max-h-96 space-y-2 overflow-y-auto">
-        <div
-          v-for="attr in attributes"
-          :key="attr.id"
-          class="flex items-center gap-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-dark-600 dark:bg-dark-800"
-        >
-          <!-- Drag Handle -->
-          <div class="cursor-move text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" :title="t('admin.users.attributes.dragToReorder')">
-            <Icon name="menu" size="md" />
-          </div>
-
-          <!-- Attribute Info -->
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
-              <span class="font-medium text-gray-900 dark:text-white">{{ attr.name }}</span>
-              <span class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs text-gray-500 dark:bg-dark-700 dark:text-dark-400">
-                {{ attr.key }}
-              </span>
-              <span v-if="attr.required" class="badge badge-danger text-xs">
-                {{ t('admin.users.attributes.required') }}
-              </span>
-              <span v-if="!attr.enabled" class="badge badge-gray text-xs">
-                {{ t('common.disabled') }}
-              </span>
-            </div>
-            <div class="mt-0.5 flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
-              <span class="badge badge-gray">{{ t(`admin.users.attributes.types.${attr.type}`) }}</span>
-              <span v-if="attr.description" class="truncate">{{ attr.description }}</span>
-            </div>
-          </div>
-
-          <!-- Actions -->
-          <div class="flex items-center gap-1">
-            <button
-              @click="openEditModal(attr)"
-              class="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
-              :title="t('common.edit')"
-            >
-              <Icon name="edit" size="sm" />
-            </button>
-            <button
-              @click="confirmDelete(attr)"
-              class="rounded-lg p-1.5 text-gray-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-              :title="t('common.delete')"
-            >
-              <Icon name="trash" size="sm" />
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <template #footer>
-      <div class="flex justify-end">
-        <button @click="emit('close')" class="btn btn-secondary">
-          {{ t('common.close') }}
-        </button>
-      </div>
-    </template>
-  </BaseDialog>
-
-  <!-- Create/Edit Attribute Modal -->
-  <BaseDialog
-    :show="showEditModal"
-    :title="editingAttribute ? t('admin.users.attributes.editAttribute') : t('admin.users.attributes.addAttribute')"
-    width="normal"
-    @close="closeEditModal"
-  >
-    <form id="attribute-form" @submit.prevent="handleSave" class="space-y-4">
-      <!-- Key -->
-      <div>
-        <label class="input-label">{{ t('admin.users.attributes.key') }}</label>
-        <input
-          v-model="form.key"
-          type="text"
-          required
-          pattern="^[a-zA-Z][a-zA-Z0-9_]*$"
-          class="input font-mono"
-          :placeholder="t('admin.users.attributes.keyHint')"
-          :disabled="!!editingAttribute"
-        />
-        <p class="input-hint">{{ t('admin.users.attributes.keyHint') }}</p>
-      </div>
-
-      <!-- Name -->
-      <div>
-        <label class="input-label">{{ t('admin.users.attributes.name') }}</label>
-        <input
-          v-model="form.name"
-          type="text"
-          required
-          class="input"
-          :placeholder="t('admin.users.attributes.nameHint')"
-        />
-      </div>
-
-      <!-- Type -->
-      <div>
-        <label class="input-label">{{ t('admin.users.attributes.type') }}</label>
-        <Select
-          v-model="form.type"
-          :options="attributeTypes.map(type => ({ value: type, label: t(`admin.users.attributes.types.${type}`) }))"
-        />
-      </div>
-
-      <!-- Options (for select/multi_select) -->
-      <div v-if="form.type === 'select' || form.type === 'multi_select'" class="space-y-2">
-        <label class="input-label">{{ t('admin.users.attributes.options') }}</label>
-        <div v-for="(option, index) in form.options" :key="getOptionKey(option)" class="flex items-center gap-2">
-          <input
-            v-model="option.value"
-            type="text"
-            class="input flex-1 font-mono text-sm"
-            :placeholder="t('admin.users.attributes.optionValue')"
-            required
-          />
-          <input
-            v-model="option.label"
-            type="text"
-            class="input flex-1 text-sm"
-            :placeholder="t('admin.users.attributes.optionLabel')"
-            required
-          />
-          <button
-            type="button"
-            @click="removeOption(index)"
-            class="rounded-lg p-1.5 text-gray-500 hover:bg-red-50 hover:text-red-600"
-          >
-            <Icon name="x" size="sm" :stroke-width="2" />
-          </button>
-        </div>
-        <button type="button" @click="addOption" class="btn btn-secondary btn-sm">
-          <Icon name="plus" size="sm" class="mr-1" :stroke-width="2" />
-          {{ t('admin.users.attributes.addOption') }}
-        </button>
-      </div>
-
-      <!-- Description -->
-      <div>
-        <label class="input-label">{{ t('admin.users.attributes.fieldDescription') }}</label>
-        <input
-          v-model="form.description"
-          type="text"
-          class="input"
-          :placeholder="t('admin.users.attributes.fieldDescriptionHint')"
-        />
-      </div>
-
-      <!-- Placeholder -->
-      <div>
-        <label class="input-label">{{ t('admin.users.attributes.placeholder') }}</label>
-        <input
-          v-model="form.placeholder"
-          type="text"
-          class="input"
-          :placeholder="t('admin.users.attributes.placeholderHint')"
-        />
-      </div>
-
-      <!-- Required & Enabled -->
-      <div class="flex items-center gap-6">
-        <label class="flex items-center gap-2">
-          <input v-model="form.required" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600" />
-          <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('admin.users.attributes.required') }}</span>
-        </label>
-        <label class="flex items-center gap-2">
-          <input v-model="form.enabled" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600" />
-          <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('admin.users.attributes.enabled') }}</span>
-        </label>
-      </div>
-    </form>
-
-    <template #footer>
-      <div class="flex justify-end gap-3">
-        <button @click="closeEditModal" type="button" class="btn btn-secondary">
-          {{ t('common.cancel') }}
-        </button>
-        <button type="submit" form="attribute-form" :disabled="saving" class="btn btn-primary">
-          <svg v-if="saving" class="-ml-1 mr-2 h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-          </svg>
-          {{ saving ? t('common.saving') : (editingAttribute ? t('common.update') : t('common.create')) }}
-        </button>
-      </div>
-    </template>
-  </BaseDialog>
-
-  <!-- Delete Confirmation -->
-  <ConfirmDialog
-    :show="showDeleteDialog"
-    :title="t('admin.users.attributes.deleteAttribute')"
-    :message="t('admin.users.attributes.deleteConfirm', { name: deletingAttribute?.name })"
-    :confirm-text="t('common.delete')"
-    :cancel-text="t('common.cancel')"
-    :danger="true"
-    @confirm="handleDelete"
-    @cancel="showDeleteDialog = false"
-  />
-</template>
-
 <script setup lang="ts">
 import { ref, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { UserAttributeDefinition, UserAttributeType, UserAttributeOption } from '@/types'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import Icon from '@/components/icons/Icon.vue'
-import Select from '@/components/common/Select.vue'
 import { createStableObjectKeyResolver } from '@/utils/stableObjectKey'
+
+import AntButton from 'ant-design-vue/es/button'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntInput from 'ant-design-vue/es/input'
+import AntTag from 'ant-design-vue/es/tag'
+import AntSelect from 'ant-design-vue/es/select'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntSpin from 'ant-design-vue/es/spin'
+import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
+import UserConfirm from '@/components/admin/user/UserConfirm.vue'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -386,7 +155,8 @@ const confirmDelete = (attr: UserAttributeDefinition) => {
 }
 
 const handleDelete = async () => {
-  if (!deletingAttribute.value) return
+  if (!deletingAttribute.value || saving.value) return
+  saving.value = true
 
   try {
     await adminAPI.userAttributes.deleteDefinition(deletingAttribute.value.id)
@@ -396,12 +166,56 @@ const handleDelete = async () => {
     loadAttributes()
   } catch (error: any) {
     appStore.showError(error.response?.data?.detail || t('admin.users.attributes.failedToDelete'))
-  }
+  } finally { saving.value = false }
 }
 
-watch(() => props.show, (isShow) => {
-  if (isShow) {
-    loadAttributes()
-  }
-})
+watch(() => props.show, open => {
+  showEditModal.value = false
+  showDeleteDialog.value = false
+  if (open) void loadAttributes()
+}, { immediate: true })
 </script>
+<template>
+  <BusinessDrawer :open="show" :busy="saving" :width="640" :title="t('admin.users.attributes.title')" @close="showEditModal ? closeEditModal() : emit('close')">
+    <form v-if="showEditModal" id="attribute-form" class="attribute-grid" @submit.prevent="handleSave">
+      <h3>{{ t(editingAttribute ? 'admin.users.attributes.editAttribute' : 'admin.users.attributes.addAttribute') }}</h3>
+      <label>{{ t('admin.users.attributes.name') }}<AntInput v-model:value="form.name" required :placeholder="t('admin.users.attributes.nameHint')" /></label>
+      <label>{{ t('admin.users.attributes.key') }}<AntInput v-model:value="form.key" :disabled="!!editingAttribute" required :placeholder="t('admin.users.attributes.keyHint')" /></label>
+      <label class="full">{{ t('admin.users.attributes.type') }}<AntSelect v-model:value="form.type" :options="attributeTypes.map(type => ({value:type, label:t(`admin.users.attributes.types.${type}`)}))" /></label>
+      <div v-if="form.type === 'select' || form.type === 'multi_select'" class="full options">
+        <div class="row">{{ t('admin.users.attributes.options') }}<AntButton @click="addOption"><template #icon><PlusOutlined /></template>{{ t('admin.users.attributes.addOption') }}</AntButton></div>
+        <div v-for="(option,index) in form.options" :key="getOptionKey(option)" class="row">
+          <AntInput v-model:value="option.value" required :placeholder="t('admin.users.attributes.optionValue')" />
+          <AntInput v-model:value="option.label" required :placeholder="t('admin.users.attributes.optionLabel')" />
+          <AntButton danger type="text" :aria-label="t('common.delete')" @click="removeOption(index)"><template #icon><DeleteOutlined /></template></AntButton>
+        </div>
+      </div>
+      <label class="full">{{ t('admin.users.attributes.fieldDescription') }}<AntInput v-model:value="form.description" :placeholder="t('admin.users.attributes.fieldDescriptionHint')" /></label>
+      <label class="full">{{ t('admin.users.attributes.placeholder') }}<AntInput v-model:value="form.placeholder" :placeholder="t('admin.users.attributes.placeholderHint')" /></label>
+      <div class="full"><AntCheckbox v-model:checked="form.required">{{ t('admin.users.attributes.required') }}</AntCheckbox><AntCheckbox v-model:checked="form.enabled">{{ t('admin.users.attributes.enabled') }}</AntCheckbox></div>
+    </form>
+    <template v-else>
+      <div class="row"><span>{{ t('admin.users.attributes.description') }}</span><AntButton type="primary" @click="openCreateModal"><template #icon><PlusOutlined /></template>{{ t('admin.users.attributes.addAttribute') }}</AntButton></div>
+      <AntSpin v-if="loading" />
+      <AntEmpty v-else-if="!attributes.length" :description="t('admin.users.attributes.noAttributes')" />
+      <div v-for="attr in attributes" :key="attr.id" class="row attr">
+        <div>{{ attr.name }} <AntTag>{{ t(`admin.users.attributes.types.${attr.type}`) }}</AntTag><AntTag v-if="attr.required" color="orange">{{ t('admin.users.attributes.required') }}</AntTag><AntTag v-if="!attr.enabled">{{ t('common.disabled') }}</AntTag><small>{{ attr.key }} {{ attr.description }}</small></div>
+        <div class="row"><AntButton type="text" :title="t('common.edit')" @click="openEditModal(attr)"><template #icon><EditOutlined /></template></AntButton><AntButton danger type="text" :title="t('common.delete')" @click="confirmDelete(attr)"><template #icon><DeleteOutlined /></template></AntButton></div>
+      </div>
+    </template>
+    <template #footer>
+      <template v-if="showEditModal"><AntButton :disabled="saving" @click="closeEditModal">{{ t('common.cancel') }}</AntButton><AntButton html-type="submit" form="attribute-form" type="primary" :loading="saving">{{ t('common.save') }}</AntButton></template>
+      <AntButton v-else @click="emit('close')">{{ t('common.close') }}</AntButton>
+    </template>
+  </BusinessDrawer>
+  <UserConfirm :show="showDeleteDialog" :busy="saving" :title="t('admin.users.attributes.deleteAttribute')" :message="t('admin.users.attributes.deleteConfirm',{name:deletingAttribute?.name})" :confirm-text="t('common.delete')" danger @confirm="handleDelete" @cancel="showDeleteDialog = false" />
+</template>
+<style scoped>
+.attribute-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 12px; }
+.attribute-grid .full,h3 { grid-column:1/-1; }
+.attribute-grid label,.options { display:grid; min-width:0; gap:6px; }
+.row { display:flex; align-items:center; justify-content:space-between; gap:8px; overflow-wrap:anywhere; }
+.attr { border-bottom:1px solid var(--ikun-line); padding:16px 0; }
+small { display:block; color:var(--ikun-muted); margin-top:4px; }
+@media (max-width:480px) { .attribute-grid { grid-template-columns:minmax(0,1fr); } }
+</style>

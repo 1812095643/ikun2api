@@ -53,7 +53,10 @@ type downstreamApply struct {
 	IsDownstream *bool              `json:"is_downstream"`
 	RechargeOnly *bool              `json:"downstream_recharge_only,omitempty"`
 	GroupRates   map[int64]*float64 `json:"group_rates"`
-	Key          string             `json:"operation_key"`
+	// -1 恢复自动升级，0 固定为普通下游，正数为指定等级。省略表示不修改。
+	TierID     *int64 `json:"tier_id,omitempty"`
+	BaseSource string `json:"base_source,omitempty"`
+	Key        string `json:"operation_key"`
 }
 
 func normalizeDownstreamApply(req *downstreamApply) error {
@@ -72,7 +75,13 @@ func normalizeDownstreamApply(req *downstreamApply) error {
 	if err != nil || key == uuid.Nil || key.String() != req.Key {
 		return badRequest("请刷新后重试")
 	}
-	if req.IsDownstream == nil && req.RechargeOnly == nil && len(req.GroupRates) == 0 {
+	if req.TierID != nil && *req.TierID < -1 {
+		return badRequest("请选择有效的下游等级")
+	}
+	if req.BaseSource != "" && ((req.BaseSource != "group" && req.BaseSource != "default") || req.IsDownstream == nil || !*req.IsDownstream) {
+		return badRequest("仅可在设为下游时选择基准倍率")
+	}
+	if req.IsDownstream == nil && req.RechargeOnly == nil && req.TierID == nil && len(req.GroupRates) == 0 {
 		return badRequest("请选择操作")
 	}
 	if len(req.GroupRates) > 1000 {
@@ -83,7 +92,7 @@ func normalizeDownstreamApply(req *downstreamApply) error {
 			return badRequest("分组倍率无效")
 		}
 	}
-	if req.IsDownstream != nil && !*req.IsDownstream && (len(req.GroupRates) > 0 || req.RechargeOnly != nil) {
+	if req.IsDownstream != nil && !*req.IsDownstream && (len(req.GroupRates) > 0 || req.RechargeOnly != nil || req.TierID != nil) {
 		return badRequest("移出下游时不能同时修改价格或购买限制")
 	}
 	return nil
@@ -146,7 +155,17 @@ func (h *Handler) applyDownstream(ctx context.Context, actorID int64, req downst
 	if err = validateDownstreamGroups(ctx, tx, ids); err != nil {
 		return 0, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,is_downstream FROM users WHERE id=ANY($1) AND deleted_at IS NULL ORDER BY id FOR UPDATE`, pq.Array(req.UserIDs))
+	if req.TierID != nil && *req.TierID > 0 {
+		var tier int64
+		err = tx.QueryRowContext(ctx, `SELECT id FROM downstream_rate_tiers WHERE id=$1 FOR KEY SHARE`, *req.TierID).Scan(&tier)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, badRequest("所选等级已变更，请刷新后重试")
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id,is_downstream FROM users WHERE id=ANY($1) AND deleted_at IS NULL AND (NOT $2 OR role='user') ORDER BY id FOR UPDATE`, pq.Array(req.UserIDs), req.IsDownstream != nil && *req.IsDownstream)
 	if err != nil {
 		return 0, err
 	}
@@ -159,7 +178,8 @@ func (h *Handler) applyDownstream(ctx context.Context, actorID int64, req downst
 			break
 		}
 		count++
-		if !downstream && (req.IsDownstream == nil || !*req.IsDownstream) {
+		// 过期的批量名单不能重新覆盖已入驻用户的设置。
+		if downstream == (req.IsDownstream != nil && *req.IsDownstream) {
 			eligible = false
 		}
 	}
@@ -171,24 +191,40 @@ func (h *Handler) applyDownstream(ctx context.Context, actorID int64, req downst
 		return 0, err
 	}
 	if count != len(req.UserIDs) || !eligible {
-		return 0, badRequest("部分用户已删除或不再是下游，请刷新后重试")
+		return 0, badRequest("部分用户身份已变化，请刷新后重新选择")
 	}
-	for _, id := range req.UserIDs {
-		if _, err = tx.ExecContext(ctx, `UPDATE users SET is_downstream=COALESCE($2,is_downstream),downstream_recharge_only=COALESCE($3,downstream_recharge_only),updated_at=NOW() WHERE id=$1`, id, req.IsDownstream, req.RechargeOnly); err != nil {
+	users := pq.Array(req.UserIDs)
+	if _, err = tx.ExecContext(ctx, `UPDATE users SET is_downstream=COALESCE($2,is_downstream),downstream_recharge_only=COALESCE($3,downstream_recharge_only),updated_at=NOW() WHERE id=ANY($1)`, users, req.IsDownstream, req.RechargeOnly); err != nil {
+		return 0, err
+	}
+	// 触发器先写入默认快照。选择公开倍率时仅替换本次新入驻用户的基准，不动专属价和 RPM。
+	if req.BaseSource == "group" {
+		if _, err = tx.ExecContext(ctx, `UPDATE downstream_user_group_rate_snapshots s SET base_rate_multiplier=g.rate_multiplier FROM groups g WHERE s.user_id=ANY($1) AND s.group_id=g.id`, users); err != nil {
 			return 0, err
 		}
-		for groupID, rate := range rates {
-			if rate == nil {
-				if _, err = tx.ExecContext(ctx, `UPDATE user_group_rate_multipliers SET rate_multiplier=NULL,updated_at=NOW() WHERE user_id=$1 AND group_id=$2`, id, groupID); err != nil {
-					return 0, err
-				}
-				if _, err = tx.ExecContext(ctx, `DELETE FROM user_group_rate_multipliers WHERE user_id=$1 AND group_id=$2 AND rate_multiplier IS NULL AND rpm_override IS NULL`, id, groupID); err != nil {
-					return 0, err
-				}
-			} else {
-				if _, err = tx.ExecContext(ctx, `INSERT INTO user_group_rate_multipliers(user_id,group_id,rate_multiplier,created_at,updated_at) VALUES($1,$2,$3,NOW(),NOW()) ON CONFLICT(user_id,group_id) DO UPDATE SET rate_multiplier=EXCLUDED.rate_multiplier,updated_at=NOW()`, id, groupID, *rate); err != nil {
-					return 0, err
-				}
+	}
+	if req.TierID != nil {
+		if *req.TierID < 0 {
+			_, err = tx.ExecContext(ctx, `DELETE FROM downstream_user_tier_overrides WHERE user_id=ANY($1)`, users)
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT INTO downstream_user_tier_overrides(user_id,tier_id)
+				SELECT unnest($1::bigint[]),NULLIF($2::bigint,0) ON CONFLICT(user_id) DO UPDATE SET tier_id=EXCLUDED.tier_id`, users, *req.TierID)
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	for groupID, rate := range rates {
+		if rate == nil {
+			if _, err = tx.ExecContext(ctx, `UPDATE user_group_rate_multipliers SET rate_multiplier=NULL,updated_at=NOW() WHERE user_id=ANY($1) AND group_id=$2`, users, groupID); err != nil {
+				return 0, err
+			}
+			if _, err = tx.ExecContext(ctx, `DELETE FROM user_group_rate_multipliers WHERE user_id=ANY($1) AND group_id=$2 AND rate_multiplier IS NULL AND rpm_override IS NULL`, users, groupID); err != nil {
+				return 0, err
+			}
+		} else {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO user_group_rate_multipliers(user_id,group_id,rate_multiplier,created_at,updated_at) SELECT unnest($1::bigint[]),$2,$3,NOW(),NOW() ON CONFLICT(user_id,group_id) DO UPDATE SET rate_multiplier=EXCLUDED.rate_multiplier,updated_at=NOW()`, users, groupID, *rate); err != nil {
+				return 0, err
 			}
 		}
 	}
@@ -231,10 +267,14 @@ func downstreamRange(c *gin.Context) (time.Time, time.Time, error) {
 }
 
 type downstreamGroupRate struct {
+	Platform        string  `json:"platform"`
 	GroupID         int64   `json:"group_id"`
 	GroupName       string  `json:"group_name"`
 	Rate            float64 `json:"rate"`
 	BaseRate        float64 `json:"base_rate"`
+	PublicRate      float64 `json:"public_rate"`
+	InheritedRate   float64 `json:"inherited_rate"`
+	BaseSource      string  `json:"base_source"`
 	DiscountPercent float64 `json:"discount_percent"`
 	ManualOverride  bool    `json:"manual_override"`
 }
@@ -252,6 +292,8 @@ type downstreamUser struct {
 	Tokens              int64                 `json:"tokens"`
 	Cost                string                `json:"cost"`
 	LifetimeSpend       string                `json:"lifetime_spend"`
+	TierID              int64                 `json:"tier_id"`
+	TierFixed           bool                  `json:"tier_fixed"`
 	TierName            string                `json:"tier_name"`
 	TierDiscountPercent float64               `json:"tier_discount_percent"`
 	LastUsed            *time.Time            `json:"last_used_at"`
@@ -265,7 +307,7 @@ func downstreamOrderClause(key, direction string) (string, bool, error) {
 		"id": "s.id", "user": "LOWER(COALESCE(NULLIF(s.username,''),s.email))",
 		"balance": "s.balance", "outstanding": "s.outstanding", "requests": "s.requests",
 		"tokens": "s.tokens", "cost": "s.cost", "last_used_at": "s.last_used",
-		"downstream_recharge_only": "s.downstream_recharge_only",
+		"downstream_recharge_only": "s.downstream_recharge_only", "lifetime_spend": "s.lifetime_spend",
 	}
 	column, ok := columns[key]
 	if !ok {
@@ -295,75 +337,99 @@ func (h *Handler) listDownstreams(c *gin.Context) {
 		fail(c, badRequest("搜索内容过长"))
 		return
 	}
+	status := strings.TrimSpace(c.Query("status"))
+	if status != "" && status != "active" && status != "disabled" {
+		fail(c, badRequest("状态筛选无效"))
+		return
+	}
 	orderBy, paginateEarly, err := downstreamOrderClause(c.Query("sort_by"), c.Query("sort_order"))
 	if err != nil {
 		fail(c, err)
 		return
 	}
 
-	page, size := pageNumber(c.Query("page"), 1, 100000), pageNumber(c.Query("page_size"), 20, 100)
-	ctx := c.Request.Context()
-	var total int
-	var balance string
-	const filter = ` FROM users u WHERE u.is_downstream AND u.deleted_at IS NULL AND ($1='' OR u.email ILIKE '%'||$1||'%' OR u.username ILIKE '%'||$1||'%')`
-	if err = h.db.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(balance),0)::text`+filter, search).Scan(&total, &balance); err != nil {
-		fail(c, err)
+	spend := c.Query("spend")
+	if spend != "" && spend != "paid" && spend != "unpaid" && spend != "unused" {
+		fail(c, badRequest("请选择有效的消费状态"))
 		return
 	}
-	selectedPage, resultPage := "", " LIMIT $2 OFFSET $3"
-	if paginateEarly {
-		selectedPage = " ORDER BY " + strings.ReplaceAll(orderBy, "s.", "u.") + " LIMIT $2 OFFSET $3"
-		resultPage = ""
+	tierID := int64(-1)
+	if raw := c.Query("tier_id"); raw != "" {
+		tierID, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || tierID < 0 {
+			fail(c, badRequest("请选择有效的下游等级"))
+			return
+		}
 	}
-	// 用量与欠款先汇总再分页，金额始终按 numeric 排序；基础字段保留先分页的快速路径。
-	rows, err := h.db.QueryContext(ctx, `WITH selected AS (SELECT u.id,u.email,u.username,u.status,u.balance,u.downstream_recharge_only`+filter+selectedPage+`),
- measured AS (SELECT s.*,
+	var ids []int64
+	if raw := c.Query("user_ids"); raw != "" {
+		for _, value := range strings.Split(raw, ",") {
+			id, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil || id <= 0 || len(ids) >= 200 {
+				fail(c, badRequest("请选择 1 至 200 位用户"))
+				return
+			}
+			ids = append(ids, id)
+		}
+	}
+	page, size := pageNumber(c.Query("page"), 1, 100000), pageNumber(c.Query("page_size"), 20, 100)
+	if len(ids) > 0 {
+		page, size = 1, len(ids)
+	}
+	// 基础列先分页，仅聚合当前页用量。按消费/等级筛选或按统计排序时，先在完整结果集上算出匹配名单。
+	selectedPage, resultPage, summary := "", " LIMIT $3 OFFSET $4", "matched"
+	if paginateEarly && spend == "" && tierID < 0 {
+		selectedPage = " ORDER BY " + orderBy + resultPage
+		resultPage, summary = "", "candidates"
+	}
+	const query = `WITH candidates AS (
+ SELECT u.id,u.email,u.username,u.status,u.balance,u.downstream_recharge_only
+ FROM users u WHERE u.is_downstream AND u.deleted_at IS NULL
+ AND ($1='' OR u.email ILIKE '%'||$1||'%' OR u.username ILIKE '%'||$1||'%' OR u.id::text=$1)
+ AND ($2='' OR u.status=$2) AND ($7::bigint[] IS NULL OR u.id=ANY($7))
+ ), selected AS (SELECT * FROM candidates s`
+	const metrics = `), measured AS (
+ SELECT s.*,x.requests,x.tokens,x.cost,x.last_used,x.lifetime_spend,
  COALESCE((SELECT SUM(CASE WHEN kind IN ('credit','manual_credit') THEN amount ELSE -amount END) FROM admin_receivable_entries WHERE user_id=s.id),0) outstanding,
- x.requests,x.tokens,x.cost,x.last_used,x.lifetime_spend,
- COALESCE(tier.name,'') tier_name,COALESCE(tier.discount_percent,100)::numeric tier_discount_percent
+ pinned.user_id IS NOT NULL tier_fixed,COALESCE(tier.id,0) tier_id,COALESCE(tier.name,'') tier_name,COALESCE(tier.discount_percent,100)::numeric tier_discount_percent
  FROM selected s CROSS JOIN LATERAL(
  SELECT COUNT(*) requests,COALESCE(SUM(input_tokens::bigint+output_tokens+cache_creation_tokens+cache_read_tokens),0)::bigint tokens,
  COALESCE(SUM(actual_cost),0) cost,MAX(created_at) last_used,
  (SELECT COALESCE(SUM(actual_cost),0) FROM usage_logs WHERE user_id=s.id) lifetime_spend
- FROM usage_logs WHERE user_id=s.id AND created_at >=$4 AND created_at <$5) x
+ FROM usage_logs WHERE user_id=s.id AND created_at >=$5 AND created_at <$6) x
+ LEFT JOIN downstream_user_tier_overrides pinned ON pinned.user_id=s.id
  LEFT JOIN LATERAL(
- SELECT name,discount_percent FROM downstream_rate_tiers
- WHERE spend_threshold<=x.lifetime_spend ORDER BY spend_threshold DESC LIMIT 1) tier ON TRUE)
+ SELECT id,name,discount_percent FROM downstream_rate_tiers
+ WHERE CASE WHEN pinned.user_id IS NOT NULL THEN id=pinned.tier_id ELSE spend_threshold<=x.lifetime_spend END
+ ORDER BY spend_threshold DESC LIMIT 1) tier ON TRUE),
+ matched AS (SELECT * FROM measured WHERE ($8::bigint<0 OR tier_id=$8)
+ AND ($9='' OR ($9='paid' AND cost>0) OR ($9='unpaid' AND cost=0) OR ($9='unused' AND requests=0))),
+ paged AS (SELECT * FROM matched s ORDER BY `
+	const results = `), items AS (
  SELECT s.id,s.email,s.username,s.status,s.balance::text,s.downstream_recharge_only,
- s.outstanding::text,s.requests,s.tokens,s.cost::text,s.last_used,s.lifetime_spend::text,s.tier_name,s.tier_discount_percent::float8,
+ s.outstanding::text,s.requests,s.tokens,s.cost::text,s.last_used AS last_used_at,s.lifetime_spend::text,s.tier_id,s.tier_fixed,s.tier_name,s.tier_discount_percent,
  COALESCE((SELECT jsonb_agg(jsonb_build_object(
-  'group_id',g.id,'group_name',g.name,
-  'rate',CASE WHEN manual.rate_multiplier IS NOT NULL THEN manual.rate_multiplier
-              ELSE COALESCE(snapshot.base_rate_multiplier,default_rate.rate_multiplier,g.rate_multiplier)*s.tier_discount_percent/100 END,
-  'base_rate',COALESCE(snapshot.base_rate_multiplier,default_rate.rate_multiplier,g.rate_multiplier),
-  'discount_percent',s.tier_discount_percent,
-  'manual_override',manual.rate_multiplier IS NOT NULL) ORDER BY g.name,g.id)
+   'platform',g.platform,'group_id',g.id,'group_name',g.name,'public_rate',g.rate_multiplier,
+   'rate',COALESCE(manual.rate_multiplier,b.base_rate*s.tier_discount_percent/100),
+   'inherited_rate',b.base_rate*s.tier_discount_percent/100,'base_rate',b.base_rate,
+   'base_source',CASE WHEN snapshot.user_id IS NOT NULL THEN 'snapshot' WHEN d.group_id IS NOT NULL THEN 'default' ELSE 'group' END,
+   'discount_percent',s.tier_discount_percent,'manual_override',manual.rate_multiplier IS NOT NULL)
+   ORDER BY gu.requests DESC NULLS LAST,manual.rate_multiplier IS NOT NULL DESC,g.name,g.id)
  FROM groups g
  LEFT JOIN user_group_rate_multipliers manual ON manual.user_id=s.id AND manual.group_id=g.id
  LEFT JOIN downstream_user_group_rate_snapshots snapshot ON snapshot.user_id=s.id AND snapshot.group_id=g.id
- LEFT JOIN downstream_group_rate_defaults default_rate ON default_rate.group_id=g.id
- WHERE g.deleted_at IS NULL),'[]'::jsonb)
- FROM measured s ORDER BY `+orderBy+resultPage, search, size, (page-1)*size, from, to)
+ LEFT JOIN downstream_group_rate_defaults d ON d.group_id=g.id
+ CROSS JOIN LATERAL (SELECT COALESCE(snapshot.base_rate_multiplier,d.rate_multiplier,g.rate_multiplier) base_rate) b
+ LEFT JOIN (SELECT group_id,COUNT(*) requests FROM usage_logs WHERE user_id=s.id AND created_at >=$5 AND created_at <$6 GROUP BY group_id) gu ON gu.group_id=g.id
+ WHERE g.deleted_at IS NULL),'[]'::jsonb) AS group_rates
+ FROM paged s ORDER BY `
+	statement := query + selectedPage + metrics + orderBy + resultPage + results + orderBy + `)
+ SELECT COUNT(*),COALESCE(SUM(balance),0)::text,COALESCE((SELECT json_agg(items) FROM items),'[]'::json) FROM ` + summary
+	var total int
+	var balance string
+	var items json.RawMessage
+	err = h.db.QueryRowContext(c.Request.Context(), statement, search, status, size, (page-1)*size, from, to, pq.Array(ids), tierID, spend).Scan(&total, &balance, &items)
 	if err != nil {
-		fail(c, err)
-		return
-	}
-	defer rows.Close()
-	items := []downstreamUser{}
-	for rows.Next() {
-		var d downstreamUser
-		var rates []byte
-		if err = rows.Scan(&d.ID, &d.Email, &d.Username, &d.Status, &d.Balance, &d.RechargeOnly, &d.Outstanding, &d.Requests, &d.Tokens, &d.Cost, &d.LastUsed, &d.LifetimeSpend, &d.TierName, &d.TierDiscountPercent, &rates); err != nil {
-			fail(c, err)
-			return
-		}
-		if err = json.Unmarshal(rates, &d.GroupRates); err != nil {
-			fail(c, err)
-			return
-		}
-		items = append(items, d)
-	}
-	if err = rows.Err(); err != nil {
 		fail(c, err)
 		return
 	}
@@ -410,5 +476,17 @@ func (h *Handler) downstreamUsage(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	response.Success(c, gin.H{"items": items, "from": from, "to": to, "user_id": strconv.FormatInt(id, 10)})
+	// 按请求量独立统计，避免按费用截取的分组明细漏掉高频模型和端点。
+	var models, endpoints json.RawMessage
+	err = h.db.QueryRowContext(c.Request.Context(), `WITH hits AS (
+	 SELECT CASE WHEN GROUPING(model)=0 THEN 'model' ELSE 'endpoint' END kind,
+	 COALESCE(model,inbound_endpoint) name,COUNT(*) requests FROM usage_logs
+	 WHERE user_id=$1 AND created_at >=$2 AND created_at <$3 GROUP BY GROUPING SETS ((model),(inbound_endpoint))
+	), top AS (SELECT name,requests,kind,row_number() OVER (PARTITION BY kind ORDER BY requests DESC,name) n FROM hits WHERE name IS NOT NULL AND name<>'')
+	SELECT COALESCE(json_agg(name ORDER BY n) FILTER (WHERE kind='model'),'[]'),COALESCE(json_agg(name ORDER BY n) FILTER (WHERE kind='endpoint'),'[]') FROM top WHERE n<=3`, id, from, to).Scan(&models, &endpoints)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	response.Success(c, gin.H{"items": items, "models": models, "endpoints": endpoints, "from": from, "to": to, "user_id": strconv.FormatInt(id, 10)})
 }

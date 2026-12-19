@@ -115,7 +115,7 @@ useEventListener(window, 'ikun-tour-close-announcements', closeDrawer)
 </script>
 
 <template>
-  <AnnouncementTicker v-if="tickerVisible" :items="latest"
+  <AnnouncementTicker v-if="tickerVisible && !mobile" :items="latest"
     :paused="drawerOpen || detailActive || !!store.currentPopup || (mobile && appStore.mobileOpen)"
     @open="openDrawer" @dismiss="dismissTicker" />
   <AnnouncementDrawer ref="drawer" :open="drawerOpen" :items="store.timeline" :unread-count="store.unreadCount"

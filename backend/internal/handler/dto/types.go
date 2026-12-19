@@ -42,7 +42,8 @@ type User struct {
 // 注意：普通用户接口不得返回 notes 等管理员备注信息。
 type AdminUser struct {
 	User
-	IsDownstream bool `json:"is_downstream"`
+	IsDownstream           bool `json:"is_downstream"`
+	DownstreamRechargeOnly bool `json:"downstream_recharge_only"`
 
 	Notes      string     `json:"notes"`
 	LastUsedAt *time.Time `json:"last_used_at"`

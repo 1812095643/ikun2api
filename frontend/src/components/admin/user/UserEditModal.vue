@@ -1,88 +1,3 @@
-<template>
-  <BaseDialog
-    :show="show"
-    :title="t('admin.users.editUser')"
-    width="normal"
-    @close="$emit('close')"
-  >
-    <form v-if="user" id="edit-user-form" @submit.prevent="handleUpdateUser" class="space-y-5">
-      <div>
-        <label class="input-label">{{ t('admin.users.email') }}</label>
-        <input v-model="form.email" type="email" class="input" />
-      </div>
-      <div>
-        <label class="input-label">{{ t('admin.users.password') }}</label>
-        <div class="flex gap-2">
-          <div class="relative flex-1">
-            <input v-model="form.password" type="text" class="input pr-10" :placeholder="t('admin.users.enterNewPassword')" />
-            <button v-if="form.password" type="button" @click="copyPassword" class="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700" :class="passwordCopied ? 'text-green-500' : 'text-gray-400'">
-              <svg v-if="passwordCopied" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
-              <svg v-else class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>
-            </button>
-          </div>
-          <button type="button" @click="generatePassword" class="btn btn-secondary px-3">
-            <Icon name="refresh" size="md" />
-          </button>
-        </div>
-      </div>
-      <div>
-        <label class="input-label">{{ t('admin.users.username') }}</label>
-        <input v-model="form.username" type="text" class="input" />
-      </div>
-      <div>
-        <label class="input-label">{{ t('admin.users.form.roleLabel') }}</label>
-        <Select
-          v-model="form.role"
-          :options="roleOptions"
-          :searchable="false"
-        />
-      </div>
-      <div>
-        <label class="input-label">{{ t('admin.users.notes') }}</label>
-        <textarea v-model="form.notes" rows="3" class="input"></textarea>
-      </div>
-      <div>
-        <label class="input-label">{{ t('admin.users.columns.concurrency') }}</label>
-        <input
-          v-model.number="form.concurrency"
-          type="number"
-          min="0"
-          step="1"
-          class="input"
-          :placeholder="t('admin.users.form.concurrencyPlaceholder')"
-          data-test="concurrency-input"
-        />
-        <p class="input-hint">{{ t('admin.users.form.concurrencyHint') }}</p>
-      </div>
-      <div>
-        <label class="input-label">{{ t('admin.users.form.rpmLimit') }}</label>
-        <input
-          v-model.number="form.rpm_limit"
-          type="number"
-          min="0"
-          step="1"
-          class="input"
-          :placeholder="t('admin.users.form.rpmLimitPlaceholder')"
-        />
-        <p class="input-hint">{{ t('admin.users.form.rpmLimitHint') }}</p>
-      </div>
-      <UserAttributeForm v-model="form.customAttributes" :user-id="user?.id" />
-      <DownstreamFields v-model:enabled="form.is_downstream" />
-    </form>
-    <template #footer>
-      <div class="flex justify-end gap-3">
-        <button @click="$emit('close')" type="button" class="btn btn-secondary">{{ t('common.cancel') }}</button>
-        <button type="submit" form="edit-user-form" :disabled="submitting" class="btn btn-primary">
-          {{ submitting ? t('admin.users.updating') : t('common.update') }}
-        </button>
-      </div>
-    </template>
-  </BaseDialog>
-
-  <!-- 角色提升为管理员时后端要求 step-up 2FA，弹出 TOTP 验证后自动重试 -->
-  <TotpStepUpDialog :controller="stepUp" />
-</template>
-
 <script setup lang="ts">
 import { computed, ref, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -90,15 +5,17 @@ import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
 import { adminAPI } from '@/api/admin'
 import type { AdminUser, UserAttributeValuesMap } from '@/types'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
+import { CheckOutlined, CopyOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import DownstreamFields from '@/components/admin/business/DownstreamFields.vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Select from '@/components/common/Select.vue'
 import UserAttributeForm from '@/components/user/UserAttributeForm.vue'
-import Icon from '@/components/icons/Icon.vue'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 
-const props = defineProps<{ show: boolean, user: AdminUser | null }>()
+const props = defineProps<{ show: boolean, user: AdminUser | null, create?: boolean }>()
 const emit = defineEmits(['close', 'success'])
 const { t } = useI18n(); const appStore = useAppStore(); const { copyToClipboard } = useClipboard()
 
@@ -108,6 +25,7 @@ const roleOptions = computed(() => [
   { value: 'admin', label: t('admin.users.roles.admin') }
 ])
 const form = reactive({
+  balance: '',
   is_downstream: false,
   email: '',
   password: '',
@@ -119,17 +37,22 @@ const form = reactive({
   customAttributes: {} as UserAttributeValuesMap
 })
 
-watch(() => props.user, (u) => {
+watch([() => props.show, () => props.user], ([open, u]) => {
+  if (!open) return
+  if (props.create) {
+    Object.assign(form, { balance: '', is_downstream: false, email: '', password: '', username: '', notes: '', role: 'user', concurrency: 1, rpm_limit: 0, customAttributes: {} })
+    passwordCopied.value = false
+    return
+  }
   if (u) {
-    Object.assign(form, { is_downstream: u.is_downstream ?? false, email: u.email, password: '', username: u.username || '', notes: u.notes || '', role: u.role || 'user', concurrency: u.concurrency, rpm_limit: u.rpm_limit ?? 0, customAttributes: {} })
+    Object.assign(form, { email: u.email, password: '', username: u.username || '', notes: u.notes || '', role: u.role || 'user', concurrency: u.concurrency, rpm_limit: u.rpm_limit ?? 0, customAttributes: {} })
     passwordCopied.value = false
   }
 }, { immediate: true })
 
 const generatePassword = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%^&*'
-  let p = ''; for (let i = 0; i < 16; i++) p += chars.charAt(Math.floor(Math.random() * chars.length))
-  form.password = p
+  form.password = Array.from(crypto.getRandomValues(new Uint32Array(16)), n => chars[n % chars.length]).join('')
 }
 const copyPassword = async () => {
   if (form.password && await copyToClipboard(form.password, t('admin.users.passwordCopied'))) {
@@ -139,7 +62,7 @@ const copyPassword = async () => {
 const stepUp = useStepUp()
 
 const handleUpdateUser = async () => {
-  if (!props.user) return
+  if ((!props.create && !props.user) || submitting.value) return
   if (!form.email.trim()) {
     appStore.showError(t('admin.users.emailRequired'))
     return
@@ -149,15 +72,26 @@ const handleUpdateUser = async () => {
     appStore.showError(t('admin.users.concurrencyNonNegative'))
     return
   }
-  const userId = props.user.id
+  if (!Number.isInteger(form.rpm_limit) || form.rpm_limit < 0) {
+    appStore.showError(t('admin.users.form.rpmLimitHint'))
+    return
+  }
+  const userId = props.user?.id
   submitting.value = true
   try {
-    const data: any = { is_downstream: form.is_downstream, email: form.email, username: form.username, notes: form.notes, role: form.role, concurrency: form.concurrency, rpm_limit: form.rpm_limit }
-    if (form.password.trim()) data.password = form.password.trim()
-    // 提升为管理员属敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 验证并重试
-    await stepUp.run(() => adminAPI.users.update(userId, data))
-    if (Object.keys(form.customAttributes).length > 0) await adminAPI.userAttributes.updateUserAttributeValues(userId, form.customAttributes)
-    appStore.showSuccess(t('admin.users.userUpdated'))
+    const data = { email: form.email.trim(), username: form.username, notes: form.notes, role: form.role, concurrency: form.concurrency, rpm_limit: form.rpm_limit }
+    if (props.create) {
+      const balance = String(form.balance).trim()
+      await stepUp.run(() => adminAPI.users.create({ ...data, ...(form.role === 'user' ? { is_downstream: form.is_downstream } : {}), password: form.password, ...(balance ? { balance: Number(balance) } : {}) }))
+      appStore.showSuccess(t('admin.users.userCreated'))
+    } else if (userId) {
+      const password = form.password.trim()
+      await stepUp.run(() => adminAPI.users.update(userId, password ? { ...data, password } : data))
+      if (Object.keys(form.customAttributes).length) {
+        await adminAPI.userAttributes.updateUserAttributeValues(userId, form.customAttributes)
+      }
+      appStore.showSuccess(t('admin.users.userUpdated'))
+    }
     emit('success'); emit('close')
   } catch (e: any) {
     if (isStepUpCancelled(e)) {
@@ -169,8 +103,49 @@ const handleUpdateUser = async () => {
           : t('stepUp.notEnabled')
       )
     } else {
-      appStore.showError(e?.message || t('admin.users.failedToUpdate'))
+      appStore.showError(e?.message || t(props.create ? 'admin.users.failedToCreate' : 'admin.users.failedToUpdate'))
     }
   } finally { submitting.value = false }
 }
 </script>
+
+<template>
+  <BusinessDrawer :open="show" :busy="submitting" :width="620" :title="create ? t('admin.users.createUser') : `${t('admin.users.editUser')} · #${user?.id ?? ''}`" @close="emit('close')">
+    <form v-if="user || create" id="user-details-form" class="user-fields" @submit.prevent="handleUpdateUser">
+      <fieldset :disabled="submitting">
+        <label class="full">{{ t('admin.users.email') }}<AntInput v-model:value="form.email" required type="email" autocomplete="off" :placeholder="t('admin.users.enterEmail')" /></label>
+        <label>{{ t('admin.users.username') }}<AntInput v-model:value="form.username" :placeholder="t('admin.users.enterUsername')" /></label>
+        <label>{{ t('admin.users.form.roleLabel') }}<AntSelect v-model:value="form.role" :options="roleOptions" :disabled="submitting" /></label>
+        <div class="full field">
+          <label for="user-password">{{ t('admin.users.password') }}</label>
+          <div class="password-tools">
+            <AntInput.Password id="user-password" v-model:value="form.password" :required="create" autocomplete="new-password" :placeholder="t(create ? 'admin.users.enterPassword' : 'admin.users.enterNewPassword')" @input="passwordCopied = false" />
+            <AntButton :title="t('admin.users.generatePassword')" :aria-label="t('admin.users.generatePassword')" @click="generatePassword"><template #icon><ReloadOutlined /></template></AntButton>
+            <AntButton :title="t('common.copy')" :aria-label="t('common.copy')" :disabled="!form.password" @click="copyPassword"><template #icon><CheckOutlined v-if="passwordCopied" /><CopyOutlined v-else /></template></AntButton>
+          </div>
+        </div>
+        <label class="full">{{ t('admin.users.notes') }}<AntInput.TextArea v-model:value="form.notes" :auto-size="{ minRows: 2, maxRows: 5 }" /></label>
+        <label v-if="create" class="full">{{ t('admin.users.columns.balance') }}<AntInput v-model:value="form.balance" type="number" step="any" prefix="$" /></label>
+        <label>{{ t('admin.users.columns.concurrency') }}<AntInput type="number" data-test="concurrency-input" :value="form.concurrency" required min="0" step="1" @update:value="v => form.concurrency = v === '' ? NaN : Number(v)" /><small>{{ t('admin.users.form.concurrencyHint') }}</small></label>
+        <label>{{ t('admin.users.form.rpmLimit') }}<AntInput type="number" :value="form.rpm_limit" required min="0" step="1" @update:value="v => form.rpm_limit = v === '' ? NaN : Number(v)" /><small>{{ t('admin.users.form.rpmLimitHint') }}</small></label>
+        <div v-if="create && form.role === 'user'" class="full"><DownstreamFields v-model:enabled="form.is_downstream" /></div>
+      </fieldset>
+      <UserAttributeForm v-if="user && !create" :key="user.id" v-model="form.customAttributes" :user-id="user.id" />
+    </form>
+    <template #footer>
+      <AntButton :disabled="submitting" @click="emit('close')">{{ t('common.cancel') }}</AntButton>
+      <AntButton type="primary" html-type="submit" form="user-details-form" :loading="submitting">{{ t(create ? 'admin.users.createUser' : 'common.save') }}</AntButton>
+    </template>
+  </BusinessDrawer>
+  <Teleport to="body"><TotpStepUpDialog class="user-step-up" :controller="stepUp" /></Teleport>
+</template>
+<style scoped>
+:global(.user-step-up) { z-index: 1150 !important; }
+.user-fields fieldset { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items:start; gap:18px 14px; border:0; margin:0; padding:0; }
+.user-fields .full { grid-column:1/-1; }
+.user-fields fieldset > label,.field { display:grid; gap:6px; min-width:0; }
+.password-tools { display:flex; gap:8px; }
+.password-tools .ant-input-affix-wrapper { flex:1; min-width:0; }
+.user-fields small { color:var(--ikun-muted); font-size:13px; }
+@media(max-width:480px) { .user-fields fieldset { grid-template-columns:minmax(0,1fr); } }
+</style>

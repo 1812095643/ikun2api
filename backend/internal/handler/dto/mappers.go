@@ -69,12 +69,13 @@ func UserFromServiceAdmin(u *service.User) *AdminUser {
 		return nil
 	}
 	return &AdminUser{
-		User:                 *base,
-		Notes:                u.Notes,
-		LastUsedAt:           u.LastUsedAt,
-		GroupRates:           u.GroupRates,
-		RestrictPublicGroups: u.RestrictPublicGroups,
-		IsDownstream:         u.IsDownstream,
+		User:                   *base,
+		Notes:                  u.Notes,
+		LastUsedAt:             u.LastUsedAt,
+		GroupRates:             u.GroupRates,
+		RestrictPublicGroups:   u.RestrictPublicGroups,
+		IsDownstream:           u.IsDownstream,
+		DownstreamRechargeOnly: u.DownstreamRechargeOnly,
 	}
 }
 

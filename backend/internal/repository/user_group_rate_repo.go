@@ -185,11 +185,13 @@ func (r *userGroupRateRepository) GetByUserAndGroup(ctx context.Context, userID,
 		(SELECT COALESCE(snapshot.base_rate_multiplier,default_rate.rate_multiplier,g.rate_multiplier) * COALESCE((
 			SELECT tier.discount_percent / 100.0
 			FROM downstream_rate_tiers tier
-			WHERE tier.spend_threshold <= COALESCE((SELECT SUM(actual_cost) FROM usage_logs WHERE user_id=$1),0)
+			WHERE CASE WHEN pinned.user_id IS NOT NULL THEN tier.id=pinned.tier_id
+			           ELSE tier.spend_threshold <= COALESCE((SELECT SUM(actual_cost) FROM usage_logs WHERE user_id=$1),0) END
 			ORDER BY tier.spend_threshold DESC LIMIT 1
 		),1.0)
 		FROM users u
 		JOIN groups g ON g.id=$2 AND g.deleted_at IS NULL
+		LEFT JOIN downstream_user_tier_overrides pinned ON pinned.user_id=u.id
 		LEFT JOIN downstream_user_group_rate_snapshots snapshot ON snapshot.user_id=u.id AND snapshot.group_id=$2
 		LEFT JOIN downstream_group_rate_defaults default_rate ON default_rate.group_id=$2
 		WHERE u.id=$1 AND u.is_downstream)

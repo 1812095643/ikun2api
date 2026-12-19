@@ -4,7 +4,7 @@ import type { AdminGroup, AdminUser } from '@/types'
 import GroupReplaceModal from '../GroupReplaceModal.vue'
 
 const mocks = vi.hoisted(() => ({ replaceGroup: vi.fn(), showError: vi.fn(), showSuccess: vi.fn() }))
-vi.mock('@/api/admin', () => ({ adminAPI: { users: { replaceGroup: mocks.replaceGroup } } }))
+vi.mock('@/api/admin', () => ({ adminAPI: { users: { getUserApiKeys: async () => ({ items: [], pages: 1 }), replaceGroup: mocks.replaceGroup } } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => mocks }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 enableAutoUnmount(afterEach)
@@ -21,10 +21,12 @@ async function selectGroup() {
       allGroups: [{ id: 2, name: 'New', status: 'active', is_exclusive: true, subscription_type: 'standard' } as AdminGroup]
     },
     global: { stubs: {
-      BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }, Icon: true
+      BusinessDrawer: { props: ['open'], template: '<div v-if="open"><slot /><slot name="footer" /></div>' }, Icon: true
     } }
   })
-  await wrapper.get('input[type="radio"]').setValue()
+  await flushPromises()
+  wrapper.getComponent({ name: 'ASelect' }).vm.$emit('update:value', 2)
+  await flushPromises()
   return wrapper
 }
 
@@ -36,18 +38,18 @@ describe('GroupReplaceModal feedback', () => {
   ])('shows API errors and keeps the dialog available for retry', async (error, message) => {
     mocks.replaceGroup.mockRejectedValueOnce(error)
     const wrapper = await selectGroup()
-    await wrapper.get('button.btn-primary').trigger('click')
+    await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(mocks.showError).toHaveBeenCalledWith(message)
     expect(wrapper.emitted('success')).toBeUndefined()
     expect(wrapper.emitted('close')).toBeUndefined()
-    expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeUndefined()
+    expect(wrapper.emitted('busy')?.at(-1)).toEqual([false])
   })
 
   it('still reports successful migrations and closes', async () => {
     mocks.replaceGroup.mockResolvedValueOnce({ migrated_keys: 3 })
     const wrapper = await selectGroup()
-    await wrapper.get('button.btn-primary').trigger('click')
+    await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(mocks.replaceGroup).toHaveBeenCalledWith(10, 1, 2)
     expect(mocks.showSuccess).toHaveBeenCalledWith('admin.users.replaceGroupSuccess')

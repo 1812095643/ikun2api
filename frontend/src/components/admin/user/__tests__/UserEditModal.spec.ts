@@ -41,9 +41,9 @@ const mountModal = (concurrency: number) => mount(UserEditModal, {
   },
   global: {
     stubs: {
-      BaseDialog: {
-        props: ['show', 'title'],
-        template: '<div v-if="show"><slot /><slot name="footer" /></div>'
+      BusinessDrawer: {
+        props: ['open', 'title'],
+        template: '<div v-if="open"><slot /><slot name="footer" /></div>'
       },
       Select: true,
       Icon: true,

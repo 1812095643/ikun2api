@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import AntAlert from 'ant-design-vue/es/alert'
+import AntSelect from 'ant-design-vue/es/select'
 import AntButton from 'ant-design-vue/es/button'
 import AntCheckbox from 'ant-design-vue/es/checkbox'
 import AntEmpty from 'ant-design-vue/es/empty'
@@ -20,7 +20,7 @@ import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { AdminGroup } from '@/types'
 
-export type DownstreamAction = 'price' | 'remove' | 'purchase'
+export type DownstreamAction = 'price' | 'purchase'
 interface RateRow {
   group: AdminGroup
   inherited: number | null
@@ -32,6 +32,7 @@ const props = defineProps<{
   userIds: number[]
   initialGroup?: number | null
   users?: DownstreamUser[]
+  targetEmail?: string
 }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const { t } = useI18n()
@@ -41,22 +42,24 @@ const selected = ref<number[]>([])
 const query = ref('')
 const key = ref(newBusinessOperationKey())
 const submitting = ref(false)
-const rechargeOnly = ref(false)
+const rechargeOnly = ref<boolean | undefined>()
 const error = ref('')
 const loading = ref(false)
 let sequence = 0
 const targets = computed(() => props.users?.filter(user => props.userIds.includes(user.id)) ?? [])
+const batchPolicy = computed(() => props.userIds.length > 1 || !targets.value.length)
 const title = computed(() => {
-  const action = props.mode === 'price' ? 'pricing' : props.mode === 'purchase' ? 'purchasePolicy' : 'removeDownstream'
-  const who = props.userIds.length === 1 && targets.value[0]?.email
-    ? targets.value[0].email : t('business.selected', { count: props.userIds.length })
+  const action = props.mode === 'price' ? 'pricing' : 'purchasePolicy'
+  const email = props.targetEmail || targets.value[0]?.email
+  const who = props.userIds.length === 1 && email
+    ? email : t('business.selected', { count: props.userIds.length })
   return `${t(`business.${action}`)} · ${who}`
 })
 const visible = computed(() => rows.value.filter(({ group }) => group.name.toLowerCase().includes(query.value.trim().toLowerCase())))
 const selectedVisible = computed(() => visible.value.filter(({ group }) => selected.value.includes(group.id)).length)
 const changed = computed(() => rows.value.filter(row => row.value !== row.original))
 const invalid = (row: RateRow) => row.value !== row.original && !!row.value && (!positiveDecimal(row.value, 4) || Number(row.value) > 100000)
-const valid = computed(() => props.userIds.length > 0 && !submitting.value && (props.mode !== 'price' ||
+const valid = computed(() => props.userIds.length > 0 && props.userIds.length <= 200 && !submitting.value && (props.mode === 'purchase' ? rechargeOnly.value != null :
   (!loading.value && !error.value && changed.value.length > 0 && !changed.value.some(invalid))))
 
 function toggleGroup(id: number, checked: boolean) {
@@ -77,26 +80,33 @@ function applyDiscount(target: 'all' | 'selected', percent: number) {
     row.value = String(Number((row.group.rate_multiplier * percent / 100).toFixed(4)))
   }
 }
+// 跨页调价仅按完整 ID 集合读取，不用模糊搜索结果补齐，也不把默认价写成专属价。
+async function resolvePricingTargets(): Promise<DownstreamUser[]> {
+  const ids = props.userIds
+  if (targets.value.length === ids.length) return targets.value
+  const result = await businessAPI.downstreams({ user_ids: ids.join(',') })
+  const found = new Set(result.items.map(user => user.id))
+  if (found.size !== ids.length || !ids.every(id => found.has(id))) throw new Error(t('business.selectionChanged'))
+  return result.items
+}
 async function reloadGroups() {
   const current = ++sequence
   loading.value = true
   error.value = ''
   try {
-    const [groups, user] = await Promise.all([
+    const [groups, pricingTargets] = await Promise.all([
       adminAPI.groups.getAllIncludingInactive(),
-      props.userIds.length === 1 ? adminAPI.users.getById(props.userIds[0]) : null
+      resolvePricingTargets()
     ])
     if (current !== sequence) return
-    if (!user && targets.value.length !== props.userIds.length) throw new Error(t('business.loadingFailed'))
-    const rates = targets.value.map(item => new Map(item.group_rates.map(rate => [rate.group_id, rate])))
+    const rates = pricingTargets.map(item => new Map(item.group_rates.map(rate => [rate.group_id, rate])))
     rows.value = groups.map(group => {
       const entries = rates.map(map => map.get(group.id))
-      const defaults = entries.map(rate => Number((((rate?.base_rate ?? group.rate_multiplier) * (rate?.discount_percent ?? 100)) / 100).toFixed(8)))
+      const defaults = entries.map(rate => rate?.inherited_rate ?? Number((((rate?.base_rate ?? group.rate_multiplier) * (rate?.discount_percent ?? 100)) / 100).toFixed(8)))
       const inherited = defaults.some(rate => rate !== defaults[0]) ? null : defaults[0] ?? group.rate_multiplier
       // 空串表示沿用默认，null 表示多人价格不同且未编辑。仅提交改动，避免把等级折扣写死为专属价。
       const overrides = entries.map(rate => rate?.manual_override === false ? '' : String(rate?.rate ?? ''))
-      const original = user ? String(user.group_rates ? user.group_rates[group.id] ?? '' : overrides[0] ?? '')
-        : overrides.some(value => value !== overrides[0]) ? null : overrides[0]
+      const original = overrides.some(value => value !== overrides[0]) ? null : overrides[0]
       return { group, inherited, original, value: original }
     })
     const index = rows.value.findIndex(row => row.group.id === props.initialGroup)
@@ -113,17 +123,16 @@ watch(() => props.mode, (mode) => {
   rows.value = []
   query.value = ''
   selected.value = props.initialGroup ? [props.initialGroup] : []
-  rechargeOnly.value = targets.value.length === props.userIds.length && targets.value.every(user => user.downstream_recharge_only)
+  rechargeOnly.value = batchPolicy.value ? undefined : !!targets.value[0]?.downstream_recharge_only
   key.value = newBusinessOperationKey()
   if (mode === 'price') void reloadGroups()
 }, { immediate: true })
-watch([rechargeOnly, () => changed.value.map(row => row.value), () => props.userIds], () => { key.value = newBusinessOperationKey() })
+watch([rechargeOnly, () => JSON.stringify(changed.value.map(row => [row.group.id, row.value])), () => props.userIds.join(',')], () => { key.value = newBusinessOperationKey() })
 onBeforeUnmount(() => { sequence++ })
 async function submit() {
   if (!valid.value || !props.mode) return
   const request: DownstreamApply = { user_ids: [...props.userIds], operation_key: key.value }
   if (props.mode === 'price') request.group_rates = Object.fromEntries(changed.value.map(({ group, value }) => [group.id, value ? Number(value) : null]))
-  if (props.mode === 'remove') request.is_downstream = false
   if (props.mode === 'purchase') request.downstream_recharge_only = rechargeOnly.value
   submitting.value = true
   try {
@@ -184,14 +193,16 @@ async function submit() {
       </template>
     </template>
     <div v-else-if="mode === 'purchase'" class="purchase-policy">
-      <span>{{ t('business.downstream_recharge_only') }}</span>
-      <AntSwitch v-model:checked="rechargeOnly" :disabled="submitting" :aria-label="t('business.downstream_recharge_only')" />
+      <span>{{ t(batchPolicy ? 'business.purchasePolicy' : 'business.downstream_recharge_only') }}</span>
+      <AntSelect v-if="batchPolicy" :value="rechargeOnly === undefined ? undefined : Number(rechargeOnly)" :placeholder="t('business.choosePolicy')" :disabled="submitting"
+        :options="[{ value: 1, label: t('business.enableRechargeOnly') }, { value: 0, label: t('business.allowOnAccount') }]" @change="value => rechargeOnly = value === 1" />
+      <AntSwitch v-else v-model:checked="rechargeOnly" :disabled="submitting" :aria-label="t('business.downstream_recharge_only')" />
     </div>
-    <AntAlert v-else-if="mode === 'remove'" type="warning" show-icon :message="t('business.confirmRemove')" :description="t('business.removeHint')" />
     <template #footer>
       <span v-if="mode === 'price' && changed.some(invalid)" class="validation">{{ t('business.invalidRate') }}</span>
+      <span v-else-if="mode === 'price' && changed.length" class="changes">{{ t('business.changedGroups', { count: changed.length }) }}</span>
       <AntButton :disabled="submitting" @click="$emit('close')">{{ t('common.cancel') }}</AntButton>
-      <AntButton type="primary" :danger="mode === 'remove'" :loading="submitting" :disabled="!valid" @click="submit">{{ t('common.confirm') }}</AntButton>
+      <AntButton type="primary" :loading="submitting" :disabled="!valid" @click="submit">{{ t('common.confirm') }}</AntButton>
     </template>
   </BusinessDrawer>
 </template>
@@ -211,6 +222,9 @@ async function submit() {
 .group-name > :first-child { flex: none; }
 .rate-editor .ant-input-affix-wrapper { width: 124px; min-width: 0; }
 .rate-editor .ant-btn { flex: none; padding-inline: 2px; }
+.purchase-policy { flex-wrap: wrap; }
+.purchase-policy .ant-select { min-width: min(240px, 100%); }
+.changes { margin-inline-end: auto; color: var(--ikun-muted); }
 .validation { margin-inline-end: auto; color: #e5484d; }
 @media (max-width: 740px) {
   .headings > span:nth-child(n+3) { display: none; }

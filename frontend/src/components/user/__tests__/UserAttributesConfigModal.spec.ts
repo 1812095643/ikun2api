@@ -16,7 +16,7 @@ beforeEach(() => {
 async function openConfig() {
   const wrapper = mount(UserAttributesConfigModal, {
     props: { show: false }, global: { stubs: {
-      BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
+      BusinessDrawer: { props: ['open'], template: '<div v-if="open"><slot /><slot name="footer" /></div>' },
       ConfirmDialog: true, Select: true, Icon: true
     } }
   })

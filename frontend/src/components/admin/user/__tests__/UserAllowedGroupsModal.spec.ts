@@ -19,7 +19,7 @@ beforeEach(() => {
 async function openDialog() {
   const wrapper = mount(UserAllowedGroupsModal, {
     props: { show: false, user: { id: 1, email: 'user@example.com', allowed_groups: [7], group_rates: { 7: 0.5 } } as AdminUser },
-    global: { stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }, PlatformIcon: true } }
+    global: { stubs: { BusinessDrawer: { props: ['open'], template: '<div v-if="open"><slot /><slot name="footer" /></div>' }, PlatformIcon: true } }
   })
   await wrapper.setProps({ show: true })
   return wrapper
@@ -30,7 +30,7 @@ describe('UserAllowedGroupsModal load readiness', () => {
     let resolve!: (value: typeof response) => void
     mocks.list.mockReturnValueOnce(new Promise(res => { resolve = res }))
     const wrapper = await openDialog()
-    const save = wrapper.get('button.btn-primary')
+    const save = wrapper.get('button.ant-btn-primary')
     expect(save.attributes('disabled')).toBeDefined()
     await save.trigger('click')
     expect(mocks.update).not.toHaveBeenCalled()
@@ -43,7 +43,7 @@ describe('UserAllowedGroupsModal load readiness', () => {
     mocks.list.mockRejectedValueOnce(new Error('Offline'))
     const wrapper = await openDialog()
     await flushPromises()
-    const save = wrapper.get('button.btn-primary')
+    const save = wrapper.get('button.ant-btn-primary')
     expect(save.attributes('disabled')).toBeDefined()
     await save.trigger('click')
     expect(mocks.update).not.toHaveBeenCalled()
@@ -56,14 +56,14 @@ describe('UserAllowedGroupsModal load readiness', () => {
     mocks.list.mockRejectedValueOnce(new Error('Offline'))
     await wrapper.setProps({ show: true })
     await flushPromises()
-    expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button.ant-btn-primary').attributes('disabled')).toBeDefined()
     expect(mocks.update).not.toHaveBeenCalled()
   })
 
   it('preserves existing grants and rates on a successful save', async () => {
     const wrapper = await openDialog()
     await flushPromises()
-    await wrapper.get('button.btn-primary').trigger('click')
+    await wrapper.get('button.ant-btn-primary').trigger('click')
     await flushPromises()
     expect(mocks.update).toHaveBeenCalledWith(1, { allowed_groups: [7], restrict_public_groups: false, group_rates: { 7: 0.5 } })
     expect(wrapper.emitted('success')).toHaveLength(1)

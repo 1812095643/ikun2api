@@ -1,94 +1,3 @@
-<template>
-  <BaseDialog
-    :show="show"
-    :title="t('admin.users.bulkLimits.title')"
-    width="normal"
-    @close="emit('close')"
-  >
-    <form id="bulk-edit-user-limits-form" class="space-y-5" @submit.prevent="handleSubmit">
-      <p class="text-sm font-medium text-gray-700 dark:text-gray-300">
-        {{ t('admin.users.bulkLimits.selectedCount', { count: selectedIds.length }) }}
-      </p>
-
-      <div class="divide-y divide-gray-200 border-y border-gray-200 dark:divide-dark-700 dark:border-dark-700">
-        <div class="space-y-3 py-4">
-          <div class="flex items-center justify-between gap-4">
-            <label for="bulk-concurrency" class="input-label mb-0">
-              {{ t('admin.users.columns.concurrency') }}
-            </label>
-            <Toggle
-              v-model="enableConcurrency"
-              :aria-label="t('admin.users.bulkLimits.enableConcurrency')"
-              data-test="enable-concurrency"
-            />
-          </div>
-          <input
-            v-if="enableConcurrency"
-            id="bulk-concurrency"
-            v-model="concurrencyValue"
-            type="number"
-            min="0"
-            step="1"
-            class="input"
-            data-test="concurrency-input"
-          />
-        </div>
-
-        <div class="space-y-3 py-4">
-          <div class="flex items-center justify-between gap-4">
-            <label for="bulk-rpm-limit" class="input-label mb-0">
-              {{ t('admin.users.form.rpmLimit') }}
-            </label>
-            <Toggle
-              v-model="enableRPMLimit"
-              :aria-label="t('admin.users.bulkLimits.enableRPMLimit')"
-              data-test="enable-rpm-limit"
-            />
-          </div>
-          <div v-if="enableRPMLimit">
-            <input
-              id="bulk-rpm-limit"
-              v-model="rpmLimitValue"
-              type="number"
-              min="0"
-              step="1"
-              class="input"
-              data-test="rpm-limit-input"
-            />
-            <p v-if="parsedRPMLimit === 0" class="input-hint">
-              {{ t('admin.users.bulkLimits.unlimited') }}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <p v-if="hasInvalidValue" class="text-sm text-red-600 dark:text-red-400">
-        {{ t('admin.users.bulkLimits.nonNegativeInteger') }}
-      </p>
-      <p v-if="selectionTooLarge" class="text-sm text-red-600 dark:text-red-400">
-        {{ t('admin.users.bulkLimits.selectionLimit', { max: MAX_BATCH_USER_IDS }) }}
-      </p>
-    </form>
-
-    <template #footer>
-      <div class="flex justify-end gap-3">
-        <button type="button" class="btn btn-secondary" @click="emit('close')">
-          {{ t('common.cancel') }}
-        </button>
-        <button
-          type="submit"
-          form="bulk-edit-user-limits-form"
-          class="btn btn-primary"
-          :disabled="!canSubmit"
-          data-test="submit"
-        >
-          {{ submitting ? t('admin.users.bulkLimits.applying') : t('admin.users.bulkLimits.apply') }}
-        </button>
-      </div>
-    </template>
-  </BaseDialog>
-</template>
-
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -96,9 +5,16 @@ import { adminAPI } from '@/api/admin'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { BatchUpdateUserLimitsRequest } from '@/api/admin/users'
 import { useAppStore } from '@/stores/app'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Toggle from '@/components/common/Toggle.vue'
 
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
+import UserConfirm from './UserConfirm.vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntInput from 'ant-design-vue/es/input'
+import AntAlert from 'ant-design-vue/es/alert'
+
+const pending = ref<BatchUpdateUserLimitsRequest>()
+const confirmation = ref('')
 const props = defineProps<{
   show: boolean
   selectedIds: number[]
@@ -159,12 +75,13 @@ const reset = () => {
 watch(
   () => props.show,
   (show) => {
+    pending.value = undefined
     if (show) reset()
   }
 )
 
 const handleSubmit = async () => {
-  if (!canSubmit.value) return
+  if (!canSubmit.value || pending.value) return
 
   const request: BatchUpdateUserLimitsRequest = {
     user_ids: [...props.selectedIds],
@@ -186,14 +103,14 @@ const handleSubmit = async () => {
     )
   }
 
-  const confirmed = window.confirm(
-    t('admin.users.bulkLimits.confirm', {
-      count: props.selectedIds.length,
-      fields: fields.join(', ')
-    })
-  )
-  if (!confirmed) return
+  confirmation.value = t('admin.users.bulkLimits.confirm', { count: request.user_ids.length, fields: fields.join(', ') })
+  pending.value = request
+}
 
+async function confirmChange() {
+  const request = pending.value
+  if (!request || submitting.value) return
+  pending.value = undefined
   submitting.value = true
   try {
     const result = await adminAPI.users.batchUpdateLimits(request)
@@ -211,3 +128,32 @@ const handleSubmit = async () => {
   }
 }
 </script>
+
+<template>
+  <BusinessDrawer :open="show" :width="520" :title="t('admin.users.bulkLimits.title')" :busy="submitting" @close="emit('close')">
+    <form id="bulk-user-limits" @submit.prevent="handleSubmit">
+      <div>{{ t('admin.users.bulkLimits.selectedCount', { count: selectedIds.length }) }}</div>
+      <div class="limit-row">
+        <AntCheckbox v-model:checked="enableConcurrency" data-test="enable-concurrency" :disabled="submitting">{{ t('admin.users.columns.concurrency') }}</AntCheckbox>
+        <AntInput v-model:value="concurrencyValue" data-test="concurrency-input" :disabled="!enableConcurrency || submitting" type="number" min="0" step="1" :aria-label="t('admin.users.columns.concurrency')" />
+      </div>
+      <div class="limit-row">
+        <AntCheckbox v-model:checked="enableRPMLimit" data-test="enable-rpm-limit" :disabled="submitting">{{ t('admin.users.form.rpmLimit') }}</AntCheckbox>
+        <AntInput v-model:value="rpmLimitValue" data-test="rpm-limit-input" :disabled="!enableRPMLimit || submitting" type="number" min="0" step="1" :aria-label="t('admin.users.form.rpmLimit')" />
+      </div>
+      <small v-if="parsedRPMLimit === 0 || parsedConcurrency === 0">{{ t('admin.users.bulkLimits.unlimited') }}</small>
+      <AntAlert v-if="hasInvalidValue" type="warning" :message="t('admin.users.bulkLimits.nonNegativeInteger')" />
+      <AntAlert v-if="selectionTooLarge" type="warning" :message="t('admin.users.bulkLimits.selectionLimit', { max: MAX_BATCH_USER_IDS, limit: MAX_BATCH_USER_IDS })" />
+    </form>
+    <template #footer>
+      <AntButton :disabled="submitting" @click="emit('close')">{{ t('common.cancel') }}</AntButton>
+      <AntButton type="primary" html-type="submit" form="bulk-user-limits" data-test="submit" :disabled="!canSubmit" :loading="submitting">{{ t('admin.users.bulkLimits.apply') }}</AntButton>
+    </template>
+  </BusinessDrawer>
+  <UserConfirm :show="!!pending" :title="t('admin.users.bulkLimits.title')" :message="confirmation" @cancel="pending = undefined" @confirm="confirmChange" />
+</template>
+<style scoped>
+form { display:grid; gap:16px; }
+.limit-row { display:grid; grid-template-columns:minmax(0,1fr) 36%; align-items:center; gap:12px; padding-top:16px; border-top:1px solid var(--ikun-line); }
+small { color:var(--ikun-muted); }
+</style>

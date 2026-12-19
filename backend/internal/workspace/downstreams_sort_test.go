@@ -24,8 +24,9 @@ func TestDownstreamSortUsesNumericFieldsAndStableGlobalPagination(t *testing.T) 
 	for _, tc := range []struct{ key, expression string }{{"cost", "s.cost"}, {"outstanding", "s.outstanding"}} {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
-		mock.ExpectQuery("SELECT COUNT").WithArgs("").WillReturnRows(sqlmock.NewRows([]string{"count", "balance"}).AddRow(30, "100"))
-		mock.ExpectQuery(`(?s)WITH selected AS \(SELECT.*?\),.*?measured AS.*?FROM measured s ORDER BY `+tc.expression+` DESC NULLS LAST, s.id DESC LIMIT \$2 OFFSET \$3`).WithArgs("", 20, 20, sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(sqlmock.NewRows([]string{"id", "email", "username", "status", "balance", "outstanding", "requests", "tokens", "cost", "last_used", "rates"}))
+		mock.ExpectQuery(`(?s)WITH candidates AS .*?measured AS.*?FROM matched s ORDER BY `+tc.expression+` DESC NULLS LAST, s.id DESC LIMIT \$3 OFFSET \$4`).
+			WithArgs("", "", 20, 20, sqlmock.AnyArg(), sqlmock.AnyArg(), nil, -1, "").
+			WillReturnRows(sqlmock.NewRows([]string{"count", "balance", "items"}).AddRow(30, "100", []byte(`[]`)))
 		router := gin.New()
 		router.GET("/downstreams", (&Handler{db: db}).listDownstreams)
 		response := httptest.NewRecorder()

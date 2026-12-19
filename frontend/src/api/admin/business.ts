@@ -43,9 +43,13 @@ export interface ReceivableHistory extends BusinessPage<ReceivableEntry> {
   account: ReceivableAccount
 }
 export interface DownstreamGroupRate {
+  platform?: string
   group_id: number
   group_name: string
   rate: number
+  public_rate?: number
+  inherited_rate?: number
+  base_source?: 'snapshot' | 'default' | 'group'
   base_rate?: number
   discount_percent?: number
   manual_override?: boolean
@@ -54,6 +58,8 @@ export interface DownstreamUser {
   downstream_recharge_only: boolean
   group_rates: DownstreamGroupRate[]
   lifetime_spend?: string
+  tier_id?: number
+  tier_fixed?: boolean
   tier_name?: string
   tier_discount_percent?: number
   id: number
@@ -80,6 +86,7 @@ export interface DownstreamPricingGroup {
   default_rate_multiplier: number | null
 }
 export interface DownstreamRateTier {
+  pinned_count?: number
   id?: number
   name: string
   spend_threshold: number
@@ -93,12 +100,26 @@ export interface DownstreamPricingUpdate {
   group_rates: Record<number, number | null>
   tiers: DownstreamRateTier[]
 }
+export interface PricingImpact {
+  affected_users: number
+  affected_groups: number
+  price_changes: number
+  tier_changes: number
+  transitions: { before: string; after: string; users: number; old_discount: number; new_discount: number }[]
+}
 export interface DownstreamApply {
+  tier_id?: number
+  base_source?: 'default' | 'group'
   downstream_recharge_only?: boolean
   user_ids: number[]
   is_downstream?: boolean
   group_rates?: Record<number, number | null>
   operation_key: string
+}
+export interface DownstreamUsageReport {
+  items: DownstreamUsage[]
+  models: string[]
+  endpoints: string[]
 }
 export interface DownstreamUsage {
   group_id: number
@@ -162,6 +183,9 @@ export const businessAPI = {
   async downstreamPricing(signal?: AbortSignal) {
     return (await apiClient.get<DownstreamPricingConfig>(`${base}/downstreams/pricing`, { signal })).data
   },
+  async previewDownstreamPricing(request: DownstreamPricingUpdate, signal?: AbortSignal) {
+    return (await apiClient.post<PricingImpact>(`${base}/downstreams/pricing/preview`, request, { signal })).data
+  },
   async updateDownstreamPricing(request: DownstreamPricingUpdate) {
     return (await apiClient.put<{ updated: boolean }>(`${base}/downstreams/pricing`, request)).data
   },
@@ -179,7 +203,7 @@ export const businessAPI = {
     signal?: AbortSignal
   ) {
     return (
-      await apiClient.get<{ items: DownstreamUsage[] }>(
+      await apiClient.get<DownstreamUsageReport>(
         `${base}/downstreams/${id}/usage`,
         { params, signal }
       )

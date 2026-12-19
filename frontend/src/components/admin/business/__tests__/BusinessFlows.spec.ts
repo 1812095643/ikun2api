@@ -1,10 +1,12 @@
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import ReceivablePaymentDialog from '../ReceivablePaymentDialog.vue'
+import DownstreamStatusDrawer from '../DownstreamStatusDrawer.vue'
+import AntSelect from 'ant-design-vue/es/select'
+import type { AdminUser } from '@/types'
 import DownstreamActionDialog from '../DownstreamActionDialog.vue'
 import ReceivableCreditDialog from '../ReceivableCreditDialog.vue'
 import Select from '@/components/common/Select.vue'
-import AntSwitch from 'ant-design-vue/es/switch'
 import type { ReceivableAccount } from '@/api/admin/business'
 const mocks = vi.hoisted(() => ({
   history: vi.fn(),
@@ -13,7 +15,8 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   apply: vi.fn(),
   getAllIncludingInactive: vi.fn(),
-  getById: vi.fn(),
+  downstreams: vi.fn(),
+  downstreamPricing: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn()
 }))
@@ -25,7 +28,7 @@ vi.mock('@/api/admin/business', async (original) => ({
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     groups: { getAllIncludingInactive: mocks.getAllIncludingInactive },
-    users: { getById: mocks.getById, list: mocks.list }
+    users: { list: mocks.list }
   }
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => mocks }))
@@ -61,21 +64,22 @@ beforeEach(() => {
   mocks.getAllIncludingInactive.mockResolvedValue([
     { id: 10, name: 'Claude', platform: 'anthropic', rate_multiplier: 1 }
   ])
-  mocks.getById.mockResolvedValue({ id: 8, group_rates: { 10: 0.5, 11: 0.6 } })
+  mocks.downstreams.mockResolvedValue({ items: [{ id: 8, group_rates: [{ group_id: 10, rate: 0.5, manual_override: true }] }] })
+  mocks.downstreamPricing.mockResolvedValue({ groups: [], tiers: [{ id: 2, name: 'Gold', discount_percent: 90 }] })
   mocks.apply.mockResolvedValue({ affected: 1 })
   mocks.list.mockResolvedValue({ items: [{ id: 8, email: user.email }], total: 1 })
 })
 describe('下游购买限制', () => {
-  it('默认关闭，批量开启与关闭都只修改选中下游的购买限制', async () => {
+  it('批量操作必须明确选择购买限制，不会默认取消已有的限制', async () => {
     const wrapper = mount(DownstreamActionDialog, { props: { mode: 'purchase', userIds: [8, 9] }, global })
-    expect(wrapper.getComponent(AntSwitch).props('checked')).toBe(false)
-    wrapper.getComponent(AntSwitch).vm.$emit('update:checked', true)
-    await wrapper.vm.$nextTick()
     const confirm = wrapper.findAll('button').find(button => button.text() === 'common.confirm')!
+    expect(confirm.attributes('disabled')).toBeDefined()
+    wrapper.getComponent(AntSelect).vm.$emit('change', 1)
+    await wrapper.vm.$nextTick()
     await confirm.trigger('click')
     await flushPromises()
     expect(mocks.apply).toHaveBeenCalledWith({ user_ids: [8, 9], downstream_recharge_only: true, operation_key: expect.any(String) })
-    wrapper.getComponent(AntSwitch).vm.$emit('update:checked', false)
+    wrapper.getComponent(AntSelect).vm.$emit('change', 0)
     await wrapper.vm.$nextTick()
     await confirm.trigger('click')
     await flushPromises()
@@ -232,5 +236,48 @@ describe('下游快捷折扣', () => {
     await wrapper.findAll('button').find(button => button.text() === 'common.confirm')!.trigger('click')
     await flushPromises()
     expect(mocks.apply).toHaveBeenCalledWith({ user_ids: [8], group_rates: { 10: 0.9, 11: 0.72 }, operation_key: expect.any(String) })
+  })
+})
+
+describe('下游设置', () => {
+  const users = [{ id: 8, email: 'one@example.test' }] as AdminUser[]
+  it('入驻时同时应用购买限制和等级，重试复用操作编号，保存后可以继续调价', async () => {
+    const w = mount(DownstreamStatusDrawer, { props: { mode: 'enable', users }, global })
+    await flushPromises()
+    const fields = w.findAllComponents(AntSelect)
+    fields[0].vm.$emit('update:value', 'group')
+    fields[1].vm.$emit('update:value', 2)
+    fields[2].vm.$emit('update:value', 'on')
+    await w.vm.$nextTick()
+    const confirm = w.findAll('button').find(button => button.text() === 'business.saveAndPricing')!
+    mocks.apply.mockRejectedValueOnce(new Error('timeout'))
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(w.emitted('saved')).toBeUndefined()
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(mocks.apply.mock.calls[0][0]).toEqual({ user_ids: [8], is_downstream: true, tier_id: 2, downstream_recharge_only: true, base_source: 'group', operation_key: expect.any(String) })
+    expect(mocks.apply.mock.calls[1][0]).toEqual(mocks.apply.mock.calls[0][0])
+    expect(w.emitted('saved')).toEqual([[true]])
+  })
+  it('多人等级和限制不一致时，仅提交明确修改的字段', async () => {
+    mocks.downstreams.mockResolvedValueOnce({ items: [{id: 8, tier_fixed: true, tier_id: 2, downstream_recharge_only: true}, {id: 9, tier_fixed: false, downstream_recharge_only: false}] })
+    const w = mount(DownstreamStatusDrawer, { props: { mode: 'manage', users: [...users, { id: 9 } as AdminUser] }, global })
+    await flushPromises()
+    expect(mocks.downstreams).toHaveBeenCalledWith({user_ids: '8,9'}, expect.anything())
+    const save = w.findAll('button').find(button => button.text() === 'common.save')!
+    expect(save.attributes('disabled')).toBeDefined()
+    w.findAllComponents(AntSelect)[1].vm.$emit('update:value', 'off')
+    await w.vm.$nextTick()
+    await save.trigger('click')
+    await flushPromises()
+    expect(mocks.apply).toHaveBeenCalledWith({ user_ids: [8, 9], downstream_recharge_only: false, operation_key: expect.any(String) })
+  })
+  it('跨页调价时若部分下游已移出，禁止覆盖剩余用户的价格', async () => {
+    const w = mount(DownstreamActionDialog, { props: { mode: 'price', userIds: [8, 9] }, global })
+    await flushPromises()
+    expect(mocks.downstreams).toHaveBeenCalledWith({ user_ids: '8,9' })
+    expect(w.findAll('button').find(button => button.text() === 'common.confirm')!.attributes('disabled')).toBeDefined()
+    expect(mocks.apply).not.toHaveBeenCalled()
   })
 })

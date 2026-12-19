@@ -5,6 +5,7 @@ import DownstreamPricingRulesDrawer from './DownstreamPricingRulesDrawer.vue'
 const mocks = vi.hoisted(() => ({
   downstreamPricing: vi.fn(),
   updateDownstreamPricing: vi.fn(),
+  previewDownstreamPricing: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
 }))
@@ -21,6 +22,7 @@ beforeEach(() => {
     ],
     tiers: [],
   })
+  mocks.previewDownstreamPricing.mockResolvedValue({ affected_users: 0, transitions: [] })
   mocks.updateDownstreamPricing.mockResolvedValue({ updated: true })
 })
 
@@ -38,11 +40,38 @@ describe('下游定价规则', () => {
     const rates = wrapper.findAll('.downstream-pricing-row .ant-input-number-input')
     expect(Number((rates[0].element as HTMLInputElement).value)).toBe(4.5)
     expect(Number((rates[1].element as HTMLInputElement).value)).toBe(0.72)
-    await wrapper.findAll('button').find(button => button.text() === 'common.save')!.trigger('click')
+    const save = wrapper.findAll('button').find(button => button.text() === 'common.save')!
+    expect(save.attributes('disabled')).toBeDefined()
+    await vi.waitFor(() => expect(save.attributes('disabled')).toBeUndefined())
+    await save.trigger('click')
     await flushPromises()
     expect(mocks.updateDownstreamPricing).toHaveBeenCalledWith({
       group_rates: { 10: 4.5, 11: 0.72 },
       tiers: [],
     })
+  })
+  it('改动后立即撤销上次预览，较慢的旧响应不能重新启用保存', async () => {
+    let finishFirst!: (value: unknown) => void
+    mocks.previewDownstreamPricing.mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve }))
+    mocks.previewDownstreamPricing.mockRejectedValueOnce(new Error('preview unavailable'))
+    const wrapper = mount(DownstreamPricingRulesDrawer, {
+      props: { open: true },
+      global: { stubs: { ADrawer: { template: '<div><slot /><slot name="footer" /></div>' } } }
+    })
+    await flushPromises()
+    const rate = wrapper.get('.downstream-pricing-row input.ant-input-number-input')
+    const save = wrapper.findAll('button').find(button => button.text() === 'common.save')!
+    await rate.setValue('4.5')
+    await vi.waitFor(() => expect(mocks.previewDownstreamPricing).toHaveBeenCalledTimes(1))
+    await rate.setValue('4.2')
+    finishFirst({ affected_users: 1, transitions: [] })
+    await flushPromises()
+    expect(save.attributes('disabled')).toBeDefined()
+    await vi.waitFor(() => expect(wrapper.get('.pricing-impact').text()).toContain('preview unavailable'))
+    expect(save.attributes('disabled')).toBeDefined()
+    await wrapper.get('.pricing-impact button').trigger('click')
+    await flushPromises()
+    expect(save.attributes('disabled')).toBeUndefined()
+    expect(mocks.previewDownstreamPricing.mock.lastCall?.[0].group_rates).toEqual({10: 4.2})
   })
 })

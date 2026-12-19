@@ -31,6 +31,7 @@ func (h *Handler) registerBusinessAdmin(r *gin.RouterGroup) {
 	downstream.GET("", h.listDownstreams)
 	downstream.GET("/pricing", h.getDownstreamPricing)
 	downstream.PUT("/pricing", h.updateDownstreamPricing)
+	downstream.POST("/pricing/preview", h.previewDownstreamPricing)
 	downstream.POST("/apply", h.applyDownstreamChanges)
 	downstream.GET("/:id/usage", h.downstreamUsage)
 }

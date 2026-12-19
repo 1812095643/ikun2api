@@ -5,7 +5,7 @@ import type { AdminUser } from '@/types'
 
 const { getKeys } = vi.hoisted(() => ({ getKeys: vi.fn() }))
 vi.mock('@/api/admin', () => ({ adminAPI: {
-  users: { getUserApiKeys: getKeys }, groups: { getAll: vi.fn().mockResolvedValue([]) },
+  users: { getUserApiKeys: getKeys }, groups: { getAll: async () => [] },
 } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn(), showSuccess: vi.fn() }) }))
 vi.mock('@/utils/format', () => ({ formatDateTime: (value: string) => value }))
@@ -25,7 +25,7 @@ async function open() {
   const wrapper = mount(UserApiKeysModal, {
     props: { show: false, user: user(1) },
     global: { stubs: {
-      BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' },
+      BusinessDrawer: { props: ['open', 'title'], template: '<div v-if="open">{{ title }}<slot /></div>' },
       GroupBadge: true, GroupOptionItem: true,
     } },
   })
@@ -63,17 +63,17 @@ describe('user API key loading', () => {
     const wrapper = await open()
     await switchUser(wrapper)
     old.reject(new Error('obsolete')); await flushPromises()
-    expect(wrapper.find('.animate-spin').exists()).toBe(true)
+    expect(wrapper.find('.ant-spin').exists()).toBe(true)
     current.resolve(keys(2, 'current-user-key')); await flushPromises()
     expect(wrapper.text()).toContain('current-user-key')
-    expect(wrapper.find('.animate-spin').exists()).toBe(false)
+    expect(wrapper.find('.ant-spin').exists()).toBe(false)
   })
 
   it('loads keys when the selected user changes while the dialog is open', async () => {
     getKeys.mockResolvedValueOnce(keys(1, 'first-user-key')).mockResolvedValueOnce(keys(2, 'second-user-key'))
     const wrapper = await open(); await flushPromises()
     await wrapper.setProps({ user: user(2) }); await flushPromises()
-    expect(getKeys).toHaveBeenLastCalledWith(2)
+    expect(getKeys).toHaveBeenLastCalledWith(2, 1, 20)
     expect(wrapper.text()).toContain('second-user-key')
     expect(wrapper.text()).not.toContain('first-user-key')
   })

@@ -15,6 +15,8 @@ import { useBusinessRequest } from '@/composables/useBusinessRequest'
 const props = defineProps<{
   user: DownstreamUser | null
   range: Record<string, unknown>
+  startDate: string
+  endDate: string
 }>()
 defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -53,7 +55,7 @@ const rowKey = (row: DownstreamUsage) => `${row.group_id}-${row.model}`
       <template #emptyText>{{ t('business.noUsage') }}</template>
     </AntTable>
     <template #footer>
-      <router-link v-if="user" v-slot="{ href, navigate }" custom :to="{ path: '/admin/usage', query: { user_id: user.id } }">
+      <router-link v-if="user" v-slot="{ href, navigate }" custom :to="{ path: '/admin/usage', query: { user_id: user.id, start_date: startDate, end_date: endDate } }">
         <AntButton :href="href" type="primary" @click="navigate">{{ t('business.usageDetails') }}</AntButton>
       </router-link>
     </template>

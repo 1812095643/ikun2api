@@ -3,7 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import type { AdminUser } from '@/types'
 import UsersView from '../UsersView.vue'
-import UserEmailMenu from '@/components/admin/user/UserEmailMenu.vue'
 
 const {
   listUsers,
@@ -27,6 +26,17 @@ const {
   listEnabledDefinitions: vi.fn(),
   getBatchUserAttributes: vi.fn(),
   routerPush: vi.fn()
+}))
+
+// 单元测试直接渲染浮层内容，避免依赖浏览器定位与过渡计时。
+vi.mock('ant-design-vue/es/dropdown', () => ({
+  default: { template: '<div><slot /><slot name="overlay" /></div>' }
+}))
+vi.mock('ant-design-vue/es/popover', () => ({
+  default: { template: '<div><slot /><slot name="content" /></div>' }
+}))
+vi.mock('ant-design-vue/es/menu', () => ({
+  default: { template: '<div><slot /></div>', Item: { template: '<button><slot /></button>' }, Divider: { template: '<hr />' } }
 }))
 
 vi.mock('vue-router', async original => ({
@@ -147,6 +157,9 @@ const mountBulkDeleteView = () => mount(UsersView, {
         template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
       },
       DataTable: DataTableStub,
+      DownstreamActionDialog: true,
+      AntSelect: true,
+      AntAutoComplete: true,
       Pagination: PaginationStub,
       ConfirmDialog: {
         props: ['show', 'message'],
@@ -158,8 +171,6 @@ const mountBulkDeleteView = () => mount(UsersView, {
         </div>`
       },
       EmptyState: true,
-      GroupBadge: true,
-      Select: true,
       UserAttributesConfigModal: true,
       UserConcurrencyCell: true,
       UserCreateModal: true,
@@ -168,9 +179,7 @@ const mountBulkDeleteView = () => mount(UsersView, {
       UserPlatformQuotaModal: true,
       UserApiKeysModal: true,
       UserAllowedGroupsModal: true,
-      UserBalanceModal: true,
       UserBalanceHistoryModal: true,
-      GroupReplaceModal: true,
       RouterLink: true,
       Icon: true,
       Teleport: true
@@ -179,12 +188,7 @@ const mountBulkDeleteView = () => mount(UsersView, {
 })
 
 const getToggleStatusButton = (wrapper: ReturnType<typeof mountBulkDeleteView>, id: number) => {
-  const button = wrapper
-    .get(`[data-test="actions-${id}"]`)
-    .findAll('button')
-    .find((candidate) => /admin\.users\.(disable|enable)$/.test(candidate.text()))
-  if (!button) throw new Error(`toggle status button not found for user ${id}`)
-  return button
+  return wrapper.get(`[data-test="actions-${id}"] [data-test="status-toggle"]`)
 }
 
 describe('admin UsersView', () => {
@@ -220,20 +224,32 @@ describe('admin UsersView', () => {
     vi.useRealTimers()
   })
 
-  it.each(['usage', 'errors'])('用户邮箱菜单跳到对应用户的 %s 列表', async tab => {
+  it.each(['usage', 'errors'])('更多菜单跳到对应用户的 %s 列表', async tab => {
     listUsers.mockResolvedValue({
       items: [createAdminUser(), createAdminUser({ id: 43, email: 'second@example.com' })],
       total: 2, page: 1, page_size: 20, pages: 1
     })
     const wrapper = mountBulkDeleteView()
     await flushPromises()
-    const menus = wrapper.findAllComponents(UserEmailMenu)
-    expect(menus).toHaveLength(2)
-    expect(menus[1].props('email')).toBe('second@example.com')
-    expect(menus[1].props('options').map(option => option.value)).toEqual(['usage', 'errors'])
-    menus[1].vm.$emit('select', tab)
+    await wrapper.get(`[data-test="actions-43"] [data-test="log-${tab}"]`).trigger('click')
     expect(routerPush).toHaveBeenCalledWith({ path: '/admin/usage', query: { user_id: '43', tab } })
     expect(listUsers).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('跨页混选时分类统计，管理员不参与下游身份变更', async () => {
+    listUsers.mockResolvedValueOnce({items: [createAdminUser(), createAdminUser({id: 43, role: 'admin'})], page: 1, pages: 2, total: 3})
+      .mockResolvedValueOnce({items: [createAdminUser({id: 44, is_downstream: true})], page: 2, pages: 2, total: 3})
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    await wrapper.get('[data-test="select-42"]').trigger('click')
+    await wrapper.get('[data-test="select-43"]').trigger('click')
+    await wrapper.get('[data-test="next-page"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="select-44"]').trigger('click')
+    expect(wrapper.get('[data-test="bulk-set-downstream"]').text()).toBe('business.enableDownstreamBatch:1')
+    expect(wrapper.get('[data-test="bulk-downstream-settings"]').text()).toBe('business.downstreamSettingsBatch:1')
+    expect(wrapper.get('[data-test="bulk-delete-users"]').text()).toBe('admin.users.bulkDelete.action:2')
     wrapper.unmount()
   })
 
@@ -283,11 +299,11 @@ describe('admin UsersView', () => {
     expect(wrapper.find('[data-test="delete-dialog"]').exists()).toBe(false)
     if (deleted) {
       expect(showSuccess).toHaveBeenCalledWith(`admin.users.bulkDelete.success:${deleted}`)
-      expect(listUsers.mock.lastCall?.[0]).toBe(1)
+      expect(listUsers.mock.lastCall?.[0]).toBe(2)
     } else {
       expect(showSuccess).not.toHaveBeenCalled()
     }
-    if (failedIds.length) expect(showError).toHaveBeenCalledWith(`admin.users.bulkDelete.failed:${failedIds.length}`)
+    if (failedIds.length) expect(showError).toHaveBeenCalledWith(`admin.users.bulkDelete.failed:${failedIds.length} · #${failedIds.join(', #')}`)
     else expect(showError).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -379,6 +395,7 @@ describe('admin UsersView', () => {
   })
 
   it('shows active, used, and created activity columns in order and requests last_used_at sort', async () => {
+    localStorage.setItem('user-hidden-columns', JSON.stringify(['notes']))
     const wrapper = mount(UsersView, {
       global: {
         stubs: {
@@ -387,12 +404,13 @@ describe('admin UsersView', () => {
             template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
           },
           DataTable: DataTableStub,
+      DownstreamActionDialog: true,
+      AntSelect: true,
+      AntAutoComplete: true,
           Pagination: true,
           ConfirmDialog: true,
           EmptyState: true,
-          GroupBadge: true,
-          Select: true,
-          UserAttributesConfigModal: true,
+                  UserAttributesConfigModal: true,
           UserConcurrencyCell: true,
           UserCreateModal: true,
           UserEditModal: true,
@@ -400,10 +418,9 @@ describe('admin UsersView', () => {
           UserPlatformQuotaModal: true,
           UserApiKeysModal: true,
           UserAllowedGroupsModal: true,
-          UserBalanceModal: true,
-          UserBalanceHistoryModal: true,
-          GroupReplaceModal: true,
-          Icon: true,
+              UserBalanceHistoryModal: true,
+              RouterLink: true,
+      Icon: true,
           Teleport: true
         }
       }
@@ -473,12 +490,13 @@ describe('admin UsersView', () => {
             template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
           },
           DataTable: DataTableStub,
+      DownstreamActionDialog: true,
+      AntSelect: true,
+      AntAutoComplete: true,
           Pagination: true,
           ConfirmDialog: true,
           EmptyState: true,
-          GroupBadge: true,
-          Select: true,
-          UserAttributesConfigModal: true,
+                  UserAttributesConfigModal: true,
           UserConcurrencyCell: true,
           UserCreateModal: true,
           UserEditModal: true,
@@ -486,10 +504,9 @@ describe('admin UsersView', () => {
           UserPlatformQuotaModal: true,
           UserApiKeysModal: true,
           UserAllowedGroupsModal: true,
-          UserBalanceModal: true,
-          UserBalanceHistoryModal: true,
-          GroupReplaceModal: true,
-          Icon: true,
+              UserBalanceHistoryModal: true,
+              RouterLink: true,
+      Icon: true,
           Teleport: true
         }
       }
@@ -582,12 +599,13 @@ describe('admin UsersView', () => {
             template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
           },
           DataTable: DataTableStub,
+      DownstreamActionDialog: true,
+      AntSelect: true,
+      AntAutoComplete: true,
           Pagination: PaginationStub,
           ConfirmDialog: true,
           EmptyState: true,
-          GroupBadge: true,
-          Select: true,
-          UserAttributesConfigModal: true,
+                  UserAttributesConfigModal: true,
           UserConcurrencyCell: true,
           UserCreateModal: true,
           UserEditModal: true,
@@ -595,10 +613,9 @@ describe('admin UsersView', () => {
           UserPlatformQuotaModal: true,
           UserApiKeysModal: true,
           UserAllowedGroupsModal: true,
-          UserBalanceModal: true,
-          UserBalanceHistoryModal: true,
-          GroupReplaceModal: true,
-          Icon: true,
+              UserBalanceHistoryModal: true,
+              RouterLink: true,
+      Icon: true,
           Teleport: true
         }
       }

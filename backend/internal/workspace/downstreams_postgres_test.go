@@ -34,11 +34,11 @@ func downstreamFixture(t *testing.T) *sql.DB {
 	db, e := sql.Open("postgres", dsn+" search_path="+schema)
 	require.NoError(t, e)
 	t.Cleanup(func() { db.Close(); base.Exec(`DROP SCHEMA ` + schema + ` CASCADE`); base.Close() })
-	_, e = db.Exec(`CREATE TABLE users(id bigint PRIMARY KEY,email text,username text DEFAULT '',status text DEFAULT 'active',balance numeric DEFAULT 0,updated_at timestamptz DEFAULT now(),deleted_at timestamptz);
+	_, e = db.Exec(`CREATE TABLE users(id bigint PRIMARY KEY,role text DEFAULT 'user',email text,username text DEFAULT '',status text DEFAULT 'active',balance numeric DEFAULT 0,updated_at timestamptz DEFAULT now(),deleted_at timestamptz);
  CREATE TABLE groups(id bigint PRIMARY KEY,name text,deleted_at timestamptz,platform text DEFAULT 'openai',rate_multiplier numeric DEFAULT 1);
  CREATE TABLE user_group_rate_multipliers(user_id bigint,group_id bigint,rate_multiplier numeric(10,4),rpm_override integer,created_at timestamptz,updated_at timestamptz,PRIMARY KEY(user_id,group_id));
  CREATE TABLE redeem_codes(id bigint PRIMARY KEY,credit_source text DEFAULT 'legacy');CREATE TABLE channel_model_pricing(id bigint PRIMARY KEY);
- CREATE TABLE usage_logs(user_id bigint,group_id bigint,model text,input_tokens integer DEFAULT 0,output_tokens integer DEFAULT 0,cache_creation_tokens integer DEFAULT 0,cache_read_tokens integer DEFAULT 0,actual_cost numeric,created_at timestamptz DEFAULT NOW());
+ CREATE TABLE usage_logs(user_id bigint,group_id bigint,model text,inbound_endpoint text,input_tokens integer DEFAULT 0,output_tokens integer DEFAULT 0,cache_creation_tokens integer DEFAULT 0,cache_read_tokens integer DEFAULT 0,actual_cost numeric,created_at timestamptz DEFAULT NOW());
  INSERT INTO users(id,email,balance) VALUES(1,'admin@example.invalid',0),(8,'reseller@example.invalid',40),(9,'regular@example.invalid',20);
  INSERT INTO groups(id,name,deleted_at,platform,rate_multiplier) VALUES(10,'Claude',NULL,'anthropic',1),(11,'GPT',NULL,'openai',0.8);
  INSERT INTO user_group_rate_multipliers VALUES(8,10,0.8,25,NOW(),NOW()),(8,11,0.9,12,NOW(),NOW());`)
@@ -58,6 +58,10 @@ func downstreamFixture(t *testing.T) *sql.DB {
 	pricingMigration, e := os.ReadFile("../../migrations/308_downstream_pricing_rules.sql")
 	require.NoError(t, e)
 	_, e = db.Exec(string(pricingMigration))
+	require.NoError(t, e)
+	overrides, e := os.ReadFile("../../migrations/309_downstream_tier_overrides.sql")
+	require.NoError(t, e)
+	_, e = db.Exec(string(overrides))
 	require.NoError(t, e)
 	return db
 }
@@ -313,4 +317,84 @@ func TestDownstreamUserManagementSnapshots(t *testing.T) {
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM downstream_user_group_rate_snapshots s JOIN user_group_rate_multipliers m USING(user_id, group_id)
 		WHERE user_id=8 AND group_id=10 AND s.base_rate_multiplier=0.65 AND m.rate_multiplier=0.8 AND m.rpm_override=25`).Scan(&count))
 	require.Equal(t, 1, count)
+}
+
+func TestDownstreamRulesPreviewAndFixedTier(t *testing.T) {
+	db := downstreamFixture(t)
+	h := &Handler{db: db}
+	r := gin.New()
+	h.registerBusinessAdmin(r.Group("/admin/workspace"))
+	ctx := context.Background()
+	request := func(method, path, body string, code int) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, "/admin/workspace/downstreams"+path, strings.NewReader(body)))
+		require.Equal(t, code, w.Code, w.Body.String())
+		return w.Body.String()
+	}
+	_, err := db.Exec(`INSERT INTO downstream_rate_tiers(name,spend_threshold,discount_percent) VALUES('Silver',50,95),('Gold',100,90);
+	INSERT INTO downstream_group_rate_defaults(group_id,rate_multiplier) VALUES(10,0.7);
+	UPDATE users SET status='disabled' WHERE id=8;
+	UPDATE users SET role='admin' WHERE id=1;
+	INSERT INTO usage_logs(user_id,actual_cost,model,inbound_endpoint) VALUES(9,62,'test','/v1/responses')`)
+	require.NoError(t, err)
+	var gold int64
+	require.NoError(t, db.QueryRow(`SELECT id FROM downstream_rate_tiers WHERE name='Gold'`).Scan(&gold))
+	on := true
+	apply := func(req downstreamApply) error {
+		req.Key = uuid.NewString()
+		if err := normalizeDownstreamApply(&req); err != nil {
+			return err
+		}
+		_, err := h.applyDownstream(ctx, 1, req)
+		return err
+	}
+	require.Error(t, apply(downstreamApply{UserIDs: []int64{1, 8}, IsDownstream: &on}))
+	require.NoError(t, apply(downstreamApply{UserIDs: []int64{8, 9}, IsDownstream: &on, BaseSource: "group", TierID: &gold}))
+	require.Error(t, apply(downstreamApply{UserIDs: []int64{9}, IsDownstream: &on}))
+	repo := repository.NewUserGroupRateRepository(db)
+	check := func(userID int64, want float64) {
+		t.Helper()
+		rate, err := repo.GetByUserAndGroup(ctx, userID, 10)
+		require.NoError(t, err)
+		require.NotNil(t, rate)
+		require.InDelta(t, want, *rate, 1e-8)
+	}
+	check(9, 0.9)
+	check(8, 0.8)
+	data := request("GET", "?tier_id=2&spend=paid&status=active&page_size=1", "", 200)
+	require.Contains(t, data, `"total":1`)
+	require.Contains(t, data, `"tier_fixed":true`)
+	require.Contains(t, data, `"id":9`)
+	require.Contains(t, request("GET", "?spend=unused&page_size=1", "", 200), `"id":8`)
+	require.Contains(t, request("GET", "?user_ids=8,9", "", 200), `"total":2`)
+	require.Contains(t, request("GET", "/9/usage", "", 200), `"endpoints":["/v1/responses"]`)
+	request("GET", "?spend=unknown", "", 400)
+	request("GET", "?tier_id=-5", "", 400)
+	payload := `{"group_rates":{"10":0.55},"tiers":[{"id":1,"name":"Silver","spend_threshold":50,"discount_percent":95},{"id":2,"name":"Platinum","spend_threshold":200,"discount_percent":80}]}`
+	preview := request("POST", "/pricing/preview", payload, 200)
+	require.Contains(t, preview, `"tier_changes":2`)
+	require.Contains(t, preview, `"price_changes":1`)
+	require.Contains(t, preview, `"affected_groups":2`)
+	check(9, 0.9)
+	request("PUT", "/pricing", payload, 200)
+	check(9, 0.8)
+	check(8, 0.8)
+	request("PUT", "/pricing", `{"tiers":[]}`, 400)
+	standard, automatic := int64(0), int64(-1)
+	require.NoError(t, apply(downstreamApply{UserIDs: []int64{9}, TierID: &standard}))
+	check(9, 1)
+	require.NoError(t, apply(downstreamApply{UserIDs: []int64{9}, TierID: &automatic}))
+	check(9, 0.95)
+	request("PUT", "/pricing", `{"group_rates":{"10":0.5}}`, 400)
+	check(9, 0.95)
+	require.Contains(t, request("GET", "?user_ids=9", "", 200), `"tier_fixed":false`)
+	_, err = db.Exec(`UPDATE users SET is_downstream=false WHERE id=8`)
+	require.NoError(t, err)
+	require.NoError(t, apply(downstreamApply{UserIDs: []int64{8}, IsDownstream: &on, TierID: &gold, RechargeOnly: &on}))
+	require.Contains(t, request("GET", "?user_ids=8", "", 200), `"downstream_recharge_only":true`)
+	_, err = db.Exec(`UPDATE users SET deleted_at=NOW() WHERE id=8`)
+	require.NoError(t, err)
+	request("PUT", "/pricing", `{"tiers":[]}`, 200)
+	check(9, 1)
 }
