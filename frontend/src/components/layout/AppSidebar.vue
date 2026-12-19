@@ -59,7 +59,6 @@ import {
   SettingOutlined,
   ShareAltOutlined,
   ShopOutlined,
-  ShoppingCartOutlined,
   SwapOutlined,
   TagOutlined,
   TagsOutlined,
@@ -93,6 +92,7 @@ interface NavItem {
   label: string
   icon: unknown
   iconSvg?: string
+  badge?: NavigationBadge
   external?: boolean
   hideInSimpleMode?: boolean
   children?: NavItem[]
@@ -141,9 +141,20 @@ const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 const notices = useSidebarNotices()
 
 function groupBadge(item: NavItem): NavigationBadge {
-  const paths = new Set([item.path, ...(item.children ?? []).map(child => child.path)])
-  const badges = Array.from(paths, path => notices.badge(path))
+  const items = new Map<string, NavItem>([[item.path, item]])
+  for (const child of item.children ?? []) items.set(child.path, child)
+  const badges = Array.from(items.values(), navItemBadge)
   return { count: badges.reduce((sum, badge) => sum + badge.count, 0), dot: badges.some(badge => badge.dot), label: badges.map(badge => badge.label).filter(Boolean).join('，') }
+}
+
+function navItemBadge(item: NavItem): NavigationBadge {
+  const current = notices.badge(item.path)
+  if (!item.badge) return current
+  return {
+    count: current.count + item.badge.count,
+    dot: current.dot || item.badge.dot,
+    label: [current.label, item.badge.label].filter(Boolean).join('，'),
+  }
 }
 
 function navigationLabel(item: Pick<NavItem, 'path' | 'label'>, badge = notices.badge(item.path)): string {
@@ -209,6 +220,10 @@ const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
 const flagBatchImageAccess = () => canUseBatchImage.value
+const invoiceSmtpBadge = computed<NavigationBadge | undefined>(() => {
+  if (adminSettingsStore.smtpConfigured !== false) return undefined
+  return { count: 0, dot: true, label: t('nav.invoiceSmtpMissingHint') }
+})
 
 // buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
 // withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
@@ -300,6 +315,17 @@ const adminNavItems = computed((): NavItem[] => {
   const baseItems: NavItem[] = [
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardOutlined },
     {
+      path: '/admin/observability',
+      label: t('nav.adminGroups.observability'),
+      icon: ToolOutlined,
+      expandOnly: true,
+      children: [
+        { path: '/admin/ops', label: t('nav.ops'), icon: LineChartOutlined, featureFlag: flagOpsMonitoring },
+        { path: '/admin/connections', label: t('connections.title'), icon: LinkOutlined, featureFlag: flagOpsMonitoring },
+        { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ProfileOutlined, hideInSimpleMode: true },
+      ],
+    },
+    {
       path: '/admin/gateway-resources',
       label: t('nav.adminGroups.gatewayResources'),
       icon: ApartmentOutlined,
@@ -332,30 +358,21 @@ const adminNavItems = computed((): NavItem[] => {
       children: [
         { path: '/admin/users', label: t('nav.users'), icon: UserOutlined, hideInSimpleMode: true },
         { path: '/admin/downstreams', label: t('business.downstreams'), icon: BranchesOutlined, hideInSimpleMode: true },
-        { path: '/admin/receivables', label: t('business.ledger'), icon: AccountBookOutlined, hideInSimpleMode: true },
         { path: '/admin/teams', label: t('admin.teams.title'), icon: TeamOutlined, hideInSimpleMode: true },
       ],
     },
     {
       path: '/admin/orders',
-      label: t('nav.orderManagement'),
-      icon: ShoppingCartOutlined,
+      label: t('nav.adminGroups.finance'),
+      icon: BankOutlined,
       hideInSimpleMode: true,
       expandOnly: true,
       children: [
         { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: AreaChartOutlined, featureFlag: flagAdminPayment },
         { path: '/admin/orders', label: t('nav.orderManagement'), icon: OrderedListOutlined, featureFlag: flagAdminPayment },
         { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: TagsOutlined, featureFlag: flagAdminPayment },
-        { path: '/admin/orders/invoices', label: t('invoices.adminTitle'), icon: FileTextOutlined },
-      ],
-    },
-    {
-      path: '/admin/business-management',
-      label: t('nav.adminGroups.business'),
-      icon: BankOutlined,
-      hideInSimpleMode: true,
-      expandOnly: true,
-      children: [
+        { path: '/admin/orders/invoices', label: t('invoices.adminTitle'), icon: FileTextOutlined, badge: invoiceSmtpBadge.value },
+        { path: '/admin/receivables', label: t('business.ledger'), icon: AccountBookOutlined, hideInSimpleMode: true },
         { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CalendarOutlined, featureFlag: flagSubscription },
       ],
     },
@@ -373,17 +390,6 @@ const adminNavItems = computed((): NavItem[] => {
       ],
     },
     {
-      path: '/admin/observability',
-      label: t('nav.adminGroups.observability'),
-      icon: ToolOutlined,
-      expandOnly: true,
-      children: [
-        { path: '/admin/ops', label: t('nav.ops'), icon: LineChartOutlined, featureFlag: flagOpsMonitoring },
-        { path: '/admin/connections', label: t('connections.title'), icon: LinkOutlined, featureFlag: flagOpsMonitoring },
-        { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ProfileOutlined, hideInSimpleMode: true },
-      ],
-    },
-    {
       path: '/admin/security-audit',
       label: t('nav.securityAudit'),
       icon: SafetyCertificateOutlined,
@@ -395,13 +401,13 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/user-request-audit', label: t('nav.userRequestAudit'), icon: AuditOutlined },
       ],
     },
+    { path: '/admin/tickets', label: t('nav.supportTickets'), icon: CustomerServiceOutlined },
     {
       path: '/admin/site-operations',
       label: t('nav.adminGroups.siteOperations'),
       icon: ShopOutlined,
       expandOnly: true,
       children: [
-        { path: '/admin/tickets', label: '工单管理', icon: CustomerServiceOutlined },
         { path: '/admin/announcements', label: t('nav.announcements'), icon: BellOutlined },
         { path: '/admin/checkin', label: '签到管理', icon: CheckSquareOutlined },
         { path: '/admin/lottery', label: '抽奖管理', icon: GiftOutlined },
@@ -543,7 +549,7 @@ function renderIcon(item: NavItem) {
 
 function toMenuItem(item: NavItem, currentPath?: string): ItemType {
   const icon = renderIcon(item)
-  const badge = item.children?.length ? groupBadge(item) : notices.badge(item.path)
+  const badge = item.children?.length ? groupBadge(item) : navItemBadge(item)
   const noticeClass = badge.count > 0 || badge.dot ? 'ikun-nav-has-notice' : undefined
   const label = navigationLabel(item, badge)
   if (item.children?.length) {
@@ -565,6 +571,7 @@ function toMenuItem(item: NavItem, currentPath?: string): ItemType {
     class: 'ikun-menu-link',
     id: adminTourTargets[item.path],
     tabindex: -1,
+    title: item.badge?.label,
     'aria-label': label,
     'aria-current': current ? 'page' : undefined,
     'data-tour': selfTourTargets[item.path],

@@ -265,7 +265,7 @@ export default {
     adminGroups: {
       gatewayResources: '账号与分组',
       customerService: '用户与下游',
-      business: '业务管理',
+      finance: '财务管理',
       observability: '运维与诊断',
       siteOperations: '站点运营',
     },
@@ -316,6 +316,8 @@ export default {
     myOrders: '我的订单',
     billingManagement: '账单管理',
     orderManagement: '订单管理',
+    supportTickets: '工单管理',
+    invoiceSmtpMissingHint: 'SMTP 尚未配置，发票邮件可能无法发送；请到系统设置检查邮件服务。',
     paymentDashboard: '支付概览',
     paymentConfig: '支付配置',
     paymentPlans: '订阅套餐',

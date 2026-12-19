@@ -265,7 +265,7 @@ export default {
     adminGroups: {
       gatewayResources: 'Accounts & Groups',
       customerService: 'Users & Resellers',
-      business: 'Business',
+      finance: 'Finance',
       observability: 'Operations & Diagnostics',
       siteOperations: 'Site Operations',
     },
@@ -316,6 +316,8 @@ export default {
     myOrders: 'My Orders',
     billingManagement: 'Billing',
     orderManagement: 'Orders',
+    supportTickets: 'Support Tickets',
+    invoiceSmtpMissingHint: 'SMTP is not configured; invoice emails may not be sent. Check the mail service in System Settings.',
     paymentDashboard: 'Payment Dashboard',
     paymentConfig: 'Payment Config',
     paymentPlans: 'Plans',

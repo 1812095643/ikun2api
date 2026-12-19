@@ -49,6 +49,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
   const opsRealtimeMonitoringEnabled = ref(readCachedBool('ops_realtime_monitoring_enabled_cached', true))
   const opsQueryModeDefault = ref(readCachedString('ops_query_mode_default_cached', 'auto'))
   const paymentEnabled = ref(readCachedBool('payment_enabled_cached', false))
+  const smtpConfigured = ref<boolean | null>(null)
   const customMenuItems = ref<CustomMenuItem[]>([])
   const menuLabels = ref<Record<string, string>>({})
 
@@ -73,6 +74,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
 
       menuLabels.value = settings.menu_labels ?? {}
       customMenuItems.value = Array.isArray(settings.custom_menu_items) ? settings.custom_menu_items : []
+      smtpConfigured.value = typeof settings.smtp_host === 'string' && settings.smtp_host.trim().length > 0
 
       paymentEnabled.value = paymentConfigResp.data?.enabled ?? false
       writeCachedBool('payment_enabled_cached', paymentEnabled.value)
@@ -141,6 +143,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
     opsRealtimeMonitoringEnabled,
     opsQueryModeDefault,
     paymentEnabled,
+    smtpConfigured,
     customMenuItems,
     menuLabels,
     fetch,
