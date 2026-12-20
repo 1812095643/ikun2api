@@ -1,397 +1,126 @@
-<template>
-  <section class="mx-auto w-full max-w-6xl space-y-5 px-1 py-2 sm:px-2">
-    <header
-      class="page-header mb-0 flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700 sm:p-6"
-    >
-      <div class="min-w-0">
-        <h2 class="page-title flex items-center gap-2 text-xl font-black text-gray-900 dark:text-white">
-          <span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-500 dark:bg-blue-900/30 dark:text-blue-400">
-            <Icon name="chart" size="sm" />
-          </span>
-          {{ t('channelMonitorV2.settings.title') }}
-        </h2>
-        <p class="page-description mt-1.5 text-xs text-gray-500 dark:text-gray-400">
-          {{ t('channelMonitorV2.settings.description') }}
-        </p>
-      </div>
-      <button
-        type="button"
-        class="btn btn-primary"
-        :disabled="saving || !dirty"
-        @click="save"
-      >
-        <Icon name="check" size="sm" />
-        {{ t('channelMonitorV2.settings.save') }}
-      </button>
-    </header>
-
-    <div
-      v-if="!systemModeV2"
-      class="rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm text-amber-900 dark:border-amber-800/50 dark:bg-amber-900/20 dark:text-amber-100"
-      role="status"
-    >
-      {{
-        t('channelMonitorV2.settings.modeBanner', {
-          mode: systemModeLabel,
-          modeV2: t('channelMonitorV2.settings.modeV2'),
-        })
-      }}
-      <router-link class="ml-1 font-medium underline" to="/admin/settings">{{ t('admin.settings.tabs.features') }}</router-link>
-    </div>
-
-    <div
-      v-if="loading"
-      class="card flex min-h-[200px] items-center justify-center !rounded-3xl !border-0 text-sm text-gray-400 shadow-sm ring-1 ring-gray-900/5 dark:ring-dark-700"
-    >
-      <span class="animate-pulse">{{ t('channelMonitorV2.settings.loading') }}</span>
-    </div>
-
-    <template v-else-if="draft">
-      <div class="card divide-y divide-gray-100 !rounded-3xl !border-0 shadow-sm ring-1 ring-gray-900/5 dark:divide-dark-700 dark:!bg-dark-800 dark:ring-dark-700">
-        <div class="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div>
-            <strong class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('channelMonitorV2.settings.enableTitle') }}</strong>
-            <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">
-              {{ t('channelMonitorV2.settings.enableHint') }}
-            </p>
-          </div>
-          <Toggle v-model="draft.enabled" />
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div>
-            <strong class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('channelMonitorV2.settings.refreshTitle') }}</strong>
-            <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">{{ t('channelMonitorV2.settings.refreshHint') }}</p>
-          </div>
-          <div class="tabs inline-flex w-auto" role="group" :aria-label="t('channelMonitorV2.settings.refreshAria')">
-            <button
-              type="button"
-              class="tab"
-              :class="draft.refresh_interval_seconds === 60 ? 'tab-active' : ''"
-              @click="draft.refresh_interval_seconds = 60"
-            >
-              1 min
-            </button>
-            <button
-              type="button"
-              class="tab"
-              :class="draft.refresh_interval_seconds === 300 ? 'tab-active' : ''"
-              @click="draft.refresh_interval_seconds = 300"
-            >
-              5 min
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="card overflow-hidden !rounded-3xl !border-0 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-800 dark:ring-dark-700">
-        <div class="card-header !py-3">
-          <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('channelMonitorV2.settings.platformsTitle') }}</h3>
-          <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">
-            {{ t('channelMonitorV2.settings.platformsHint') }}
-          </p>
-          <div v-if="availablePlatforms.length" class="mt-3 flex flex-wrap items-center gap-2">
-            <Select
-              v-model="selectedPlatform"
-              class="min-w-48"
-              :options="availablePlatforms"
-              :aria-label="t('channelMonitorV2.settings.selectPlatform')"
-              :placeholder="t('channelMonitorV2.settings.selectPlatform')"
-              :disabled="saving"
-            />
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
-              :disabled="saving || !selectedPlatform"
-              @click="addPlatform"
-            >
-              {{ t('channelMonitorV2.settings.addPlatform') }}
-            </button>
-          </div>
-        </div>
-        <div class="divide-y divide-gray-100 dark:divide-dark-700">
-          <div
-            v-for="platform in draft.platforms"
-            :key="platform.platform"
-            class="grid grid-cols-1 items-center gap-3 px-5 py-3 sm:grid-cols-[auto_7rem_minmax(0,1fr)_auto]"
-          >
-            <Toggle v-model="platform.enabled" />
-            <strong class="text-sm font-medium text-gray-900 dark:text-white">{{ platformLabel(platform.platform) }}</strong>
-            <input
-              class="input"
-              :value="platform.models.join(', ')"
-              type="text"
-              :placeholder="t('channelMonitorV2.settings.modelsPlaceholder')"
-              @change="setModels(platform, $event)"
-            />
-            <span
-              class="badge justify-self-start sm:justify-self-end"
-              :class="platform.models.length ? 'badge-gray' : 'badge badge-primary'"
-            >
-              {{ platform.models.length ? t('channelMonitorV2.settings.badgeOther') : t('channelMonitorV2.settings.badgeAllModels') }}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div class="card overflow-hidden !rounded-3xl !border-0 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-800 dark:ring-dark-700">
-        <div class="card-header flex flex-wrap items-center justify-between gap-2 !py-3">
-          <div>
-            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('channelMonitorV2.settings.groupsTitle') }}</h3>
-            <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">
-              {{
-                draft.group_ids.length
-                  ? t('channelMonitorV2.settings.groupsSelected', { count: draft.group_ids.length })
-                  : t('channelMonitorV2.settings.groupsAll')
-              }}
-            </p>
-          </div>
-          <button
-            v-if="draft.group_ids.length"
-            type="button"
-            class="btn btn-ghost btn-sm"
-            @click="draft.group_ids = []"
-          >
-            {{ t('channelMonitorV2.settings.groupsAll') }}
-          </button>
-        </div>
-        <div class="max-h-[min(40vh,280px)] overflow-y-auto px-3 py-2 sm:px-4">
-          <div class="grid grid-cols-1 gap-1 sm:grid-cols-2">
-            <label
-              v-for="group in groups"
-              :key="group.id"
-              class="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition hover:bg-gray-50 dark:hover:bg-dark-800/60"
-            >
-              <input
-                type="checkbox"
-                class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500/40"
-                :checked="draft.group_ids.includes(group.id)"
-                @change="toggleGroup(group.id)"
-              />
-              <span class="min-w-0 flex-1 truncate font-medium text-gray-800 dark:text-gray-100">{{ group.name }}</span>
-              <small class="shrink-0 text-xs text-gray-400">{{ platformLabel(group.platform) }} · #{{ group.id }}</small>
-            </label>
-          </div>
-          <p v-if="groups.length === 0" class="empty-state py-8 text-sm text-gray-400">{{ t('channelMonitorV2.settings.groupsEmpty') }}</p>
-        </div>
-      </div>
-
-      <div class="card overflow-hidden !rounded-3xl !border-0 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-800 dark:ring-dark-700">
-        <div class="card-header !py-3">
-          <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('channelMonitorV2.settings.errorsTitle') }}</h3>
-          <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">
-            {{ t('channelMonitorV2.settings.errorsHint') }}
-          </p>
-        </div>
-        <div class="max-h-[min(40vh,320px)] overflow-y-auto px-3 py-2 sm:px-4">
-          <div class="grid grid-cols-1 gap-1 sm:grid-cols-2">
-            <label
-              v-for="category in errorCategories"
-              :key="category"
-              class="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition hover:bg-gray-50 dark:hover:bg-dark-800/60"
-            >
-              <input
-                type="checkbox"
-                class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500/40"
-                :checked="isCategoryIgnored(category)"
-                @change="toggleIgnoredCategory(category)"
-              />
-              <span class="min-w-0 flex-1 truncate font-medium text-gray-800 dark:text-gray-100">
-                {{ categoryLabel(category) }}
-              </span>
-              <small class="shrink-0 font-mono text-[10px] text-gray-400">{{ category }}</small>
-            </label>
-          </div>
-        </div>
-        <div class="border-t border-gray-100 px-5 py-3 text-xs text-gray-500 dark:border-dark-700 dark:text-dark-400">
-          {{
-            t('channelMonitorV2.settings.ignoredSummary', {
-              ignored: draft.ignored_error_categories?.length || 0,
-              counted: countedErrorCategoryCount,
-            })
-          }}
-        </div>
-      </div>
-
-      <div class="card overflow-hidden !rounded-3xl !border-0 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-800 dark:ring-dark-700">
-        <div class="card-header !py-3">
-          <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('channelMonitorV2.settings.healthTitle') }}</h3>
-          <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">
-            {{ t('channelMonitorV2.settings.healthHint') }}
-          </p>
-        </div>
-        <div class="grid grid-cols-1 gap-4 px-5 py-4 sm:grid-cols-2 lg:grid-cols-4">
-          <label class="block">
-            <span class="input-label">{{ t('channelMonitorV2.settings.fields.minimumSample') }}</span>
-            <input v-model.number="draft.health_thresholds.minimum_sample" class="input" type="number" min="1" max="10000" />
-          </label>
-          <label class="block">
-            <span class="input-label">{{ t('channelMonitorV2.settings.fields.warningError') }}</span>
-            <input v-model.number="warningErrorPercent" class="input" type="number" min="0" max="100" step="0.1" />
-          </label>
-          <label class="block">
-            <span class="input-label">{{ t('channelMonitorV2.settings.fields.criticalError') }}</span>
-            <input v-model.number="criticalErrorPercent" class="input" type="number" min="0" max="100" step="0.1" />
-          </label>
-          <label class="block">
-            <span class="input-label">{{ t('channelMonitorV2.settings.fields.targetTtft') }}</span>
-            <input v-model.number="draft.health_thresholds.target_ttft_ms" class="input" type="number" min="1" step="100" />
-          </label>
-          <label class="block">
-            <span class="input-label">{{ t('channelMonitorV2.settings.fields.warningTtft') }}</span>
-            <input v-model.number="draft.health_thresholds.warning_ttft_ms" class="input" type="number" min="1" step="100" />
-          </label>
-          <label class="block">
-            <span class="input-label">{{ t('channelMonitorV2.settings.fields.criticalTtft') }}</span>
-            <input v-model.number="draft.health_thresholds.critical_ttft_ms" class="input" type="number" min="1" step="100" />
-          </label>
-          <label class="block">
-            <span class="input-label">{{ t('channelMonitorV2.settings.fields.warningCache') }}</span>
-            <input v-model.number="warningCachePercent" class="input" type="number" min="0" max="100" step="0.1" />
-          </label>
-          <label class="block">
-            <span class="input-label">{{ t('channelMonitorV2.settings.fields.criticalCache') }}</span>
-            <input v-model.number="criticalCachePercent" class="input" type="number" min="0" max="100" step="0.1" />
-          </label>
-        </div>
-      </div>
-
-      <div class="rounded-2xl border border-primary-200 bg-primary-50/80 px-4 py-3 text-sm text-primary-900 dark:border-primary-800/50 dark:bg-primary-900/20 dark:text-primary-100">
-        <template v-if="namedModelCount === 0">
-          {{ t('channelMonitorV2.settings.namedModelsEmpty') }}
-        </template>
-        <template v-else>
-          {{ t('channelMonitorV2.settings.namedModelsCount', { count: namedModelCount }) }}
-        </template>
-      </div>
-    </template>
-  </section>
-</template>
-
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Select from '@/components/common/Select.vue'
-import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
-import Toggle from '@/components/common/Toggle.vue'
-import Icon from '@/components/icons/Icon.vue'
-import { useAppStore } from '@/stores/app'
-import { extractApiErrorMessage } from '@/utils/apiError'
-import { getChannelMonitorMode, isChannelMonitorV2Mode } from '@/utils/featureFlags'
-import {
-  getConfig,
-  updateConfig,
-  MONITOR_ERROR_CATEGORIES,
-  type MonitorConfig,
-} from '@/api/channelMonitorV2'
+import { CheckOutlined, DeleteOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntCard from 'ant-design-vue/es/card'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntTextarea from 'ant-design-vue/es/input/TextArea'
+import AntInputNumber from 'ant-design-vue/es/input-number'
+import AntPopconfirm from 'ant-design-vue/es/popconfirm'
+import AntSegmented from 'ant-design-vue/es/segmented'
+import AntSelect from 'ant-design-vue/es/select'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntSwitch from 'ant-design-vue/es/switch'
+import AntTag from 'ant-design-vue/es/tag'
+import { getConfig, updateConfig, MONITOR_ERROR_CATEGORIES, type MonitorConfig } from '@/api/channelMonitorV2'
 import { adminAPI } from '@/api/admin'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
+import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
+import { useAppStore } from '@/stores/app'
 import type { AdminGroup } from '@/types'
+import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
 
 const { t, te } = useI18n()
 const appStore = useAppStore()
 const loading = ref(true)
 const saving = ref(false)
-const draft = ref<MonitorConfig | null>(null)
-const original = ref('')
-const groups = ref<AdminGroup[]>([])
-const selectedPlatform = ref('')
-const availablePlatforms = computed(() =>
-  CONCRETE_PLATFORM_OPTIONS.filter(
-    (option) => !draft.value?.platforms.some((platform) => platform.platform === option.value)
-  )
-)
+const loadError = ref('')
+const saveError = ref('')
+const saveConflict = ref(false)
+const featureDisabled = ref(false)
+const draft = ref<MonitorConfig>()
+const saved = shallowRef<MonitorConfig>()
+const modelInputs = ref<Record<string, string>>({})
+const platformChoice = ref<string>()
+const groups = shallowRef<AdminGroup[]>([])
+const groupsLoading = ref(false)
+const groupsError = ref(false)
 
-function addPlatform() {
-  if (!draft.value || !availablePlatforms.value.some((option) => option.value === selectedPlatform.value)) return
-  draft.value.platforms.push({ platform: selectedPlatform.value, enabled: true, models: [] })
-  selectedPlatform.value = ''
+const legacyRuntime = computed(() => appStore.cachedPublicSettings?.channel_monitor_mode === 'v1')
+const featureOff = computed(() => featureDisabled.value || appStore.cachedPublicSettings?.channel_monitor_enabled === false)
+const availablePlatforms = computed(() => CONCRETE_PLATFORM_OPTIONS.filter(option =>
+  !draft.value?.platforms.some(platform => platform.platform === option.value)))
+const intervalOptions = computed(() => ([60, 300] as const).map(value => ({
+  value, label: t('channelMonitorV2.settings.minutes', { count: value / 60 }),
+})))
+
+function setIntervalSeconds(value: string | number) {
+  if (draft.value && (value === 60 || value === 300)) draft.value.refresh_interval_seconds = value
 }
-
-const dirty = computed(() => (draft.value ? JSON.stringify(draft.value) !== original.value : false))
-const namedModelCount = computed(
-  () => draft.value?.platforms.filter((p) => p.enabled).reduce((sum, p) => sum + p.models.length, 0) || 0
-)
-const errorCategories = MONITOR_ERROR_CATEGORIES
-const countedErrorCategoryCount = computed(
-  () => errorCategories.length - (draft.value?.ignored_error_categories?.length || 0)
-)
-/** System settings mode must be v2 for aggregation to run; config remains editable for prep. */
-const systemModeV2 = computed(() => isChannelMonitorV2Mode())
-const systemModeLabel = computed(() => {
-  if (!appStore.cachedPublicSettings?.channel_monitor_enabled) {
-    return t('channelMonitorV2.settings.modeClosed')
-  }
-  return getChannelMonitorMode() === 'v1'
-    ? t('channelMonitorV2.settings.modeV1')
-    : t('channelMonitorV2.settings.modeV2')
+const enabledPlatformCount = computed(() => draft.value?.platforms.filter(platform => platform.enabled).length ?? 0)
+const groupOptions = computed(() => {
+  const knownIds = new Set(groups.value.map(group => group.id))
+  return [
+    ...groups.value.map(group => ({
+      value: group.id, label: group.name, platform: group.platform, search: `${group.name} ${platformLabel(group.platform)} #${group.id}`,
+    })),
+    ...(draft.value?.group_ids ?? []).filter(id => !knownIds.has(id)).map(id => ({
+      value: id, label: `#${id}`, platform: '', search: `#${id}`,
+    })),
+  ]
 })
-const defaultThresholds = {
-  minimum_sample: 50,
-  warning_error_rate: 0.05,
-  critical_error_rate: 0.20,
-  target_ttft_ms: 3000,
-  warning_ttft_ms: 3000,
-  critical_ttft_ms: 10000,
-  // Higher is better: below 85% watch, below 60% critical.
-  warning_cache_rate: 0.85,
-  critical_cache_rate: 0.60,
-  error_weight: 0.60,
-  ttft_weight: 0.20,
-  cache_weight: 0.20,
+
+// 默认值必须和服务端一致，尤其不能把未启用的缓存率阈值变成非零。
+const DEFAULT_THRESHOLDS: MonitorConfig['health_thresholds'] = {
+  minimum_sample: 50, warning_error_rate: 0.05, critical_error_rate: 0.2,
+  target_ttft_ms: 3000, warning_ttft_ms: 3000, critical_ttft_ms: 10000,
+  warning_cache_rate: 0, critical_cache_rate: 0, error_weight: 0.6, ttft_weight: 0.2, cache_weight: 0.2,
+}
+const DEFAULT_IGNORED = [
+  'authentication', 'client_cancelled', 'content_policy', 'context_limit', 'group_access',
+  'model_unsupported', 'not_found', 'quota_or_balance',
+]
+
+function normalizeConfig(config: MonitorConfig): MonitorConfig {
+  return {
+    ...config,
+    platforms: (config.platforms ?? []).map(platform => ({
+      ...platform, models: [...new Set(platform.models ?? [])].sort(),
+    })),
+    group_ids: [...new Set(config.group_ids ?? [])].sort((a, b) => a - b),
+    health_thresholds: { ...DEFAULT_THRESHOLDS, ...config.health_thresholds },
+    ignored_error_categories: [...new Set(config.ignored_error_categories ?? DEFAULT_IGNORED)].sort(),
+  }
 }
 
-/** Factory ignored categories (matches backend DefaultChannelMonitorV2IgnoredErrorCategories). */
-const defaultIgnoredErrorCategories = [
-  'authentication',
-  'client_cancelled',
-  'content_policy',
-  'context_limit',
-  'group_access',
-  'model_unsupported',
-  'not_found',
-  'quota_or_balance',
-] as const
-function percentModel(key: 'warning_error_rate' | 'critical_error_rate' | 'warning_cache_rate' | 'critical_cache_rate') {
-  return computed({
-    get: () => ((draft.value?.health_thresholds?.[key] ?? defaultThresholds[key]) * 100),
-    set: (value: number) => {
-      if (!draft.value) return
-      draft.value.health_thresholds[key] = Math.max(0, Math.min(100, Number(value) || 0)) / 100
-    },
-  })
-}
-const warningErrorPercent = percentModel('warning_error_rate')
-const criticalErrorPercent = percentModel('critical_error_rate')
-const warningCachePercent = percentModel('warning_cache_rate')
-const criticalCachePercent = percentModel('critical_cache_rate')
-
-function setModels(platform: MonitorConfig['platforms'][number], event: Event) {
-  platform.models = [
-    ...new Set(
-      (event.target as HTMLInputElement).value
-        .split(',')
-        .map((v) => v.trim())
-        .filter(Boolean)
-    ),
-  ].sort()
+function loadDraft(config: MonitorConfig) {
+  draft.value = normalizeConfig(config)
+  modelInputs.value = Object.fromEntries(draft.value.platforms.map(item => [item.platform, item.models.join(', ')]))
+  platformChoice.value = undefined
 }
 
-function toggleGroup(id: number) {
+function parseModels(text: string) {
+  return [...new Set(text.split(/[,，\n;；]+/).map(model => model.trim()).filter(Boolean))].sort()
+}
+
+const payload = computed(() => draft.value && normalizeConfig({
+  ...draft.value,
+  platforms: draft.value.platforms.map(platform => ({
+    ...platform, models: parseModels(modelInputs.value[platform.platform] ?? ''),
+  })),
+}))
+const dirty = computed(() => !!saved.value && JSON.stringify(payload.value) !== JSON.stringify(saved.value))
+
+function platformLabel(platform: string) {
+  const key = `admin.groups.platforms.${platform}`
+  return te(key) ? t(key) : CONCRETE_PLATFORM_OPTIONS.find(option => option.value === platform)?.label ?? platform
+}
+
+function addPlatform(value: unknown) {
+  if (typeof value !== 'string' || !draft.value || !availablePlatforms.value.some(option => option.value === value)) return
+  draft.value.platforms.push({ platform: value, enabled: true, models: [] })
+  modelInputs.value[value] = ''
+  platformChoice.value = undefined
+}
+
+function removePlatform(platform: string) {
   if (!draft.value) return
-  draft.value.group_ids = draft.value.group_ids.includes(id)
-    ? draft.value.group_ids.filter((value) => value !== id)
-    : [...draft.value.group_ids, id].sort((a, b) => a - b)
-}
-
-function isCategoryIgnored(category: string): boolean {
-  return Boolean(draft.value?.ignored_error_categories?.includes(category))
-}
-
-function toggleIgnoredCategory(category: string) {
-  if (!draft.value) return
-  const current = new Set(draft.value.ignored_error_categories || [])
-  if (current.has(category)) current.delete(category)
-  else current.add(category)
-  draft.value.ignored_error_categories = [...current].sort()
+  draft.value.platforms = draft.value.platforms.filter(item => item.platform !== platform)
+  delete modelInputs.value[platform]
 }
 
 function categoryLabel(category: string) {
@@ -399,68 +128,346 @@ function categoryLabel(category: string) {
   return te(key) ? t(key) : category
 }
 
-function platformLabel(value: string) {
-  return (
-    {
-      anthropic: 'Claude',
-      openai: 'OpenAI',
-      grok: 'Grok',
-      kiro: 'Kiro',
-      gemini: 'Gemini',
-      antigravity: 'Antigravity',
-      kimi: 'Kimi',
-      zhipu: 'Zhipu GLM',
-      deepseek: 'DeepSeek',
-      minimax: 'MiniMax',
-      composite: 'Composite',
-    } as Record<string, string>
-  )[value] || value
+type AdvancedPane = 'errors' | 'health'
+type ThresholdKey = Exclude<keyof MonitorConfig['health_thresholds'], 'error_weight' | 'ttft_weight' | 'cache_weight'>
+const thresholdSections: Array<{ title: string; fields: Array<{ key: ThresholdKey; label: string; unit?: string; max?: number }> }> = [
+  { title: 'sampleRule', fields: [{ key: 'minimum_sample', label: 'minimumSample', max: 10000 }] },
+  { title: 'errorRule', fields: [
+    { key: 'warning_error_rate', label: 'warningLevel', unit: '%' },
+    { key: 'critical_error_rate', label: 'criticalLevel', unit: '%' },
+  ] },
+  { title: 'latencyRule', fields: [
+    { key: 'target_ttft_ms', label: 'targetLevel', unit: 'ms' },
+    { key: 'warning_ttft_ms', label: 'warningLevel', unit: 'ms' },
+    { key: 'critical_ttft_ms', label: 'criticalLevel', unit: 'ms' },
+  ] },
+  { title: 'cacheRule', fields: [
+    { key: 'warning_cache_rate', label: 'warningLevel', unit: '%' },
+    { key: 'critical_cache_rate', label: 'criticalLevel', unit: '%' },
+  ] },
+]
+const thresholdFields = thresholdSections.flatMap(section => section.fields)
+const advancedPane = ref<AdvancedPane>()
+const thresholdDraft = ref<Partial<Record<ThresholdKey, number | null>>>({})
+const ignoredDraft = ref<string[]>([])
+const countedDraft = computed(() => MONITOR_ERROR_CATEGORIES.filter(category => !ignoredDraft.value.includes(category)).length)
+const thresholdValid = computed(() => thresholdFields.every(({ key, unit, max }) => {
+  const value = thresholdDraft.value[key]
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false
+  return unit === '%' ? value >= 0 && value <= 100 : Number.isInteger(value) && value >= 1 && (max == null || value <= max)
+}))
+
+function openAdvanced(pane: AdvancedPane) {
+  if (!draft.value || saving.value) return
+  ignoredDraft.value = [...(draft.value.ignored_error_categories ?? [])]
+  thresholdDraft.value = Object.fromEntries(thresholdFields.map(({ key, unit }) => {
+    const value = draft.value!.health_thresholds[key]
+    return [key, unit === '%' ? Number((value * 100).toPrecision(12)) : value]
+  }))
+  advancedPane.value = pane
 }
 
-function normalizeConfig(value: MonitorConfig): MonitorConfig {
-  const ignored = value.ignored_error_categories
-  return {
-    ...value,
-    health_thresholds: { ...defaultThresholds, ...(value.health_thresholds || {}) },
-    // Preserve explicit empty arrays from the server (operator cleared all).
-    ignored_error_categories: [
-      ...(ignored == null ? [...defaultIgnoredErrorCategories] : ignored),
-    ].sort(),
+function toggleIgnored(category: string, checked: boolean) {
+  const next = new Set(ignoredDraft.value)
+  if (checked) next.add(category)
+  else next.delete(category)
+  ignoredDraft.value = [...next]
+}
+
+function applyAdvanced() {
+  if (!draft.value) return
+  if (advancedPane.value === 'errors') {
+    draft.value.ignored_error_categories = [...ignoredDraft.value]
+  } else if (advancedPane.value === 'health' && thresholdValid.value) {
+    for (const { key, unit } of thresholdFields) {
+      const value = thresholdDraft.value[key]!
+      // 不重写仅因百分比展示而产生浮点尾差的原值。
+      const current = draft.value.health_thresholds[key]
+      if (unit !== '%' || value !== Number((current * 100).toPrecision(12))) {
+        draft.value.health_thresholds[key] = unit === '%' ? value / 100 : value
+      }
+    }
+  }
+  advancedPane.value = undefined
+}
+
+async function loadGroups() {
+  groupsLoading.value = true
+  groupsError.value = false
+  try {
+    groups.value = await adminAPI.groups.getAllIncludingInactive()
+  } catch {
+    groupsError.value = true
+  } finally {
+    groupsLoading.value = false
   }
 }
 
 async function load() {
   loading.value = true
+  loadError.value = ''
+  featureDisabled.value = false
   try {
-    const [value, groupRows] = await Promise.all([getConfig(), adminAPI.groups.getAllIncludingInactive()])
-    const normalized = normalizeConfig(value)
-    draft.value = structuredClone(normalized)
-    groups.value = groupRows
-    original.value = JSON.stringify(normalized)
+    saved.value = normalizeConfig(await getConfig())
+    loadDraft(saved.value)
+    saveError.value = ''
+    saveConflict.value = false
   } catch (error) {
-    appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.settings.loadFailed')))
+    if (extractApiErrorCode(error) === 'CHANNEL_MONITOR_DISABLED') featureDisabled.value = true
+    else loadError.value = extractApiErrorMessage(error, t('channelMonitorV2.settings.loadFailed'))
   } finally {
     loading.value = false
   }
 }
 
+function discardChanges() {
+  if (saved.value) loadDraft(saved.value)
+  if (!saveConflict.value) saveError.value = ''
+}
+
 async function save() {
-  if (!draft.value) return
+  if (!payload.value || !dirty.value || saving.value || loading.value || saveConflict.value) return
   saving.value = true
+  saveError.value = ''
   try {
-    const payload = normalizeConfig(draft.value)
-    const value = await updateConfig(payload)
-    const normalized = normalizeConfig(value)
-    draft.value = structuredClone(normalized)
-    original.value = JSON.stringify(normalized)
+    saved.value = normalizeConfig(await updateConfig(payload.value))
+    loadDraft(saved.value)
     appStore.showSuccess(t('channelMonitorV2.settings.saveSuccess'))
   } catch (error) {
-    appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.settings.saveFailed')))
-    await load()
+    saveConflict.value = (error as { status?: number })?.status === 409
+    saveError.value = saveConflict.value ? t('channelMonitorV2.settings.saveConflict')
+      : extractApiErrorMessage(error, t('channelMonitorV2.settings.saveFailed'))
   } finally {
     saving.value = false
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadGroups()
+})
 </script>
+
+<template>
+  <section class="monitor-admin" :aria-label="t('channelMonitorV2.settings.title')" :aria-busy="loading">
+    <AntAlert v-if="featureOff" type="warning" show-icon :message="t('channelMonitorV2.settings.featureOff')">
+      <template #action><RouterLink to="/admin/settings">{{ t('admin.settings.tabs.features') }}</RouterLink></template>
+    </AntAlert>
+    <AntAlert v-else-if="legacyRuntime" type="warning" show-icon :message="t('channelMonitorV2.settings.legacyRuntime')">
+      <template #action><RouterLink to="/admin/settings">{{ t('admin.settings.tabs.features') }}</RouterLink></template>
+    </AntAlert>
+
+    <AntCard v-if="draft && !featureOff" class="monitor-panel monitor-toolbar" :bordered="false">
+      <div class="monitor-toolbar-line">
+        <div class="monitor-toolbar-controls">
+          <label class="monitor-switch-label" for="monitor-aggregation">
+            <AntSwitch id="monitor-aggregation" v-model:checked="draft.enabled" :disabled="saving || loading" :aria-label="t('channelMonitorV2.settings.enableTitle')" />
+            {{ t('channelMonitorV2.settings.enableTitle') }}
+          </label>
+          <div class="monitor-interval">
+            <span>{{ t('channelMonitorV2.settings.refreshTitle') }}</span>
+            <AntSegmented :value="draft.refresh_interval_seconds" :options="intervalOptions" :disabled="saving || loading"
+              :aria-label="t('channelMonitorV2.settings.refreshTitle')" @change="setIntervalSeconds" />
+          </div>
+        </div>
+        <div class="monitor-toolbar-actions">
+          <AntButton v-if="dirty" :disabled="saving || loading" @click="discardChanges">{{ t('channelMonitorV2.settings.discard') }}</AntButton>
+          <RouterLink v-else-if="!legacyRuntime && draft.enabled" to="/monitor" class="monitor-status-link">
+            <EyeOutlined />{{ t('channelMonitorV2.settings.viewStatus') }}
+          </RouterLink>
+          <AntButton type="primary" :loading="saving" :disabled="!dirty || loading || saveConflict" @click="save">
+            <template #icon><CheckOutlined /></template>{{ t('common.save') }}
+          </AntButton>
+        </div>
+      </div>
+      <AntAlert v-if="saveError" class="monitor-save-alert" :type="saveConflict ? 'warning' : 'error'" show-icon :message="saveError">
+        <template v-if="saveConflict" #action>
+          <AntPopconfirm :title="t('channelMonitorV2.settings.confirmReload')" :ok-text="t('common.confirm')" :cancel-text="t('common.cancel')" @confirm="load">
+            <AntButton size="small" :loading="loading">{{ t('channelMonitorV2.settings.reload') }}</AntButton>
+          </AntPopconfirm>
+        </template>
+      </AntAlert>
+    </AntCard>
+
+    <AntCard v-if="loading && !draft" class="monitor-panel monitor-loading" :bordered="false">
+      <AntSpin size="small" /> {{ t('common.loading') }}
+    </AntCard>
+    <AntAlert v-if="loadError && !featureOff" type="error" show-icon :message="loadError">
+      <template #action><AntButton size="small" :loading="loading" @click="load">{{ t('channelMonitorV2.settings.retry') }}</AntButton></template>
+    </AntAlert>
+
+    <div v-if="draft && !featureOff" class="monitor-workspace">
+      <AntCard class="monitor-panel monitor-scope" :bordered="false">
+        <header class="monitor-section-head">
+          <h2>{{ t('channelMonitorV2.settings.platformsTitle') }}
+            <AntTag :color="enabledPlatformCount ? 'blue' : undefined">{{ t('channelMonitorV2.settings.platformCount', { count: enabledPlatformCount }) }}</AntTag>
+          </h2>
+          <AntSelect v-if="availablePlatforms.length" v-model:value="platformChoice" class="monitor-platform-add" :options="availablePlatforms"
+            :placeholder="t('channelMonitorV2.settings.addPlatform')" :aria-label="t('channelMonitorV2.settings.addPlatform')"
+            :disabled="saving || loading" show-search option-filter-prop="label" @select="addPlatform">
+            <template #option="{ value }"><span class="monitor-brand"><PlatformBrandIcon :platform="String(value)" :size="19" />{{ platformLabel(String(value)) }}</span></template>
+          </AntSelect>
+        </header>
+        <p class="monitor-hint">{{ t('channelMonitorV2.settings.platformsHint') }}</p>
+        <AntEmpty v-if="!draft.platforms.length" :description="t('channelMonitorV2.settings.platformsEmpty')" />
+        <ul v-else class="monitor-platform-list">
+          <li v-for="platform in draft.platforms" :key="platform.platform" class="monitor-platform-row" :class="{ 'is-paused': !platform.enabled }">
+            <span class="monitor-brand"><PlatformBrandIcon :platform="platform.platform" :size="22" />{{ platformLabel(platform.platform) }}</span>
+            <AntTextarea v-model:value="modelInputs[platform.platform]" class="monitor-model-input" :auto-size="{ minRows: 1, maxRows: 2 }"
+              :placeholder="t('channelMonitorV2.settings.modelsPlaceholder')"
+              :aria-label="t('channelMonitorV2.settings.platformModelsLabel', { platform: platformLabel(platform.platform) })" :disabled="loading || saving" />
+            <AntSwitch v-model:checked="platform.enabled" class="monitor-platform-switch" size="small" :disabled="loading || saving"
+              :aria-label="t('channelMonitorV2.settings.platformEnabledLabel', { platform: platformLabel(platform.platform) })" />
+            <AntButton type="text" size="small" class="monitor-platform-remove" :disabled="loading || saving"
+              :aria-label="t('channelMonitorV2.settings.removePlatform', { platform: platformLabel(platform.platform) })"
+              :title="t('channelMonitorV2.settings.removePlatform', { platform: platformLabel(platform.platform) })" @click="removePlatform(platform.platform)">
+              <template #icon><DeleteOutlined /></template>
+            </AntButton>
+          </li>
+        </ul>
+      </AntCard>
+
+      <div class="monitor-secondary">
+        <AntCard class="monitor-panel" :bordered="false">
+          <header class="monitor-section-head">
+            <h2 id="monitor-scope-heading">{{ t('channelMonitorV2.settings.groupsTitle') }}</h2>
+            <AntButton v-if="draft.group_ids.length" type="link" size="small" :disabled="saving || loading" @click="draft.group_ids = []">
+              {{ t('channelMonitorV2.settings.resetGroups') }}
+            </AntButton>
+          </header>
+          <AntSelect v-model:value="draft.group_ids" class="monitor-group-select" mode="multiple" show-search option-filter-prop="search"
+            :options="groupOptions" :loading="groupsLoading" :disabled="saving || loading" :placeholder="t('channelMonitorV2.settings.groupsAll')"
+            :not-found-content="t('channelMonitorV2.settings.groupsEmpty')" aria-labelledby="monitor-scope-heading">
+            <template #option="{ value, label, platform }">
+              <span class="monitor-group-option">
+                <PlatformBrandIcon v-if="platform" :platform="platform" :size="17" />
+                <span>{{ label }}</span><small>#{{ value }}</small>
+              </span>
+            </template>
+          </AntSelect>
+          <p v-if="draft.group_ids.length" class="monitor-hint">{{ t('channelMonitorV2.settings.groupsSelected', { count: draft.group_ids.length }) }}</p>
+          <AntAlert v-if="groupsError" class="monitor-group-error" type="warning" show-icon :message="t('channelMonitorV2.settings.groupsLoadError')">
+            <template #action><AntButton type="link" size="small" @click="loadGroups">{{ t('channelMonitorV2.settings.retry') }}</AntButton></template>
+          </AntAlert>
+        </AntCard>
+
+        <AntCard class="monitor-panel" :bordered="false">
+          <header class="monitor-section-head"><h2>{{ t('channelMonitorV2.settings.healthScoring') }}</h2></header>
+          <div class="monitor-detail-row">
+            <div>
+              <span>{{ t('channelMonitorV2.settings.errorsTitle') }}</span>
+              <p class="monitor-hint">{{ t('channelMonitorV2.settings.ignoredCount', { count: draft.ignored_error_categories?.length ?? 0 }) }}</p>
+            </div>
+            <AntButton type="text" size="small" :disabled="saving || loading" @click="openAdvanced('errors')">
+              <template #icon><EditOutlined /></template>{{ t('common.edit') }}
+            </AntButton>
+          </div>
+          <div class="monitor-detail-row">
+            <div>
+              <span>{{ t('channelMonitorV2.settings.healthTitle') }}</span>
+              <p class="monitor-hint">{{ t('channelMonitorV2.settings.minimumSummary', { count: draft.health_thresholds.minimum_sample }) }}</p>
+            </div>
+            <AntButton type="text" size="small" :disabled="saving || loading" @click="openAdvanced('health')">
+              <template #icon><EditOutlined /></template>{{ t('common.edit') }}
+            </AntButton>
+          </div>
+        </AntCard>
+      </div>
+    </div>
+
+    <BusinessDrawer :open="!!advancedPane" :width="700" :title="t(advancedPane === 'errors' ? 'channelMonitorV2.settings.errorsTitle' : 'channelMonitorV2.settings.healthTitle')"
+      @close="advancedPane = undefined">
+      <template v-if="advancedPane === 'errors'">
+        <p class="monitor-hint monitor-drawer-hint">{{ t('channelMonitorV2.settings.errorsHint') }}</p>
+        <div class="monitor-error-grid">
+          <AntCheckbox v-for="category in MONITOR_ERROR_CATEGORIES" :key="category" :checked="ignoredDraft.includes(category)"
+            @update:checked="toggleIgnored(category, $event)">{{ categoryLabel(category) }}</AntCheckbox>
+        </div>
+      </template>
+      <template v-else-if="advancedPane === 'health'">
+        <p class="monitor-hint monitor-drawer-hint">{{ t('channelMonitorV2.settings.healthHint') }}</p>
+        <section v-for="section in thresholdSections" :key="section.title" class="monitor-threshold-section">
+          <h3>{{ t(`channelMonitorV2.settings.${section.title}`) }}</h3>
+          <div class="monitor-threshold-grid">
+            <label v-for="field in section.fields" :key="field.key" :for="`monitor-threshold-${field.key}`">
+              <span>{{ t(`channelMonitorV2.settings.${field.label}`) }}</span>
+              <AntInputNumber :id="`monitor-threshold-${field.key}`" :value="thresholdDraft[field.key] ?? ''"
+                @update:value="thresholdDraft[field.key] = typeof $event === 'number' ? $event : null"
+                :min="field.unit === '%' ? 0 : 1" :max="field.unit === '%' ? 100 : field.max" :step="field.unit === '%' ? 0.1 : 1"
+                :addon-after="field.unit" />
+            </label>
+          </div>
+        </section>
+      </template>
+      <template #footer>
+        <span v-if="advancedPane === 'errors'" class="monitor-footer-meta">{{ t('channelMonitorV2.settings.ignoredSummary', { ignored: ignoredDraft.length, counted: countedDraft }) }}</span>
+        <AntButton @click="advancedPane = undefined">{{ t('common.cancel') }}</AntButton>
+        <AntButton type="primary" :disabled="advancedPane === 'health' && !thresholdValid" @click="applyAdvanced">
+          <template #icon><CheckOutlined /></template>{{ t('common.apply') }}
+        </AntButton>
+      </template>
+    </BusinessDrawer>
+  </section>
+</template>
+
+<style scoped>
+.monitor-admin { container-type: inline-size; display: grid; gap: 14px; min-width: 0; }
+.monitor-panel { background: var(--ikun-panel); box-shadow: inset 0 0 0 1px var(--ikun-card-border); }
+.monitor-panel :deep(.ant-card-body) { padding: 15px; }
+.monitor-toolbar { position: sticky; inset-block-start: calc(var(--ikun-masthead-height, 55px) + 8px); z-index: 5; }
+.monitor-toolbar-line, .monitor-toolbar-controls, .monitor-toolbar-actions, .monitor-switch-label, .monitor-interval,
+.monitor-section-head, .monitor-section-head h2, .monitor-brand, .monitor-group-option, .monitor-detail-row, .monitor-status-link {
+  display: flex; align-items: center; min-width: 0; gap: 8px;
+}
+.monitor-toolbar-line, .monitor-section-head, .monitor-detail-row { justify-content: space-between; }
+.monitor-toolbar-line, .monitor-toolbar-controls, .monitor-toolbar-actions, .monitor-section-head, .monitor-section-head h2 { flex-wrap: wrap; }
+.monitor-toolbar-controls, .monitor-toolbar-line { gap: 12px; }
+.monitor-toolbar-actions { margin-inline-start: auto; }
+.monitor-toolbar-actions .ant-btn { white-space: nowrap; }
+.monitor-switch-label, .monitor-interval { white-space: nowrap; }
+.monitor-status-link { color: var(--ikun-accent); }
+.monitor-save-alert { margin-top: 10px; }
+.monitor-loading :deep(.ant-card-body) { display: flex; align-items: center; gap: 9px; }
+.monitor-workspace { display: grid; gap: 14px; align-items: start; min-width: 0; }
+.monitor-secondary { display: grid; gap: 14px; min-width: 0; }
+.monitor-section-head { margin-bottom: 8px; }
+.monitor-section-head h2 { font-size: var(--ikun-text-base, 15px); margin: 0; }
+.monitor-section-head :deep(.ant-tag) { margin: 0; }
+.monitor-platform-add { width: 174px; max-width: 100%; }
+.monitor-platform-list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--ikun-card-border); }
+.monitor-platform-row { display: grid; grid-template-columns: minmax(116px, 26%) minmax(0, 1fr) auto 28px; gap: 8px; align-items: center; padding: 9px 0; }
+.monitor-platform-row + .monitor-platform-row { border-top: 1px solid var(--ikun-card-border); }
+.monitor-platform-row.is-paused .monitor-brand { color: var(--ikun-muted); }
+.monitor-brand, .monitor-group-option { overflow-wrap: anywhere; white-space: normal; }
+.monitor-group-option small { color: var(--ikun-muted); margin-inline-start: auto; white-space: nowrap; }
+.monitor-group-select { width: 100%; }
+.monitor-group-select + .monitor-hint { margin-top: 7px; }
+.monitor-group-error { margin-top: 9px; }
+.monitor-hint { color: var(--ikun-muted); font-size: var(--ikun-text-sm, 13px); margin: 0; line-height: 1.5; }
+.monitor-detail-row { padding: 9px 0; }
+.monitor-detail-row + .monitor-detail-row { border-top: 1px solid var(--ikun-card-border); }
+.monitor-detail-row .ant-btn { flex: none; }
+.monitor-error-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
+.monitor-error-grid :deep(.ant-checkbox-wrapper) { margin: 0; padding: 9px 0; overflow-wrap: anywhere; }
+.monitor-drawer-hint { margin: 0 0 14px; }
+.monitor-footer-meta { margin-inline-end: auto; color: var(--ikun-muted); font-size: var(--ikun-text-sm, 13px); }
+.monitor-threshold-section { padding: 12px 0; border-top: 1px solid var(--ikun-card-border); }
+.monitor-threshold-section h3 { font-size: var(--ikun-text-base, 15px); margin: 0 0 8px; }
+.monitor-threshold-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.monitor-threshold-grid label { display: grid; gap: 5px; align-content: start; min-width: 0; color: var(--ikun-muted); }
+.monitor-threshold-grid :deep(.ant-input-number) { width: 100%; }
+.monitor-admin :deep(.ant-btn:has(> .anticon)) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.monitor-admin :deep(.ant-btn > .anticon) { margin: 0; display: inline-flex; line-height: 1; }
+.monitor-admin :deep(.ant-btn > .anticon + span) { margin-inline-start: 0; }
+@container (min-width: 840px) {
+  .monitor-workspace { grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); }
+}
+@container (max-width: 500px) {
+  .monitor-toolbar { position: static; }
+  .monitor-platform-row { grid-template-columns: minmax(0, 1fr) auto 28px; }
+  .monitor-model-input { grid-row: 2; grid-column: 1 / -1; }
+}
+@media (max-width: 520px) {
+  .monitor-threshold-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>
