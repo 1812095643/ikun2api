@@ -2721,6 +2721,10 @@ func (r *oauthPendingFlowPromoRepoStub) Update(context.Context, *service.PromoCo
 	panic("unexpected Update call")
 }
 
+func (r *oauthPendingFlowPromoRepoStub) BatchUpdate(context.Context, []int64, *service.UpdatePromoCodeInput) (int, error) {
+	panic("unexpected BatchUpdate call")
+}
+
 func (r *oauthPendingFlowPromoRepoStub) Delete(context.Context, int64) error {
 	panic("unexpected Delete call")
 }

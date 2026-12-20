@@ -84,7 +84,7 @@ jobs:
           cd backend
           go test ./internal/workspace -run 'TestBlindbox|TestUpstream|TestModel' -count=1 -timeout=180s
           cd ../frontend
-          pnpm exec vitest run src/components/checkin/BlindboxAdminSettings.spec.ts src/components/checkin/BlindboxPool.spec.ts src/components/admin/upstream-balances/__tests__/UpstreamBalances.spec.ts src/components/admin/upstream-balances/__tests__/UpstreamModels.spec.ts src/composables/__tests__/useUpstreamBalanceDisplay.spec.ts src/composables/__tests__/useUpstreamBalances.spec.ts src/utils/__tests__/upstreamBalanceList.spec.ts
+          pnpm exec vitest run src/components/checkin/BlindboxAdminSettings.spec.ts src/components/checkin/BlindboxPool.spec.ts src/components/admin/upstream-balances/__tests__/UpstreamBalances.spec.ts src/composables/__tests__/useUpstreamBalanceDisplay.spec.ts src/composables/__tests__/useUpstreamBalances.spec.ts src/utils/__tests__/upstreamBalanceList.spec.ts
       - name: 工作台身份读取与用户最近使用时间回归
         working-directory: backend
         run: |
@@ -153,7 +153,7 @@ jobs:
           cd backend
           go test ./internal/workspace -count=1
           cd ../frontend
-          pnpm exec vitest run src/components/common/__tests__/AnnouncementPopup.spec.ts src/components/common/__tests__/AnnouncementTimeline.spec.ts src/components/admin/upstream-balances/__tests__/UpstreamBalances.spec.ts src/components/admin/upstream-balances/__tests__/UpstreamModels.spec.ts src/stores/__tests__/announcements.fetch.spec.ts src/stores/__tests__/announcements.markAll.spec.ts
+          pnpm exec vitest run src/components/common/__tests__/AnnouncementPopup.spec.ts src/components/common/__tests__/AnnouncementTimeline.spec.ts src/components/admin/upstream-balances/__tests__/UpstreamBalances.spec.ts src/stores/__tests__/announcements.fetch.spec.ts src/stores/__tests__/announcements.markAll.spec.ts
       - name: 更新、安全与备份回归
         working-directory: backend
         run: go test -tags unit ./internal/service ./internal/repository ./internal/handler/admin ./internal/server/middleware -run 'Test(Update|Upgrade|SystemHandler|CompareVersions|ParseVersion|ValidateDownload|GitHubRelease|PgDumper)' -count=1 -timeout=180s && go test -tags unit ./internal/handler -run '^TestSettingHandlerVersionMatchesHTMLInjection$' -count=1

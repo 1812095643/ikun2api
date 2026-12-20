@@ -412,7 +412,8 @@ describe('GroupsView duplicate action', () => {
     expect(updateGroup).not.toHaveBeenCalled()
     expect(showError).toHaveBeenCalledWith(expect.stringContaining('reasoningEffortMultiplierPositive'))
 
-    await wrapper.get('[data-testid="reasoning-effort-multipliers"] button').trigger('click')
+    await wrapper.findAll('[data-testid="reasoning-effort-multipliers"] button')
+      .find(button => button.text() === 'admin.channels.form.clearReasoningEffortMultipliers')!.trigger('click')
     await wrapper.get('#edit-group-form').trigger('submit')
     await flushPromises()
     expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({
