@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { defineComponent } from 'vue'
+import AntSelect from 'ant-design-vue/es/select'
 import { flushPromises, mount } from '@vue/test-utils'
 import OpsOpenAITokenStatsCard from '../OpsOpenAITokenStatsCard.vue'
 
@@ -24,27 +24,6 @@ vi.mock('vue-i18n', async (importOriginal) => {
       },
     }),
   }
-})
-
-const SelectStub = defineComponent({
-  name: 'SelectControlStub',
-  props: {
-    modelValue: {
-      type: [String, Number],
-      default: '',
-    },
-  },
-  emits: ['update:modelValue'],
-  template: '<div class="select-stub" />',
-})
-
-const EmptyStateStub = defineComponent({
-  name: 'EmptyState',
-  props: {
-    title: { type: String, default: '' },
-    description: { type: String, default: '' },
-  },
-  template: '<div class="empty-state">{{ title }}|{{ description }}</div>',
 })
 
 const sampleResponse = {
@@ -87,12 +66,6 @@ describe('OpsOpenAITokenStatsCard', () => {
 
     const wrapper = mount(OpsOpenAITokenStatsCard, {
       props: { refreshToken: 0 },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
     })
     await flushPromises()
 
@@ -124,15 +97,9 @@ describe('OpsOpenAITokenStatsCard', () => {
 
     const wrapper = mount(OpsOpenAITokenStatsCard, {
       props: { platformFilter: 'openai', groupIdFilter: 7, refreshToken: 0 },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
     })
     await flushPromises()
-    await wrapper.findAllComponents(SelectStub)[1].vm.$emit('update:modelValue', 'pagination')
+    await wrapper.findAllComponents(AntSelect)[1].vm.$emit('update:value', 'pagination')
     await flushPromises()
     await wrapper.findAll('button')[1].trigger('click')
     await flushPromises()
@@ -163,12 +130,6 @@ describe('OpsOpenAITokenStatsCard', () => {
         groupIdFilter: 7,
         refreshToken: 0,
       },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
     })
 
     await flushPromises()
@@ -181,8 +142,8 @@ describe('OpsOpenAITokenStatsCard', () => {
       })
     )
 
-    const selects = wrapper.findAllComponents(SelectStub)
-    await selects[0].vm.$emit('update:modelValue', '1h')
+    const selects = wrapper.findAllComponents(AntSelect)
+    await selects[0].vm.$emit('update:value', '1h')
     await flushPromises()
 
     expect(mockGetOpenAITokenStats).toHaveBeenCalledWith(
@@ -208,17 +169,11 @@ describe('OpsOpenAITokenStatsCard', () => {
       props: {
         refreshToken: 0,
       },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
     })
     await flushPromises()
 
-    let selects = wrapper.findAllComponents(SelectStub)
-    await selects[1].vm.$emit('update:modelValue', 'pagination')
+    let selects = wrapper.findAllComponents(AntSelect)
+    await selects[1].vm.$emit('update:value', 'pagination')
     await flushPromises()
 
     expect(mockGetOpenAITokenStats).toHaveBeenCalledWith(
@@ -240,11 +195,11 @@ describe('OpsOpenAITokenStatsCard', () => {
       })
     )
 
-    selects = wrapper.findAllComponents(SelectStub)
-    await selects[1].vm.$emit('update:modelValue', 'topn')
+    selects = wrapper.findAllComponents(AntSelect)
+    await selects[1].vm.$emit('update:value', 'topn')
     await flushPromises()
-    selects = wrapper.findAllComponents(SelectStub)
-    await selects[2].vm.$emit('update:modelValue', 50)
+    selects = wrapper.findAllComponents(AntSelect)
+    await selects[2].vm.$emit('update:value', 50)
     await flushPromises()
 
     expect(mockGetOpenAITokenStats).toHaveBeenCalledWith(
@@ -263,16 +218,10 @@ describe('OpsOpenAITokenStatsCard', () => {
 
     const wrapper = mount(OpsOpenAITokenStatsCard, {
       props: { refreshToken: 0 },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
     })
     await flushPromises()
 
-    expect(wrapper.find('.empty-state').exists()).toBe(true)
+    expect(wrapper.find('.ant-empty').exists()).toBe(true)
   })
 
   it('数据表使用固定高度滚动容器，避免纵向无限增长', async () => {
@@ -280,12 +229,6 @@ describe('OpsOpenAITokenStatsCard', () => {
 
     const wrapper = mount(OpsOpenAITokenStatsCard, {
       props: { refreshToken: 0 },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
     })
     await flushPromises()
 
@@ -297,12 +240,6 @@ describe('OpsOpenAITokenStatsCard', () => {
 
     const wrapper = mount(OpsOpenAITokenStatsCard, {
       props: { refreshToken: 0 },
-      global: {
-        stubs: {
-          Select: SelectStub,
-          EmptyState: EmptyStateStub,
-        },
-      },
     })
     await flushPromises()
 

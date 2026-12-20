@@ -2,7 +2,7 @@
 import { computed, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { watchDebounced } from '@vueuse/core'
-import { InfoCircleOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue'
+import { GiftOutlined, InfoCircleOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, SettingOutlined, TeamOutlined } from '@ant-design/icons-vue'
 import { useI18n } from 'vue-i18n'
 import AntAlert from 'ant-design-vue/es/alert'
 import AntButton from 'ant-design-vue/es/button'
@@ -16,12 +16,17 @@ import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import UsageDateRange from '@/components/usage/UsageDateRange.vue'
 import type { UsageDateRangeValue } from '@/utils/usageDateRange'
 import { businessMoney } from '@/utils/business'
-import { affiliatesAPI as api, type AffiliateOutflowAction, type AffiliateRecordsScope, type AffiliateRecordsSummary, type AffiliateWithdrawResult, type SimpleUser } from '@/api/admin/affiliates'
+import { affiliatesAPI as api, type AffiliateOutflowAction, type AffiliateRecordsScope, type AffiliateRecordsSummary, type AffiliateWithdrawResult, type FirstRechargeStats, type SimpleUser } from '@/api/admin/affiliates'
 import AdminAffiliateRecordsTable from './AdminAffiliateRecordsTable.vue'
+import AffiliateCampaignDrawer from './AffiliateCampaignDrawer.vue'
+import AffiliatePolicyDrawer from './AffiliatePolicyDrawer.vue'
+import AffiliateCustomUsersDrawer from './AffiliateCustomUsersDrawer.vue'
+import AffiliateTrends from './AffiliateTrends.vue'
 import AffiliateOfflineWithdrawDialog from './AffiliateOfflineWithdrawDialog.vue'
 import AffiliateUserDrawer from './AffiliateUserDrawer.vue'
 
 type RecordTab = 'invites' | 'rebates' | 'transfers'
+type AffiliateTab = RecordTab | 'overview'
 const { t, locale } = useI18n()
 const tr = (key: string) => t('admin.affiliates.' + key)
 const route = useRoute()
@@ -33,13 +38,19 @@ const revision = shallowRef(0)
 const summary = shallowRef<AffiliateRecordsSummary>()
 const summaryLoading = shallowRef(true)
 const summaryError = shallowRef(false)
+const campaignOpen = shallowRef(false)
+const policyOpen = shallowRef(false)
+const customUsersOpen = shallowRef(false)
+const campaignStats = shallowRef<FirstRechargeStats>()
+const campaignStatsError = shallowRef(false)
 const overviewUser = shallowRef<SimpleUser>()
 const userLabel = shallowRef<SimpleUser>()
 const withdrawUser = shallowRef<SimpleUser>()
 const withdrawOpen = shallowRef(false)
 const recordedWithdrawal = shallowRef<{ userId: number; revision: number }>()
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-const tab = computed<RecordTab>(() => route.query.tab === 'rebates' || route.query.tab === 'transfers' ? route.query.tab : 'invites')
+const tab = computed<AffiliateTab>(() => route.query.tab === 'invites' || route.query.tab === 'rebates' || route.query.tab === 'transfers' ? route.query.tab : 'overview')
+const recordsTab = computed<RecordTab | undefined>(() => tab.value === 'overview' ? undefined : tab.value)
 const outflow = (value: unknown): AffiliateOutflowAction | undefined => value === 'transfer' || value === 'withdraw' ? value : undefined
 const action = computed(() => tab.value === 'transfers' ? outflow(route.query.action) : undefined)
 const activeUserId = computed(() => {
@@ -57,7 +68,7 @@ const scope = computed<AffiliateRecordsScope>(() => ({
   timezone,
 }))
 
-const tabs = computed(() => (['invites', 'rebates', 'transfers'] as const).map(value => ({ value, label: tr('tabs.' + value) })))
+const tabs = computed(() => (['overview', 'invites', 'rebates', 'transfers'] as const).map(value => ({ value, label: tr('tabs.' + value) })))
 const outflowOptions = computed(() => [
   { value: '', label: tr('records.allOutflows') },
   ...(['transfer', 'withdraw'] as const).map(value => ({ value, label: tr('outflowTypes.' + value) })),
@@ -76,12 +87,19 @@ const metrics = computed(() => {
       note: current ? logCount(current.withdraw_count) : '' },
   ] as const
 })
+const campaignConversion = computed(() => {
+  const stats = campaignStats.value
+  return stats?.registrations ? (stats.paid / stats.registrations).toLocaleString(locale.value, { style: 'percent', maximumFractionDigits: 1 }) : '—'
+})
+const campaignCash = computed(() => Object.entries(campaignStats.value?.net_paid || {}).map(([currency, amount]) =>
+  new Intl.NumberFormat(locale.value, { style: 'currency', currency, currencyDisplay: 'symbol' }).format(amount) + ' ' + currency))
 
 function logCount(count: number) { return t('admin.affiliates.summary.transactions', { count: number(count) }) }
 function applySearch() { search.value = draft.value.trim() }
 watchDebounced(draft, applySearch, { debounce: 280 })
 
-watch([scope, revision], async ([values], _, onCleanup) => {
+watch([scope, revision, tab], async ([values, , currentTab], _, onCleanup) => {
+  if (currentTab !== 'overview') return
   const controller = new AbortController()
   const { signal } = controller
   onCleanup(() => controller.abort())
@@ -98,8 +116,21 @@ watch([scope, revision], async ([values], _, onCleanup) => {
   }
 }, { immediate: true })
 
+watch([scope, revision, tab], async ([values, , currentTab], _, onCleanup) => {
+  if (currentTab !== 'overview') return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  campaignStatsError.value = false
+  try {
+    const result = await api.getFirstRechargeStats(values, controller.signal)
+    if (!controller.signal.aborted) campaignStats.value = result
+  } catch {
+    if (!controller.signal.aborted) campaignStatsError.value = true
+  }
+}, { immediate: true })
+
 function chooseTab(target: unknown, nextAction?: AffiliateOutflowAction) {
-  if (target !== 'invites' && target !== 'rebates' && target !== 'transfers') return
+  if (target !== 'invites' && target !== 'rebates' && target !== 'transfers' && target !== 'overview') return
   void router.replace({ query: { ...route.query, tab: target, action: target === 'transfers' ? nextAction : undefined } })
 }
 
@@ -153,9 +184,26 @@ function afterWithdraw(result: AffiliateWithdrawResult, user?: SimpleUser) {
   <AppLayout>
     <TablePageLayout class="affiliate-page">
       <template #table>
+        <div class="affiliate-tabbar">
+          <AntSegmented class="ikun-page-switcher" :value="tab" :options="tabs"
+            :aria-label="tr('records.types')" @update:value="chooseTab" />
+          <div v-if="tab === 'overview'" class="affiliate-settings" role="group" :aria-label="tr('tabs.overview')">
+            <AntButton @click="policyOpen = true">
+              <template #icon><SettingOutlined aria-hidden="true" /></template>{{ tr('policy.title') }}
+            </AntButton>
+            <AntButton @click="campaignOpen = true">
+              <template #icon><GiftOutlined aria-hidden="true" /></template>{{ tr('campaign.title') }}
+            </AntButton>
+            <AntButton @click="customUsersOpen = true">
+              <template #icon><TeamOutlined aria-hidden="true" /></template>{{ tr('policy.customUsers') }}
+            </AntButton>
+          </div>
+          <AntSelect v-if="tab === 'transfers'" :value="action ?? ''" :options="outflowOptions"
+            class="affiliate-outflow" :aria-label="tr('records.outflowType')" @change="chooseTab('transfers', outflow($event))" />
+        </div>
         <div class="affiliate-toolbar">
-          <AntInput v-model:value="draft" class="affiliate-search" allow-clear
-            :placeholder="tr('records.searchByTab.' + tab)" :aria-label="tr('records.search')" @press-enter="applySearch">
+          <AntInput v-if="recordsTab" v-model:value="draft" class="affiliate-search" allow-clear
+            :placeholder="tr('records.searchByTab.' + recordsTab)" :aria-label="tr('records.search')" @press-enter="applySearch">
             <template #prefix><SearchOutlined aria-hidden="true" /></template>
           </AntInput>
           <div class="affiliate-date">
@@ -164,15 +212,16 @@ function afterWithdraw(result: AffiliateWithdrawResult, user?: SimpleUser) {
             <AntButton v-if="range.startDate || range.endDate" type="text" size="small" @click="clearDate">{{ tr('records.allTime') }}</AntButton>
           </div>
           <div class="affiliate-tools">
-            <AntButton :loading="summaryLoading" @click="applySearch(); revision++">
+            <AntButton :loading="tab === 'overview' && summaryLoading" @click="applySearch(); revision++">
               <template #icon><ReloadOutlined aria-hidden="true" /></template>{{ t('common.refresh') }}
             </AntButton>
-            <AntButton type="primary" data-test="affiliate-withdraw-open" @click="showWithdraw()">
+            <AntButton v-if="recordsTab" type="primary" data-test="affiliate-withdraw-open" @click="showWithdraw()">
               <template #icon><PlusOutlined aria-hidden="true" /></template>{{ tr('withdraw.button') }}
             </AntButton>
           </div>
         </div>
 
+        <section v-if="tab === 'overview'" class="affiliate-overview">
         <div class="affiliate-summary" :aria-busy="summaryLoading">
           <div class="affiliate-scope">
             <AntTooltip :title="tr('summary.scope')">
@@ -187,7 +236,6 @@ function afterWithdraw(result: AffiliateWithdrawResult, user?: SimpleUser) {
           </AntAlert>
           <div v-else class="affiliate-metrics">
             <button v-for="item in metrics" :key="item.key" type="button" class="affiliate-metric"
-              :aria-pressed="tab === item.target && action === ('action' in item ? item.action : undefined)"
               @click="chooseTab(item.target, 'action' in item ? item.action : undefined)">
               <span>{{ tr('summary.' + item.key) }}</span>
               <strong>{{ item.value }}</strong>
@@ -196,32 +244,50 @@ function afterWithdraw(result: AffiliateWithdrawResult, user?: SimpleUser) {
           </div>
         </div>
 
-        <div class="affiliate-tabbar">
-          <AntSegmented class="ikun-page-switcher" :value="tab" :options="tabs"
-            :aria-label="tr('records.types')" @update:value="chooseTab" />
-          <AntSelect v-if="tab === 'transfers'" :value="action ?? ''" :options="outflowOptions"
-            class="affiliate-outflow" :aria-label="tr('records.outflowType')" @change="chooseTab('transfers', outflow($event))" />
+        <div v-if="campaignStatsError" class="campaign-summary">
+          <AntAlert type="warning" :message="tr('campaign.statsRetry')" show-icon />
         </div>
-        <AdminAffiliateRecordsTable :key="withdrawalListRevision === undefined ? tab : tab + '-' + withdrawalListRevision"
-          :type="tab" :scope="scope" :search="search" :action="action" :revision="revision" :latest-first="withdrawalListRevision !== undefined"
-          @user="overviewUser = $event" @clear="clearFilters" />
+        <div v-else-if="campaignStats && (campaignStats.enabled || campaignStats.registrations)" class="campaign-summary">
+          <span class="campaign-summary-title">{{ tr('campaign.title') }}</span>
+          <dl class="campaign-kpis">
+            <div><dt>{{ tr('campaign.registrations') }}</dt><dd>{{ number(campaignStats.registrations) }}</dd></div>
+            <div><dt>{{ tr('campaign.conversion') }}</dt><dd>{{ campaignConversion }} <small>({{ number(campaignStats.paid) }})</small></dd></div>
+            <div><dt>{{ tr('campaign.netPaid') }}</dt><dd v-if="!campaignCash.length">—</dd><dd v-for="entry in campaignCash" :key="entry">{{ entry }}</dd></div>
+            <div><dt>{{ tr('campaign.discount') }}</dt><dd>{{ businessMoney(campaignStats.discount_usd) }}</dd></div>
+            <div><dt>{{ tr('campaign.reward') }}</dt><dd>{{ businessMoney(campaignStats.rebate_usd) }}</dd></div>
+          </dl>
+        </div>
+        <AffiliateTrends :scope="scope" :revision="revision" />
+        </section>
+        <template v-else-if="recordsTab">
+          <AntTag v-if="activeUserId" class="affiliate-record-filter" closable @close="router.replace({ query: { ...route.query, user_id: undefined } })">
+            {{ activeUserLabel ? `${activeUserLabel} · #${activeUserId}` : `#${activeUserId}` }}
+          </AntTag>
+          <AdminAffiliateRecordsTable :key="withdrawalListRevision === undefined ? recordsTab : recordsTab + '-' + withdrawalListRevision"
+            :type="recordsTab" :scope="scope" :search="search" :action="action" :revision="revision" :latest-first="withdrawalListRevision !== undefined"
+            @user="overviewUser = $event" @clear="clearFilters" />
+        </template>
       </template>
     </TablePageLayout>
+    <AffiliateCampaignDrawer v-if="campaignOpen" @close="campaignOpen = false" @saved="campaignOpen = false; revision++" />
+    <AffiliatePolicyDrawer v-if="policyOpen" @close="policyOpen = false" />
+    <AffiliateCustomUsersDrawer v-if="customUsersOpen" @close="customUsersOpen = false" />
     <AffiliateUserDrawer v-if="overviewUser" :user="overviewUser" @close="overviewUser = undefined" @focus="focusUser" @withdraw="showWithdraw" />
     <AffiliateOfflineWithdrawDialog :show="withdrawOpen" :initial-user="withdrawUser" @close="withdrawOpen = false" @success="afterWithdraw" />
   </AppLayout>
 </template>
 
 <style scoped>
-.affiliate-toolbar, .affiliate-date, .affiliate-tools, .affiliate-scope, .affiliate-tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.affiliate-toolbar, .affiliate-date, .affiliate-tools, .affiliate-scope, .affiliate-tabbar, .affiliate-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .affiliate-toolbar { padding: 12px 14px; border-block-end: 1px solid var(--ikun-line); }
 .affiliate-search { flex: 1 1 260px; min-width: min(100%, 180px); }
 .affiliate-date { gap: 4px; }
 .affiliate-tools { margin-inline-start: auto; }
-.affiliate-tools .ant-btn, .affiliate-date :deep(.ant-btn) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.affiliate-tools .ant-btn :deep(.anticon), .affiliate-date :deep(.anticon) { display: inline-flex; align-items: center; line-height: 1; }
-.affiliate-tools .ant-btn :deep(.anticon + span), .affiliate-date :deep(.anticon + span) { margin-inline-start: 0; }
-.affiliate-summary { flex: none; display: grid; gap: 8px; padding: 12px 14px 0; }
+.affiliate-tools .ant-btn, .affiliate-settings .ant-btn, .affiliate-date :deep(.ant-btn) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.affiliate-tools .ant-btn :deep(.anticon), .affiliate-settings :deep(.anticon), .affiliate-date :deep(.anticon) { display: inline-flex; align-items: center; line-height: 1; }
+.affiliate-tools .ant-btn :deep(.anticon + span), .affiliate-settings :deep(.anticon + span), .affiliate-date :deep(.anticon + span) { margin-inline-start: 0; }
+.affiliate-overview { display: grid; align-content: start; gap: 14px; min-height: 0; padding: 12px 14px 16px; overflow: auto; }
+.affiliate-summary { display: grid; gap: 8px; }
 .affiliate-scope { min-height: 22px; font-size: 13px; }
 .affiliate-summary-label { display: inline-flex; align-items: center; gap: 5px; color: var(--ikun-muted); }
 .affiliate-scope .ant-tag { max-width: 100%; margin: 0; white-space: normal; overflow-wrap: anywhere; }
@@ -233,13 +299,21 @@ function afterWithdraw(result: AffiliateWithdrawResult, user?: SimpleUser) {
 .affiliate-metric > span { color: var(--ikun-text); font-size: 14px; }
 .affiliate-metric > strong { font-size: 22px; font-weight: 500; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .affiliate-metric > small { color: var(--ikun-muted); font-size: 13px; }
+.campaign-summary { display: grid; gap: 6px; padding-block-start: 10px; border-block-start: 1px solid var(--ikun-line); }
+.campaign-summary-title { color: var(--ikun-text); }
+.campaign-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr)); gap: 6px 14px; margin: 0; }
+.campaign-kpis dt, .campaign-kpis small { color: var(--ikun-muted); font-size: 13px; }
+.campaign-kpis dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.affiliate-settings { margin-inline-start: auto; justify-content: flex-end; }
+.affiliate-record-filter { align-self: flex-start; margin: 8px 14px 0; max-width: calc(100% - 28px); overflow-wrap: anywhere; white-space: normal; }
 .affiliate-tabbar { flex: none; justify-content: space-between; padding: 12px 14px; border-block-end: 1px solid var(--ikun-line); }
 .affiliate-outflow { width: 158px; max-width: 100%; }
 .affiliate-tabbar .ant-segmented { max-width: 100%; white-space: nowrap; overflow-x: auto; }
 @media (max-width: 767px) {
-  .affiliate-toolbar, .affiliate-summary, .affiliate-tabbar { padding-inline: 0; }
+  .affiliate-toolbar, .affiliate-overview, .affiliate-tabbar { padding-inline: 0; }
   .affiliate-toolbar { padding-block-start: 0; }
   .affiliate-tools { margin-inline-start: 0; }
+  .affiliate-record-filter { margin-inline: 0; }
   .affiliate-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .affiliate-metric:nth-child(3) { border-inline-start: 0; }
   .affiliate-metric:nth-child(n + 3) { border-block-start: 1px solid var(--ikun-line); }

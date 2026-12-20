@@ -38,6 +38,15 @@ func (s *PaymentConfigService) GetAvailableMethodLimits(ctx context.Context) (*M
 		ml := pcAggregateMethodLimits(pt, insts)
 		ml.DisplayName = s.pcAggregateMethodDisplayName(pt, insts)
 		ml.Currency = currency
+		if len(insts) > 0 && payment.CurrencyMaxFractionDigits(currency) <= 2 {
+			ml.FirstRechargeSupported = true
+			for _, inst := range insts {
+				if !firstRechargeProviderSupported(inst) {
+					ml.FirstRechargeSupported = false
+					break
+				}
+			}
+		}
 		ml.FeeRate = fees.RechargeFeeRateFor(pt)
 		resp.Methods[ml.PaymentType] = ml
 	}

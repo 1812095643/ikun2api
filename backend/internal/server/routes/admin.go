@@ -97,6 +97,9 @@ func RegisterAdminRoutes(
 		// 订阅管理
 		registerSubscriptionRoutes(admin, h)
 
+		// 经营报表与成本记录
+		registerBusinessReportRoutes(admin, h)
+
 		// 使用记录管理
 		registerUsageRoutes(admin, h)
 
@@ -122,7 +125,6 @@ func RegisterAdminRoutes(
 		registerChannelRoutes(admin, h)
 
 		// 渠道监控
-		registerChannelMonitorRoutes(admin, h, settingService)
 		registerChannelMonitorV2Routes(admin, h, settingService)
 
 		// 风控中心
@@ -138,6 +140,23 @@ func RegisterAdminRoutes(
 		// 操作审计日志
 		registerAuditLogRoutes(admin, h, stepUpAuth)
 	}
+}
+
+func registerBusinessReportRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	report := admin.Group("/business-report", h.Admin.BusinessReport.RequireAdmin)
+	report.GET("/overview", h.Admin.BusinessReport.Overview)
+	report.GET("/accounts", h.Admin.BusinessReport.AccountCosts)
+	report.GET("/costs", h.Admin.BusinessReport.ListCosts)
+	report.POST("/costs", h.Admin.BusinessReport.CreateOperatingExpense)
+	report.PUT("/costs/:id", h.Admin.BusinessReport.UpdateCost)
+	report.GET("/costs/:id/history", h.Admin.BusinessReport.CostHistory)
+	report.POST("/costs/:id/void", h.Admin.BusinessReport.VoidCost)
+	report.POST("/account-purchases/batch", h.Admin.BusinessReport.CreateAccountPurchaseBatch)
+	report.GET("/proxies/:proxy_id/cost", h.Admin.BusinessReport.GetProxyPurchase)
+	report.PUT("/proxies/:proxy_id/cost", h.Admin.BusinessReport.UpsertProxyPurchase)
+	report.GET("/self-use-keys", h.Admin.BusinessReport.SelfUseKeys)
+	report.PUT("/self-use-keys", h.Admin.BusinessReport.UpdateSelfUseKeys)
+	report.GET("/exchange-rate", h.Admin.BusinessReport.ExchangeRate)
 }
 
 func registerPromptAuditRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
@@ -635,6 +654,8 @@ func registerPromoCodeRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		promoCodes.GET("", h.Admin.Promo.List)
 		promoCodes.GET("/:id", h.Admin.Promo.GetByID)
 		promoCodes.POST("", h.Admin.Promo.Create)
+		promoCodes.POST("/batch-create", h.Admin.Promo.CreateBatch)
+		promoCodes.POST("/batch-update", h.Admin.Promo.BatchUpdate)
 		promoCodes.PUT("/:id", h.Admin.Promo.Update)
 		promoCodes.DELETE("/:id", h.Admin.Promo.Delete)
 		promoCodes.GET("/:id/usages", h.Admin.Promo.GetUsages)
@@ -895,39 +916,17 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	}
 }
 
-func registerChannelMonitorRoutes(admin *gin.RouterGroup, h *handler.Handlers, settingService *service.SettingService) {
-	guard := channelMonitorAdminFeatureGuard(settingService)
-	monitors := admin.Group("/channel-monitors")
-	monitors.Use(guard)
-	{
-		monitors.GET("", h.Admin.ChannelMonitor.List)
-		monitors.POST("", h.Admin.ChannelMonitor.Create)
-		monitors.GET("/:id", h.Admin.ChannelMonitor.Get)
-		monitors.POST("/:id/duplicate", h.Admin.ChannelMonitor.Duplicate)
-		monitors.PUT("/:id", h.Admin.ChannelMonitor.Update)
-		monitors.DELETE("/:id", h.Admin.ChannelMonitor.Delete)
-		monitors.POST("/:id/run", h.Admin.ChannelMonitor.Run)
-		monitors.GET("/:id/history", h.Admin.ChannelMonitor.History)
-	}
-
-	templates := admin.Group("/channel-monitor-templates")
-	templates.Use(guard)
-	{
-		templates.GET("", h.Admin.ChannelMonitorTemplate.List)
-		templates.POST("", h.Admin.ChannelMonitorTemplate.Create)
-		templates.GET("/:id", h.Admin.ChannelMonitorTemplate.Get)
-		templates.PUT("/:id", h.Admin.ChannelMonitorTemplate.Update)
-		templates.DELETE("/:id", h.Admin.ChannelMonitorTemplate.Delete)
-		templates.GET("/:id/monitors", h.Admin.ChannelMonitorTemplate.AssociatedMonitors)
-		templates.POST("/:id/apply", h.Admin.ChannelMonitorTemplate.Apply)
-	}
-}
-
 // registerAffiliateRoutes 注册邀请返利的管理端路由（专属用户配置）
 func registerAffiliateRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	affiliates := admin.Group("/affiliates")
 	{
 		affiliates.GET("/summary", h.Admin.Affiliate.GetRecordsSummary)
+		affiliates.GET("/trends", h.Admin.Affiliate.GetTrends)
+		affiliates.GET("/policy", h.Admin.Affiliate.GetPolicy)
+		affiliates.PUT("/policy", h.Admin.Affiliate.UpdatePolicy)
+		affiliates.GET("/first-recharge", h.Admin.Affiliate.GetFirstRechargeCampaign)
+		affiliates.PUT("/first-recharge", h.Admin.Affiliate.UpdateFirstRechargeCampaign)
+		affiliates.GET("/first-recharge/summary", h.Admin.Affiliate.GetFirstRechargeStats)
 		affiliates.GET("/invites", h.Admin.Affiliate.ListInviteRecords)
 		affiliates.GET("/rebates", h.Admin.Affiliate.ListRebateRecords)
 		affiliates.GET("/transfers", h.Admin.Affiliate.ListTransferRecords)
@@ -946,62 +945,26 @@ func registerAffiliateRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 }
 
 func registerChannelMonitorV2Routes(admin *gin.RouterGroup, h *handler.Handlers, settingService *service.SettingService) {
-	// Config GET/PUT: feature enabled only (operators can prepare V2 before flipping mode).
-	// Read/matrix endpoints: require mode=v2 so V1 deployments do not serve passive data.
-	featureGuard := channelMonitorAdminFeatureGuard(settingService)
-	modeV2Guard := channelMonitorModeV2Guard(settingService)
-
+	// 总开关关闭时管理员仍能准备配置，但不开放采集和状态查询。
 	monitor := admin.Group("/channel-monitor-v2")
-	{
-		config := monitor.Group("")
-		config.Use(featureGuard)
-		{
-			config.GET("/config", h.ChannelMonitorV2.GetConfig)
-			config.PUT("/config", h.ChannelMonitorV2.UpdateConfig)
-		}
-		reads := monitor.Group("")
-		reads.Use(modeV2Guard)
-		{
-			reads.GET("/dimensions", h.ChannelMonitorV2.Dimensions)
-			reads.GET("/snapshot", h.ChannelMonitorV2.AdminSnapshot)
-			reads.GET("/models", h.ChannelMonitorV2.AdminModels)
-			reads.GET("/matrix", h.ChannelMonitorV2.AdminMatrix)
-			reads.GET("/errors", h.ChannelMonitorV2.Errors)
-			reads.GET("/users", h.ChannelMonitorV2.AdminUsers)
-		}
-	}
+	monitor.GET("/config", h.ChannelMonitorV2.GetConfig)
+	monitor.PUT("/config", h.ChannelMonitorV2.UpdateConfig)
+	monitor.Use(channelMonitorFeatureGuard(settingService))
+	monitor.GET("/dimensions", h.ChannelMonitorV2.Dimensions)
+	monitor.GET("/snapshot", h.ChannelMonitorV2.AdminSnapshot)
+	monitor.GET("/models", h.ChannelMonitorV2.AdminModels)
+	monitor.GET("/matrix", h.ChannelMonitorV2.AdminMatrix)
+	monitor.GET("/errors", h.ChannelMonitorV2.Errors)
+	monitor.GET("/users", h.ChannelMonitorV2.AdminUsers)
 }
 
-func channelMonitorAdminFeatureGuard(settingService *service.SettingService) gin.HandlerFunc {
+func channelMonitorFeatureGuard(settingService *service.SettingService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if settingService != nil && settingService.GetChannelMonitorRuntime(c.Request.Context()).Enabled {
+		if settingService.IsChannelMonitorEnabled(c.Request.Context()) {
 			c.Next()
 			return
 		}
 		response.ErrorFrom(c, service.ErrChannelMonitorDisabled)
 		c.Abort()
-	}
-}
-
-// channelMonitorModeV2Guard requires feature enabled and channel_monitor_mode=v2.
-func channelMonitorModeV2Guard(settingService *service.SettingService) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if settingService == nil {
-			response.ErrorFrom(c, service.ErrChannelMonitorDisabled)
-			c.Abort()
-			return
-		}
-		rt := settingService.GetChannelMonitorRuntime(c.Request.Context())
-		if !rt.Enabled {
-			response.ErrorFrom(c, service.ErrChannelMonitorDisabled)
-			c.Abort()
-			return
-		}
-		if !rt.PassiveAggregationAllowed() {
-			response.ErrorFrom(c, service.ErrChannelMonitorModeMismatch)
-			c.Abort()
-			return
-		}
-		c.Next()
 	}
 }

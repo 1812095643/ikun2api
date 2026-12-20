@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Toggle from '@/components/common/Toggle.vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntSwitch from 'ant-design-vue/es/switch'
 import Icon from '@/components/icons/Icon.vue'
 import CustomMenuSettings from './CustomMenuSettings.vue'
 import MenuTreeEditDialog, { type MenuTreeEdit } from './MenuTreeEditDialog.vue'
@@ -144,25 +146,27 @@ function removeGroup(id: string) {
 <template>
   <section class="card overflow-hidden" aria-labelledby="menu-management-title">
     <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-      <h2 id="menu-management-title" class="text-lg font-semibold">{{ t('admin.settings.menus.title') }}</h2>
+      <div>
+        <h2 id="menu-management-title" class="text-lg font-semibold">{{ t('admin.settings.menus.title') }}</h2>
+        <p>{{ t('admin.settings.menus.hint') }}</p>
+      </div>
       <div v-if="tab === 'user'" class="flex flex-wrap items-center gap-2">
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="!userLayout?.length" @click="emit('update:userLayout', [])">{{ text('resetLayout') }}</button>
-        <button type="button" class="btn btn-primary btn-sm gap-1.5" :disabled="layout.length >= 12" @click="editing = { kind: 'newGroup', id: '' }">
-          <Icon name="plus" size="sm" />{{ text('newGroup') }}
-        </button>
+        <AntButton size="small" :disabled="!userLayout?.length" @click="emit('update:userLayout', [])">{{ text('resetLayout') }}</AntButton>
+        <AntButton type="primary" size="small" :disabled="layout.length >= 12" @click="editing = { kind: 'newGroup', id: '' }">
+          <template #icon><Icon name="plus" size="sm" /></template>{{ text('newGroup') }}
+        </AntButton>
       </div>
     </div>
     <div class="flex gap-4 overflow-x-auto border-b border-gray-200 px-4 dark:border-dark-700 sm:px-5">
-      <button v-for="id in tabs" :key="id" type="button" class="shrink-0 border-b-2 px-1 pb-2.5 text-sm font-medium"
-        :class="id === tab ? 'border-primary-500 text-primary-700 dark:text-primary-300' : 'border-transparent text-gray-500 dark:text-dark-300'"
-        :aria-pressed="id === tab" @click="switchTab(id)">{{ text(id) }}</button>
+      <AntButton v-for="id in tabs" :key="id" type="text" class="shrink-0" :class="{ 'text-primary-700 dark:text-primary-300': id === tab }"
+        :aria-pressed="id === tab" @click="switchTab(id)">{{ text(id) }}</AntButton>
     </div>
     <template v-if="tab !== 'custom'">
       <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
-        <input v-model="search" type="search" class="input w-full sm:max-w-64" :placeholder="t('admin.settings.menus.search')" :aria-label="t('admin.settings.menus.search')" />
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="!!query || !rows.length" @click="toggleAll">
+        <AntInput v-model:value="search" type="search" allow-clear class="w-full sm:max-w-64" :placeholder="t('admin.settings.menus.search')" :aria-label="t('admin.settings.menus.search')" />
+        <AntButton size="small" :disabled="!!query || !rows.length" @click="toggleAll">
           {{ t(allClosed ? 'nav.userGroups.expandAll' : 'nav.userGroups.collapseAll') }}
-        </button>
+        </AntButton>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full min-w-[36rem] border-collapse text-left text-sm">
@@ -186,9 +190,9 @@ function removeGroup(id: string) {
               <td class="text-center text-xs tabular-nums text-gray-500 dark:text-dark-400">{{ tab === 'user' && group.id !== fixedGroupId ? layout.findIndex(item => item.id === group.id) + 1 : '—' }}</td>
               <td></td>
               <td v-if="tab === 'user' && group.id !== fixedGroupId" class="whitespace-nowrap px-4 text-right sm:px-5">
-                <button type="button" class="btn btn-ghost btn-sm text-primary-600 dark:text-primary-300" :aria-label="t('admin.settings.menuTree.editNamed', { name: group.label })" @click="editGroup(group.id)">{{ t('common.edit') }}</button>
-                <button v-if="!defaults.has(group.id) && !layout.find(item => item.id === group.id)?.items.length" type="button"
-                  class="btn btn-ghost btn-sm text-red-600 dark:text-red-400" @click="removeGroup(group.id)">{{ t('common.delete') }}</button>
+                <AntButton type="text" size="small" :aria-label="t('admin.settings.menuTree.editNamed', { name: group.label })" @click="editGroup(group.id)">{{ t('common.edit') }}</AntButton>
+                <AntButton v-if="!defaults.has(group.id) && !layout.find(item => item.id === group.id)?.items.length" type="text" size="small" danger
+                  @click="removeGroup(group.id)">{{ t('common.delete') }}</AntButton>
               </td>
               <td v-else></td>
             </tr>
@@ -202,11 +206,11 @@ function removeGroup(id: string) {
                 </th>
                 <td class="text-center text-xs tabular-nums text-gray-500 dark:text-dark-400">{{ group.id === fixedGroupId ? '—' : (tree.find(item => item.id === group.id)?.items.indexOf(path) ?? 0) + 1 }}</td>
                 <td class="px-3 text-center">
-                  <Toggle :model-value="isMenuVisible(path, visibility)" :aria-label="name(path) + ' · ' + t('admin.settings.menus.visible')"
-                    @update:model-value="emit('update:visibility', { ...visibility, [path]: $event })" />
+                  <AntSwitch :checked="isMenuVisible(path, visibility)" size="small" :aria-label="name(path) + ' · ' + t('admin.settings.menus.visible')"
+                    @update:checked="emit('update:visibility', { ...visibility, [path]: $event === true })" />
                 </td>
-                <td class="px-4 text-right sm:px-5"><button type="button" class="btn btn-ghost btn-sm text-primary-600 dark:text-primary-300"
-                  :aria-label="t('admin.settings.menuTree.editNamed', { name: name(path) })" @click="editItem(path, group.id)">{{ t('common.edit') }}</button></td>
+                <td class="px-4 text-right sm:px-5"><AntButton type="text" size="small"
+                  :aria-label="t('admin.settings.menuTree.editNamed', { name: name(path) })" @click="editItem(path, group.id)">{{ t('common.edit') }}</AntButton></td>
               </tr>
               <tr v-if="!group.items.length"><td colspan="4" class="px-12 py-2.5 text-xs text-gray-500 dark:text-dark-400">{{ text('emptyGroup') }}</td></tr>
             </template>

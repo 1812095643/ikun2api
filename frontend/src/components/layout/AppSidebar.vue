@@ -17,7 +17,6 @@ import {
   ApiOutlined,
   AppstoreOutlined,
   AreaChartOutlined,
-  AuditOutlined,
   BankOutlined,
   BarcodeOutlined,
   BellOutlined,
@@ -38,9 +37,7 @@ import {
   DownOutlined,
   FileImageOutlined,
   FileOutlined,
-  FileSearchOutlined,
   FileTextOutlined,
-  FilterOutlined,
   FolderOpenOutlined,
   GiftOutlined,
   MessageOutlined,
@@ -48,12 +45,9 @@ import {
   IdcardOutlined,
   KeyOutlined,
   LineChartOutlined,
-  LinkOutlined,
   LockOutlined,
   OrderedListOutlined,
-  PercentageOutlined,
   PictureOutlined,
-  ProfileOutlined,
   ReadOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
@@ -211,10 +205,9 @@ const purchaseNavLabel = computed(() => {
   }
 })
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
-const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
 const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
-const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
+const flagOpsWorkspace = () => adminSettingsStore.opsMonitoringEnabled || !authStore.isSimpleMode
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
 const flagBatchImageAccess = () => canUseBatchImage.value
 const invoiceSmtpBadge = computed<NavigationBadge | undefined>(() => {
@@ -311,17 +304,7 @@ const adminTourTargets: Record<string, string> = {
 const adminNavItems = computed((): NavItem[] => {
   const baseItems: NavItem[] = [
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardOutlined },
-    {
-      path: '/admin/observability',
-      label: t('nav.adminGroups.observability'),
-      icon: ToolOutlined,
-      expandOnly: true,
-      children: [
-        { path: '/admin/ops', label: t('nav.ops'), icon: LineChartOutlined, featureFlag: flagOpsMonitoring },
-        { path: '/admin/connections', label: t('connections.title'), icon: LinkOutlined, featureFlag: flagOpsMonitoring },
-        { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ProfileOutlined, hideInSimpleMode: true },
-      ],
-    },
+    { path: '/admin/ops', label: t('nav.ops'), icon: LineChartOutlined, featureFlag: flagOpsWorkspace },
     {
       path: '/admin/gateway-resources',
       label: t('nav.adminGroups.gatewayResources'),
@@ -344,7 +327,7 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       children: [
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: TagOutlined },
-        { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: LineChartOutlined, featureFlag: flagChannelMonitor },
+        { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: LineChartOutlined },
       ],
     },
     {
@@ -366,24 +349,14 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       children: [
         { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: AreaChartOutlined, featureFlag: flagAdminPayment },
+        { path: '/admin/business-report', label: t('nav.businessReport'), icon: LineChartOutlined },
         { path: '/admin/orders', label: t('nav.orderManagement'), icon: OrderedListOutlined, featureFlag: flagAdminPayment },
         { path: '/admin/orders/invoices', label: t('invoices.adminTitle'), icon: FileTextOutlined, badge: invoiceSmtpBadge.value },
         { path: '/admin/receivables', label: t('business.ledger'), icon: AccountBookOutlined, hideInSimpleMode: true },
         { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CalendarOutlined, featureFlag: flagSubscription },
       ],
     },
-    {
-      path: '/admin/security-audit',
-      label: t('nav.securityAudit'),
-      icon: SafetyCertificateOutlined,
-      expandOnly: true,
-      featureFlag: flagRiskControl,
-      children: [
-        { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: FilterOutlined },
-        { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: FileSearchOutlined },
-        { path: '/admin/user-request-audit', label: t('nav.userRequestAudit'), icon: AuditOutlined },
-      ],
-    },
+    { path: '/admin/security-audit', label: t('nav.securityAudit'), icon: SafetyCertificateOutlined },
     { path: '/admin/tickets', label: t('nav.supportTickets'), icon: CustomerServiceOutlined },
     {
       path: '/admin/site-operations',
@@ -394,9 +367,8 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/announcements', label: t('nav.announcements'), icon: BellOutlined },
         { path: '/admin/checkin', label: '签到管理', icon: CheckSquareOutlined },
         { path: '/admin/lottery', label: '抽奖管理', icon: GiftOutlined },
-        { path: '/admin/affiliates', label: t('nav.affiliateManagement'), icon: ShareAltOutlined, hideInSimpleMode: true, featureFlag: flagAffiliate },
-        { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: BarcodeOutlined, hideInSimpleMode: true },
-        { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: PercentageOutlined, hideInSimpleMode: true },
+        { path: '/admin/affiliates', label: t('nav.affiliateManagement'), icon: ShareAltOutlined, hideInSimpleMode: true },
+        { path: '/admin/redeem', label: t('nav.codeManagement'), icon: BarcodeOutlined, hideInSimpleMode: true },
         { path: '/admin/plugins', label: t('nav.plugins'), icon: CodeSandboxOutlined, featureFlag: flagPluginManagement },
       ],
     },

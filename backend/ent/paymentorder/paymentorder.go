@@ -32,6 +32,8 @@ const (
 	FieldFeeRate = "fee_rate"
 	// FieldBonusAmount holds the string denoting the bonus_amount field in the database.
 	FieldBonusAmount = "bonus_amount"
+	// FieldFirstRechargeSnapshot holds the string denoting the first_recharge_snapshot field in the database.
+	FieldFirstRechargeSnapshot = "first_recharge_snapshot"
 	// FieldRechargeCode holds the string denoting the recharge_code field in the database.
 	FieldRechargeCode = "recharge_code"
 	// FieldOutTradeNo holds the string denoting the out_trade_no field in the database.
@@ -121,6 +123,7 @@ var Columns = []string{
 	FieldPayAmount,
 	FieldFeeRate,
 	FieldBonusAmount,
+	FieldFirstRechargeSnapshot,
 	FieldRechargeCode,
 	FieldOutTradeNo,
 	FieldPaymentType,

@@ -257,7 +257,13 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 		Status:       StatusActive,
 	}
 
-	if err := s.createUserAndClaimInvitation(ctx, user, invitationRedeemCode); err != nil {
+	promotionCode := ""
+	if offer, err := s.PreviewAffiliateFirstRecharge(ctx, affiliateCode); err != nil {
+		return "", nil, err
+	} else if offer != nil {
+		promotionCode = strings.TrimSpace(affiliateCode)
+	}
+	if err := s.createUserAndClaimInvitation(ctx, user, invitationRedeemCode, promotionCode); err != nil {
 		// 优先检查邮箱冲突错误（竞态条件下可能发生）
 		switch {
 		case errors.Is(err, ErrEmailExists):
@@ -266,6 +272,8 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 			return "", nil, ErrEmailDomainRegistrationLimit
 		case errors.Is(err, ErrInvitationCodeInvalid):
 			return "", nil, ErrInvitationCodeInvalid
+		case errors.Is(err, ErrAffiliateCodeInvalid), errors.Is(err, errFirstRechargeQuoteChanged):
+			return "", nil, err
 		default:
 			logger.LegacyPrintf("service.auth", "[Auth] Database error creating user: %v", err)
 			return "", nil, ErrServiceUnavailable
@@ -279,7 +287,7 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 		if _, err := s.affiliateService.EnsureUserAffiliate(ctx, user.ID); err != nil {
 			logger.LegacyPrintf("service.auth", "[Auth] Failed to initialize affiliate profile for user %d: %v", user.ID, err)
 		}
-		if code := strings.TrimSpace(affiliateCode); code != "" {
+		if code := strings.TrimSpace(affiliateCode); code != "" && promotionCode == "" {
 			if err := s.affiliateService.BindInviterByCode(ctx, user.ID, code); err != nil {
 				// 邀请返利码绑定失败不影响注册，只记录日志
 				logger.LegacyPrintf("service.auth", "[Auth] Failed to bind affiliate inviter for user %d: %v", user.ID, err)
@@ -1314,10 +1322,22 @@ func (s *AuthService) createUserWithRegistrationEmailGuard(ctx context.Context, 
 //
 // 无邀请码时保持原单次创建路径（不开事务）；entClient 缺失的异常配置下退化为顺序执行，
 // 并发正确性仍由 Use 的条件更新兜底（可能产生孤儿用户，但不会放行第二个注册）。
-func (s *AuthService) createUserAndClaimInvitation(ctx context.Context, user *User, invitation *RedeemCode) error {
+func (s *AuthService) createUserAndClaimInvitation(ctx context.Context, user *User, invitation *RedeemCode, promotionCode string) error {
 	commitUser := func(execCtx context.Context) error {
 		if err := s.createUserWithRegistrationEmailGuard(execCtx, user); err != nil {
 			return err
+		}
+		if promotionCode != "" {
+			if err := s.affiliateService.BindInviterByCode(execCtx, user.ID, promotionCode); err != nil {
+				return err
+			}
+			grant, err := s.affiliateService.firstRechargeRepo().GetFirstRecharge(execCtx, user.ID)
+			if err != nil {
+				return err
+			}
+			if grant == nil {
+				return errFirstRechargeQuoteChanged
+			}
 		}
 		if invitation == nil {
 			return nil
@@ -1335,10 +1355,13 @@ func (s *AuthService) createUserAndClaimInvitation(ctx context.Context, user *Us
 		return nil
 	}
 
-	if invitation == nil {
+	if invitation == nil && promotionCode == "" {
 		return commitUser(ctx)
 	}
 	if s.entClient == nil {
+		if promotionCode != "" {
+			return ErrServiceUnavailable
+		}
 		return commitUser(ctx)
 	}
 
@@ -1357,6 +1380,10 @@ func (s *AuthService) createUserAndClaimInvitation(ctx context.Context, user *Us
 		return ErrServiceUnavailable
 	}
 	return nil
+}
+
+func (s *AuthService) PreviewAffiliateFirstRecharge(ctx context.Context, code string) (*AffiliateFirstRechargeOffer, error) {
+	return s.affiliateService.PreviewFirstRechargeCode(ctx, code)
 }
 
 func buildEmailSuffixNotAllowedError(whitelist []string) error {

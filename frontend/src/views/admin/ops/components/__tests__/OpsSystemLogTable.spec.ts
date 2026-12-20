@@ -38,22 +38,19 @@ vi.mock('vue-i18n', async (importOriginal) => {
   }
 })
 
-const SelectStub = defineComponent({
-  name: 'SelectControlStub',
-  props: {
-    modelValue: {
-      type: [String, Number],
-      default: '',
-    },
-  },
-  emits: ['update:modelValue'],
-  template: '<div class="select-stub" />',
+const drawerStub = defineComponent({
+  props: ['open'],
+  template: '<div v-if="open"><slot /><slot name="footer" /></div>',
 })
+const tableStubs = { AntSelect: true, UsagePagination: true, BusinessDrawer: drawerStub }
 
-const PaginationStub = defineComponent({
-  name: 'PaginationStub',
-  template: '<div class="pagination-stub" />',
-})
+function button(wrapper: ReturnType<typeof mount>, label: string) {
+  return wrapper.findAll('button').find(item => item.text() === label)!
+}
+async function openSettings(wrapper: ReturnType<typeof mount>) {
+  await button(wrapper, 'admin.ops.systemLogs.runtimeConfigShort').trigger('click')
+  await flushPromises()
+}
 
 const runtimeConfig = {
   level: 'info',
@@ -104,10 +101,7 @@ describe('OpsSystemLogTable host support', () => {
   it('renders the host and sends it with list and cleanup filters', async () => {
     const wrapper = mount(OpsSystemLogTable, {
       global: {
-        stubs: {
-          Select: SelectStub,
-          Pagination: PaginationStub,
-        },
+        stubs: tableStubs,
       },
     })
     await flushPromises()
@@ -120,7 +114,7 @@ describe('OpsSystemLogTable host support', () => {
 
     const searchButton = wrapper.findAll('button').find((button) => button.text() === 'admin.ops.systemLogs.search')
     expect(searchButton).toBeDefined()
-    await searchButton!.trigger('click')
+    await wrapper.get('form').trigger('submit')
     await flushPromises()
 
     expect(mockListSystemLogs).toHaveBeenLastCalledWith(expect.objectContaining({ host: 'api-node-2' }))
@@ -128,22 +122,26 @@ describe('OpsSystemLogTable host support', () => {
     const cleanupButton = wrapper.findAll('button').find((button) => button.text() === 'admin.ops.systemLogs.cleanCurrentFilters')
     expect(cleanupButton).toBeDefined()
     await cleanupButton!.trigger('click')
+    expect(mockCleanupSystemLogs).not.toHaveBeenCalled()
+    await button(wrapper, 'common.confirm').trigger('click')
     await flushPromises()
 
-    expect(mockCleanupSystemLogs).toHaveBeenCalledWith(expect.objectContaining({ host: 'api-node-2' }))
+    const lastQuery = mockListSystemLogs.mock.calls.at(-2)?.[0]
+    expect(mockCleanupSystemLogs).toHaveBeenCalledWith(expect.objectContaining({
+      host: 'api-node-2', start_time: lastQuery.start_time, end_time: lastQuery.end_time,
+    }))
+    wrapper.unmount()
   })
 
   it('keeps database access-log persistence opt-in', async () => {
     const wrapper = mount(OpsSystemLogTable, {
       global: {
-        stubs: {
-          Select: SelectStub,
-          Pagination: PaginationStub,
-        },
+        stubs: tableStubs,
       },
     })
     await flushPromises()
 
+    await openSettings(wrapper)
     const label = wrapper.findAll('label').find((item) => item.text().includes('admin.ops.systemLogs.persistAccessLogs'))
     expect(label).toBeDefined()
     expect((label!.find('input').element as HTMLInputElement).checked).toBe(false)
@@ -160,7 +158,7 @@ describe('OpsSystemLogTable host support', () => {
 
 describe('rolling log retention settings', () => {
   const mountTable = () => mount(OpsSystemLogTable, {
-    global: { stubs: { Select: SelectStub, Pagination: PaginationStub } }
+    global: { stubs: tableStubs }
   })
   const saveButton = (wrapper: ReturnType<typeof mountTable>) => wrapper.findAll('button').find(button => button.text() === 'admin.ops.systemLogs.saveAndApply')!
 
@@ -174,7 +172,7 @@ describe('rolling log retention settings', () => {
 
   it('loads and saves separate operations and request retention windows', async () => {
     const wrapper = mountTable()
-    await flushPromises()
+    await openSettings(wrapper)
     const fields = wrapper.findAllComponents(LogRetentionSelect)
     expect(fields.map(field => field.props('modelValue'))).toEqual([30, 90])
     fields[0]!.vm.$emit('update:modelValue', 7)
@@ -187,13 +185,15 @@ describe('rolling log retention settings', () => {
 
   it('supports forever and rejects fractional or empty custom days', async () => {
     const wrapper = mountTable()
-    await flushPromises()
-    const requestField = wrapper.findAllComponents(LogRetentionSelect)[1]!
+    await openSettings(wrapper)
+    let requestField = wrapper.findAllComponents(LogRetentionSelect)[1]!
     requestField.vm.$emit('update:modelValue', 0)
     await saveButton(wrapper).trigger('click')
     await flushPromises()
     expect(mockUpdateRuntimeLogConfig).toHaveBeenCalledWith(expect.objectContaining({ request_retention_days: 0 }))
     mockUpdateRuntimeLogConfig.mockClear()
+    await openSettings(wrapper)
+    requestField = wrapper.findAllComponents(LogRetentionSelect)[1]!
     for (const value of [1.5, Number.NaN, -1, 3651]) {
       requestField.vm.$emit('update:modelValue', value)
       await saveButton(wrapper).trigger('click')
@@ -206,7 +206,7 @@ describe('rolling log retention settings', () => {
   it('does not overwrite saved retention with defaults after a load failure', async () => {
     mockGetRuntimeLogConfig.mockRejectedValue(new Error('unavailable'))
     const wrapper = mountTable()
-    await flushPromises()
+    await openSettings(wrapper)
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
     await saveButton(wrapper).trigger('click')
     expect(mockUpdateRuntimeLogConfig).not.toHaveBeenCalled()

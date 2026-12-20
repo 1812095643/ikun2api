@@ -344,9 +344,6 @@ func TestOpenAIBPSCatalogAndPlatform(t *testing.T) {
 	require.Equal(t, PlatformOpenAI, platform)
 	require.Equal(t, PlatformOpenAIBPS, NormalizeOpenAICompatiblePlatform(PlatformOpenAIBPS))
 	require.True(t, isConcreteRequestPlatform(PlatformOpenAIBPS))
-	require.NoError(t, validateProvider(MonitorProviderOpenAIBPS))
-	require.NoError(t, validateAPIMode(MonitorProviderOpenAIBPS, MonitorAPIModeResponses))
-	require.Error(t, validateCheckMode(MonitorProviderOpenAIBPS, MonitorCheckModeQuota))
 }
 
 // Ensure response.failed remains valid JSON even before a response ID is known.

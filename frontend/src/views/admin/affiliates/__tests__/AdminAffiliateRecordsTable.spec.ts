@@ -5,16 +5,18 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import AdminAffiliateRecordsTable from '../AdminAffiliateRecordsTable.vue'
 import AdminAffiliatesView from '../AdminAffiliatesView.vue'
 
-const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getRecordsSummary } = vi.hoisted(() => ({
+const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getRecordsSummary, getFirstRechargeStats, getTrends } = vi.hoisted(() => ({
   listInviteRecords: vi.fn(),
   listRebateRecords: vi.fn(),
   listTransferRecords: vi.fn(),
   getUserOverview: vi.fn(),
   getRecordsSummary: vi.fn(),
+  getFirstRechargeStats: vi.fn(),
+  getTrends: vi.fn(),
 }))
 
 vi.mock('@/api/admin/affiliates', () => {
-  const affiliatesAPI = { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getRecordsSummary }
+  const affiliatesAPI = { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview, getRecordsSummary, getFirstRechargeStats, getTrends }
   return { affiliatesAPI, default: affiliatesAPI }
 })
 
@@ -154,7 +156,7 @@ describe('AdminAffiliateRecordsTable', () => {
     expect(transferRow.get('[data-test="cell-action"]').text()).toBe('admin.affiliates.outflowTypes.transfer')
   })
 
-  it('shows the full summary with only one tab loaded, and opens the registered user’s new withdrawal list', async () => {
+  it('keeps summaries and settings in the overview and opens the requested records on demand', async () => {
     localStorage.setItem('admin-affiliate-transfers-table-sort', JSON.stringify({ key: 'amount', order: 'asc' }))
     listInviteRecords.mockResolvedValue(page([]))
     listTransferRecords.mockResolvedValue(page([]))
@@ -162,6 +164,10 @@ describe('AdminAffiliateRecordsTable', () => {
       invite_count: 12, inviter_count: 3, rebate_count: 8, rebate_amount: 42.1,
       transfer_count: 2, transfer_total: 6.5, withdraw_count: 1, withdraw_total: 5.25,
     })
+    getFirstRechargeStats.mockResolvedValue({
+      enabled: true, registrations: 4, paid: 1, net_paid: { CNY: 90 }, discount_usd: 10, rebate_usd: 10,
+    })
+    getTrends.mockResolvedValue({ bucket: 'day', default_range: true, points: [] })
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/admin/affiliates', name: 'AdminAffiliates', component: AdminAffiliatesView }],
@@ -182,10 +188,21 @@ describe('AdminAffiliateRecordsTable', () => {
     })
 
     await flushPromises()
-    expect(listInviteRecords).toHaveBeenCalledTimes(1)
+    expect(listInviteRecords).not.toHaveBeenCalled()
     expect(listTransferRecords).not.toHaveBeenCalled()
     expect(listRebateRecords).not.toHaveBeenCalled()
     expect(wrapper.get('.affiliate-metrics').text()).toContain('$42.10')
+    expect(wrapper.get('.campaign-summary').text()).toContain('25%')
+    expect(wrapper.get('.affiliate-settings').text()).toContain('admin.affiliates.policy.title')
+    expect(wrapper.get('.affiliate-tabbar .affiliate-settings').exists()).toBe(true)
+    expect(wrapper.findAll('.affiliate-trend-card')).toHaveLength(2)
+    expect(getTrends).toHaveBeenCalledTimes(1)
+    await wrapper.get('.affiliate-metric').trigger('click')
+    await flushPromises()
+    expect(listInviteRecords).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.affiliate-metrics').exists()).toBe(false)
+    expect(wrapper.find('.affiliate-settings').exists()).toBe(false)
+    expect(wrapper.find('.affiliate-trends').exists()).toBe(false)
 
     const button = wrapper.get('[data-test="affiliate-withdraw-open"]')
     expect(button.text()).toBe('admin.affiliates.withdraw.button')
@@ -198,7 +215,7 @@ describe('AdminAffiliateRecordsTable', () => {
     expect(wrapper.get('[data-test="withdraw-dialog"]').attributes('data-show')).toBe('false')
     expect(listTransferRecords).toHaveBeenCalledTimes(1)
     expect(listTransferRecords.mock.calls[0][0]).toMatchObject({ page: 1, action: 'withdraw', user_id: 42, sort_by: 'created_at', sort_order: 'desc' })
-    expect(wrapper.get('.affiliate-scope').text()).toContain('inviter · #42')
-    expect(getRecordsSummary.mock.lastCall?.[0]).toMatchObject({ user_id: 42 })
+    expect(wrapper.get('.affiliate-record-filter').text()).toContain('inviter · #42')
+    expect(getRecordsSummary).toHaveBeenCalledTimes(1)
   })
 })

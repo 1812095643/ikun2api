@@ -37,6 +37,8 @@ type PaymentOrder struct {
 	FeeRate float64 `json:"fee_rate,omitempty"`
 	// BonusAmount holds the value of the "bonus_amount" field.
 	BonusAmount float64 `json:"bonus_amount,omitempty"`
+	// FirstRechargeSnapshot holds the value of the "first_recharge_snapshot" field.
+	FirstRechargeSnapshot map[string]interface{} `json:"first_recharge_snapshot,omitempty"`
 	// RechargeCode holds the value of the "recharge_code" field.
 	RechargeCode string `json:"recharge_code,omitempty"`
 	// OutTradeNo holds the value of the "out_trade_no" field.
@@ -132,7 +134,7 @@ func (*PaymentOrder) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case paymentorder.FieldSubscriptionSnapshot, paymentorder.FieldProviderSnapshot:
+		case paymentorder.FieldSubscriptionSnapshot, paymentorder.FieldFirstRechargeSnapshot, paymentorder.FieldProviderSnapshot:
 			values[i] = new([]byte)
 		case paymentorder.FieldForceRefund:
 			values[i] = new(sql.NullBool)
@@ -221,6 +223,14 @@ func (_m *PaymentOrder) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field bonus_amount", values[i])
 			} else if value.Valid {
 				_m.BonusAmount = value.Float64
+			}
+		case paymentorder.FieldFirstRechargeSnapshot:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field first_recharge_snapshot", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.FirstRechargeSnapshot); err != nil {
+					return fmt.Errorf("unmarshal field first_recharge_snapshot: %w", err)
+				}
 			}
 		case paymentorder.FieldRechargeCode:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -503,6 +513,9 @@ func (_m *PaymentOrder) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("bonus_amount=")
 	builder.WriteString(fmt.Sprintf("%v", _m.BonusAmount))
+	builder.WriteString(", ")
+	builder.WriteString("first_recharge_snapshot=")
+	builder.WriteString(fmt.Sprintf("%v", _m.FirstRechargeSnapshot))
 	builder.WriteString(", ")
 	builder.WriteString("recharge_code=")
 	builder.WriteString(_m.RechargeCode)

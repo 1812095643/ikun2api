@@ -29,6 +29,7 @@ const user = computed(() => authStore.user)
 const displayName = computed(() => user.value?.username || user.value?.email?.split('@')[0] || '')
 const userInitials = computed(() => displayName.value.substring(0, 2).toUpperCase())
 const themeAction = computed(() => t(props.dark ? 'nav.lightMode' : 'nav.darkMode'))
+const themeLabel = computed(() => t(props.dark ? 'nav.lightModeShort' : 'nav.darkModeShort'))
 const showOnboardingButton = computed(() => Boolean(getUserSteps(menuVisible, authStore.isSimpleMode).length)
   && (authStore.isAdmin || (user.value?.role === 'user' && !appStore.backendModeEnabled)))
 const dialogZIndex = computed(() => props.mobile ? 1200 : undefined)
@@ -70,11 +71,11 @@ async function handleAccountAction({ key }: { key: string | number }) {
     <AnnouncementBell v-if="user && menuVisible('/announcements')" />
     <LocaleSwitcher show-name class="ikun-language-control" :active="!mobile || appStore.mobileOpen" />
     <AntButton
-      type="text" class="ikun-topbar-control ikun-theme-control" :title="themeAction" :aria-label="themeAction"
+      type="text" class="ikun-topbar-control ikun-theme-control" :title="themeLabel" :aria-label="themeAction"
       @click="emit('toggleTheme')"
     >
       <template #icon><Icon :name="dark ? 'sun' : 'moon'" size="sm" aria-hidden="true" /></template>
-      <span class="ikun-theme-label">{{ themeAction }}</span>
+      <span class="ikun-theme-label">{{ themeLabel }}</span>
     </AntButton>
     <slot name="balance" />
 
@@ -87,7 +88,7 @@ async function handleAccountAction({ key }: { key: string | number }) {
         :aria-label="t('common.userMenu')" aria-haspopup="menu" :aria-expanded="dropdownOpen"
         data-tour="header-user-menu"
       >
-        <AntAvatar :size="mobile ? 20 : 26" class="ikun-topbar-avatar" :src="user.avatar_url?.trim() || undefined">
+        <AntAvatar :size="mobile ? 20 : 30" class="ikun-topbar-avatar" :src="user.avatar_url?.trim() || undefined">
           {{ userInitials }}
         </AntAvatar>
         <span v-if="mobile">{{ t('nav.myAccount') }}</span>

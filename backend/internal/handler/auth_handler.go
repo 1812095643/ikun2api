@@ -460,6 +460,22 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 	})
 }
 
+func (h *AuthHandler) PreviewFirstRecharge(c *gin.Context) {
+	var req struct {
+		Code string `json:"code" binding:"required,max=32"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "请检查推广码后重试。")
+		return
+	}
+	offer, err := h.authService.PreviewAffiliateFirstRecharge(c.Request.Context(), req.Code)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"offer": offer})
+}
+
 // ValidatePromoCodeRequest 验证优惠码请求
 type ValidatePromoCodeRequest struct {
 	Code string `json:"code" binding:"required"`

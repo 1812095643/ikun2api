@@ -244,6 +244,18 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 		return nil, nil, infraerrors.BadRequest("REFUND_AMOUNT_EXCEEDED", "refund amount exceeds recharge")
 	}
 	ga := calculateGatewayRefundAmount(o.Amount, o.PayAmount, amt, orderCurrency)
+	if firstRechargeOrder(o) {
+		if !deduct || force {
+			return nil, nil, infraerrors.BadRequest("FIRST_RECHARGE_REFUND_DEDUCT_REQUIRED", "首充优惠单退款必须扣回对应的到账额度，不支持免扣或强制退款。")
+		}
+		if amt > o.Amount || !rechargeBonusValueValid(amt, o.Amount) || strings.TrimSpace(o.PaymentTradeNo) == "" {
+			return nil, nil, infraerrors.BadRequest("FIRST_RECHARGE_REFUND_AMOUNT", "请核对实际支付单号，退款金额须在到账金额内且最多两位小数。")
+		}
+		ga = firstRechargeRefundPortion(o.PayAmount, o.Amount, amt, int32(payment.CurrencyMaxFractionDigits(orderCurrency)))
+		if ga <= 0 {
+			return nil, nil, infraerrors.BadRequest("FIRST_RECHARGE_REFUND_AMOUNT", "折算后的退款低于支付渠道最小单位，请提高退款金额。")
+		}
+	}
 	rr := strings.TrimSpace(reason)
 	if rr == "" && o.RefundRequestReason != nil {
 		rr = *o.RefundRequestReason
@@ -266,6 +278,9 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	}
 	if deduct || len(o.SubscriptionSnapshot) > 0 {
 		if er := s.prepDeduct(ctx, o, p, force); er != nil {
+			if firstRechargeOrder(o) {
+				return nil, nil, infraerrors.Conflict("FIRST_RECHARGE_REFUND_BALANCE", "首充退款需扣回对应的到账额度；余额不足，请调整退款金额。")
+			}
 			return nil, er, nil
 		}
 	}
@@ -326,6 +341,9 @@ func (s *PaymentService) invalidateRefundBalanceCache(ctx context.Context, userI
 }
 
 func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*RefundResult, error) {
+	if firstRechargeOrder(p.Order) {
+		return s.executeFirstRechargeRefund(ctx, p)
+	}
 	c, err := s.changeRefundWithInvoiceCheck(ctx, p.Order, p.GatewayAmount, func(client *dbent.Client) (int, error) {
 		return client.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusIn(OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed)).SetStatus(OrderStatusRefunding).Save(ctx)
 	})
@@ -406,10 +424,11 @@ func (s *PaymentService) gwRefund(ctx context.Context, p *RefundPlan) (*payment.
 	}
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	resp, err := prov.Refund(ctx, payment.RefundRequest{
-		TradeNo: p.Order.PaymentTradeNo,
-		OrderID: p.Order.OutTradeNo,
-		Amount:  formatGatewayRefundAmount(p.GatewayAmount, p.Order),
-		Reason:  p.Reason,
+		TradeNo:   p.Order.PaymentTradeNo,
+		OrderID:   p.Order.OutTradeNo,
+		Amount:    formatGatewayRefundAmount(p.GatewayAmount, p.Order),
+		Reason:    p.Reason,
+		AttemptID: p.firstRechargeAttempt,
 	})
 	finishProviderCall()
 	if err != nil {
@@ -479,13 +498,27 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 	if err != nil {
 		return nil, err
 	}
+	queryAmount := o.RefundAmount
+	isFirstRecharge := firstRechargeOrder(o)
+	if isFirstRecharge {
+		if pendingDetail.AttemptID == "" || pendingDetail.GatewayAmount <= 0 || !pendingDetail.DeductionHeld ||
+			pendingDetail.BalanceDeducted != o.RefundAmount || pendingDetail.RefundAmount != o.RefundAmount {
+			return nil, infraerrors.Conflict("FIRST_RECHARGE_REFUND_AUDIT", "首充退款记录需要人工核对，暂不发起新退款。")
+		}
+		if err := validateProviderSnapshotMetadata(o, prov.ProviderKey(), providerMerchantIdentityMetadata(prov)); err != nil {
+			return nil, err
+		}
+		queryAmount = pendingDetail.GatewayAmount
+	}
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	resp, err := queryProvider.QueryRefund(ctx, payment.RefundQueryRequest{
-		TradeNo:     o.PaymentTradeNo,
-		OrderID:     o.OutTradeNo,
-		RefundID:    pendingDetail.RefundID,
-		Amount:      formatGatewayRefundAmount(o.RefundAmount, o),
-		RequestedAt: pendingDetail.requestedAt,
+		TradeNo:            o.PaymentTradeNo,
+		OrderID:            o.OutTradeNo,
+		RefundID:           pendingDetail.RefundID,
+		Amount:             formatGatewayRefundAmount(queryAmount, o),
+		AttemptID:          pendingDetail.AttemptID,
+		RequireExactAmount: isFirstRecharge,
+		RequestedAt:        pendingDetail.requestedAt,
 	})
 	finishProviderCall()
 	if err != nil {
@@ -503,7 +536,13 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 			return early, nil
 		}
 	}
+	if isFirstRecharge && resp != nil && strings.TrimSpace(resp.Status) == payment.ProviderStatusFailed {
+		return s.finalizeFirstRechargeRefundFailure(ctx, plan, pendingDetail)
+	}
 	if err := validateRefundProviderResponse(resp); err != nil {
+		if isFirstRecharge {
+			return nil, err
+		}
 		return s.finalizeRefundFailed(ctx, plan, err)
 	}
 	switch strings.TrimSpace(resp.Status) {
@@ -513,6 +552,9 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 		s.writeAuditLog(ctx, oid, "REFUND_QUERY_PENDING", "admin", map[string]any{"refundID": resp.RefundID})
 		return &RefundResult{Pending: true, Warning: "gateway refund is still pending confirmation"}, nil
 	default:
+		if isFirstRecharge {
+			return &RefundResult{Pending: true, Warning: "原退款单仍需查询确认。"}, nil
+		}
 		return s.finalizeRefundFailed(ctx, plan, fmt.Errorf("payment refund returned unknown status: %s", strings.TrimSpace(resp.Status)))
 	}
 }
@@ -529,10 +571,11 @@ func (s *PaymentService) finalizePendingRefundSuccess(ctx context.Context, p *Re
 	}()
 	txCtx := dbent.NewTxContext(ctx, tx)
 
-	claimed, err := tx.PaymentOrder.Update().
-		Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusEQ(OrderStatusRefundPending)).
-		SetStatus(OrderStatusRefunding).
-		Save(txCtx)
+	claim := tx.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusEQ(OrderStatusRefundPending))
+	if firstRechargeOrder(p.Order) {
+		claim.Where(paymentorder.UpdatedAtEQ(p.Order.UpdatedAt))
+	}
+	claimed, err := claim.SetStatus(OrderStatusRefunding).Save(txCtx)
 	if err != nil {
 		return nil, fmt.Errorf("claim pending refund: %w", err)
 	}
@@ -725,6 +768,8 @@ func createPaymentAuditLogTx(ctx context.Context, client *dbent.Client, oid int6
 // refundPendingAuditDetail 记录在 REFUND_PENDING 审计日志中。DeductionHeld 为 true 表示
 // 进入 pending 时扣减被保留；旧记录没有该字段，扣减已在 pending 时归还（DeductionRollbackOK）。
 type refundPendingAuditDetail struct {
+	AttemptID           string  `json:"attemptID,omitempty"`
+	GatewayAmount       float64 `json:"gatewayAmount,omitempty"`
 	RefundID            string  `json:"refundID"`
 	RefundAmount        float64 `json:"refundAmount"`
 	Reason              string  `json:"reason"`
@@ -831,6 +876,11 @@ func (s *PaymentService) markRefundOk(ctx context.Context, p *RefundPlan) (*Refu
 }
 
 func (s *PaymentService) markRefundOkTx(ctx context.Context, client *dbent.Client, p *RefundPlan) (*RefundResult, error) {
+	if firstRechargeOrder(p.Order) {
+		if err := s.reverseFirstRechargeOnRefund(ctx, p); err != nil {
+			return nil, err
+		}
+	}
 	fs := OrderStatusRefunded
 	if p.RefundAmount < p.Order.Amount {
 		fs = OrderStatusPartiallyRefunded

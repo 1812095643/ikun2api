@@ -1,88 +1,11 @@
-<template>
-  <section class="space-y-3" :aria-label="t('admin.userRequestAudit.conversationReader')">
-    <div v-if="loading" class="rounded-lg border border-gray-200 p-6 text-center text-sm text-gray-500 dark:border-dark-700">
-      {{ t('common.loading') }}
-    </div>
-    <div v-else-if="error" class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300" role="alert">
-      <p>{{ error }}</p>
-      <button type="button" class="btn btn-secondary mt-3" @click="retry">{{ t('admin.userRequestAudit.retryConversation') }}</button>
-    </div>
-    <div v-else-if="!conversation" class="rounded-lg border border-gray-200 p-6 text-center text-sm text-gray-500 dark:border-dark-700">
-      {{ t('admin.userRequestAudit.noConversation') }}
-    </div>
-    <div v-else class="space-y-3">
-      <div v-if="!conversation.messages.length" class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-        {{ t('admin.userRequestAudit.noPlaintextCaptured') }}
-      </div>
-      <div v-else-if="!hasThink" class="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600 dark:border-dark-700 dark:bg-dark-800/60 dark:text-dark-300">
-        {{ t('admin.userRequestAudit.noThinkCaptured') }}
-      </div>
-      <div v-if="hasIncomplete" class="rounded-lg border-2 border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900 dark:border-amber-500/60 dark:bg-amber-500/10 dark:text-amber-100" role="status">
-        {{ t('admin.userRequestAudit.incompleteWarning') }}
-      </div>
-
-      <p class="text-xs text-gray-500 dark:text-dark-400" role="status">
-        {{ t('admin.userRequestAudit.windowProgress', { total: conversation.request_count, start: conversation.request_start, end: conversation.request_end }) }}
-      </p>
-      <div v-if="messagePageCount > 1" class="flex items-center justify-between gap-3">
-        <button type="button" class="btn btn-secondary" :disabled="messagePage === 0" @click="changeMessagePage(-1)">{{ t('admin.userRequestAudit.previousMessages') }}</button>
-        <span class="text-xs">{{ t('admin.userRequestAudit.messageProgress', { page: messagePage + 1, total: messagePageCount }) }}</span>
-        <button type="button" class="btn btn-secondary" :disabled="messagePage + 1 >= messagePageCount" @click="changeMessagePage(1)">{{ t('admin.userRequestAudit.nextMessages') }}</button>
-      </div>
-      <div ref="messagePane" class="max-h-[min(70vh,900px)] space-y-3 overflow-y-auto pr-1" tabindex="0">
-        <article
-          v-for="(message, index) in visibleMessages"
-          :key="`${conversation.request_start}-${messagePage}-${index}`"
-          class="rounded-lg border p-4 shadow-sm"
-          :class="blockClass(message)"
-        >
-          <header class="mb-2 flex flex-wrap items-center gap-2 text-xs">
-            <span class="font-semibold uppercase tracking-wide">{{ blockLabel(message) }}</span>
-            <span v-if="message.request_id" class="text-gray-500 dark:text-dark-400">#{{ message.request_id }}</span>
-            <span v-if="message.tool_name" class="rounded bg-gray-200 px-2 py-0.5 font-mono dark:bg-dark-700">{{ message.tool_name }}</span>
-            <span v-if="message.call_id" class="break-all font-mono text-gray-500 dark:text-dark-400">{{ message.call_id }}</span>
-            <span v-if="message.incomplete" class="rounded bg-amber-100 px-2 py-0.5 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">{{ t('admin.userRequestAudit.incomplete') }}</span>
-          </header>
-
-          <details v-if="isThink(message)" class="group" @toggle="toggleBody(index, $event)">
-            <summary class="cursor-pointer select-none text-sm font-medium">
-              {{ t('admin.userRequestAudit.think') }}
-              <span class="ml-1 text-xs font-normal text-gray-500 group-open:hidden">{{ t('admin.userRequestAudit.expand') }}</span>
-            </summary>
-            <pre v-if="openBodies.has(index)" class="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-5">{{ visibleContent(message, index) }}</pre>
-          </details>
-          <details v-else-if="isCollapsed(message)" class="group" @toggle="toggleBody(index, $event)">
-            <summary class="cursor-pointer select-none text-sm font-medium">
-              {{ blockLabel(message) }}
-              <span class="ml-1 text-xs font-normal text-gray-500 group-open:hidden">{{ t('admin.userRequestAudit.expand') }}</span>
-            </summary>
-            <pre v-if="openBodies.has(index)" class="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-5">{{ visibleContent(message, index) }}</pre>
-          </details>
-          <template v-else-if="isTool(message)">
-            <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded bg-gray-950/5 p-3 font-mono text-xs leading-5 dark:bg-black/20">{{ visibleContent(message, index) }}</pre>
-          </template>
-          <div v-else-if="isAssistant(message) && message.content && contentPages(message) === 1" class="conversation-markdown prose prose-sm max-w-none break-words dark:prose-invert" v-html="renderAssistant(message.content)"></div>
-          <pre v-else class="whitespace-pre-wrap break-words font-mono text-xs leading-5">{{ visibleContent(message, index) }}</pre>
-          <div v-if="contentPages(message) > 1 && (!(isThink(message) || isCollapsed(message)) || openBodies.has(index))" class="mt-3 flex items-center justify-between gap-3">
-            <button type="button" class="btn btn-secondary" :disabled="!contentOffsets[index]" @click="contentOffsets[index] = (contentOffsets[index] || 0) - 1">{{ t('admin.userRequestAudit.previousText') }}</button>
-            <span class="text-xs">{{ t('admin.userRequestAudit.textProgress', { page: (contentOffsets[index] || 0) + 1, total: contentPages(message) }) }}</span>
-            <button type="button" class="btn btn-secondary" :disabled="(contentOffsets[index] || 0) + 1 >= contentPages(message)" @click="contentOffsets[index] = (contentOffsets[index] || 0) + 1">{{ t('admin.userRequestAudit.nextText') }}</button>
-          </div>
-        </article>
-      </div>
-      <div class="flex justify-between gap-3">
-        <button v-if="conversation.request_start > 1" type="button" class="btn btn-secondary" :disabled="loadingMore" @click="emit('load-previous')">{{ t('admin.userRequestAudit.previousRequests') }}</button>
-        <button v-if="hasMore" type="button" class="btn btn-secondary" :disabled="loadingMore" @click="loadMore">
-          {{ loadingMore ? t('common.loading') : t('admin.userRequestAudit.loadNextRequests', { count: nextRequests }) }}
-        </button>
-      </div>
-    </div>
-  </section>
-</template>
-
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntTag from 'ant-design-vue/es/tag'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import type { UserRequestAuditConversation, UserRequestAuditMessage } from '@/api/admin/userRequestAudit'
@@ -200,6 +123,77 @@ function renderAssistant(content: string): string {
   })
 }
 </script>
+
+<template>
+  <section class="space-y-3" :aria-label="t('admin.userRequestAudit.conversationReader')">
+    <div v-if="loading" class="audit-loading"><AntSpin :tip="t('common.loading')" /></div>
+    <AntAlert v-else-if="error" type="error" show-icon :message="error">
+      <template #action><AntButton size="small" @click="retry">{{ t('admin.userRequestAudit.retryConversation') }}</AntButton></template>
+    </AntAlert>
+    <AntEmpty v-else-if="!conversation" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('admin.userRequestAudit.noConversation')" />
+    <div v-else class="space-y-3">
+      <AntAlert v-if="!conversation.messages.length" type="warning" show-icon :message="t('admin.userRequestAudit.noPlaintextCaptured')" />
+      <p v-else-if="!hasThink" class="audit-form-note">{{ t('admin.userRequestAudit.noThinkCaptured') }}</p>
+      <AntAlert v-if="hasIncomplete" type="warning" show-icon :message="t('admin.userRequestAudit.incompleteWarning')" />
+
+      <p class="text-xs text-gray-500 dark:text-dark-400" role="status">
+        {{ t('admin.userRequestAudit.windowProgress', { total: conversation.request_count, start: conversation.request_start, end: conversation.request_end }) }}
+      </p>
+      <div v-if="messagePageCount > 1" class="audit-actions justify-between">
+        <AntButton size="small" :disabled="messagePage === 0" @click="changeMessagePage(-1)">{{ t('admin.userRequestAudit.previousMessages') }}</AntButton>
+        <span class="text-xs">{{ t('admin.userRequestAudit.messageProgress', { page: messagePage + 1, total: messagePageCount }) }}</span>
+        <AntButton size="small" :disabled="messagePage + 1 >= messagePageCount" @click="changeMessagePage(1)">{{ t('admin.userRequestAudit.nextMessages') }}</AntButton>
+      </div>
+      <div ref="messagePane" class="max-h-[min(70vh,900px)] space-y-3 overflow-y-auto pr-1" tabindex="0">
+        <article
+          v-for="(message, index) in visibleMessages"
+          :key="`${conversation.request_start}-${messagePage}-${index}`"
+          class="min-w-0 rounded-lg border p-3"
+          :class="blockClass(message)"
+        >
+          <header class="mb-2 flex flex-wrap items-center gap-2 text-xs">
+            <span class="font-semibold uppercase tracking-wide">{{ blockLabel(message) }}</span>
+            <span v-if="message.request_id" class="text-gray-500 dark:text-dark-400">#{{ message.request_id }}</span>
+            <span v-if="message.tool_name" class="rounded bg-gray-200 px-2 py-0.5 font-mono dark:bg-dark-700">{{ message.tool_name }}</span>
+            <span v-if="message.call_id" class="break-all font-mono text-gray-500 dark:text-dark-400">{{ message.call_id }}</span>
+            <AntTag v-if="message.incomplete" color="warning">{{ t('admin.userRequestAudit.incomplete') }}</AntTag>
+          </header>
+
+          <details v-if="isThink(message)" class="group" @toggle="toggleBody(index, $event)">
+            <summary class="cursor-pointer select-none text-sm font-medium">
+              {{ t('admin.userRequestAudit.think') }}
+              <span class="ml-1 text-xs font-normal text-gray-500 group-open:hidden">{{ t('admin.userRequestAudit.expand') }}</span>
+            </summary>
+            <pre v-if="openBodies.has(index)" class="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-5">{{ visibleContent(message, index) }}</pre>
+          </details>
+          <details v-else-if="isCollapsed(message)" class="group" @toggle="toggleBody(index, $event)">
+            <summary class="cursor-pointer select-none text-sm font-medium">
+              {{ blockLabel(message) }}
+              <span class="ml-1 text-xs font-normal text-gray-500 group-open:hidden">{{ t('admin.userRequestAudit.expand') }}</span>
+            </summary>
+            <pre v-if="openBodies.has(index)" class="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-5">{{ visibleContent(message, index) }}</pre>
+          </details>
+          <template v-else-if="isTool(message)">
+            <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded bg-gray-950/5 p-3 font-mono text-xs leading-5 dark:bg-black/20">{{ visibleContent(message, index) }}</pre>
+          </template>
+          <div v-else-if="isAssistant(message) && message.content && contentPages(message) === 1" class="conversation-markdown prose prose-sm max-w-none break-words dark:prose-invert" v-html="renderAssistant(message.content)"></div>
+          <pre v-else class="whitespace-pre-wrap break-words font-mono text-xs leading-5">{{ visibleContent(message, index) }}</pre>
+          <div v-if="contentPages(message) > 1 && (!(isThink(message) || isCollapsed(message)) || openBodies.has(index))" class="audit-actions mt-3 justify-between">
+            <AntButton size="small" :disabled="!contentOffsets[index]" @click="contentOffsets[index] = (contentOffsets[index] || 0) - 1">{{ t('admin.userRequestAudit.previousText') }}</AntButton>
+            <span class="text-xs">{{ t('admin.userRequestAudit.textProgress', { page: (contentOffsets[index] || 0) + 1, total: contentPages(message) }) }}</span>
+            <AntButton size="small" :disabled="(contentOffsets[index] || 0) + 1 >= contentPages(message)" @click="contentOffsets[index] = (contentOffsets[index] || 0) + 1">{{ t('admin.userRequestAudit.nextText') }}</AntButton>
+          </div>
+        </article>
+      </div>
+      <div class="audit-actions justify-between">
+        <AntButton v-if="conversation.request_start > 1" size="small" :disabled="loadingMore" @click="emit('load-previous')">{{ t('admin.userRequestAudit.previousRequests') }}</AntButton>
+        <AntButton v-if="hasMore" size="small" :disabled="loadingMore" @click="loadMore">
+          {{ loadingMore ? t('common.loading') : t('admin.userRequestAudit.loadNextRequests', { count: nextRequests }) }}
+        </AntButton>
+      </div>
+    </div>
+  </section>
+</template>
 
 <style scoped>
 .conversation-markdown :deep(pre) {

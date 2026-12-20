@@ -150,6 +150,7 @@ export interface RegisterRequest {
 }
 
 export interface AffiliateInvitee {
+  first_recharge_state?: 'registered' | 'processing' | 'paid' | 'frozen' | 'settled' | 'refund_pending' | 'partially_refunded' | 'refunded'
   user_id: number
   email: string
   username: string
@@ -158,6 +159,8 @@ export interface AffiliateInvitee {
 }
 
 export interface UserAffiliateDetail {
+  first_recharge_offer?: import('./payment').FirstRechargeOffer
+  first_recharge_rebate_after_first?: boolean
   user_id: number
   aff_code: string
   inviter_id?: number | null
@@ -278,14 +281,9 @@ export interface PublicSettings {
   balance_low_notify_threshold: number
   channel_monitor_enabled: boolean
   /** Exclusive mode: v1 active probes or v2 passive aggregation. Default v2. */
-  channel_monitor_mode?: 'v1' | 'v2'
-  channel_monitor_default_interval_seconds: number
   /** When true, user monitor hides RPM/TPM so scale cannot be reverse-estimated. */
-  channel_monitor_hide_throughput?: boolean
   /** When true, user monitor shows account quota/balance snapshots (default off). */
-  channel_monitor_show_quota?: boolean
   /** When true, user monitor hides the user ranking tab and /users payload. */
-  channel_monitor_hide_user_ranking?: boolean
   available_channels_enabled: boolean
   web_chat_enabled?: boolean
   /** When false, the whole user-facing subscription surface is hidden. Default true. */
@@ -1817,6 +1815,7 @@ export interface AdminDataImportError {
 }
 
 export interface AdminDataImportResult {
+  purchase_account_ids?: number[]
   proxy_created: number
   proxy_reused: number
   proxy_failed: number

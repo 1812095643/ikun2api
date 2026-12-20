@@ -20,12 +20,13 @@ import (
 
 // Cancel rate limit configuration constants.
 const (
-	rateLimitUnitDay           = "day"
-	rateLimitUnitMinute        = "minute"
-	rateLimitUnitHour          = "hour"
-	rateLimitModeFixed         = "fixed"
-	checkPaidResultAlreadyPaid = "already_paid"
-	checkPaidResultCancelled   = "cancelled"
+	rateLimitUnitDay            = "day"
+	rateLimitUnitMinute         = "minute"
+	rateLimitUnitHour           = "hour"
+	rateLimitModeFixed          = "fixed"
+	checkPaidResultAlreadyPaid  = "already_paid"
+	checkPaidResultCancelled    = "cancelled"
+	checkPaidResultClosedUnpaid = "closed_unpaid"
 	// checkPaidResultQueryFailed means the upstream status is unknown: the
 	// order may already be paid, so expiry must not close it yet.
 	checkPaidResultQueryFailed = "query_failed"
@@ -131,6 +132,31 @@ func (s *PaymentService) AdminCancelOrder(ctx context.Context, orderID int64) (s
 }
 
 func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, fs, op, ad string) (string, error) {
+	if firstRechargeOrder(o) {
+		result := s.checkPaid(ctx, o)
+		if result == checkPaidResultAlreadyPaid {
+			return result, nil
+		}
+		if result != checkPaidResultClosedUnpaid {
+			if fs == OrderStatusExpired {
+				return checkPaidResultQueryFailed, nil
+			}
+			return "", firstRechargePending(o.ID)
+		}
+		n, err := s.changeFirstRechargeOrder(ctx, o, fs, "", 0)
+		if err != nil {
+			return "", err
+		}
+		if n == 0 {
+			return "", firstRechargePending(o.ID)
+		}
+		action := "ORDER_CANCELLED"
+		if fs == OrderStatusExpired {
+			action = "ORDER_EXPIRED"
+		}
+		s.writeAuditLog(ctx, o.ID, action, op, map[string]any{"detail": ad})
+		return checkPaidResultCancelled, nil
+	}
 	if o.PaymentTradeNo != "" || o.PaymentType != "" {
 		switch s.checkPaid(ctx, o) {
 		case checkPaidResultAlreadyPaid:
@@ -168,6 +194,9 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	if err != nil {
 		return ""
 	}
+	if firstRechargeOrder(o) && validateProviderSnapshotMetadata(o, prov.ProviderKey(), providerMerchantIdentityMetadata(prov)) != nil {
+		return checkPaidResultQueryFailed
+	}
 	queryRef := paymentOrderQueryReference(o, prov)
 	if queryRef == "" {
 		return ""
@@ -175,7 +204,7 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	resp, err := prov.QueryOrder(ctx, queryRef)
 	finishProviderCall()
-	if err != nil {
+	if err != nil || resp == nil {
 		slog.Warn("query upstream failed", "orderID", o.ID, "error", err)
 		return checkPaidResultQueryFailed
 	}
@@ -211,6 +240,20 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 			// Still return already_paid — order was paid, fulfillment can be retried
 		}
 		return checkPaidResultAlreadyPaid
+	}
+	if firstRechargeOrder(o) {
+		if resp.ClosedUnpaid {
+			return checkPaidResultClosedUnpaid
+		}
+		if opts.cancelIfUnpaid {
+			if cp, ok := prov.(payment.CancelableProvider); ok {
+				finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
+				_ = cp.CancelPayment(ctx, queryRef)
+				finishProviderCall()
+				return s.checkPaidWithOptions(ctx, o, checkPaidOptions{})
+			}
+		}
+		return checkPaidResultQueryFailed
 	}
 	if !opts.cancelIfUnpaid {
 		return ""

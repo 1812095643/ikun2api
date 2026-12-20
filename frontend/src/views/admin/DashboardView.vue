@@ -24,6 +24,7 @@ import DashboardFilters from '@/components/dashboard/DashboardFilters.vue'
 import DashboardTrendPanel from '@/components/dashboard/DashboardTrendPanel.vue'
 import DashboardSegmented from '@/components/dashboard/DashboardSegmented.vue'
 import AdminDashboardHealth from '@/components/dashboard/AdminDashboardHealth.vue'
+import BusinessReportDashboardPanel from '@/components/dashboard/BusinessReportDashboardPanel.vue'
 import { formatTrendBucket } from '@/components/dashboard/formatTrendBucket'
 import { formatCompactNumber } from '@/utils/format'
 import { getConsoleFontFamily } from '@/utils/consoleTypography'
@@ -559,6 +560,10 @@ onMounted(() => {
             </div>
           </section>
         </div>
+      </section>
+
+      <section class="dash-section" aria-labelledby="business-report-dashboard-title">
+        <BusinessReportDashboardPanel />
       </section>
     </div>
   </AppLayout>

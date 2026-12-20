@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
+import AntSegmented from 'ant-design-vue/es/segmented'
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useDocumentVisibility } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ConnectionTimeline from '@/components/admin/diagnostics/ConnectionTimeline.vue'
 import { listConnectionTraces, getConnectionTrace, type ConnectionTrace } from '@/api/admin/connectionDiagnostics'
@@ -104,7 +107,7 @@ async function loadTrace(row: ConnectionTrace, controller: AbortController) {
     if (!controller.signal.aborted) { trace.value = result; traceState.value = 'ready' }
   } catch { if (!controller.signal.aborted) traceState.value = 'error' }
 }
-function selectTrace(id: string | number | boolean | null) {
+function selectTrace(id: unknown) {
   const row = traces.value.find(row => row.trace_id === id)
   if (!row) return
   traceID.value = row.trace_id; traceRequest?.abort(); const controller = new AbortController(); traceRequest = controller; void loadTrace(row, controller)
@@ -116,28 +119,29 @@ onBeforeUnmount(() => { request?.abort(); traceRequest?.abort() })
 </script>
 
 <template>
-  <BaseDialog :show="!!id" :title="t('admin.ops.enhanced.detail')" width="extra-wide" content-class="sm:!ml-auto sm:!mr-0 sm:!h-full sm:!max-h-screen sm:!rounded-r-none" @close="emit('close')">
+  <BusinessDrawer class="ops-drawer" :open="!!id" :title="t('admin.ops.enhanced.detail')" :width="920" @close="emit('close')">
     <p v-if="error" class="mb-3 text-sm text-amber-600" role="alert">{{ error }}</p>
     <p v-if="loading && !item" class="py-10 text-center text-sm text-gray-400">{{ t('common.loading') }}</p>
     <template v-if="item && detail">
-      <div class="mb-4 flex items-start justify-between gap-3"><div><h3 class="text-base font-semibold">{{ te(`admin.ops.enhanced.rules.${item.rule_id}`) ? t(`admin.ops.enhanced.rules.${item.rule_id}`) : item.explanation.conclusion }}</h3><div class="mt-1 flex gap-3 text-xs text-gray-400"><span>{{ item.severity }} · {{ item.rule_id }}</span><OpsIncidentStatus :item="item" /><span class="font-mono">{{ item.id.slice(0, 8) }}</span></div></div><button class="btn btn-ghost btn-sm" :disabled="loading || busy" :aria-label="t('admin.ops.enhanced.refresh')" @click="load()"><Icon name="refresh" size="sm" /></button></div>
+      <div class="mb-4 flex items-start justify-between gap-3"><div><h3 class="text-base font-semibold">{{ te(`admin.ops.enhanced.rules.${item.rule_id}`) ? t(`admin.ops.enhanced.rules.${item.rule_id}`) : item.explanation.conclusion }}</h3><div class="mt-1 flex gap-3 text-xs text-gray-400"><span>{{ item.severity }} · {{ item.rule_id }}</span><OpsIncidentStatus :item="item" /><span class="font-mono">{{ item.id.slice(0, 8) }}</span></div></div><AntButton type="text" size="small" :disabled="loading || busy" :aria-label="t('admin.ops.enhanced.refresh')" @click="load()"><Icon name="refresh" size="sm" /></AntButton></div>
       <dl class="mb-4 grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
         <div><dt class="text-gray-400">{{ t('admin.ops.enhanced.model') }}</dt><dd class="mt-1 break-all font-medium">{{ item.model || '—' }}</dd></div>
         <div><dt class="text-gray-400">{{ t('admin.ops.enhanced.group') }}</dt><dd class="mt-1"><RouterLink v-if="item.group_id" :to="{ path: '/admin/groups', query: { group_id: item.group_id } }" class="text-primary-600">{{ item.group_name || t('admin.ops.enhanced.missingObject') }} <span class="text-gray-400">#{{ item.group_id }}</span></RouterLink><span v-else>—</span></dd></div>
         <div><dt class="text-gray-400">{{ t('admin.ops.enhanced.sampleAccount') }}</dt><dd class="mt-1"><RouterLink v-if="item.sample?.account_id" :to="{ path: '/admin/accounts', query: { account_id: item.sample.account_id } }" class="text-primary-600">{{ item.sample_account_name || t('admin.ops.enhanced.missingObject') }} <span class="text-gray-400">#{{ item.sample.account_id }}</span></RouterLink><span v-else>—</span></dd></div>
       </dl>
-      <div class="mb-4 rounded-lg bg-gray-50 px-3 py-2 text-xs dark:bg-dark-800"><button class="font-medium" @click="tab = 'requests'">{{ t('admin.ops.enhanced.cumulativeRequests', { n: item.request_count }) }}</button><div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-gray-500"><span v-for="(count, result) in detail.outcomes" :key="result">{{ t(`admin.ops.enhanced.outcomes.${result}`) }} {{ count }}</span></div><p class="mt-1 text-gray-400">{{ t('admin.ops.enhanced.cumulativePeriod', { start: incidentTime(item.first_seen), end: incidentTime(item.last_seen) }) }}</p></div>
+      <div class="mb-4 rounded-lg bg-gray-50 px-3 py-2 text-xs dark:bg-dark-800"><AntButton @click="tab = 'requests'">{{ t('admin.ops.enhanced.cumulativeRequests', { n: item.request_count }) }}</AntButton><div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-gray-500"><span v-for="(count, result) in detail.outcomes" :key="result">{{ t(`admin.ops.enhanced.outcomes.${result}`) }} {{ count }}</span></div><p class="mt-1 text-gray-400">{{ t('admin.ops.enhanced.cumulativePeriod', { start: incidentTime(item.first_seen), end: incidentTime(item.last_seen) }) }}</p></div>
       <p v-if="singleRequestWait(item) && item.status === 'resolved'" class="mb-3 text-xs text-gray-500">{{ t('admin.ops.enhanced.waitResult', { result: t(`admin.ops.enhanced.outcomes.${outcome}`) }) }}</p>
       <p v-else-if="item.status === 'resolved' || item.status === 'recovering'" class="mb-3 text-xs text-gray-500">{{ t('admin.ops.enhanced.recoveryEvidence', { n: item.healthy_samples || 0, since: incidentTime(item.recovering_since) }) }}</p>
       <div class="mb-4 flex flex-wrap gap-2">
-        <button v-if="active" class="btn btn-secondary btn-sm" :disabled="busy || stale" @click="control(item.acknowledged ? 'unack' : 'ack')">{{ t(item.acknowledged ? 'admin.ops.enhanced.unack' : 'admin.ops.enhanced.ack') }}</button>
-        <button v-if="active && incidentSilenced(item)" class="btn btn-secondary btn-sm" :disabled="busy || stale" @click="control('unsilence')">{{ t('admin.ops.enhanced.unsilence') }}</button>
-        <button v-else-if="active" class="btn btn-secondary btn-sm" @click="action = 'silence'">{{ t('admin.ops.enhanced.silence') }}</button>
-        <button v-if="active" class="btn btn-ghost btn-sm" @click="action = 'close'">{{ t('admin.ops.enhanced.close') }}</button>
-        <template v-if="sampleRequest"><button class="btn btn-ghost btn-sm" @click="openErrors(sampleRequest, 'request')">{{ t('admin.ops.enhanced.sampleRequestErrors') }}</button><button class="btn btn-ghost btn-sm" @click="openErrors(sampleRequest, 'upstream')">{{ t('admin.ops.enhanced.sampleUpstreamAttempts') }}</button></template>
+        <AntButton size="small" v-if="active" :disabled="busy || stale" @click="control(item.acknowledged ? 'unack' : 'ack')">{{ t(item.acknowledged ? 'admin.ops.enhanced.unack' : 'admin.ops.enhanced.ack') }}</AntButton>
+        <AntButton size="small" v-if="active && incidentSilenced(item)" :disabled="busy || stale" @click="control('unsilence')">{{ t('admin.ops.enhanced.unsilence') }}</AntButton>
+        <AntButton size="small" v-else-if="active" @click="action = 'silence'">{{ t('admin.ops.enhanced.silence') }}</AntButton>
+        <AntButton type="text" size="small" v-if="active" @click="action = 'close'">{{ t('admin.ops.enhanced.close') }}</AntButton>
+        <template v-if="sampleRequest"><AntButton type="text" size="small" @click="openErrors(sampleRequest, 'request')">{{ t('admin.ops.enhanced.sampleRequestErrors') }}</AntButton><AntButton type="text" size="small" @click="openErrors(sampleRequest, 'upstream')">{{ t('admin.ops.enhanced.sampleUpstreamAttempts') }}</AntButton></template>
       </div>
-      <div v-if="action" class="mb-4 flex flex-wrap gap-2 rounded-xl bg-gray-50 p-3 dark:bg-dark-800"><Select v-if="action === 'silence'" v-model="duration" :options="durations" class="w-32" /><input v-model="reason" class="input min-w-40 flex-1" maxlength="300" :placeholder="t('admin.ops.enhanced.reason')" /><button class="btn btn-primary btn-sm" :disabled="busy || !reason.trim()" @click="control(action)">{{ t('common.confirm') }}</button><button class="btn btn-ghost btn-sm" @click="action = ''">{{ t('common.cancel') }}</button></div>
-      <div class="mb-4 flex gap-4 overflow-x-auto border-b border-gray-100 dark:border-dark-700"><button v-for="name in tabs" :key="name" class="whitespace-nowrap border-b-2 px-0 py-2 text-sm" :class="tab === name ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-400'" @click="tab = name">{{ t(`admin.ops.enhanced.tabs.${name}`) }}</button></div>
+      <div v-if="action" class="mb-4 flex flex-wrap gap-2 rounded-xl bg-gray-50 p-3 dark:bg-dark-800"><AntSelect v-if="action === 'silence'" v-model:value="duration" :options="durations" class="w-32" /><AntInput v-model:value="reason" class="flex-1" :maxlength="300" :placeholder="t('admin.ops.enhanced.reason')" /><AntButton type="primary" size="small" :disabled="busy || !reason.trim()" @click="control(action)">{{ t('common.confirm') }}</AntButton><AntButton type="text" size="small" @click="action = ''">{{ t('common.cancel') }}</AntButton></div>
+      <AntSegmented class="mb-4 max-w-full" :value="tab" :options="tabs.map(value => ({ value, label: t('admin.ops.enhanced.tabs.' + value) }))"
+      @update:value="tab = $event as typeof tab" />
       <div v-if="tab === 'evidence'" class="space-y-4">
         <div v-if="taskID" class="flex flex-wrap items-center gap-2 text-xs"><span class="text-gray-400">{{ t('admin.ops.enhanced.sourceRecord') }}</span><RouterLink v-if="orderID" :to="{ path: '/admin/orders', query: { order_id: orderID } }" class="text-primary-600">{{ t('admin.ops.enhanced.viewOrder') }} #{{ orderID }}</RouterLink><code v-else class="break-all">{{ taskID }}</code></div>
         <div v-for="section in ['facts', 'inferences', 'missing_evidence', 'advice'] as const" :key="section"><template v-if="item.explanation[section]?.length"><h4 class="mb-1.5 text-xs font-medium text-gray-400">{{ t(`admin.ops.enhanced.evidence.${section}`) }}</h4><ul class="space-y-1 text-sm"><li v-for="(line, index) in item.explanation[section]" :key="index" class="break-words">{{ line }}</li></ul></template></div>
@@ -146,15 +150,15 @@ onBeforeUnmount(() => { request?.abort(); traceRequest?.abort() })
       </div>
       <OpsIncidentRequests v-else-if="tab === 'requests'" :incident="item" :refresh-token="refreshToken" @errors="openErrors" @timeline="openTimeline" />
       <div v-else-if="tab === 'timeline'">
-        <div class="mb-3 flex items-center justify-between gap-2"><code class="break-all text-xs text-gray-400">{{ timelineRequest?.request_id || '—' }}</code><button class="btn btn-ghost btn-sm" :disabled="traceState === 'loading'" @click="loadTimeline()">{{ t('admin.ops.enhanced.refresh') }}</button></div>
-        <Select v-if="traces.length > 1" :model-value="traceID" :options="traceOptions" class="mb-3" @update:model-value="selectTrace" />
+        <div class="mb-3 flex items-center justify-between gap-2"><code class="break-all text-xs text-gray-400">{{ timelineRequest?.request_id || '—' }}</code><AntButton type="text" size="small" :disabled="traceState === 'loading'" @click="loadTimeline()">{{ t('admin.ops.enhanced.refresh') }}</AntButton></div>
+        <AntSelect v-if="traces.length > 1" :value="traceID" :options="traceOptions" class="mb-3" @update:value="selectTrace" />
         <ConnectionTimeline v-if="traceState === 'ready' && trace" :row="trace" />
-        <div v-else class="py-8 text-center text-sm text-gray-400" :role="traceState === 'error' ? 'alert' : 'status'">{{ t(traceState === 'loading' ? 'common.loading' : `admin.ops.enhanced.timelineStates.${traceState || 'unlinked'}`) }}<button v-if="traceState === 'error'" class="ml-2 text-primary-600" @click="loadTimeline()">{{ t('admin.ops.enhanced.retry') }}</button></div>
+        <div v-else class="py-8 text-center text-sm text-gray-400" :role="traceState === 'error' ? 'alert' : 'status'">{{ t(traceState === 'loading' ? 'common.loading' : `admin.ops.enhanced.timelineStates.${traceState || 'unlinked'}`) }}<AntButton type="link" v-if="traceState === 'error'" class="ml-2" @click="loadTimeline()">{{ t('admin.ops.enhanced.retry') }}</AntButton></div>
       </div>
       <OpsIncidentHistory v-else-if="tab === 'history'" :detail="detail" />
       <div v-else><p class="mb-2 text-xs text-gray-500">{{ t(`admin.ops.enhanced.notificationConstraints.${detail.notification_constraint || 'unknown'}`) }}</p><p class="mb-2 text-xs text-gray-400">{{ t('admin.ops.enhanced.deliveryEvidenceHint') }}</p><OpsDeliveryTable :items="detail.deliveries || []" /></div>
     </template>
-  </BaseDialog>
+  </BusinessDrawer>
   <OpsErrorDetailsModal :show="showErrors" time-range="custom" :custom-start-time="errorStart" :custom-end-time="new Date().toISOString()" :request-id="errorRequest?.request_id" :error-type="errorType" initial-view="all" @update:show="showErrors = $event" @open-error-detail="errorID = $event; errorDetail = true" />
   <OpsErrorDetailModal v-model:show="errorDetail" :error-id="errorID" :error-type="errorType" />
 </template>

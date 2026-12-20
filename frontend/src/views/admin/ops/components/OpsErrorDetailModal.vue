@@ -1,6 +1,6 @@
 <template>
-  <component :is="usageLayout ? UsageDrawer : BaseDialog" :title="title"
-    v-bind="usageLayout ? { open: show, width: 'min(900px, 100vw)' } : { show, width: 'full', closeOnClickOutside: true }" @close="close">
+  <component :is="usageLayout ? UsageDrawer : BusinessDrawer" :title="title"
+    v-bind="usageLayout ? { open: show, width: 'min(900px, 100vw)' } : { open: show, width: 1050, class: 'ops-drawer' }" @close="close">
     <div v-if="loading" class="flex items-center justify-center py-16">
       <div class="flex flex-col items-center gap-3">
         <AntSpin />
@@ -12,7 +12,7 @@
       {{ emptyText }}
     </div>
 
-    <div v-else class="space-y-6" :class="usageLayout ? '' : 'p-6'">
+    <div v-else class="space-y-4">
       <!-- Summary -->
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
@@ -20,6 +20,9 @@
           <div class="mt-1 break-all font-mono text-sm font-medium text-gray-900 dark:text-white">
             {{ requestId || '—' }}
           </div>
+          <AntButton v-if="openConnection && detail.request_id" type="link" class="!px-0" @click="openConnection?.({ request_id: detail.request_id, created_at: detail.created_at })">
+            {{ t('connections.title') }}
+          </AntButton>
         </div>
 
         <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
@@ -166,13 +169,11 @@
               >
                 <span class="w-2/5 min-w-0 flex-shrink-0 break-all font-mono text-xs text-gray-500 dark:text-gray-400 sm:w-1/3">{{ header.name }}</span>
                 <span class="min-w-0 flex-1 break-all font-mono text-sm font-medium text-gray-900 dark:text-white">{{ header.value }}</span>
-                <button
-                  type="button"
-                  class="flex-shrink-0 rounded-md px-2 py-1 text-[10px] font-bold text-primary-700 transition-colors hover:bg-primary-50 dark:text-primary-200 dark:hover:bg-dark-700"
+                <AntButton type="text" size="small"
                   @click="copyReportedHeader(header.name, header.value)"
                 >
                   {{ t('admin.ops.errorDetail.reportedHeaders.copy') }}
-                </button>
+                </AntButton>
               </div>
             </div>
           </div>
@@ -216,9 +217,7 @@
                 <div class="font-mono text-xs text-gray-500 dark:text-gray-400">
                   {{ ev.status_code ?? '—' }}
                 </div>
-                <button
-                  type="button"
-                  class="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[10px] font-bold text-primary-700 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-60 dark:text-primary-200 dark:hover:bg-dark-700"
+                <AntButton type="text" size="small"
                   :disabled="!getUpstreamResponsePreview(ev)"
                   :title="getUpstreamResponsePreview(ev) ? '' : t('common.noData')"
                   @click="toggleUpstreamDetail(ev.id)"
@@ -235,7 +234,7 @@
                         : t('admin.ops.errorDetail.responsePreview.expand')
                     }}
                   </span>
-                </button>
+                </AntButton>
               </div>
             </div>
 
@@ -261,23 +260,23 @@
       </div>
     </div>
     <template v-if="backToList" #footer>
-      <button
-        type="button"
-        class="btn btn-secondary"
+      <AntButton type="text" size="small"
         data-testid="error-detail-back-to-list"
         @click="goBack"
       >
         {{ t('admin.ops.errorDetail.backToList') }}
-      </button>
+      </AntButton>
     </template>
   </component>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AntSpin from 'ant-design-vue/es/spin'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import AntButton from 'ant-design-vue/es/button'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
+import { openConnectionKey } from '../utils/connectionScope'
 import UsageDrawer from '@/components/usage/UsageDrawer.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores'
@@ -304,6 +303,7 @@ const emit = defineEmits<Emits>()
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const openConnection = inject(openConnectionKey, null)
 
 const loading = ref(false)
 const detail = ref<OpsErrorDetail | null>(null)

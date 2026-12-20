@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import AntSelect from 'ant-design-vue/es/select'
 import RiskControlExcludedAccountsSelector from '../RiskControlExcludedAccountsSelector.vue'
 import type { ContentModerationExcludedAccount } from '@/api/admin/riskControl'
 
@@ -60,9 +61,9 @@ describe('RiskControlExcludedAccountsSelector', () => {
       },
     })
 
-    const input = wrapper.get('[data-test="excluded-account-search"]')
-    expect((input.element as HTMLInputElement).disabled).toBe(true)
-    expect(input.attributes('placeholder')).toBe(
+    const input = wrapper.getComponent(AntSelect)
+    expect(input.props('disabled')).toBe(true)
+    expect(input.props('placeholder')).toBe(
       'admin.riskControl.excludedAccounts.selectGroupFirst'
     )
     wrapper.unmount()
@@ -91,8 +92,8 @@ describe('RiskControlExcludedAccountsSelector', () => {
       },
     })
 
-    const input = wrapper.get('[data-test="excluded-account-search"]')
-    await input.setValue('pro')
+    const input = wrapper.getComponent(AntSelect)
+    input.vm.$emit('search', 'pro')
     vi.advanceTimersByTime(300)
     await flushPromises()
 
@@ -103,18 +104,18 @@ describe('RiskControlExcludedAccountsSelector', () => {
       limit: 20,
     })
 
-    const option12 = wrapper.get('[data-test="excluded-account-option-12"]')
-    expect(option12.text()).toContain('Claude-OAuth-Pro')
-    expect(option12.text()).toContain('OAuth')
-    await option12.trigger('click')
+    const option12 = input.props('options')!.find(option => option.value === 12)!
+    expect(option12.label).toContain('Claude-OAuth-Pro')
+    expect(option12.label).toContain('OAuth')
+    input.vm.$emit('select', 12, option12)
     await flushPromises()
 
     expect(currentModel).toEqual([candidates[0]])
     expect(wrapper.get('[data-test="excluded-account-chip-12"]').text()).toContain('Claude-OAuth-Pro')
 
-    const option35 = wrapper.get('[data-test="excluded-account-option-35"]')
-    expect(option35.text()).toContain('API Key')
-    await option35.trigger('click')
+    const option35 = input.props('options')!.find(option => option.value === 35)!
+    expect(option35.label).toContain('API Key')
+    input.vm.$emit('select', 35, option35)
     await flushPromises()
 
     expect(currentModel).toHaveLength(2)

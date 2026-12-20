@@ -142,6 +142,10 @@ func (a *Alipay) CreatePayment(ctx context.Context, req payment.CreatePaymentReq
 		returnURL = req.ReturnURL
 	}
 
+	if req.AlipayRequirePrecreate {
+		return a.createPrecreateTrade(ctx, client, req, notifyURL)
+	}
+
 	if req.IsMobile {
 		if req.AlipayMobilePrecreate {
 			return a.createPrecreateTrade(ctx, client, req, notifyURL)
@@ -281,11 +285,12 @@ func (a *Alipay) QueryOrder(ctx context.Context, tradeNo string) (*payment.Query
 	}
 
 	return &payment.QueryOrderResponse{
-		TradeNo:  result.TradeNo,
-		Status:   status,
-		Amount:   amount,
-		PaidAt:   result.SendPayDate,
-		Metadata: a.MerchantIdentityMetadata(),
+		TradeNo:      result.TradeNo,
+		ClosedUnpaid: result.OutTradeNo == tradeNo && result.TradeStatus == alipay.TradeStatusClosed && strings.TrimSpace(result.SendPayDate) == "",
+		Status:       status,
+		Amount:       amount,
+		PaidAt:       result.SendPayDate,
+		Metadata:     a.MerchantIdentityMetadata(),
 	}, nil
 }
 
@@ -349,6 +354,9 @@ func (a *Alipay) Refund(ctx context.Context, req payment.RefundRequest) (*paymen
 	}
 
 	outRequestNo := fmt.Sprintf("%s%s%s", req.OrderID, alipayRefundRequestSep, alipayRefundRequestNoSuffix(req.Amount))
+	if req.AttemptID != "" {
+		outRequestNo = req.OrderID + alipayRefundRequestSep + req.AttemptID
+	}
 	result, err := alipayTradeRefund(ctx, client, alipay.TradeRefund{
 		OutTradeNo:   req.OrderID,
 		RefundAmount: req.Amount,
@@ -391,6 +399,9 @@ func alipayRefundRequestNoSuffix(amount string) string {
 func (a *Alipay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
 	orderID := strings.TrimSpace(req.OrderID)
 	outRequestNo := strings.TrimSpace(req.RefundID)
+	if outRequestNo == "" && req.AttemptID != "" {
+		outRequestNo = orderID + alipayRefundRequestSep + req.AttemptID
+	}
 	// 旧版本把支付宝交易号记为 RefundID，无法据此查询退款请求，只能人工核实。
 	if orderID == "" || !strings.HasPrefix(outRequestNo, orderID+alipayRefundRequestSep) {
 		return nil, infraerrors.BadRequest("REFUND_QUERY_UNSUPPORTED", "this refund was issued without a queryable refund request number; please verify manually")
@@ -418,8 +429,16 @@ func (a *Alipay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest
 	status := payment.ProviderStatusPending
 	switch {
 	case strings.TrimSpace(result.RefundStatus) == alipayRefundStatusSucc:
+		if req.RequireExactAmount {
+			expected, expectedErr := payment.AmountToMinorUnit(req.Amount, payment.DefaultPaymentCurrency)
+			actual, actualErr := payment.AmountToMinorUnit(result.RefundAmount, payment.DefaultPaymentCurrency)
+			if expectedErr != nil || actualErr != nil || expected <= 0 || actual != expected ||
+				result.OutTradeNo != orderID || result.OutRequestNo != outRequestNo {
+				return nil, fmt.Errorf("alipay refund identity or amount mismatch")
+			}
+		}
 		status = payment.ProviderStatusSuccess
-	case strings.TrimSpace(result.OutRequestNo) == "" && strings.TrimSpace(result.RefundAmount) == "" &&
+	case !req.RequireExactAmount && strings.TrimSpace(result.OutRequestNo) == "" && strings.TrimSpace(result.RefundAmount) == "" &&
 		alipayRefundAbsenceIsFinal(req.RequestedAt, time.Now()):
 		status = payment.ProviderStatusFailed
 	}

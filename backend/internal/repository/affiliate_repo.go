@@ -42,9 +42,11 @@ LEFT JOIN (
     GROUP BY user_id
 ) rebated ON rebated.user_id = ua.user_id
 LEFT JOIN (
-    SELECT user_id, COALESCE(SUM(amount), 0)::double precision AS matured_frozen_quota
-    FROM user_affiliate_ledger
+    SELECT user_id, COALESCE(SUM(amount - reversed_amount), 0)::double precision AS matured_frozen_quota
+    FROM user_affiliate_ledger l
     WHERE action = 'accrue' AND frozen_until IS NOT NULL AND frozen_until <= NOW()
+      AND NOT EXISTS (SELECT 1 FROM payment_orders p WHERE p.id = l.source_order_id
+        AND p.first_recharge_snapshot IS NOT NULL AND p.status IN ('REFUNDING', 'REFUND_PENDING'))
     GROUP BY user_id
 ) matured ON matured.user_id = ua.user_id
 WHERE ua.user_id = $1
@@ -165,7 +167,7 @@ VALUES ($1, 'accrue', $2, $3, $4, NOW(), NOW())`, inviterID, amount, inviteeUser
 func (r *affiliateRepository) GetAccruedRebateFromInvitee(ctx context.Context, inviterID, inviteeUserID int64) (float64, error) {
 	client := clientFromContext(ctx, r.client)
 	rows, err := client.QueryContext(ctx,
-		`SELECT COALESCE(SUM(amount), 0)::double precision FROM user_affiliate_ledger WHERE user_id = $1 AND source_user_id = $2 AND action = 'accrue'`,
+		`SELECT COALESCE(SUM(amount), 0)::double precision FROM user_affiliate_ledger WHERE user_id = $1 AND source_user_id = $2 AND action IN ('accrue', 'reverse')`,
 		inviterID, inviteeUserID)
 	if err != nil {
 		return 0, fmt.Errorf("query accrued rebate from invitee: %w", err)
@@ -192,14 +194,19 @@ func (r *affiliateRepository) ThawFrozenQuota(ctx context.Context, userID int64)
 
 // thawFrozenQuotaTx moves matured frozen quota to available quota within an existing tx.
 func thawFrozenQuotaTx(txCtx context.Context, txClient *dbent.Client, userID int64) (float64, error) {
+	if err := lockAffiliateQuota(txCtx, txClient, userID); err != nil {
+		return 0, err
+	}
 	rows, err := txClient.QueryContext(txCtx, `
 WITH matured AS (
-    UPDATE user_affiliate_ledger
+    UPDATE user_affiliate_ledger l
     SET frozen_until = NULL, updated_at = NOW()
     WHERE user_id = $1
       AND frozen_until IS NOT NULL
       AND frozen_until <= NOW()
-    RETURNING amount
+      AND NOT EXISTS (SELECT 1 FROM payment_orders p WHERE p.id = l.source_order_id
+        AND p.first_recharge_snapshot IS NOT NULL AND p.status IN ('REFUNDING', 'REFUND_PENDING'))
+    RETURNING amount - reversed_amount AS amount
 )
 SELECT COALESCE(SUM(amount), 0) FROM matured`, userID)
 	if err != nil {
@@ -522,7 +529,7 @@ LEFT JOIN users u ON u.id = ua.user_id
 LEFT JOIN user_affiliate_ledger ual
        ON ual.user_id = $1
       AND ual.source_user_id = ua.user_id
-      AND ual.action = 'accrue'
+      AND ual.action IN ('accrue', 'reverse')
 WHERE ua.inviter_id = $1
 GROUP BY ua.user_id, u.email, u.username, ua.created_at
 ORDER BY ua.created_at DESC
@@ -592,7 +599,7 @@ SELECT ua.inviter_id,
 LEFT JOIN user_affiliate_ledger ual
        ON ual.user_id = ua.inviter_id
       AND ual.source_user_id = ua.user_id
-      AND ual.action = 'accrue'
+      AND ual.action IN ('accrue', 'reverse')
 `+where+`
 GROUP BY ua.inviter_id, inviter.email, inviter.username, ua.user_id, invitee.email, invitee.username, inviter_aff.aff_code, ua.created_at
 `+orderBy+`, ua.user_id DESC
@@ -640,7 +647,7 @@ FROM user_affiliate_ledger ual
 JOIN users inviter ON inviter.id = ual.user_id
 LEFT JOIN users invitee ON invitee.id = ual.source_user_id
 LEFT JOIN payment_orders po ON po.id = ual.source_order_id
-WHERE ual.action = 'accrue'`
+WHERE ual.action IN ('accrue', 'reverse')`
 	if where != "" {
 		where = strings.Replace(where, "WHERE ", " AND ", 1)
 	}
@@ -831,17 +838,17 @@ func (r *affiliateRepository) GetAffiliateRecordsSummary(ctx context.Context, fi
 	if filter.UserID > 0 {
 		args = append(args, filter.UserID)
 		placeholder := fmt.Sprintf("$%d", len(args))
-		where += " AND (ual.user_id = " + placeholder + " OR (ual.action = 'accrue' AND ual.source_user_id = " + placeholder + "))"
+		where += " AND (ual.user_id = " + placeholder + " OR (ual.action IN ('accrue', 'reverse') AND ual.source_user_id = " + placeholder + "))"
 	}
 	err := scanSingleRow(ctx, client, `
 SELECT COUNT(*) FILTER (WHERE ual.action = 'accrue'),
-       COALESCE(SUM(ual.amount) FILTER (WHERE ual.action = 'accrue'), 0)::double precision,
+       COALESCE(SUM(ual.amount) FILTER (WHERE ual.action IN ('accrue', 'reverse')), 0)::double precision,
        COUNT(*) FILTER (WHERE ual.action = 'transfer'),
        COALESCE(SUM(ual.amount) FILTER (WHERE ual.action = 'transfer'), 0)::double precision,
        COUNT(*) FILTER (WHERE ual.action = 'withdraw'),
        COALESCE(SUM(ual.amount) FILTER (WHERE ual.action = 'withdraw'), 0)::double precision
 FROM user_affiliate_ledger ual
-WHERE ual.action IN ('accrue', 'transfer', 'withdraw')`+where, args,
+WHERE ual.action IN ('accrue', 'reverse', 'transfer', 'withdraw')`+where, args,
 		&summary.RebateCount, &summary.RebateAmount, &summary.TransferCount, &summary.TransferTotal, &summary.WithdrawCount, &summary.WithdrawTotal)
 	return summary, err
 }

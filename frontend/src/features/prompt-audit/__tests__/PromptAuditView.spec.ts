@@ -32,7 +32,7 @@ const runtime = (): PromptAuditRuntime => ({
   guard_metrics: { total: 1, allowed: 1, flagged: 0, blocked: 0, unavailable: 0, invalid: 0, timeouts: 0, failovers: 0, bulkhead_full: 0, record_failed: 0 },
 })
 
-const AppLayoutStub = { template: '<div><slot /></div>' }
+const DrawerStub = { props: ['open', 'title', 'busy'], emits: ['close'], template: '<div v-if="open" data-test="settings-drawer"><button data-test="close-settings" @click="$emit(\'close\')">close</button><slot /><slot name="footer" /></div>' }
 const RuntimeStub = defineComponent({ props: ['runtime', 'loading', 'error'], emits: ['refresh'], template: '<div data-test="runtime">{{ error }}</div>' })
 const EndpointStub = defineComponent({
   props: ['endpoints', 'probeResults', 'probingIds'], emits: ['update:endpoints', 'probe'],
@@ -45,16 +45,17 @@ const EventsStub = defineComponent({
   template: '<div data-test="events"><button data-test="preview" @click="$emit(\'preview-delete\')">preview</button><button data-test="change-filter" @click="$emit(\'filters-change\', { ...filters, keyword: \'changed\' })">change</button><button data-test="delete-one" @click="$emit(\'delete\', 5)">delete</button><button data-test="select-batch" @click="$emit(\'selection\', [5, 6])">select</button><button data-test="delete-batch" @click="$emit(\'batch-delete\')">batch</button></div>',
 })
 const DetailStub = defineComponent({ props: ['show', 'event', 'loading'], emits: ['close'], template: '<div data-test="detail" />' })
-const ConfirmStub = defineComponent({ props: ['show', 'title', 'message'], emits: ['confirm', 'cancel'], template: '<div v-if="show" data-test="confirm"><button data-test="confirm-action" @click="$emit(\'confirm\')">confirm</button></div>' })
+const ConfirmStub = defineComponent({ props: ['open', 'title', 'message'], emits: ['confirm', 'close'], template: '<div v-if="open" data-test="confirm"><button data-test="confirm-action" @click="$emit(\'confirm\')">confirm</button></div>' })
 const FilterDeleteStub = defineComponent({
   props: ['show', 'initialFilters', 'preview', 'previewing', 'deleting'],
   emits: ['close', 'preview', 'confirm', 'criteria-change'],
   template: '<div v-if="show" data-test="filter-delete-dialog"><button data-test="dialog-preview" @click="$emit(\'preview\', { ...initialFilters, start_at: \'2026-07-15T00:00\', end_at: \'2026-07-16T00:00\' })">run</button><button data-test="dialog-confirm" @click="$emit(\'confirm\', { ...initialFilters, start_at: \'2026-07-15T00:00\', end_at: \'2026-07-16T00:00\' })">confirm</button><span data-test="dialog-preview-state">{{ preview ? preview.matched_count : \'none\' }}</span></div>',
 })
 
-function mountView() {
+function mountView(settingsMode = false) {
   return mount(PromptAuditView, {
-    global: { stubs: { AppLayout: AppLayoutStub, RuntimeOverview: RuntimeStub, EndpointPool: EndpointStub, PolicyPanel: PolicyStub, EventWorkspace: EventsStub, EventDetailDialog: DetailStub, FilterDeleteDialog: FilterDeleteStub, ConfirmDialog: ConfirmStub } },
+    props: { settingsMode },
+    global: { stubs: { BusinessDrawer: DrawerStub, RuntimeOverview: RuntimeStub, EndpointPool: EndpointStub, PolicyPanel: PolicyStub, EventWorkspace: EventsStub, EventDetailDialog: DetailStub, FilterDeleteDialog: FilterDeleteStub, AuditConfirmDrawer: ConfirmStub } },
   })
 }
 
@@ -73,49 +74,42 @@ describe('PromptAuditView', () => {
     mocks.batchDeleteEvents.mockResolvedValue({ deleted_events: 2, deleted_jobs: 2 })
   })
 
-  it('starts config, runtime, groups, and events loads independently', async () => {
+  it('loads events independently and waits to load groups until configuration opens', async () => {
     mocks.getRuntime.mockRejectedValue(new Error('runtime offline'))
     const wrapper = mountView()
     expect(mocks.getConfig).toHaveBeenCalledOnce()
     expect(mocks.getRuntime).toHaveBeenCalledOnce()
-    expect(mocks.listGroups).toHaveBeenCalledOnce()
+    expect(mocks.listGroups).not.toHaveBeenCalled()
     expect(mocks.listEvents).toHaveBeenCalledOnce()
     await flushPromises()
-    expect(wrapper.get('[data-test="runtime"]').text()).toContain('runtime offline')
-    expect(wrapper.find('[data-test="endpoint"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="events"]').exists()).toBe(true)
-  })
-
-  it('separates configuration and audit events into page tabs', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-
-    expect(wrapper.get('[data-test="tab-events"]').attributes('aria-selected')).toBe('true')
-    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('false')
-    expect(wrapper.get('[data-test="tab-panel-events"]').attributes('style') || '').not.toContain('display: none')
-    expect(wrapper.get('[data-test="tab-panel-config"]').attributes('style') || '').toContain('display: none')
-    expect(wrapper.find('[data-test="save-config"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="events"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="pass-events-disabled-notice"]').exists()).toBe(true)
-    expect(wrapper.get('[data-test="tab-events"]').text()).toContain('admin.promptAudit.tabs.events')
-    expect(wrapper.get('[data-test="tab-config"]').text()).toContain('admin.promptAudit.tabs.config')
-
+    expect(wrapper.find('[data-test="endpoint"]').exists()).toBe(false)
     await wrapper.get('[data-test="tab-config"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('true')
-    expect(wrapper.get('[data-test="tab-panel-config"]').attributes('style') || '').not.toContain('display: none')
-    expect(wrapper.get('[data-test="tab-panel-events"]').attributes('style') || '').toContain('display: none')
-    expect(wrapper.find('[data-test="save-config"]').exists()).toBe(true)
+    expect(mocks.listGroups).toHaveBeenCalledOnce()
+    expect(wrapper.find('[data-test="endpoint"]').exists()).toBe(true)
+  })
 
-    await wrapper.get('[data-test="tab-events"]').trigger('click')
+  it('opens rules from the event notice without leaving the event workspace', async () => {
+    const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.get('[data-test="tab-events"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(false)
-
     await wrapper.get('[data-test="pass-events-disabled-notice"] button').trigger('click')
-    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('true')
+    await flushPromises()
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(true)
-    expect(wrapper.get('[data-test="tab-panel-config"]').attributes('style') || '').not.toContain('display: none')
+    expect(wrapper.get('[data-test="events"]').isVisible()).toBe(true)
+    await wrapper.get('[data-test="close-settings"]').trigger('click')
+    expect(wrapper.find('[data-test="save-config"]').exists()).toBe(false)
+    expect(mocks.listEvents).toHaveBeenCalledOnce()
+  })
+
+  it('does not load audit records on first entry to models and rules', async () => {
+    const wrapper = mountView(true)
+    await flushPromises()
+    expect(mocks.getConfig).toHaveBeenCalledOnce()
+    expect(mocks.listEvents).not.toHaveBeenCalled()
+    await wrapper.setProps({ settingsMode: false })
+    expect(mocks.listEvents).toHaveBeenCalledOnce()
   })
 
   it('requires confirmation for blocking and disables it when audit is turned off', async () => {
@@ -158,7 +152,7 @@ describe('PromptAuditView', () => {
     expect(mocks.probeEndpoint).toHaveBeenCalledOnce()
     expect((wrapper.getComponent(EndpointStub).props('probeResults') as Record<string, unknown>)).toHaveProperty('guard-1')
 
-    await wrapper.get('[data-test="tab-events"]').trigger('click')
+    await wrapper.get('[data-test="close-settings"]').trigger('click')
     await wrapper.get('[data-test="preview"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="filter-delete-dialog"]').exists()).toBe(true)
@@ -173,15 +167,14 @@ describe('PromptAuditView', () => {
     expect(wrapper.get('[data-test="dialog-preview-state"]').text()).toBe('none')
   })
 
-  it('uses native labeled switches and a responsive fixed save surface', async () => {
+  it('keeps labeled switches and save inside the settings drawer', async () => {
     const wrapper = mountView()
     await flushPromises()
     await wrapper.get('[data-test="tab-config"]').trigger('click')
     const switches = wrapper.findAll('[role="switch"]')
     expect(switches).toHaveLength(4)
     expect(switches.every((item) => Boolean(item.attributes('aria-label')))).toBe(true)
-    expect(wrapper.html()).toContain('fixed inset-x-0 bottom-0')
-    expect(wrapper.html()).toContain('flex-wrap')
+    expect(wrapper.get('[data-test="settings-drawer"]').get('[data-test="save-config"]').exists()).toBe(true)
   })
 
   it('executes single, selected-batch, and preview-confirmed filter deletion flows', async () => {

@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import AntCard from 'ant-design-vue/es/card'
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntTooltip from 'ant-design-vue/es/tooltip'
+import { InfoCircleOutlined } from '@ant-design/icons-vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Legend, Tooltip } from '@/utils/siteChart'
 import { Doughnut } from 'vue-chartjs'
 import type { OpsErrorDistributionResponse } from '@/api/admin/ops'
 import type { ChartState } from '../types'
-import HelpTooltip from '@/components/common/HelpTooltip.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 
@@ -109,7 +112,7 @@ const options = computed(() => ({
 </script>
 
 <template>
-  <div class="flex h-full flex-col rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
+  <AntCard class="ops-chart" size="small">
     <div class="mb-4 flex items-center justify-between">
       <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
         <svg class="h-4 w-4 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -121,17 +124,15 @@ const options = computed(() => ({
           />
         </svg>
         {{ t('admin.ops.errorDistribution') }}
-        <HelpTooltip :content="t('admin.ops.tooltips.errorDistribution')" />
+        <AntTooltip :title="t('admin.ops.tooltips.errorDistribution')"><InfoCircleOutlined tabindex="0" class="ops-caption" /></AntTooltip>
       </h3>
-      <button
-        type="button"
-        class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:hover:bg-dark-800"
+      <AntButton size="small"
         :disabled="state !== 'ready'"
         :title="t('admin.ops.errorTrend')"
         @click="emit('openDetails')"
       >
         {{ t('admin.ops.requestDetails.details') }}
-      </button>
+      </AntButton>
     </div>
 
     <div class="relative min-h-0 flex-1">
@@ -154,8 +155,8 @@ const options = computed(() => ({
 
       <div v-else class="flex h-full items-center justify-center">
         <div v-if="state === 'loading'" class="animate-pulse text-sm text-gray-400">{{ t('common.loading') }}</div>
-        <EmptyState v-else :title="t('common.noData')" :description="t('admin.ops.charts.emptyError')" />
+        <AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" v-else :description="t('admin.ops.charts.emptyError')" />
       </div>
     </div>
-  </div>
+  </AntCard>
 </template>

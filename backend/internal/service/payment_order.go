@@ -84,11 +84,27 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		orderAmount = plan.Price
 		limitAmount = plan.Price
 	} else if req.OrderType == payment.OrderTypeBalance {
-		// 阈值按支付金额命中。赠金模式：到账 = 基数 + 赠送；折扣模式：到账 = 基数，实付基数按折扣减少。
-		quote := quoteRechargeBonus(cfg, req.Amount, methodCurrency)
-		limitAmount = quote.PayBase
-		bonusAmount = quote.Bonus
-		orderAmount = quote.Credited
+		grant, err := s.firstRechargeGrant(ctx, req.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if grant != nil && grant.RedeemedAt == nil {
+			if grant.OrderID > 0 {
+				return nil, firstRechargePending(grant.OrderID)
+			}
+			quote, err := calculateFirstRechargeQuote(grant, req.Amount, cfg.BalanceRechargeMultiplier, feeRate, methodCurrency)
+			if err != nil {
+				return nil, err
+			}
+			req.firstRechargeQuote = quote
+			limitAmount, orderAmount = quote.PayBase, quote.CreditedAmount
+		} else {
+			quote := quoteRechargeBonus(cfg, req.Amount, methodCurrency)
+			limitAmount, bonusAmount, orderAmount = quote.PayBase, quote.Bonus, quote.Credited
+		}
+	}
+	if !req.FirstRechargeExpected.matches(req.firstRechargeQuote) {
+		return nil, errFirstRechargeQuoteChanged
 	}
 	payAmountStr, payAmount, err := calculateCreateOrderPayAmountForOrderType(limitAmount, feeRate, methodCurrency, req.OrderType, cfg.SubscriptionUSDToCNYRate)
 	if err != nil {
@@ -109,6 +125,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		return nil, infraerrors.BadRequest("INVOICE_PAYMENT_CURRENCY", "请选择支持人民币的支付方式")
 	}
 	if selectedCurrency != methodCurrency {
+		if req.firstRechargeQuote != nil {
+			return nil, errFirstRechargeQuoteChanged
+		}
 		payAmountStr, payAmount, err = calculateCreateOrderPayAmountForOrderType(limitAmount, feeRate, selectedCurrency, req.OrderType, cfg.SubscriptionUSDToCNYRate)
 		if err != nil {
 			return nil, err
@@ -116,6 +135,11 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	}
 	if err := validateSelectedCreateOrderAmountCurrency(payAmountStr, sel); err != nil {
 		return nil, err
+	}
+	if req.firstRechargeQuote != nil {
+		if err := s.validateFirstRechargeInstance(ctx, sel); err != nil {
+			return nil, err
+		}
 	}
 	oauthResp, err := s.maybeBuildWeChatOAuthRequiredResponseForSelection(ctx, req, limitAmount, payAmount, feeRate, sel)
 	if err != nil {
@@ -128,8 +152,19 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if err != nil {
 		return nil, err
 	}
-	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
+	sent := false
+	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel, &sent)
 	if err != nil {
+		if firstRechargeOrder(order) {
+			if sent {
+				// 渠道可能已接单。保留原订单和优惠占用，不能用另一个订单重复锁价。
+				return nil, firstRechargePending(order.ID)
+			}
+			if _, closeErr := s.changeFirstRechargeOrder(ctx, order, OrderStatusFailed, "", 0); closeErr != nil {
+				return nil, closeErr
+			}
+			return nil, err
+		}
 		// 回调可能已在创建响应返回前完成，不能把已经支付的订单覆盖为失败。
 		_, _ = s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(order.ID), paymentorder.StatusEQ(OrderStatusPending)).
 			SetStatus(OrderStatusFailed).
@@ -256,12 +291,24 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	if providerSnapshot != nil {
 		b.SetProviderSnapshot(providerSnapshot)
 	}
+	if req.firstRechargeQuote != nil {
+		b.SetFirstRechargeSnapshot(req.firstRechargeQuote.snapshot())
+	}
 	if plan != nil {
 		b.SetPlanID(plan.ID).SetSubscriptionDays(psComputeValidityDays(plan.ValidityDays, plan.ValidityUnit)).SetSubscriptionSnapshot(UniversalSnapshot(plan).Map())
 	}
 	order, err := b.Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("create order: %w", err)
+	}
+	if req.firstRechargeQuote != nil {
+		reserved, err := s.affiliateService.firstRechargeRepo().ReserveFirstRecharge(dbent.NewTxContext(ctx, tx), req.UserID, order.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !reserved {
+			return nil, errFirstRechargeQuoteChanged
+		}
 	}
 	code := fmt.Sprintf("PAY-%d-%d", order.ID, time.Now().UnixNano()%100000)
 	order, err = tx.PaymentOrder.UpdateOneID(order.ID).SetRechargeCode(code).Save(ctx)
@@ -452,7 +499,7 @@ func (s *PaymentService) usesOfficialWxpayVisibleMethod(ctx context.Context) boo
 	return inst.ProviderKey == payment.TypeWxpay
 }
 
-func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.PaymentOrder, req CreateOrderRequest, cfg *PaymentConfig, limitAmount float64, payAmountStr string, payAmount float64, plan *dbent.SubscriptionPlan, sel *payment.InstanceSelection) (*CreateOrderResponse, error) {
+func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.PaymentOrder, req CreateOrderRequest, cfg *PaymentConfig, limitAmount float64, payAmountStr string, payAmount float64, plan *dbent.SubscriptionPlan, sel *payment.InstanceSelection, sent *bool) (*CreateOrderResponse, error) {
 	prov, err := provider.CreateProvider(sel.ProviderKey, sel.InstanceID, sel.Config)
 	if err != nil {
 		slog.Error("[PaymentService] CreateProvider failed", "provider", sel.ProviderKey, "instance", sel.InstanceID, "error", err)
@@ -505,6 +552,11 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 		ReturnURL:   providerReturnURL,
 	}, sel, outTradeNo, payAmountStr, subject)
 	providerReq.AlipayMobilePrecreate = shouldUseAlipayMobilePrecreate(req, cfg, sel)
+	if firstRechargeOrder(order) && sel.ProviderKey == payment.TypeAlipay {
+		providerReq.AlipayRequirePrecreate = true
+		providerReq.AlipayMobilePrecreate = req.IsMobile
+	}
+	*sent = true
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	pr, err := prov.CreatePayment(ctx, providerReq)
 	finishProviderCall()

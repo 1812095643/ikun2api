@@ -11,6 +11,7 @@ import type {
   CheckoutInfoResponse,
   CreateOrderRequest,
   CreateOrderResult,
+  FirstRechargeQuote,
   PaymentOrder
 } from '@/types/payment'
 import type { BasePaginationResponse } from '@/types'
@@ -37,6 +38,12 @@ export const paymentAPI = {
   /** Get all checkout page data in a single call */
   getCheckoutInfo() {
     return apiClient.get<CheckoutInfoResponse>('/payment/checkout-info')
+  },
+
+  getFirstRechargeQuote(amount: number, paymentType: string, signal?: AbortSignal) {
+    return apiClient.get<FirstRechargeQuote>('/payment/first-recharge-quote', {
+      params: { amount, payment_type: paymentType }, signal,
+    })
   },
 
   /** Get payment method limits and fee rates */

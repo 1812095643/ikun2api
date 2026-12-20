@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
 )
 
 const (
@@ -17,6 +19,7 @@ const (
 var (
 	ErrChannelMonitorV2InvalidRange   = errors.New("invalid channel monitor v2 range")
 	ErrChannelMonitorV2InvalidGroupBy = errors.New("invalid channel monitor v2 group_by")
+	ErrChannelMonitorDisabled         = infraerrors.Forbidden("CHANNEL_MONITOR_DISABLED", "channel monitor feature is disabled")
 	ErrChannelMonitorV2InvalidConfig  = errors.New("invalid channel monitor v2 config")
 	ErrChannelMonitorV2ConfigConflict = errors.New("channel monitor v2 config was modified")
 )
@@ -43,6 +46,8 @@ type ChannelMonitorV2Config struct {
 	Platforms              []ChannelMonitorV2PlatformConfig `json:"platforms"`
 	GroupIDs               []int64                          `json:"group_ids"`
 	HealthThresholds       ChannelMonitorV2HealthThresholds `json:"health_thresholds"`
+	HideThroughput         bool                             `json:"hide_throughput"`
+	HideUserRanking        bool                             `json:"hide_user_ranking"`
 	// IgnoredErrorCategories are excluded from error_rate / health scoring.
 	// They still appear in the error breakdown with ignored=true (greyed in UI).
 	// Unknown categories always roll into "other" via the taxonomy classifier.
@@ -376,45 +381,12 @@ func ChannelMonitorV2BootstrapProgress(now, coveredFrom time.Time, hasData bool)
 }
 
 type ChannelMonitorV2Service struct {
-	repo     ChannelMonitorV2Repository
-	settings channelMonitorRuntimeReader
-	now      func() time.Time
+	repo ChannelMonitorV2Repository
+	now  func() time.Time
 }
 
 func NewChannelMonitorV2Service(repo ChannelMonitorV2Repository) *ChannelMonitorV2Service {
 	return &ChannelMonitorV2Service{repo: repo, now: func() time.Time { return time.Now().UTC() }}
-}
-
-// SetRuntimeReader wires optional settings for privacy flags (hide throughput).
-func (s *ChannelMonitorV2Service) SetRuntimeReader(r channelMonitorRuntimeReader) {
-	if s == nil {
-		return
-	}
-	s.settings = r
-}
-
-func (s *ChannelMonitorV2Service) hideThroughputForViewer(ctx context.Context, admin bool) bool {
-	if admin {
-		return false
-	}
-	// Privacy is fail-closed: an absent or unavailable settings reader must not
-	// expose fleet-scale rates to ordinary users.
-	if s == nil || s.settings == nil {
-		return true
-	}
-	return s.settings.GetChannelMonitorRuntime(ctx).HideThroughput
-}
-
-func (s *ChannelMonitorV2Service) hideUserRankingForViewer(ctx context.Context, admin bool) bool {
-	if admin {
-		return false
-	}
-	// Missing reader keeps the current ranking tab visible. Unlike throughput,
-	// ranking is already public and must stay on until an operator turns it off.
-	if s == nil || s.settings == nil {
-		return false
-	}
-	return s.settings.GetChannelMonitorRuntime(ctx).HideUserRanking
 }
 
 func (s *ChannelMonitorV2Service) GetConfig(ctx context.Context) (*ChannelMonitorV2Config, error) {
@@ -494,7 +466,7 @@ func (s *ChannelMonitorV2Service) Snapshot(ctx context.Context, filter ChannelMo
 		return nil, err
 	}
 	if !admin && snap != nil {
-		redactChannelMonitorV2Snapshot(snap, s.hideThroughputForViewer(ctx, admin))
+		redactChannelMonitorV2Snapshot(snap, cfg.HideThroughput)
 	}
 	return snap, nil
 }
@@ -509,9 +481,8 @@ func (s *ChannelMonitorV2Service) Models(ctx context.Context, filter ChannelMoni
 		return nil, err
 	}
 	if !admin && list != nil {
-		hideTP := s.hideThroughputForViewer(ctx, admin)
 		for i := range list.Items {
-			redactChannelMonitorV2Metric(&list.Items[i].Metrics, hideTP)
+			redactChannelMonitorV2Metric(&list.Items[i].Metrics, cfg.HideThroughput)
 		}
 	}
 	return list, nil
@@ -530,11 +501,10 @@ func (s *ChannelMonitorV2Service) Matrix(ctx context.Context, filter ChannelMoni
 		return nil, err
 	}
 	if !admin && matrix != nil {
-		hideTP := s.hideThroughputForViewer(ctx, admin)
 		for i := range matrix.Items {
-			redactChannelMonitorV2Metric(&matrix.Items[i].Metrics, hideTP)
+			redactChannelMonitorV2Metric(&matrix.Items[i].Metrics, cfg.HideThroughput)
 			for j := range matrix.Items[i].Buckets {
-				redactChannelMonitorV2Metric(&matrix.Items[i].Buckets[j].Metrics, hideTP)
+				redactChannelMonitorV2Metric(&matrix.Items[i].Buckets[j].Metrics, cfg.HideThroughput)
 			}
 		}
 	}
@@ -664,7 +634,7 @@ func (s *ChannelMonitorV2Service) Users(ctx context.Context, filter ChannelMonit
 	if err != nil {
 		return nil, err
 	}
-	if s.hideUserRankingForViewer(ctx, admin) {
+	if !admin && cfg.HideUserRanking {
 		return &ChannelMonitorV2List[ChannelMonitorV2UserRow]{Items: []ChannelMonitorV2UserRow{}}, nil
 	}
 	result, err := s.repo.GetUsers(ctx, filter, *cfg, admin)
@@ -698,7 +668,6 @@ func (s *ChannelMonitorV2Service) Users(ctx context.Context, filter ChannelMonit
 		selfIndex = len(result.Items) - 1
 	}
 	result.Items = channelMonitorV2TopUsersWithSelf(result.Items, selfIndex, 10)
-	hideTP := s.hideThroughputForViewer(ctx, admin)
 	if admin {
 		// Keep identity for admin; still mark self for UI highlight.
 		for i := range result.Items {
@@ -719,7 +688,7 @@ func (s *ChannelMonitorV2Service) Users(ctx context.Context, filter ChannelMonit
 		return result, nil
 	}
 	for i := range result.Items {
-		redactChannelMonitorV2Metric(&result.Items[i].Metrics, hideTP)
+		redactChannelMonitorV2Metric(&result.Items[i].Metrics, cfg.HideThroughput)
 	}
 	for i := range result.Items {
 		row := &result.Items[i]

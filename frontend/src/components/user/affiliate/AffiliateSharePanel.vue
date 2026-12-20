@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId } from 'vue'
-import { CheckOutlined, CopyOutlined, GiftOutlined, LinkOutlined, WalletOutlined } from '@ant-design/icons-vue'
+import { CheckOutlined, CopyOutlined, GiftOutlined, LinkOutlined, QrcodeOutlined, WalletOutlined } from '@ant-design/icons-vue'
 import { useTimeoutFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import AntButton from 'ant-design-vue/es/button'
@@ -8,12 +8,16 @@ import AntInput from 'ant-design-vue/es/input'
 import { Compact as AntSpaceCompact } from 'ant-design-vue/es/space'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore } from '@/stores/app'
+import AffiliatePosterDrawer from './AffiliatePosterDrawer.vue'
+import type { FirstRechargeOffer } from '@/types/payment'
+import { businessMoney } from '@/utils/business'
 
-const props = defineProps<{ code: string; rebateRate: string; hasFrozenQuota: boolean }>()
+const props = defineProps<{ code: string; rebateRate: string; hasFrozenQuota: boolean; offer?: FirstRechargeOffer; rebateAfterFirst?: boolean }>()
 const { t } = useI18n()
 const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
 const fieldId = useId()
+const posterOpen = shallowRef(false)
 const copiedAction = shallowRef<'link' | 'code' | 'promo'>()
 const { start: resetCopyFeedback } = useTimeoutFn(() => {
   copiedAction.value = undefined
@@ -25,6 +29,10 @@ const inviteLink = computed(() => {
   return typeof window === 'undefined' ? path : window.location.origin + path
 })
 
+const offerText = computed(() => props.offer ? t('affiliate.firstRecharge.headline', {
+  rate: props.offer.pay_percent / 10, saving: 100 - props.offer.pay_percent,
+}) + ' · ' + t('affiliate.firstRecharge.cap', { amount: businessMoney(props.offer.max_discount_usd) }) : '')
+
 const promotionText = computed(() => {
   if (!inviteLink.value) return ''
   const template = appStore.cachedPublicSettings?.affiliate_promo_template
@@ -34,6 +42,7 @@ const promotionText = computed(() => {
   }
   return [
     t('affiliate.promoIntro', { site: appStore.siteName }),
+    ...(offerText.value ? [offerText.value] : []),
     inviteLink.value,
     t('affiliate.promoCode', { code: props.code }),
   ].join('\n')
@@ -57,11 +66,16 @@ async function copyShare(action: 'link' | 'code' | 'promo') {
   <section class="affiliate-surface affiliate-share" :aria-labelledby="fieldId + '-title'">
     <header class="affiliate-section-head">
       <h2 :id="fieldId + '-title'">{{ t('affiliate.shareTitle') }}</h2>
-      <AntButton class="affiliate-copy-button" :class="{ 'is-copied': copiedAction === 'promo' }"
-        :disabled="!inviteLink" data-test="affiliate-copy-promo" @click="copyShare('promo')">
-        <template #icon><component :is="copiedAction === 'promo' ? CheckOutlined : CopyOutlined" aria-hidden="true" /></template>
-        {{ t('affiliate.copyPromo') }}
-      </AntButton>
+      <div class="affiliate-share-actions">
+        <AntButton class="affiliate-copy-button" :disabled="!inviteLink" @click="posterOpen = true">
+          <template #icon><QrcodeOutlined aria-hidden="true" /></template>{{ t('affiliate.poster.title') }}
+        </AntButton>
+        <AntButton class="affiliate-copy-button" :class="{ 'is-copied': copiedAction === 'promo' }"
+          :disabled="!inviteLink" data-test="affiliate-copy-promo" @click="copyShare('promo')">
+          <template #icon><component :is="copiedAction === 'promo' ? CheckOutlined : CopyOutlined" aria-hidden="true" /></template>
+          {{ t('affiliate.copyPromo') }}
+        </AntButton>
+      </div>
     </header>
     <div class="affiliate-share-grid">
       <div class="affiliate-copy-fields">
@@ -92,9 +106,10 @@ async function copyShare(action: 'link' | 'code' | 'promo') {
         <h3>{{ t('affiliate.tips.title') }}</h3>
         <ol role="list">
           <li><LinkOutlined aria-hidden="true" /><span>{{ t('affiliate.tips.line1') }}</span></li>
-          <li>
+          <li v-if="offer"><GiftOutlined aria-hidden="true" /><span><strong>{{ offerText }}</strong> · {{ t('affiliate.firstRecharge.inviterReward') }}</span></li>
+          <li v-if="!offer || rebateAfterFirst">
             <GiftOutlined aria-hidden="true" />
-            <i18n-t keypath="affiliate.tips.line2" tag="span" scope="global">
+            <i18n-t :keypath="offer ? 'affiliate.firstRecharge.followup' : 'affiliate.tips.line2'" tag="span" scope="global">
               <template #rate><strong>{{ rebateRate }}%</strong></template>
             </i18n-t>
           </li>
@@ -103,6 +118,7 @@ async function copyShare(action: 'link' | 'code' | 'promo') {
         <p v-if="hasFrozenQuota">{{ t('affiliate.tips.line4') }}</p>
       </div>
     </div>
+    <AffiliatePosterDrawer v-if="posterOpen" :code="code" :url="inviteLink" :offer="offer" @close="posterOpen = false" />
   </section>
 </template>
 
@@ -110,6 +126,7 @@ async function copyShare(action: 'link' | 'code' | 'promo') {
 .affiliate-share {
   container-type: inline-size;
 }
+.affiliate-share-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 .affiliate-share-grid {
   display: grid;

@@ -283,7 +283,7 @@ func TestEstimateInflightReservation_CompositePoolScopesChannelMappingPerCandida
 }
 
 // M1 + M3a + M2 + M4 + M8 + C3 防护单元测试。
-func TestAuditR6_OAuthGPTOSS_TagRestriction_AdminGates_MonitorAndCyber(t *testing.T) {
+func TestAuditR6_OAuthGPTOSS_TagRestriction_AdminGatesAndCyber(t *testing.T) {
 	// M1: OpenAI OAuth 不冒领 gpt-oss:120b，但 DetectModelPlatform 保持原契约。
 	require.False(t, isOpenAIOAuthServableModel("gpt-oss:120b"))
 	require.False(t, isOpenAIOAuthServableModel("gpt-oss-120b"))
@@ -333,24 +333,6 @@ func TestAuditR6_OAuthGPTOSS_TagRestriction_AdminGates_MonitorAndCyber(t *testin
 	)
 	require.Error(t, err)
 	require.Nil(t, req)
-
-	// M8: ollama_credits 余额为 $0.00 或负数时置 BalanceLow=true。
-	now := time.Now().UTC()
-	fetcher := &ChannelMonitorQuotaFetcher{balanceThreshold: 5.0}
-	creditsAcc := &Account{
-		ID: 77, Platform: PlatformOllamaCloud, Type: AccountTypeAPIKey,
-		Credentials: map[string]any{"api_key": "sk", "base_url": "https://ollama.com/v1", "account_mode": AccountModeOllamaCredits},
-		Extra: map[string]any{
-			OllamaCloudUsageSnapshotExtraKey: &OllamaCloudUsageSnapshot{
-				Status:    OllamaCloudUsageStatusOK,
-				FetchedAt: &now,
-				Data:      &OllamaCloudUsageData{Balance: "$0.00"},
-			},
-		},
-	}
-	snap := fetcher.fetchOllamaCloudQuota(creditsAcc, now)
-	require.True(t, snap.Success)
-	require.True(t, snap.BalanceLow)
 
 	// M4: RecordCyberPolicyUsageLog 解析账号级映射模型计费，而非按未定价公开别名落 $0。
 	usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}

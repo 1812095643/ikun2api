@@ -73,7 +73,8 @@ onMounted(loadAffiliateDetail)
       <template v-if="detail">
         <AffiliateOverview :detail="detail" :rebate-rate="rebateRate" :transferring="transferring"
           :refreshing="loading" @transfer="transferQuota" />
-        <AffiliateSharePanel :code="detail.aff_code" :rebate-rate="rebateRate" :has-frozen-quota="detail.aff_frozen_quota > 0" />
+        <AffiliateSharePanel :code="detail.aff_code" :rebate-rate="rebateRate" :has-frozen-quota="detail.aff_frozen_quota > 0"
+          :offer="detail.first_recharge_offer" :rebate-after-first="detail.first_recharge_rebate_after_first" />
         <AffiliateInvitees :invitees="detail.invitees" :refreshing="loading" :transferring="transferring"
           @refresh="refreshAffiliate" />
       </template>

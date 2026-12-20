@@ -358,12 +358,7 @@ type UpdateSettingsRequest struct {
 	PaymentAlipayMobilePrecreateDeepLink *bool `json:"payment_alipay_mobile_precreate_deep_link"`
 
 	// Channel Monitor feature switch
-	ChannelMonitorEnabled                *bool   `json:"channel_monitor_enabled"`
-	ChannelMonitorMode                   *string `json:"channel_monitor_mode"`
-	ChannelMonitorDefaultIntervalSeconds *int    `json:"channel_monitor_default_interval_seconds"`
-	ChannelMonitorHideThroughput         *bool   `json:"channel_monitor_hide_throughput"`
-	ChannelMonitorShowQuota              *bool   `json:"channel_monitor_show_quota"`
-	ChannelMonitorHideUserRanking        *bool   `json:"channel_monitor_hide_user_ranking"`
+	ChannelMonitorEnabled *bool `json:"channel_monitor_enabled"`
 
 	// Grok model mapping policy
 	GrokDefaultTextModel           *string `json:"grok_default_text_model"`
@@ -530,6 +525,19 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	auditReq := settingsAuditRequest(req)
 	omitted := omittedSettingKeys(sentFields)
+	// 常规返利独立保存；系统设置未携带这些字段时，不覆盖独立入口的并发修改。
+	for key, absent := range map[string]bool{
+		service.SettingKeyAffiliateRebateRate:           req.AffiliateRebateRate == nil,
+		service.SettingKeyAffiliateRebateFreezeHours:    req.AffiliateRebateFreezeHours == nil,
+		service.SettingKeyAffiliateRebateDurationDays:   req.AffiliateRebateDurationDays == nil,
+		service.SettingKeyAffiliateRebatePerInviteeCap:  req.AffiliateRebatePerInviteeCap == nil,
+		service.SettingKeyAffiliateAdminRechargeEnabled: req.AdminRechargeRebateEnabled == nil,
+		service.SettingKeyAffiliatePromoTemplate:        req.AffiliatePromoTemplate == nil,
+	} {
+		if absent {
+			omitted[key] = struct{}{}
+		}
+	}
 	if req.ClaudeWebIdleCleanupEnabled == nil {
 		omitted[service.SettingKeyClaudeWebIdleCleanupEnabled] = struct{}{}
 	}
@@ -548,6 +556,17 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	if req.OpenAICodexTicketPromptTemplate == nil {
 		// Keep omitted templates out of the write, including concurrent partial saves.
 		omitted[service.SettingKeyOpenAICodexTicketPromptTemplate] = struct{}{}
+	}
+	// 审计总开关与通用策略分别保存；未提交的字段不要把并发保存的值覆盖回旧快照。
+	for key, absent := range map[string]bool{
+		service.SettingKeyRiskControlEnabled:          req.RiskControlEnabled == nil,
+		service.SettingKeyCyberPolicyUserAllowlist:    req.CyberPolicyUserAllowlist == nil,
+		service.SettingKeyCyberSessionBlockEnabled:    req.CyberSessionBlockEnabled == nil,
+		service.SettingKeyCyberSessionBlockTTLSeconds: req.CyberSessionBlockTTLSeconds == nil,
+	} {
+		if absent {
+			omitted[key] = struct{}{}
+		}
 	}
 
 	previousSettings, err := h.settingService.GetAllSettings(c.Request.Context())
@@ -2077,36 +2096,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ChannelMonitorEnabled
 		}(),
-		ChannelMonitorMode: func() string {
-			if req.ChannelMonitorMode != nil {
-				return *req.ChannelMonitorMode
-			}
-			return previousSettings.ChannelMonitorMode
-		}(),
-		ChannelMonitorDefaultIntervalSeconds: func() int {
-			if req.ChannelMonitorDefaultIntervalSeconds != nil {
-				return *req.ChannelMonitorDefaultIntervalSeconds
-			}
-			return previousSettings.ChannelMonitorDefaultIntervalSeconds
-		}(),
-		ChannelMonitorHideThroughput: func() bool {
-			if req.ChannelMonitorHideThroughput != nil {
-				return *req.ChannelMonitorHideThroughput
-			}
-			return previousSettings.ChannelMonitorHideThroughput
-		}(),
-		ChannelMonitorShowQuota: func() bool {
-			if req.ChannelMonitorShowQuota != nil {
-				return *req.ChannelMonitorShowQuota
-			}
-			return previousSettings.ChannelMonitorShowQuota
-		}(),
-		ChannelMonitorHideUserRanking: func() bool {
-			if req.ChannelMonitorHideUserRanking != nil {
-				return *req.ChannelMonitorHideUserRanking
-			}
-			return previousSettings.ChannelMonitorHideUserRanking
-		}(),
 		GrokDefaultTextModel: func() string {
 			if req.GrokDefaultTextModel != nil {
 				return *req.GrokDefaultTextModel
@@ -2619,12 +2608,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PaymentAlipayForceQRCode:                               updatedPaymentCfg.AlipayForceQRCode,
 		PaymentAlipayMobilePrecreateDeepLink:                   updatedPaymentCfg.AlipayMobilePrecreateDeepLink,
 
-		ChannelMonitorEnabled:                updatedSettings.ChannelMonitorEnabled,
-		ChannelMonitorMode:                   updatedSettings.ChannelMonitorMode,
-		ChannelMonitorDefaultIntervalSeconds: updatedSettings.ChannelMonitorDefaultIntervalSeconds,
-		ChannelMonitorHideThroughput:         updatedSettings.ChannelMonitorHideThroughput,
-		ChannelMonitorShowQuota:              updatedSettings.ChannelMonitorShowQuota,
-		ChannelMonitorHideUserRanking:        updatedSettings.ChannelMonitorHideUserRanking,
+		ChannelMonitorEnabled: updatedSettings.ChannelMonitorEnabled,
 
 		GrokDefaultTextModel:           updatedSettings.GrokDefaultTextModel,
 		GrokCrossClientModelMapEnabled: updatedSettings.GrokCrossClientModelMapEnabled,

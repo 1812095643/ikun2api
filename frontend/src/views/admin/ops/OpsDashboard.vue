@@ -1,152 +1,156 @@
 <template>
-  <component :is="isFullscreen ? 'div' : AppLayout" :class="isFullscreen ? 'flex min-h-screen flex-col justify-center bg-gray-50 dark:bg-dark-950' : ''">
-    <div :class="[isFullscreen ? 'p-4 md:p-6' : '', 'space-y-6 pb-12']">
-      <div
-        v-if="errorMessage"
-        class="rounded-2xl bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400"
-      >
-        {{ errorMessage }}
-      </div>
+  <component :is="isFullscreen ? 'div' : AppLayout" :class="isFullscreen ? 'min-h-screen' : ''">
+    <AntConfigProvider :theme="opsTheme">
+      <div class="ops-workspace" :class="{ 'ops-fullscreen': isFullscreen }">
+        <AntTabs v-if="navigationReady" :active-key="activeTab" class="ops-page-tabs" :animated="false" @update:active-key="selectTab">
+          <AntTabPane v-if="opsEnabled" key="overview" :tab="t('admin.ops.workspace.overview')">
+            <div class="ops-pane">
+              <AntAlert v-if="errorMessage" type="error" show-icon :message="errorMessage" />
+              <OpsDashboardSkeleton v-if="!hasLoadedOnce" />
+              <OpsDashboardHeader
+                v-else
+                :overview="overview"
+                :platform="platform"
+                :group-id="groupId"
+                :time-range="timeRange"
+                :loading="loading"
+                :last-updated="lastUpdated"
+                :thresholds="metricThresholds"
+                :auto-refresh-enabled="autoRefreshEnabled"
+                :auto-refresh-countdown="autoRefreshCountdown"
+                :fullscreen="isFullscreen"
+                :custom-start-time="customStartTime"
+                :custom-end-time="customEndTime"
+                @update:time-range="onTimeRangeChange"
+                @update:platform="onPlatformChange"
+                @update:group="onGroupChange"
+                @update:custom-time-range="onCustomTimeRangeChange"
+                @refresh="fetchData"
+                @open-request-details="handleOpenRequestDetails"
+                @open-error-details="openErrorDetails"
+                @open-connections="openConnections"
+                @open-settings="openSettings('general')"
+                @open-alert-rules="alertEditorId = null; showAlertRulesCard = true"
+                @enter-fullscreen="enterFullscreen"
+                @exit-fullscreen="exitFullscreen"
+              />
 
-      <OpsDashboardSkeleton v-if="loading && !hasLoadedOnce" :fullscreen="isFullscreen" />
+              <section v-if="hasLoadedOnce" class="ops-trend-grid" :aria-label="t('admin.ops.workspace.trends')">
+                <div class="ops-trend-pair ops-trend-pair--traffic">
+                  <OpsThroughputTrendChart
+                    :points="throughputTrend?.points ?? []"
+                    :by-platform="throughputTrend?.by_platform ?? []"
+                    :top-groups="throughputTrend?.top_groups ?? []"
+                    :loading="loadingTrend"
+                    :time-range="timeRange"
+                    :fullscreen="isFullscreen"
+                    @select-platform="handleThroughputSelectPlatform"
+                    @select-group="handleThroughputSelectGroup"
+                    @open-details="handleOpenRequestDetails"
+                  />
+                  <OpsConcurrencyCard :platform-filter="platform" :group-id-filter="groupId" :refresh-token="dashboardRefreshToken" />
+                </div>
+                <div class="ops-trend-pair">
+                  <OpsErrorTrendChart
+                    :points="errorTrend?.points ?? []"
+                    :loading="loadingErrorTrend"
+                    :time-range="timeRange"
+                    @open-request-errors="openErrorDetails('request')"
+                    @open-upstream-errors="openErrorDetails('upstream')"
+                  />
+                  <OpsErrorDistributionChart
+                    :data="errorDistribution"
+                    :loading="loadingErrorDistribution"
+                    @open-details="openErrorDetails('request')"
+                  />
+                </div>
+                <div class="ops-trend-pair ops-trend-pair--equal">
+                  <OpsLatencyChart :latency-data="latencyHistogram" :loading="loadingLatency" />
+                  <OpsSwitchRateTrendChart
+                    :points="switchTrend?.points ?? []"
+                    :loading="loadingSwitchTrend"
+                    :time-range="switchTrendTimeRange"
+                    :fullscreen="isFullscreen"
+                  />
+                </div>
+              </section>
 
-      <OpsDashboardHeader
-        v-else-if="opsEnabled"
-        :overview="overview"
-        :platform="platform"
-        :group-id="groupId"
-        :time-range="timeRange"
-        :query-mode="queryMode"
-        :loading="loading"
-        :last-updated="lastUpdated"
-        :thresholds="metricThresholds"
-        :auto-refresh-enabled="autoRefreshEnabled"
-        :auto-refresh-countdown="autoRefreshCountdown"
-        :fullscreen="isFullscreen"
-        :custom-start-time="customStartTime"
-        :custom-end-time="customEndTime"
-        @update:time-range="onTimeRangeChange"
-        @update:platform="onPlatformChange"
-        @update:group="onGroupChange"
-        @update:query-mode="onQueryModeChange"
-        @update:custom-time-range="onCustomTimeRangeChange"
-        @refresh="fetchData"
-        @open-request-details="handleOpenRequestDetails"
-        @open-error-details="openErrorDetails"
-        @open-settings="showSettingsDialog = true"
-        @open-alert-rules="showAlertRulesCard = true"
-        @enter-fullscreen="enterFullscreen"
-        @exit-fullscreen="exitFullscreen"
-      />
+              <OpsOpenAITokenStatsCard v-if="hasLoadedOnce && showOpenAITokenStats"
+                :platform-filter="platform" :group-id-filter="groupId" :refresh-token="dashboardRefreshToken" />
+            </div>
+          </AntTabPane>
 
-      <!-- Row: Concurrency + Throughput -->
-      <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6 lg:grid-cols-4">
-        <div class="lg:col-span-1 min-h-[360px]">
-          <OpsConcurrencyCard :platform-filter="platform" :group-id-filter="groupId" :refresh-token="dashboardRefreshToken" />
-        </div>
-        <div class="lg:col-span-1 h-[360px]">
-          <OpsSwitchRateTrendChart
-            :points="switchTrend?.points ?? []"
-            :loading="loadingSwitchTrend"
-            :time-range="switchTrendTimeRange"
-            :fullscreen="isFullscreen"
-          />
-        </div>
-        <div class="lg:col-span-2 h-[360px]">
-          <OpsThroughputTrendChart
-            :points="throughputTrend?.points ?? []"
-            :by-platform="throughputTrend?.by_platform ?? []"
-            :top-groups="throughputTrend?.top_groups ?? []"
-            :loading="loadingTrend"
+          <AntTabPane v-if="opsEnabled && (showAlertEvents || activeTab === 'incidents')" key="incidents" :tab="t('admin.ops.enhanced.title')">
+            <OpsIncidentEvents v-if="opsReady" :active="activeTab === 'incidents'" :filters="incidentFilters"
+              :refresh-token="listRefreshToken" :time-range="timeRange" @change-time="onTimeRangeChange"
+              @clear-scope="platform = ''; groupId = null" @settings="openSettings('monitor')" />
+          </AntTabPane>
+
+          <AntTabPane v-if="opsEnabled" key="logs" :tab="t('admin.ops.systemLogs.title')">
+            <OpsSystemLogTable v-if="opsReady" :active="activeTab === 'logs'"
+              :platform-filter="platform" :refresh-token="listRefreshToken" />
+          </AntTabPane>
+
+          <AntTabPane key="audit" :tab="t('nav.auditLogs')">
+            <OpsAuditLogPane :active="activeTab === 'audit'" />
+          </AntTabPane>
+        </AntTabs>
+
+        <!-- Settings Dialog (hidden in fullscreen mode) -->
+        <template v-if="!isFullscreen && opsEnabled">
+          <OpsSettingsDialog :show="showSettingsDialog" :initial-section="settingsSection" @close="showSettingsDialog = false" @saved="onSettingsSaved" />
+
+          <BusinessDrawer :open="showAlertRulesCard" :title="t('admin.ops.alertRules.title')" :width="1100" class="ops-drawer" @close="showAlertRulesCard = false">
+            <OpsAlertRulesCard v-if="showAlertRulesCard" :initial-rule-id="alertEditorId" />
+          </BusinessDrawer>
+
+          <OpsErrorDetailsModal
+            :show="showErrorDetails"
             :time-range="timeRange"
-            :fullscreen="isFullscreen"
-            @select-platform="handleThroughputSelectPlatform"
-            @select-group="handleThroughputSelectGroup"
-            @open-details="handleOpenRequestDetails"
+            :custom-start-time="customStartTime"
+            :custom-end-time="customEndTime"
+            :platform="platform"
+            :group-id="groupId"
+            :error-type="errorDetailsType"
+            :resume-state="resumeListState"
+            @update:show="showErrorDetails = $event"
+            @openErrorDetail="openError"
           />
-        </div>
+
+          <OpsErrorDetailModal v-model:show="showErrorModal" :error-id="selectedErrorId" :error-type="errorDetailsType" :back-to-list="detailReturnTarget !== null" @back="handleBackToList" />
+
+          <OpsRequestDetailsModal
+            v-model="showRequestDetails"
+            :time-range="timeRange"
+            :preset="requestDetailsPreset"
+            :custom-start-time="customStartTime"
+            :custom-end-time="customEndTime"
+            :platform="platform"
+            :group-id="groupId"
+            :resume-state="resumeListState"
+            @openErrorDetail="openError"
+          />
+        </template>
+        <ConnectionDiagnosticsPanel v-if="!isFullscreen && connectionScope" :initial="connectionScope"
+          :from-platform="!!platform && !connectionScope.request_id" @close="closeConnections" />
       </div>
-
-      <!-- Row: Visual Analysis (baseline 3-up grid) -->
-      <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6 md:grid-cols-3">
-        <OpsLatencyChart :latency-data="latencyHistogram" :loading="loadingLatency" />
-        <OpsErrorDistributionChart
-          :data="errorDistribution"
-          :loading="loadingErrorDistribution"
-          @open-details="openErrorDetails('request')"
-        />
-        <OpsErrorTrendChart
-          :points="errorTrend?.points ?? []"
-          :loading="loadingErrorTrend"
-          :time-range="timeRange"
-          @open-request-errors="openErrorDetails('request')"
-          @open-upstream-errors="openErrorDetails('upstream')"
-        />
-      </div>
-
-      <!-- Row: Token Stats -->
-      <div v-if="opsEnabled && showOpenAITokenStats && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6">
-        <OpsOpenAITokenStatsCard
-          :platform-filter="platform"
-          :group-id-filter="groupId"
-          :refresh-token="dashboardRefreshToken"
-        />
-      </div>
-
-      <!-- Alert Events -->
-      <OpsIncidentEvents v-if="opsEnabled && showAlertEvents && !(loading && !hasLoadedOnce)" :filters="incidentFilters" :refresh-token="dashboardRefreshToken" @settings="showSettingsDialog = true" />
-
-      <!-- System Logs -->
-      <OpsSystemLogTable
-        v-if="opsEnabled && !(loading && !hasLoadedOnce)"
-        :platform-filter="platform"
-        :refresh-token="dashboardRefreshToken"
-      />
-
-      <!-- Settings Dialog (hidden in fullscreen mode) -->
-      <template v-if="!isFullscreen">
-        <OpsSettingsDialog :show="showSettingsDialog" @close="showSettingsDialog = false" @saved="onSettingsSaved" />
-
-        <BaseDialog :show="showAlertRulesCard" :title="t('admin.ops.alertRules.title')" width="extra-wide" @close="showAlertRulesCard = false">
-          <OpsAlertRulesCard />
-        </BaseDialog>
-
-        <OpsErrorDetailsModal
-          :show="showErrorDetails"
-          :time-range="timeRange"
-          :custom-start-time="customStartTime"
-          :custom-end-time="customEndTime"
-          :platform="platform"
-          :group-id="groupId"
-          :error-type="errorDetailsType"
-          :resume-state="resumeListState"
-          @update:show="showErrorDetails = $event"
-          @openErrorDetail="openError"
-        />
-
-        <OpsErrorDetailModal v-model:show="showErrorModal" :error-id="selectedErrorId" :error-type="errorDetailsType" :back-to-list="detailReturnTarget !== null" @back="handleBackToList" />
-
-        <OpsRequestDetailsModal
-          v-model="showRequestDetails"
-          :time-range="timeRange"
-          :preset="requestDetailsPreset"
-          :platform="platform"
-          :group-id="groupId"
-          :resume-state="resumeListState"
-          @openErrorDetail="openError"
-        />
-      </template>
-    </div>
+    </AntConfigProvider>
   </component>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
+import AntConfigProvider from 'ant-design-vue/es/config-provider'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntTabs from 'ant-design-vue/es/tabs'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
+import type { ConnectionQuery } from '@/api/admin/connectionDiagnostics'
+import { monitoringRange, openConnectionKey, requestScope } from './utils/connectionScope'
+import '@/styles/admin-ops.css'
 import {
   opsAPI,
   type OpsDashboardOverview,
@@ -167,13 +171,17 @@ import OpsErrorTrendChart from './components/OpsErrorTrendChart.vue'
 import OpsLatencyChart from './components/OpsLatencyChart.vue'
 import OpsThroughputTrendChart from './components/OpsThroughputTrendChart.vue'
 import OpsSwitchRateTrendChart from './components/OpsSwitchRateTrendChart.vue'
-import OpsIncidentEvents from './components/OpsIncidentEvents.vue'
 import OpsOpenAITokenStatsCard from './components/OpsOpenAITokenStatsCard.vue'
-import OpsSystemLogTable from './components/OpsSystemLogTable.vue'
 import OpsRequestDetailsModal, { type OpsRequestDetailsPreset } from './components/OpsRequestDetailsModal.vue'
 import OpsSettingsDialog from './components/OpsSettingsDialog.vue'
 import OpsAlertRulesCard from './components/OpsAlertRulesCard.vue'
 
+const AntTabPane = AntTabs.TabPane
+const OpsAuditLogPane = defineAsyncComponent(() => import('./components/OpsAuditLogPane.vue'))
+const OpsIncidentEvents = defineAsyncComponent(() => import('./components/OpsIncidentEvents.vue'))
+const OpsSystemLogTable = defineAsyncComponent(() => import('./components/OpsSystemLogTable.vue'))
+const ConnectionDiagnosticsPanel = defineAsyncComponent(() => import('@/components/admin/diagnostics/ConnectionDiagnosticsPanel.vue'))
+const opsTheme = { token: { fontSize: 14, fontSizeSM: 12, fontSizeLG: 16 } }
 const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
@@ -181,6 +189,8 @@ const adminSettingsStore = useAdminSettingsStore()
 const { t } = useI18n()
 
 const opsEnabled = computed(() => adminSettingsStore.opsMonitoringEnabled)
+const navigationReady = ref(false)
+const opsReady = ref(false)
 
 type TimeRange = '5m' | '30m' | '1h' | '6h' | '24h' | 'custom'
 const allowedTimeRanges = new Set<TimeRange>(['5m', '30m', '1h', '6h', '24h', 'custom'])
@@ -191,7 +201,7 @@ const allowedQueryModes = new Set<QueryMode>(['auto', 'raw', 'preagg'])
 const loading = ref(true)
 const hasLoadedOnce = ref(false)
 const errorMessage = ref('')
-const lastUpdated = ref<Date | null>(new Date())
+const lastUpdated = ref<Date | null>(null)
 
 const timeRange = ref<TimeRange>('1h')
 const platform = ref<string>('')
@@ -211,6 +221,8 @@ const switchTrendWindowMs = switchTrendWindowHours * 60 * 60 * 1000
 
 const QUERY_KEYS = {
   timeRange: 'tr',
+  start: 'start_time',
+  end: 'end_time',
   platform: 'platform',
   groupId: 'group_id',
   queryMode: 'mode',
@@ -229,7 +241,7 @@ const isSyncingRouteQuery = ref(false)
 // Fullscreen mode
 const isFullscreen = computed(() => {
   const val = route.query[QUERY_KEYS.fullscreen]
-  return val === '1' || val === 'true'
+  return opsEnabled.value && route.query.tab !== 'audit' && (val === '1' || val === 'true')
 })
 
 function exitFullscreen() {
@@ -283,10 +295,13 @@ const readQueryNumber = (key: string): number | null => {
 }
 
 const applyRouteQueryToState = () => {
-  const nextTimeRange = readQueryString(QUERY_KEYS.timeRange)
-  if (nextTimeRange && allowedTimeRanges.has(nextTimeRange as TimeRange)) {
-    timeRange.value = nextTimeRange as TimeRange
-  }
+  const nextTimeRange = readQueryString(QUERY_KEYS.timeRange) as TimeRange
+  const start = readQueryString(QUERY_KEYS.start)
+  const end = readQueryString(QUERY_KEYS.end)
+  const hasCustomRange = nextTimeRange === 'custom' && Date.parse(start) < Date.parse(end)
+  timeRange.value = allowedTimeRanges.has(nextTimeRange) && (nextTimeRange !== 'custom' || hasCustomRange) ? nextTimeRange : '1h'
+  customStartTime.value = hasCustomRange ? start : null
+  customEndTime.value = hasCustomRange ? end : null
 
   platform.value = readQueryString(QUERY_KEYS.platform) || ''
 
@@ -301,23 +316,6 @@ const applyRouteQueryToState = () => {
     queryMode.value = allowedQueryModes.has(fallback as QueryMode) ? (fallback as QueryMode) : 'auto'
   }
 
-  // Deep links
-  const openRules = readQueryString(QUERY_KEYS.openAlertRules)
-  if (openRules === '1' || openRules === 'true') {
-    showAlertRulesCard.value = true
-  }
-
-  const ruleID = readQueryNumber(QUERY_KEYS.alertRuleId)
-  if (typeof ruleID === 'number' && ruleID > 0) {
-    showAlertRulesCard.value = true
-  }
-
-  const openErr = readQueryString(QUERY_KEYS.openErrorDetails)
-  if (openErr === '1' || openErr === 'true') {
-    const typ = readQueryString(QUERY_KEYS.errorType)
-    errorDetailsType.value = typ === 'upstream' ? 'upstream' : 'request'
-    showErrorDetails.value = true
-  }
 }
 
 const buildQueryFromState = () => {
@@ -328,6 +326,11 @@ const buildQueryFromState = () => {
   })
 
   if (timeRange.value !== '1h') next[QUERY_KEYS.timeRange] = timeRange.value
+  if (timeRange.value === 'custom') {
+    next[QUERY_KEYS.start] = customStartTime.value
+    next[QUERY_KEYS.end] = customEndTime.value
+  }
+  if (isFullscreen.value) next[QUERY_KEYS.fullscreen] = '1'
   if (platform.value) next[QUERY_KEYS.platform] = platform.value
   if (typeof groupId.value === 'number' && groupId.value > 0) next[QUERY_KEYS.groupId] = String(groupId.value)
   if (queryMode.value !== 'auto') next[QUERY_KEYS.queryMode] = queryMode.value
@@ -336,7 +339,7 @@ const buildQueryFromState = () => {
 }
 
 const syncQueryToRoute = useDebounceFn(async () => {
-  if (isApplyingRouteQuery.value) return
+  if (isApplyingRouteQuery.value || route.name !== 'AdminOps') return
   const nextQuery = buildQueryFromState()
 
   const curr = route.query as Record<string, any>
@@ -394,11 +397,94 @@ const resumeListState = ref(false)
 
 const showSettingsDialog = ref(false)
 const showAlertRulesCard = ref(false)
+const alertEditorId = ref<number | null>(null)
+const settingsSection = ref<'general' | 'monitor'>('general')
+function openSettings(section: typeof settingsSection.value) {
+  settingsSection.value = section
+  showSettingsDialog.value = true
+}
 
 applyRouteQueryToState()
 
+watch(() => [route.query.open_alert_rules, route.query.alert_rule_id, route.query.open_error_details, route.query.error_type], () => {
+  if (route.name !== 'AdminOps' || route.query.tab === 'audit') return
+  const ruleId = readQueryNumber(QUERY_KEYS.alertRuleId)
+  if (['1', 'true'].includes(readQueryString(QUERY_KEYS.openAlertRules)) || (ruleId && ruleId > 0)) {
+    alertEditorId.value = ruleId
+    showAlertRulesCard.value = true
+  }
+  if (['1', 'true'].includes(readQueryString(QUERY_KEYS.openErrorDetails))) {
+    errorDetailsType.value = readQueryString(QUERY_KEYS.errorType) === 'upstream' ? 'upstream' : 'request'
+    showErrorDetails.value = true
+  }
+}, { immediate: true })
+
+const connectionScope = shallowRef<ConnectionQuery | null>(null)
+function openConnections() {
+  connectionScope.value = {
+    ...monitoringRange(timeRange.value, customStartTime.value, customEndTime.value),
+    group_id: groupId.value ?? undefined
+  }
+}
+provide(openConnectionKey, row => { connectionScope.value = requestScope(row) })
+
+// 保留原连接诊断链接上的查询条件，抽屉关闭时只移除诊断专用参数。
+const connectionPanel = computed(() => route.name === 'AdminOps' && route.query.panel === 'connections')
+watch(
+  () => [connectionPanel.value, route.query.request_id, route.query.account_id, route.query.user_id,
+    route.query.group_id, route.query.model, route.query.start_time, route.query.end_time] as const,
+  ([linked], previous) => {
+    if (!linked) {
+      if (previous?.[0]) connectionScope.value = null
+      return
+    }
+    if (isFullscreen.value) return
+    const start = readQueryString(QUERY_KEYS.start)
+    const end = readQueryString(QUERY_KEYS.end)
+    connectionScope.value = {
+      ...monitoringRange(timeRange.value, customStartTime.value, customEndTime.value),
+      ...(Date.parse(start) < Date.parse(end) ? { start_time: start, end_time: end } : {}),
+      request_id: readQueryString('request_id') || undefined,
+      account_id: readQueryNumber('account_id') || undefined,
+      user_id: readQueryNumber('user_id') || undefined,
+      group_id: readQueryNumber(QUERY_KEYS.groupId) || undefined,
+      model: readQueryString('model') || undefined
+    }
+  },
+  { immediate: true }
+)
+
+function closeConnections() {
+  connectionScope.value = null
+  if (route.query.panel !== 'connections') return
+  const query = { ...route.query }
+  for (const key of ['panel', 'request_id', 'account_id', 'user_id', 'model']) delete query[key]
+  void router.replace({ query, hash: route.hash })
+}
+
 // Auto refresh settings
 const showAlertEvents = ref(true)
+const opsTabs = ['overview', 'incidents', 'logs', 'audit'] as const
+type OpsTab = (typeof opsTabs)[number]
+function isOpsTab(value: unknown): value is OpsTab {
+  return opsTabs.some(tab => tab === value)
+}
+const activeTab = computed<OpsTab>(() => {
+  if (!opsEnabled.value) return 'audit'
+  if (isFullscreen.value) return 'overview'
+  const tab = readQueryString('tab')
+  if (isOpsTab(tab)) return tab
+  return readQueryString('incident') ? 'incidents' : 'overview'
+})
+
+function selectTab(tab: string | number) {
+  if (!isOpsTab(tab) || tab === activeTab.value) return
+  const query = buildQueryFromState()
+  delete query.incident
+  if (tab === 'overview') delete query.tab
+  else query.tab = tab
+  void router.push({ query, hash: route.hash })
+}
 const showOpenAITokenStats = ref(false)
 const autoRefreshEnabled = ref(false)
 const autoRefreshIntervalMs = ref(30000) // default 30 seconds
@@ -406,18 +492,21 @@ const autoRefreshCountdown = ref(0)
 
 // Used to trigger child component refreshes in a single shared cadence.
 const dashboardRefreshToken = ref(0)
+const listRefreshToken = ref(0)
 
 // Countdown timer (drives auto refresh; updates every second)
 const { pause: pauseCountdown, resume: resumeCountdown } = useIntervalFn(
   () => {
     if (!autoRefreshEnabled.value) return
-    if (!opsEnabled.value) return
-    if (loading.value) return
+    if (!opsReady.value || !opsEnabled.value || activeTab.value === 'audit') return
+    if (activeTab.value === 'overview' && loading.value) return
 
     if (autoRefreshCountdown.value <= 0) {
-      // Fetch immediately when the countdown reaches 0.
-      // fetchData() will reset the countdown to the full interval.
-      fetchData()
+      if (activeTab.value === 'overview') void fetchData()
+      else {
+        listRefreshToken.value++
+        autoRefreshCountdown.value = Math.floor(autoRefreshIntervalMs.value / 1000)
+      }
       return
     }
 
@@ -492,8 +581,10 @@ function onCustomTimeRangeChange(startTime: string, endTime: string) {
 
 async function onSettingsSaved() {
   await loadDashboardAdvancedSettings()
-  loadThresholds()
-  fetchData()
+  if (activeTab.value === 'overview') {
+    void loadThresholds()
+    void fetchData()
+  } else listRefreshToken.value++
 }
 
 function onPlatformChange(v: string | number | boolean | null) {
@@ -513,12 +604,6 @@ function onGroupChange(v: string | number | boolean | null) {
     const n = Number.parseInt(v, 10)
     groupId.value = Number.isFinite(n) && n > 0 ? n : null
   }
-}
-
-function onQueryModeChange(v: string | number | boolean | null) {
-  if (typeof v !== 'string') return
-  if (!allowedQueryModes.has(v as QueryMode)) return
-  queryMode.value = v as QueryMode
 }
 
 function openError(id: number) {
@@ -734,23 +819,23 @@ function isOpsDisabledError(err: unknown): boolean {
 }
 
 async function fetchData() {
-  if (!opsEnabled.value) return
+  if (!opsReady.value || !opsEnabled.value || activeTab.value !== 'overview') return
 
   abortDashboardFetch()
-  dashboardFetchSeq += 1
-  const fetchSeq = dashboardFetchSeq
-  dashboardFetchController = new AbortController()
+  const fetchSeq = ++dashboardFetchSeq
+  const controller = new AbortController()
+  dashboardFetchController = controller
 
   loading.value = true
   errorMessage.value = ''
   try {
     await Promise.all([
-      refreshCoreSnapshotWithCancel(fetchSeq, dashboardFetchController.signal),
-      refreshSwitchTrendWithCancel(fetchSeq, dashboardFetchController.signal),
+      refreshCoreSnapshotWithCancel(fetchSeq, controller.signal),
+      refreshSwitchTrendWithCancel(fetchSeq, controller.signal),
     ])
     if (fetchSeq !== dashboardFetchSeq) return
 
-    lastUpdated.value = new Date()
+    if (overview.value) lastUpdated.value = new Date()
 
     // Trigger child component refreshes using the same cadence as the header.
     dashboardRefreshToken.value += 1
@@ -761,7 +846,7 @@ async function fetchData() {
     }
 
     // Defer non-core visual panels to reduce initial blocking.
-    void refreshDeferredPanels(fetchSeq, dashboardFetchController.signal)
+    void refreshDeferredPanels(fetchSeq, controller.signal)
   } catch (err) {
     if (!isOpsDisabledError(err)) {
       console.error('[ops] failed to fetch dashboard data', err)
@@ -775,63 +860,50 @@ async function fetchData() {
   }
 }
 
-watch(
-  () => [timeRange.value, platform.value, groupId.value, queryMode.value] as const,
-  () => {
-    if (isApplyingRouteQuery.value) return
-    if (opsEnabled.value) {
-      fetchData()
+watch([timeRange, platform, groupId, queryMode, customStartTime, customEndTime], () => {
+  if (!isApplyingRouteQuery.value) void syncQueryToRoute()
+})
+
+watch([opsReady, activeTab, timeRange, platform, groupId, queryMode, customStartTime, customEndTime], ([ready, tab], previous) => {
+  if (!ready) return
+  if (!opsEnabled.value || tab !== 'overview') {
+    if (previous[1] === 'overview') {
+      // 离开总览时停止后台拉取，避免抢占日志和告警列表的查询。
+      ++dashboardFetchSeq
+      abortDashboardFetch()
+      loading.value = false
     }
-    syncQueryToRoute()
+    return
   }
-)
+  if (!previous[0] || previous[1] !== 'overview') void loadThresholds()
+  void fetchData()
+})
 
-watch(
-  () => route.query,
-  () => {
-    if (isSyncingRouteQuery.value) return
-
-    const prevTimeRange = timeRange.value
-    const prevPlatform = platform.value
-    const prevGroupId = groupId.value
-
-    isApplyingRouteQuery.value = true
-    applyRouteQueryToState()
-    isApplyingRouteQuery.value = false
-
-    const changed =
-      prevTimeRange !== timeRange.value || prevPlatform !== platform.value || prevGroupId !== groupId.value
-    if (changed) {
-      if (opsEnabled.value) {
-        fetchData()
-      }
-    }
-  }
-)
+watch(() => route.query, () => {
+  if (isSyncingRouteQuery.value) return
+  isApplyingRouteQuery.value = true
+  applyRouteQueryToState()
+  isApplyingRouteQuery.value = false
+}, { flush: 'sync' })
 
 onMounted(async () => {
   // Fullscreen mode: listen for ESC key
   window.addEventListener('keydown', handleKeydown)
 
   await adminSettingsStore.fetch()
-  if (!adminSettingsStore.opsMonitoringEnabled) {
-    await router.replace('/admin/settings')
-    return
-  }
+  navigationReady.value = route.name === 'AdminOps'
+})
 
-  // Load thresholds configuration
-  loadThresholds()
-
-  // Load auto refresh settings
-  await loadDashboardAdvancedSettings()
-
-  if (opsEnabled.value) {
-    await fetchData()
-  }
-
-  // Start auto refresh if enabled
-  if (autoRefreshEnabled.value) {
-    resumeCountdown()
+const needsMonitoring = computed(() => navigationReady.value && opsEnabled.value && activeTab.value !== 'audit')
+let initializingMonitoring = false
+watch(needsMonitoring, async enabled => {
+  if (!enabled || opsReady.value || initializingMonitoring) return
+  initializingMonitoring = true
+  try {
+    await loadDashboardAdvancedSettings()
+    opsReady.value = route.name === 'AdminOps' && opsEnabled.value
+  } finally {
+    initializingMonitoring = false
   }
 })
 
@@ -847,6 +919,7 @@ async function loadThresholds() {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
+  ++dashboardFetchSeq
   abortDashboardFetch()
   pauseCountdown()
 })
@@ -862,10 +935,4 @@ watch(autoRefreshEnabled, (enabled) => {
   }
 })
 
-// Reload auto refresh settings after settings dialog is closed
-watch(showSettingsDialog, async (show) => {
-  if (!show) {
-    await loadDashboardAdvancedSettings()
-  }
-})
 </script>

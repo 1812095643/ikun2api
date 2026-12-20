@@ -159,10 +159,15 @@ func (s *Stripe) QueryOrder(ctx context.Context, tradeNo string) (*payment.Query
 	}
 
 	currency := stripeIntentCurrency(pi.Currency, s.currency())
+	amount := pi.Amount
+	if status == payment.ProviderStatusPaid {
+		amount = pi.AmountReceived
+	}
 	return &payment.QueryOrderResponse{
-		TradeNo: pi.ID,
-		Status:  status,
-		Amount:  payment.MinorUnitToAmount(pi.Amount, currency),
+		TradeNo:      pi.ID,
+		ClosedUnpaid: pi.Status == stripe.PaymentIntentStatusCanceled,
+		Status:       status,
+		Amount:       payment.MinorUnitToAmount(amount, currency),
 		Metadata: map[string]string{
 			"currency": currency,
 		},
@@ -204,10 +209,14 @@ func parseStripePaymentIntent(event *stripe.Event, status string, rawBody string
 		return nil, fmt.Errorf("stripe parse payment_intent: %w", err)
 	}
 	currency := stripeIntentCurrency(pi.Currency, payment.DefaultPaymentCurrency)
+	amount := pi.Amount
+	if status == payment.ProviderStatusSuccess {
+		amount = pi.AmountReceived
+	}
 	return &payment.PaymentNotification{
 		TradeNo: pi.ID,
 		OrderID: pi.Metadata["orderId"],
-		Amount:  payment.MinorUnitToAmount(pi.Amount, currency),
+		Amount:  payment.MinorUnitToAmount(amount, currency),
 		Status:  status,
 		RawData: rawBody,
 		Metadata: map[string]string{
@@ -231,6 +240,10 @@ func (s *Stripe) Refund(ctx context.Context, req payment.RefundRequest) (*paymen
 		Reason:        stripe.String(string(stripe.RefundReasonRequestedByCustomer)),
 	}
 	params.SetIdempotencyKey(fmt.Sprintf("re-%s-%d", req.OrderID, amountInMinorUnit))
+	if req.AttemptID != "" {
+		params.SetIdempotencyKey(req.AttemptID)
+		params.AddMetadata("refund_attempt", req.AttemptID)
+	}
 	params.Context = ctx
 
 	r, err := s.sc.V1Refunds.Create(ctx, params)
@@ -267,16 +280,32 @@ func (s *Stripe) QueryRefund(ctx context.Context, req payment.RefundQueryRequest
 			return nil, fmt.Errorf("stripe query refund: missing payment intent id")
 		}
 		params := &stripe.RefundListParams{PaymentIntent: stripe.String(tradeNo)}
-		params.Limit = stripe.Int64(1)
+		if req.AttemptID == "" {
+			params.Limit = stripe.Int64(1)
+		} else {
+			params.Limit = stripe.Int64(100)
+		}
 		list := s.sc.V1Refunds.List(ctx, params)
 		if list.Err() != nil {
 			return nil, fmt.Errorf("stripe query refund: %w", list.Err())
 		}
-		refunds := list.Data()
-		if len(refunds) == 0 {
+		for _, candidate := range list.Data() {
+			if req.AttemptID == "" || candidate.Metadata["refund_attempt"] == req.AttemptID {
+				r = candidate
+				break
+			}
+		}
+		if r == nil {
 			return nil, fmt.Errorf("stripe query refund: no refund found")
 		}
-		r = refunds[0]
+	}
+
+	if req.RequireExactAmount {
+		expected, err := payment.AmountToMinorUnit(req.Amount, string(r.Currency))
+		if err != nil || expected <= 0 || expected != r.Amount ||
+			r.PaymentIntent == nil || r.PaymentIntent.ID != req.TradeNo || r.Metadata["refund_attempt"] != req.AttemptID {
+			return nil, fmt.Errorf("stripe refund identity or amount mismatch")
+		}
 	}
 
 	return &payment.RefundResponse{RefundID: r.ID, Status: stripeRefundProviderStatus(r.Status)}, nil

@@ -2,20 +2,23 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { accountsAPI } from '@/api/admin/accounts'
-import Select from '@/components/common/Select.vue'
-import Icon from '@/components/icons/Icon.vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntSelect from 'ant-design-vue/es/select'
+import AntTag from 'ant-design-vue/es/tag'
+import { CloseOutlined } from '@ant-design/icons-vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 const props = defineProps<{ modelValue: number[] }>()
 const emit = defineEmits<{ 'update:modelValue': [ids: number[]] }>()
 const { t } = useI18n()
-const choice = shallowRef('')
 const loading = shallowRef(false)
 const error = shallowRef('')
 const items = shallowRef<Array<{ value: string; label: string }>>([])
 const names = shallowRef<Record<number, string>>({})
 let controller: AbortController | null = null
 let revision = 0
+let timer: ReturnType<typeof setTimeout> | undefined
 
 const options = computed(() => items.value.filter(item => !props.modelValue.includes(Number(item.value))))
 const selected = computed(() => props.modelValue.map(id => ({ id, label: names.value[id] || `#${id}` })))
@@ -51,7 +54,6 @@ function add(value: unknown) {
   if (Number.isSafeInteger(id) && id > 0 && !props.modelValue.includes(id)) {
     emit('update:modelValue', [...props.modelValue, id])
   }
-  choice.value = ''
 }
 
 watch(() => props.modelValue, async (ids, _previous, onCleanup) => {
@@ -76,40 +78,38 @@ watch(() => props.modelValue, async (ids, _previous, onCleanup) => {
   }
 }, { immediate: true })
 
-onBeforeUnmount(() => { revision++; controller?.abort() })
+function scheduleSearch(value: string) {
+  clearTimeout(timer)
+  revision++
+  controller?.abort()
+  loading.value = true
+  timer = setTimeout(() => void search(value), 220)
+}
+
+onBeforeUnmount(() => { clearTimeout(timer); revision++; controller?.abort() })
 onMounted(() => { void search() })
 </script>
 
 <template>
-  <section class="space-y-3 border-t border-gray-100 pt-4 dark:border-dark-700" data-test="account-audit-allowlist">
-    <div class="flex items-center justify-between gap-3">
-      <label class="input-label mb-0">{{ t('admin.riskControl.accountAllowlist') }}</label>
-      <span class="text-xs tabular-nums text-gray-500">{{ modelValue.length }}</span>
+  <section class="audit-section" data-test="account-audit-allowlist">
+    <div class="audit-actions justify-between">
+      <h3>{{ t('admin.riskControl.accountAllowlist') }}</h3>
+      <AntTag>{{ modelValue.length }}</AntTag>
     </div>
-    <Select
-      v-model="choice"
-      :options="options"
-      :placeholder="t('admin.riskControl.accountAllowlistSearch')"
-      :loading="loading"
-      searchable
-      remote
-      @search="search"
-      @change="add"
-    />
-    <p v-if="error" role="alert" class="text-xs text-red-600 dark:text-red-400">
-      {{ error }} <button type="button" class="underline" @click="search()">{{ t('common.refresh') }}</button>
-    </p>
-    <div v-if="selected.length" class="flex flex-wrap gap-2">
-      <button
-        v-for="account in selected"
-        :key="account.id"
-        type="button"
-        class="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-gray-100 px-2.5 py-1.5 text-xs text-gray-700 hover:bg-gray-200 focus-visible:ring-2 focus-visible:ring-primary-500 dark:bg-dark-700 dark:text-gray-200 dark:hover:bg-dark-600"
-        :aria-label="t('admin.riskControl.removeExemptAccount', { name: account.label })"
-        @click="emit('update:modelValue', modelValue.filter(id => id !== account.id))"
-      >
-        <span class="truncate">{{ account.label }}</span><Icon name="x" size="xs" />
-      </button>
+    <AntSelect class="w-full" :options="options" :placeholder="t('admin.riskControl.accountAllowlistSearch')"
+      :aria-label="t('admin.riskControl.accountAllowlist')" :loading="loading" show-search :filter-option="false"
+      :not-found-content="loading ? t('common.loading') : undefined" @search="scheduleSearch" @select="add" />
+    <AntAlert v-if="error" type="warning" show-icon :message="error">
+      <template #action><AntButton type="link" size="small" @click="search()">{{ t('common.refresh') }}</AntButton></template>
+    </AntAlert>
+    <div v-if="selected.length" class="audit-actions">
+      <AntTag v-for="account in selected" :key="account.id" class="audit-account-chip">
+        <span>{{ account.label }}</span>
+        <AntButton type="text" size="small" :data-test="'remove-exempt-' + account.id" :aria-label="t('admin.riskControl.removeExemptAccount', { name: account.label })"
+          @click="emit('update:modelValue', modelValue.filter(id => id !== account.id))">
+          <template #icon><CloseOutlined aria-hidden="true" /></template>
+        </AntButton>
+      </AntTag>
     </div>
   </section>
 </template>

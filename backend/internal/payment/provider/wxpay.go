@@ -414,11 +414,12 @@ func (w *Wxpay) QueryOrder(ctx context.Context, tradeNo string) (*payment.QueryO
 		pa = *tx.SuccessTime
 	}
 	return &payment.QueryOrderResponse{
-		TradeNo:  id,
-		Status:   mapWxState(wxSV(tx.TradeState)),
-		Amount:   amt,
-		PaidAt:   pa,
-		Metadata: buildWxpayTransactionMetadata(tx),
+		TradeNo:      id,
+		ClosedUnpaid: wxSV(tx.OutTradeNo) == tradeNo && wxSV(tx.TradeState) == wxpayTradeStateClosed,
+		Status:       mapWxState(wxSV(tx.TradeState)),
+		Amount:       amt,
+		PaidAt:       pa,
+		Metadata:     buildWxpayTransactionMetadata(tx),
 	}, nil
 }
 
@@ -471,6 +472,9 @@ func (w *Wxpay) Refund(ctx context.Context, req payment.RefundRequest) (*payment
 	rs := refunddomestic.RefundsApiService{Client: c}
 	cur := wxpayCurrency
 	outRefundNo := wxpayRefundID(req.OrderID, req.Amount)
+	if req.AttemptID != "" {
+		outRefundNo = req.AttemptID
+	}
 	res, _, err := rs.Create(ctx, refunddomestic.CreateRequest{
 		OutTradeNo:  core.String(req.OrderID),
 		OutRefundNo: core.String(outRefundNo),
@@ -494,6 +498,9 @@ func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest)
 	}
 	outRefundNo := strings.TrimSpace(req.RefundID)
 	if outRefundNo == "" {
+		outRefundNo = req.AttemptID
+	}
+	if outRefundNo == "" {
 		outRefundNo = wxpayRefundID(req.OrderID, req.Amount)
 	}
 	if outRefundNo == "" {
@@ -508,11 +515,24 @@ func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest)
 	}
 	status := payment.ProviderStatusPending
 	if res != nil && res.Status != nil {
+		if req.RequireExactAmount && (wxSV(res.OutTradeNo) != req.OrderID || wxSV(res.OutRefundNo) != outRefundNo) {
+			return nil, fmt.Errorf("wxpay refund identity mismatch")
+		}
 		switch *res.Status {
 		case refunddomestic.STATUS_SUCCESS:
+			if req.RequireExactAmount {
+				expected, parseErr := payment.YuanToFen(req.Amount)
+				if parseErr != nil || expected <= 0 || res.Amount == nil || res.Amount.Refund == nil || *res.Amount.Refund != expected {
+					return nil, fmt.Errorf("wxpay refund amount mismatch")
+				}
+			}
 			status = payment.ProviderStatusSuccess
-		case refunddomestic.STATUS_CLOSED, refunddomestic.STATUS_ABNORMAL:
+		case refunddomestic.STATUS_CLOSED:
 			status = payment.ProviderStatusFailed
+		case refunddomestic.STATUS_ABNORMAL:
+			if !req.RequireExactAmount {
+				status = payment.ProviderStatusFailed
+			}
 		default:
 			status = payment.ProviderStatusPending
 		}

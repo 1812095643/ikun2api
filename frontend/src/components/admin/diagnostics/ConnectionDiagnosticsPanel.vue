@@ -1,79 +1,165 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import dayjs from 'dayjs'
+import { ArrowLeftOutlined, SearchOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntDatePicker from 'ant-design-vue/es/date-picker'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntInput from 'ant-design-vue/es/input'
+import AntInputNumber from 'ant-design-vue/es/input-number'
+import AntSelect from 'ant-design-vue/es/select'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntTag from 'ant-design-vue/es/tag'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
 import DataTable from '@/components/common/DataTable.vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Select from '@/components/common/Select.vue'
-import Icon from '@/components/icons/Icon.vue'
+import type { Column } from '@/components/common/types'
 import ConnectionTimeline from './ConnectionTimeline.vue'
 import { useConnectionDiagnostics } from '@/composables/useConnectionDiagnostics'
-import type { ConnectionQuery, ConnectionTrace } from '@/api/admin/connectionDiagnostics'
+import type { ConnectionQuery } from '@/api/admin/connectionDiagnostics'
+import { formatTraceDuration } from './tracePresentation'
 
-const { t, te } = useI18n(), route = useRoute()
+const props = defineProps<{ initial: ConnectionQuery; fromPlatform?: boolean }>()
+const emit = defineEmits<{ close: [] }>()
+const { t, te } = useI18n()
 const { result, selected, loading, detailLoading, error, detailError, cursors, load, open, close } = useConnectionDiagnostics()
-const localTime = (at: number) => new Date(at - new Date(at).getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-const start = ref(localTime(Date.now() - 3600000)), end = ref(localTime(Date.now() + 60000))
-const requestId = ref(String(route.query.request_id || '')), accountId = ref(String(route.query.account_id || '')), userId = ref(String(route.query.user_id || '')), groupId = ref(String(route.query.group_id || ''))
-const model = ref(''), state = ref(''), transport = ref(''), validation = ref(false)
-const appliedQuery = ref<ConnectionQuery | null>(null)
+const start = shallowRef(dayjs())
+const end = shallowRef(dayjs())
+const draft = ref<ConnectionQuery>({ ...props.initial })
+const applied = shallowRef<ConnectionQuery>()
+const invalidRange = ref(false)
+const inheritedRangeCapped = ref(false)
+const MAX_RANGE_MS = 7 * 86400000
 const states = ['completed', 'failed', 'client_disconnected', 'downstream_write_failed', 'incomplete', 'unknown', 'websocket_closed']
-const stateOptions = computed(() => [{ value: '', label: t('connections.all') }, ...states.map(value => ({ value, label: t(`connections.states.${value}`) }))])
-const transportOptions = computed(() => [{ value: '', label: t('connections.all') }, ...['http', 'websocket'].map(value => ({ value, label: t(`connections.${value}`) }))])
-const columns = computed(() => [
-  { key: 'started_at', label: t('connections.time') }, { key: 'request_id', label: t('connections.request') }, { key: 'account_id', label: t('connections.account') }, { key: 'model', label: t('connections.model') }, { key: 'state', label: t('connections.state') }, { key: 'first_byte_ms', label: t('connections.firstByte') }, { key: 'first_token_ms', label: t('connections.firstToken') }, { key: 'total_ms', label: t('connections.duration') }
+const stateOptions = computed(() => [{ value: '', label: t('connections.all') }, ...states.map(value => ({ value, label: t('connections.states.' + value) }))])
+const transportOptions = computed(() => ['all', 'http', 'websocket'].map(key => ({ value: key === 'all' ? '' : key, label: t('connections.' + key) })))
+const columns = computed<Column[]>(() => [
+  { key: 'started_at', label: t('connections.time'), width: 148 },
+  { key: 'request_id', label: t('connections.request'), width: 225 },
+  { key: 'account_id', label: t('connections.account'), width: 85 },
+  { key: 'model', label: t('connections.model'), width: 152 },
+  { key: 'state', label: t('connections.state'), width: 115 },
+  { key: 'first_byte_ms', label: t('connections.firstByte'), width: 108, align: 'right' },
+  { key: 'first_token_ms', label: t('connections.firstToken'), width: 84, align: 'right' },
+  { key: 'total_ms', label: t('connections.duration'), width: 90, align: 'right' }
 ])
-const ms = (value: number | null) => value == null ? '—' : value >= 1000 ? `${(value / 1000).toFixed(2)}s` : `${Math.round(value)}ms`
-const stateLabel = (value: string) => te(`connections.states.${value}`) ? t(`connections.states.${value}`) : t('connections.states.unknown')
-function search() {
-  const from = new Date(start.value), to = new Date(end.value)
-  validation.value = !Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from >= to || to.getTime() - from.getTime() > 7 * 86400000
-  if (validation.value) return
-  appliedQuery.value = { start_time: from.toISOString(), end_time: to.toISOString(), request_id: requestId.value.trim() || undefined, account_id: Number(accountId.value) || undefined, user_id: Number(userId.value) || undefined, group_id: Number(groupId.value) || undefined, model: model.value.trim() || undefined, state: state.value || undefined, transport: transport.value || undefined }
-  void load(appliedQuery.value)
+const dropped = computed(() => (result.value?.health?.dropped ?? 0) + (result.value?.health?.write_failed ?? 0))
+const stateLabel = (value: string) => te('connections.states.' + value) ? t('connections.states.' + value) : t('connections.states.unknown')
+const stateColor = (state: string) => ['completed', 'websocket_closed'].includes(state) ? 'success' : state === 'unknown' ? 'default' : 'warning'
+
+function normalizeId(value?: number) {
+  return value && Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
-function page(direction: 'previous' | 'next') { if (appliedQuery.value) void load(appliedQuery.value, direction) }
-function openTrace(row: ConnectionTrace) { void open(row) }
-onMounted(search)
+
+async function search(direct = false) {
+  invalidRange.value = !start.value?.isBefore(end.value) || end.value.diff(start.value) > MAX_RANGE_MS
+  if (invalidRange.value) return
+  if (!direct) inheritedRangeCapped.value = false
+  const query = {
+    ...draft.value,
+    start_time: start.value.toISOString(), end_time: end.value.toISOString(),
+    request_id: draft.value.request_id?.trim() || undefined,
+    model: draft.value.model?.trim() || undefined,
+    state: draft.value.state || undefined, transport: draft.value.transport || undefined,
+    account_id: normalizeId(draft.value.account_id), user_id: normalizeId(draft.value.user_id),
+    group_id: normalizeId(draft.value.group_id)
+  }
+  applied.value = query
+  await load(query)
+  if (direct && applied.value === query && query.request_id && result.value?.items?.length === 1 && !result.value.next_cursor) {
+    void open(result.value.items[0])
+  }
+}
+function reset() {
+  end.value = dayjs()
+  start.value = end.value.subtract(1, 'hour')
+  draft.value = { start_time: start.value.toISOString(), end_time: end.value.toISOString() }
+  void search()
+}
+function page(direction: 'previous' | 'next') {
+  if (applied.value) void load(applied.value, direction)
+}
+watch(() => props.initial, initial => {
+  close()
+  start.value = dayjs(initial.start_time)
+  end.value = dayjs(initial.end_time)
+  inheritedRangeCapped.value = end.value.diff(start.value) > MAX_RANGE_MS
+  if (inheritedRangeCapped.value) start.value = end.value.subtract(MAX_RANGE_MS, 'millisecond')
+  draft.value = { ...initial }
+  void search(true)
+}, { immediate: true })
+onScopeDispose(() => { applied.value = undefined })
 </script>
 
 <template>
-  <section class="space-y-4">
-    <div class="flex items-center justify-between gap-3"><h1 class="text-xl font-semibold tracking-tight">{{ t('connections.title') }}</h1><span v-if="result && (result.health.dropped || result.health.write_failed)" class="text-xs text-amber-600">{{ t('connections.dropped', { count: result.health.dropped + result.health.write_failed }) }}</span></div>
-    <form class="card space-y-3 p-3 sm:p-4" @submit.prevent="search">
-      <div class="flex flex-wrap items-end gap-2">
-        <label class="min-w-0 flex-1 space-y-1 text-xs text-gray-500 sm:flex-none">{{ t('connections.start') }}<input v-model="start" type="datetime-local" class="input w-full sm:w-48" /></label>
-        <label class="min-w-0 flex-1 space-y-1 text-xs text-gray-500 sm:flex-none">{{ t('connections.end') }}<input v-model="end" type="datetime-local" class="input w-full sm:w-48" /></label>
-        <label class="min-w-48 flex-1 space-y-1 text-xs text-gray-500">{{ t('connections.request') }}<input v-model="requestId" class="input w-full font-mono" maxlength="128" /></label>
-        <button type="submit" class="btn btn-primary shrink-0" :disabled="loading"><Icon name="search" size="sm" /><span>{{ t('connections.search') }}</span></button>
+  <BusinessDrawer open :title="t(selected ? 'connections.detail' : 'connections.title')" :width="1100" class="ops-drawer" @close="emit('close')">
+    <div v-if="selected" class="ops-field-stack">
+      <div class="ops-row">
+        <AntButton type="text" @click="close">
+          <template #icon><ArrowLeftOutlined /></template>{{ t('admin.ops.errorDetail.backToList') }}
+        </AntButton>
+        <AntTag :color="stateColor(selected.state)">{{ stateLabel(selected.state) }}</AntTag>
+        <span class="ops-wrap">{{ selected.model }} · {{ selected.transport?.toUpperCase() }} {{ selected.path }}</span>
+        <span v-if="selected.status">HTTP {{ selected.status }}</span>
+        <span class="ops-caption">{{ new Date(selected.started_at).toLocaleString() }}</span>
       </div>
-      <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-        <label class="space-y-1 text-xs text-gray-500">{{ t('connections.state') }}<Select v-model="state" :options="stateOptions" :aria-label="t('connections.state')" /></label>
-        <label class="space-y-1 text-xs text-gray-500">{{ t('connections.transport') }}<Select v-model="transport" :options="transportOptions" :aria-label="t('connections.transport')" /></label>
-        <label class="space-y-1 text-xs text-gray-500">{{ t('connections.model') }}<input v-model="model" class="input w-full" maxlength="256" /></label>
-        <label class="space-y-1 text-xs text-gray-500">{{ t('connections.account') }}<input v-model="accountId" type="number" min="1" class="input w-full" /></label>
-        <label class="space-y-1 text-xs text-gray-500">{{ t('connections.user') }}<input v-model="userId" type="number" min="1" class="input w-full" /></label>
-        <label class="space-y-1 text-xs text-gray-500">{{ t('connections.group') }}<input v-model="groupId" type="number" min="1" class="input w-full" /></label>
-      </div>
-      <p v-if="validation" role="alert" class="text-xs text-red-600">{{ t('connections.invalidRange') }}</p>
-    </form>
-    <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ t('connections.loadError') }}</p>
-    <DataTable :data="result?.items ?? []" :columns="columns" :loading="loading" row-key="trace_id" clickable-rows @row-click="openTrace">
-      <template #cell-started_at="{ row }"><span class="whitespace-nowrap text-xs tabular-nums">{{ new Date(row.started_at).toLocaleString() }}</span></template>
-      <template #cell-request_id="{ row }"><button type="button" class="max-w-44 truncate text-left font-mono text-xs text-primary-600 hover:underline dark:text-primary-400" :title="row.request_id || row.trace_id" @click.stop="openTrace(row)">{{ row.request_id || row.trace_id }}</button><p class="mt-0.5 text-[11px] text-gray-400">{{ row.transport === 'websocket' ? 'WS' : 'HTTP' }} · {{ row.path }}</p></template>
-      <template #cell-account_id="{ row }"><span class="tabular-nums">{{ row.account_id || '—' }}</span></template>
-      <template #cell-model="{ row }"><span class="text-xs">{{ row.model || '—' }}</span></template>
-      <template #cell-state="{ row }"><span class="inline-flex rounded-md px-2 py-1 text-xs" :class="row.state === 'completed' || row.state === 'websocket_closed' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300' : row.state === 'unknown' ? 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-300'">{{ stateLabel(row.state) }}</span></template>
-      <template #cell-first_byte_ms="{ row }"><span class="tabular-nums">{{ ms(row.first_byte_ms) }}</span></template>
-      <template #cell-first_token_ms="{ row }"><span class="tabular-nums" :class="row.first_token_ms >= 5000 ? 'text-amber-600' : ''">{{ ms(row.first_token_ms) }}</span></template>
-      <template #cell-total_ms="{ row }"><span class="font-medium tabular-nums">{{ ms(row.total_ms) }}</span></template>
-      <template #empty><p class="py-8 text-sm text-gray-500">{{ t('connections.empty') }}</p></template>
-    </DataTable>
-    <div class="flex items-center justify-end gap-3"><span class="text-xs tabular-nums text-gray-500">{{ t('connections.page', { page: cursors.length }) }}</span><button type="button" class="btn btn-secondary btn-sm" :disabled="loading || cursors.length <= 1" @click="page('previous')">{{ t('connections.previous') }}</button><button type="button" class="btn btn-secondary btn-sm" :disabled="loading || !result?.next_cursor" @click="page('next')">{{ t('connections.next') }}</button></div>
-    <BaseDialog :show="!!selected" :title="t('connections.detail')" width="wide" @close="close">
-      <p v-if="detailLoading" class="py-8 text-center text-sm text-gray-500">{{ t('common.loading') }}</p>
-      <p v-else-if="detailError" role="alert" class="text-sm text-red-600">{{ t('connections.loadError') }}</p>
-      <ConnectionTimeline v-else-if="selected" :row="selected" />
-    </BaseDialog>
-  </section>
+      <AntSpin v-if="detailLoading" />
+      <AntAlert v-else-if="detailError" show-icon type="error" :message="t('connections.loadError')">
+        <template #action><AntButton size="small" @click="open(selected)">{{ t('connections.refresh') }}</AntButton></template>
+      </AntAlert>
+      <ConnectionTimeline v-else :row="selected" />
+    </div>
+    <div v-show="!selected" class="ops-field-stack">
+      <form class="ops-field-stack" :aria-label="t('admin.ops.connectionFilters')" @submit.prevent="search()">
+        <div class="trace-time">
+          <label>{{ t('connections.start') }}<AntDatePicker v-model:value="start" show-time :allow-clear="false" /></label>
+          <label>{{ t('connections.end') }}<AntDatePicker v-model:value="end" show-time :allow-clear="false" /></label>
+          <label>{{ t('connections.request') }}<AntInput v-model:value="draft.request_id" :aria-label="t('connections.request')" allow-clear :maxlength="128" /></label>
+        </div>
+        <div class="ops-fields">
+          <label>{{ t('connections.state') }}<AntSelect :value="draft.state ?? ''" @update:value="draft.state = String($event)" :options="stateOptions" :dropdown-match-select-width="false" /></label>
+          <label>{{ t('connections.transport') }}<AntSelect :value="draft.transport ?? ''" @update:value="draft.transport = String($event)" :options="transportOptions" /></label>
+          <label>{{ t('connections.model') }}<AntInput v-model:value="draft.model" allow-clear :maxlength="256" /></label>
+          <label>{{ t('connections.account') }}<AntInputNumber v-model:value="draft.account_id" :min="1" :precision="0" :controls="false" /></label>
+          <label>{{ t('connections.user') }}<AntInputNumber v-model:value="draft.user_id" :min="1" :precision="0" :controls="false" /></label>
+          <label>{{ t('connections.group') }}<AntInputNumber v-model:value="draft.group_id" :min="1" :precision="0" :controls="false" /></label>
+        </div>
+        <div v-if="inheritedRangeCapped" class="ops-caption">{{ t('admin.ops.connectionRangeCapped') }}</div>
+        <div class="ops-row">
+          <span v-if="fromPlatform" class="ops-caption">{{ t('admin.ops.connectionScope') }}</span>
+          <span v-if="dropped" class="text-amber-600">{{ t('connections.dropped', { count: dropped }) }}</span>
+          <AntButton class="ml-auto" @click="reset">{{ t('common.reset') }}</AntButton>
+          <AntButton type="primary" html-type="submit" :loading="loading"><template #icon><SearchOutlined /></template>{{ t('connections.search') }}</AntButton>
+        </div>
+      </form>
+      <AntAlert v-if="invalidRange || error" show-icon :type="invalidRange ? 'warning' : 'error'" :message="t(invalidRange ? 'connections.invalidRange' : 'connections.loadError')" />
+      <DataTable v-if="!error && !invalidRange" :data="result?.items ?? []" :columns="columns" :loading="loading" row-key="trace_id" clickable-rows @row-click="open">
+        <template #cell-started_at="{ row }">{{ new Date(row.started_at).toLocaleString() }}</template>
+        <template #cell-request_id="{ row }">
+          <AntButton type="link" class="ops-wrap" @click.stop="open(row)">{{ row.request_id || row.trace_id }}</AntButton>
+          <div class="ops-caption ops-wrap">{{ row.transport === 'websocket' ? 'WS' : 'HTTP' }} · {{ row.path }}</div>
+        </template>
+        <template #cell-account_id="{ row }">{{ row.account_id || '—' }}</template>
+        <template #cell-model="{ row }"><span class="ops-wrap">{{ row.model || '—' }}</span></template>
+        <template #cell-state="{ row }"><AntTag :color="stateColor(row.state)">{{ stateLabel(row.state) }}</AntTag></template>
+        <template #cell-first_byte_ms="{ row }">{{ formatTraceDuration(row.first_byte_ms) }}</template>
+        <template #cell-first_token_ms="{ row }"><span :class="{ 'text-amber-600': row.first_token_ms >= 5000 }">{{ formatTraceDuration(row.first_token_ms) }}</span></template>
+        <template #cell-total_ms="{ row }">{{ formatTraceDuration(row.total_ms) }}</template>
+        <template #empty><AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('connections.empty')" /></template>
+      </DataTable>
+      <footer v-if="result && !invalidRange && (result.next_cursor || cursors.length > 1)" class="ops-row ops-pagination">
+        <span class="ops-caption">{{ t('connections.page', { page: cursors.length }) }}</span>
+        <AntButton :disabled="loading || cursors.length <= 1" @click="page('previous')">{{ t('connections.previous') }}</AntButton>
+        <AntButton :disabled="loading || !result.next_cursor" @click="page('next')">{{ t('connections.next') }}</AntButton>
+      </footer>
+    </div>
+  </BusinessDrawer>
 </template>
+
+<style scoped>
+.trace-time { display: grid; gap: 12px; grid-template-columns: 225px 225px minmax(0, 1fr); }
+@media (max-width: 750px) {
+  .trace-time { grid-template-columns: minmax(0, 1fr); }
+}
+</style>

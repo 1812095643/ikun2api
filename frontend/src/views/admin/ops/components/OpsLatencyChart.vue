@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import AntCard from 'ant-design-vue/es/card'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntTooltip from 'ant-design-vue/es/tooltip'
+import { InfoCircleOutlined } from '@ant-design/icons-vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, BarElement, CategoryScale, Legend, LinearScale, Tooltip } from '@/utils/siteChart'
 import { Bar } from 'vue-chartjs'
 import type { OpsLatencyHistogramResponse } from '@/api/admin/ops'
 import type { ChartState } from '../types'
-import HelpTooltip from '@/components/common/HelpTooltip.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend)
 
@@ -74,7 +76,7 @@ const options = computed(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
+  <AntCard class="ops-chart" size="small">
     <div class="mb-4 flex items-center justify-between">
       <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
         <svg class="h-4 w-4 text-purple-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -86,7 +88,7 @@ const options = computed(() => {
           />
         </svg>
         {{ t('admin.ops.latencyHistogram') }}
-        <HelpTooltip :content="t('admin.ops.tooltips.latencyHistogram')" />
+        <AntTooltip :title="t('admin.ops.tooltips.latencyHistogram')"><InfoCircleOutlined tabindex="0" class="ops-caption" /></AntTooltip>
       </h3>
     </div>
 
@@ -94,8 +96,8 @@ const options = computed(() => {
       <Bar v-if="state === 'ready' && chartData" :data="chartData" :options="options" />
       <div v-else class="flex h-full items-center justify-center">
         <div v-if="state === 'loading'" class="animate-pulse text-sm text-gray-400">{{ t('common.loading') }}</div>
-        <EmptyState v-else :title="t('common.noData')" :description="t('admin.ops.charts.emptyRequest')" />
+        <AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" v-else :description="t('admin.ops.charts.emptyRequest')" />
       </div>
     </div>
-  </div>
+  </AntCard>
 </template>

@@ -27,6 +27,7 @@ function profit(entry: BlindboxEntry) {
   <section class="lottery-user-surface lottery-blindbox-records" aria-label="盲盒参与记录">
     <header class="lottery-panel-heading"><h3>{{ admin ? '全部参与记录' : '我的盲盒' }}</h3><small>{{ history.total }} 条记录</small></header>
     <DataTable :columns="columns" :data="history.items" :loading="loading" row-key="id" :sticky-first-column="false">
+      <template #cell-username="{ row }">{{ row.username || '用户' }} <small class="reward-inline-muted">#{{ row.user_id }}</small></template>
       <template #cell-ordinal="{ value }">第 {{ value }} 份</template>
       <template #cell-paid="{ value }">{{ checkinMoney(value) }}</template>
       <template #cell-reward="{ row }">{{ row.reward === null ? '等待开奖' : admin || row.opened_at ? checkinMoney(row.reward) : '已到账 · 待开盒' }}</template>

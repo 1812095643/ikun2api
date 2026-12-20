@@ -2150,6 +2150,9 @@
 
     <!-- Step 2: OAuth Authorization -->
     <div v-else class="space-y-5">
+      <AccountPurchaseFields v-if="form.platform !== 'anthropic' || addMethod === 'oauth'"
+        id="new-account-purchase" v-model:amount="purchaseAmount" v-model:currency="purchaseCurrency"
+        v-model:date="purchaseDate" :batch="['refresh_token', 'mobile_refresh_token', 'session_import', 'codex_session', 'agent_identity', 'cookie'].includes(oauthFlowRef?.inputMethod || '')" />
       <OAuthAuthorizationFlow
         ref="oauthFlowRef"
         :add-method="form.platform === 'anthropic' ? addMethod : 'oauth'"
@@ -2577,6 +2580,9 @@ import {
   type OpenAIWSMode
 } from '@/utils/openaiWsMode'
 import OAuthAuthorizationFlow from './OAuthAuthorizationFlow.vue'
+import AccountPurchaseFields from '@/components/admin/finance/AccountPurchaseFields.vue'
+import { businessReportAPI, type BusinessCurrency } from '@/api/admin/businessReport'
+import dayjs from 'dayjs'
 
 // Type for exposed OAuthAuthorizationFlow component
 // Note: defineExpose automatically unwraps refs, so we use the unwrapped types
@@ -2595,6 +2601,40 @@ interface OAuthFlowExposed {
 }
 
 const { t } = useI18n()
+const purchaseAmount = ref<number>()
+const purchaseCurrency = ref<BusinessCurrency>('CNY')
+const purchaseDate = ref(dayjs().format('YYYY-MM-DD'))
+const purchaseCandidates = new Set<number>()
+
+async function createWithPurchaseCandidate(payload: CreateAccountRequest) {
+  const account = await adminAPI.accounts.create(payload)
+  if (payload.type === 'oauth' && account?.id) purchaseCandidates.add(account.id)
+  return account
+}
+
+async function emitCreatedWithCost() {
+  if (purchaseAmount.value != null) {
+    if (!purchaseCandidates.size) {
+      appStore.showWarning(t('admin.businessReport.noPurchaseCandidates'))
+    } else {
+      try {
+        const result = await businessReportAPI.createAccountPurchaseBatch({
+          account_ids: [...purchaseCandidates],
+          total_amount: purchaseAmount.value,
+          currency: purchaseCurrency.value,
+          occurred_at: purchaseDate.value,
+          description: '',
+        })
+        appStore.showSuccess(t('admin.accounts.dataImportPurchaseSaved', result))
+      } catch {
+        appStore.showWarning(t('admin.businessReport.purchaseDeferred'))
+      }
+    }
+  }
+  purchaseCandidates.clear()
+  purchaseAmount.value = undefined
+  emit('created')
+}
 
 const oauthStepTitle = computed(() => {
   if (form.platform === 'openai') return t('admin.accounts.oauth.openai.title')
@@ -2684,6 +2724,13 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+watch(() => props.show, (show) => {
+  if (!show) return
+  purchaseAmount.value = undefined
+  purchaseCurrency.value = 'CNY'
+  purchaseDate.value = dayjs().format('YYYY-MM-DD')
+  purchaseCandidates.clear()
+})
 const emit = defineEmits<{
   close: []
   created: []
@@ -4090,7 +4137,7 @@ const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<v
 const submitCreateAccount = async (payload: CreateAccountRequest) => {
   submitting.value = true
   try {
-    const account = await adminAPI.accounts.create(withAntigravityConfirmFlag(payload))
+    const account = await createWithPurchaseCandidate(withAntigravityConfirmFlag(payload))
     const modelMapping = payload.credentials.model_mapping
     const hasConcreteMappedTarget = payload.type === 'apikey' &&
       typeof modelMapping === 'object' &&
@@ -4122,7 +4169,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       }
     }
     appStore.showSuccess(t('admin.accounts.accountCreated'))
-    emit('created')
+    await emitCreatedWithCost()
     handleClose()
   } catch (error: any) {
     if (error.response?.status === 409 && error.response?.data?.error === 'mixed_channel_warning' && needsMixedChannelCheck(form.platform)) {
@@ -5037,7 +5084,7 @@ const handleWebSubmit = async () => {
       keys[index] = ''
     }
     webKeys.value = ''
-    emit('created')
+    await emitCreatedWithCost()
   } finally { submitting.value = false }
 }
 
@@ -5087,7 +5134,7 @@ const handleGrokValidateRT = async (refreshTokenInput: string) => {
           return
         }
 
-        await adminAPI.accounts.create({
+        await createWithPurchaseCandidate({
           name: accountName,
           notes: form.notes,
           platform: 'grok',
@@ -5117,12 +5164,12 @@ const handleGrokValidateRT = async (refreshTokenInput: string) => {
           ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
           : t('admin.accounts.accountCreated')
       )
-      emit('created')
+      await emitCreatedWithCost()
       handleClose()
     } else if (successCount > 0) {
       appStore.showWarning(t('admin.accounts.oauth.batchPartialSuccess', { success: successCount, failed: failedCount }))
       grokOAuth.error.value = errors.join('\n')
-      emit('created')
+      await emitCreatedWithCost()
     } else {
       grokOAuth.error.value = errors.join('\n')
       appStore.showError(t('admin.accounts.oauth.batchFailed'))
@@ -5179,7 +5226,7 @@ const handleGrokImportSSO = async (ssoInput: string) => {
           ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
           : t('admin.accounts.accountCreated')
       )
-      emit('created')
+      await emitCreatedWithCost()
       handleClose()
     } else if (successCount > 0 && failedCount > 0) {
       // Same as OpenAI/Grok RT: keep input, show failures, refresh list.
@@ -5189,7 +5236,7 @@ const handleGrokImportSSO = async (ssoInput: string) => {
       grokOAuth.error.value = (result.failed || [])
         .map((item) => `#${item.index}: ${item.error || 'Unknown error'}`)
         .join('\n')
-      emit('created')
+      await emitCreatedWithCost()
     } else {
       grokOAuth.error.value = (result.failed || [])
         .map((item) => `#${item.index}: ${item.error || 'Unknown error'}`)
@@ -5264,7 +5311,7 @@ const handleGrokAuthorizePassword = async (emailPasswordInput: string) => {
           return
         }
 
-        await adminAPI.accounts.create({
+        await createWithPurchaseCandidate({
           name: accountName,
           notes: form.notes,
           platform: 'grok',
@@ -5294,7 +5341,7 @@ const handleGrokAuthorizePassword = async (emailPasswordInput: string) => {
           ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
           : t('admin.accounts.accountCreated')
       )
-      emit('created')
+      await emitCreatedWithCost()
       handleClose()
     } else if (successCount > 0) {
       appStore.showWarning(
@@ -5304,7 +5351,7 @@ const handleGrokAuthorizePassword = async (emailPasswordInput: string) => {
         })
       )
       grokOAuth.error.value = errors.join('\n')
-      emit('created')
+      await emitCreatedWithCost()
     } else {
       grokOAuth.error.value = errors.join('\n')
       appStore.showError(t('admin.accounts.oauth.batchFailed'))
@@ -5363,7 +5410,7 @@ const handleOpenAIExchange = async (authCode: string) => {
     }
 
     if (shouldCreateOpenAI) {
-      await adminAPI.accounts.create({
+      await createWithPurchaseCandidate({
         name: form.name,
         notes: form.notes,
         platform: 'openai',
@@ -5382,7 +5429,7 @@ const handleOpenAIExchange = async (authCode: string) => {
       appStore.showSuccess(t('admin.accounts.accountCreated'))
     }
 
-    emit('created')
+    await emitCreatedWithCost()
     handleClose()
   } catch (error: any) {
     oauthClient.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
@@ -5489,6 +5536,9 @@ const handleOpenAIImportCodexSession = async (content: string) => {
     })
 
     const successCount = result.created + result.updated
+    for (const item of result.items ?? []) {
+      if (item.account_id && (item.action === 'created' || item.action === 'updated')) purchaseCandidates.add(item.account_id)
+    }
     const params = {
       created: result.created,
       updated: result.updated,
@@ -5498,7 +5548,7 @@ const handleOpenAIImportCodexSession = async (content: string) => {
 
     if (successCount > 0 && result.failed === 0) {
       appStore.showSuccess(t('admin.accounts.oauth.openai.codexSessionImportSuccess', params))
-      emit('created')
+      await emitCreatedWithCost()
       handleClose()
       return
     }
@@ -5514,7 +5564,7 @@ const handleOpenAIImportCodexSession = async (content: string) => {
 
     if (successCount > 0) {
       appStore.showWarning(t('admin.accounts.oauth.openai.codexSessionImportPartial', params))
-      emit('created')
+      await emitCreatedWithCost()
       return
     }
 
@@ -5549,7 +5599,7 @@ const handleOpenAIImportCodexPAT = async (accessToken: string) => {
 
   try {
     const extra = buildOpenAICodexImportExtra()
-    await adminAPI.accounts.createOpenAICodexPAT({
+    const account = await adminAPI.accounts.createOpenAICodexPAT({
       access_token: trimmed,
       name: form.name,
       notes: form.notes || null,
@@ -5564,9 +5614,10 @@ const handleOpenAIImportCodexPAT = async (accessToken: string) => {
       credential_extras: Object.keys(credentialExtras).length > 0 ? credentialExtras : undefined,
       extra: withUpstreamRequestIdHeader(extra)
     })
+    if (account?.id && account.type === 'oauth') purchaseCandidates.add(account.id)
 
     appStore.showSuccess(t('admin.accounts.accountCreated'))
-    emit('created')
+    await emitCreatedWithCost()
     handleClose()
   } catch (error: any) {
     oauthClient.error.value =
@@ -5644,7 +5695,7 @@ const handleOpenAIBatchRT = async (refreshTokenInput: string, clientId?: string)
         const accountName = refreshTokens.length > 1 ? `${baseName} #${i + 1}` : baseName
 
         if (shouldCreateOpenAI) {
-          await adminAPI.accounts.create({
+          await createWithPurchaseCandidate({
             name: accountName,
             notes: form.notes,
             platform: 'openai',
@@ -5677,14 +5728,14 @@ const handleOpenAIBatchRT = async (refreshTokenInput: string, clientId?: string)
           ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
           : t('admin.accounts.accountCreated')
       )
-      emit('created')
+      await emitCreatedWithCost()
       handleClose()
     } else if (successCount > 0 && failedCount > 0) {
       appStore.showWarning(
         t('admin.accounts.oauth.batchPartialSuccess', { success: successCount, failed: failedCount })
       )
       oauthClient.error.value = errors.join('\n')
-      emit('created')
+      await emitCreatedWithCost()
     } else {
       oauthClient.error.value = errors.join('\n')
       appStore.showError(t('admin.accounts.oauth.batchFailed'))
@@ -5758,7 +5809,7 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
           expires_at: form.expires_at,
           auto_pause_on_expired: autoPauseOnExpired.value
         })
-        await adminAPI.accounts.create(createPayload)
+        await createWithPurchaseCandidate(createPayload)
         successCount++
       } catch (error: any) {
         failedCount++
@@ -5774,14 +5825,14 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
           ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
           : t('admin.accounts.accountCreated')
       )
-      emit('created')
+      await emitCreatedWithCost()
       handleClose()
     } else if (successCount > 0 && failedCount > 0) {
       appStore.showWarning(
         t('admin.accounts.oauth.batchPartialSuccess', { success: successCount, failed: failedCount })
       )
       antigravityOAuth.error.value = errors.join('\n')
-      emit('created')
+      await emitCreatedWithCost()
     } else {
       antigravityOAuth.error.value = errors.join('\n')
       appStore.showError(t('admin.accounts.oauth.batchFailed'))
@@ -6123,7 +6174,7 @@ const handleCookieAuth = async (sessionKey: string) => {
           credentials.temp_unschedulable_rules = tempUnschedPayload
         }
 
-        await adminAPI.accounts.create({
+        await createWithPurchaseCandidate({
           name: accountName,
           notes: form.notes,
           platform: form.platform,
@@ -6155,10 +6206,10 @@ const handleCookieAuth = async (sessionKey: string) => {
     if (successCount > 0) {
       appStore.showSuccess(t('admin.accounts.oauth.successCreated', { count: successCount }))
       if (failedCount === 0) {
-        emit('created')
+        await emitCreatedWithCost()
         handleClose()
       } else {
-        emit('created')
+        await emitCreatedWithCost()
       }
     }
 

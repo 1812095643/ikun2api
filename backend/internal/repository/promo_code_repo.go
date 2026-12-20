@@ -120,6 +120,23 @@ func (r *promoCodeRepository) Update(ctx context.Context, code *service.PromoCod
 	return nil
 }
 
+func (r *promoCodeRepository) BatchUpdate(ctx context.Context, ids []int64, fields *service.UpdatePromoCodeInput) (int, error) {
+	// 只更新明确提交的字段，保留每个优惠码的编码和正在累加的使用次数。
+	up := clientFromContext(ctx, r.client).PromoCode.Update().Where(promocode.IDIn(ids...))
+	up.SetNillableBonusAmount(fields.BonusAmount).
+		SetNillableMaxUses(fields.MaxUses).
+		SetNillableStatus(fields.Status).
+		SetNillableNotes(fields.Notes)
+	if fields.ExpiresAt != nil {
+		if fields.ExpiresAt.IsZero() {
+			up.ClearExpiresAt()
+		} else {
+			up.SetExpiresAt(*fields.ExpiresAt)
+		}
+	}
+	return up.Save(ctx)
+}
+
 func (r *promoCodeRepository) Delete(ctx context.Context, id int64) error {
 	client := clientFromContext(ctx, r.client)
 	_, err := client.PromoCode.Delete().Where(promocode.IDEQ(id)).Exec(ctx)

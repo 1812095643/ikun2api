@@ -25,7 +25,7 @@ export const menuPageGroups = [
     ['/settings/mcp', 'MCP 连接', 'MCP connection'],
   ]) },
   { id: 'admin', zh: '管理员端', en: 'Admin pages', pages: pages([
-    ['/admin/dashboard', '仪表盘', 'Dashboard'], ['/admin/ops', '运行监控', 'Operations'], ['/admin/connections', '连接诊断', 'Connection diagnostics'],
+    ['/admin/dashboard', '仪表盘', 'Dashboard'], ['/admin/ops', '运维监控', 'Operations'],
     ['/admin/receivables', '记账收款', 'Receivables'], ['/admin/downstreams', '下游管理', 'Resellers'],
     ['/admin/users', '用户管理', 'Users'], ['/admin/teams', '团队管理', 'Team management'], ['/admin/groups', '分组管理', 'Groups'],
     ['/admin/channels', '渠道管理', 'Channels'], ['/admin/channels/pricing', '渠道定价', 'Channel pricing'],
@@ -37,13 +37,13 @@ export const menuPageGroups = [
     ['/admin/tickets', '工单管理', 'Tickets'], ['/admin/lottery', '抽奖管理', 'Lottery'],
     ['/admin/checkin', '签到管理', 'Check-in'], ['/admin/plugins', '插件管理', 'Plugins'],
     ['/admin/announcements', '公告管理', 'Announcements'], ['/admin/proxies', 'IP 管理', 'Proxies'],
-    ['/admin/security-audit', '安全审计', 'Security audit'], ['/admin/risk-control', '内容审核', 'Content moderation'],
-    ['/admin/prompt-audit', '提示词审计', 'Prompt audit'], ['/admin/user-request-audit', '用户请求审计', 'Request audit'],
-    ['/admin/redeem', '兑换码', 'Redeem codes'], ['/admin/promo-codes', '优惠码', 'Promo codes'],
+    ['/admin/security-audit', '安全审计', 'Security audit'],
+    ['/admin/redeem', '券码管理', 'Voucher codes'],
     ['/admin/affiliates', '邀请返利', 'Referrals'],
     ['/admin/orders', '订单管理', 'Orders'], ['/admin/orders/dashboard', '支付概览', 'Payment overview'],
+    ['/admin/business-report', '经营报表', 'Business report'],
     ['/admin/orders/invoices', '发票管理', 'Invoices'], ['/admin/usage', '用量记录', 'Usage'],
-    ['/admin/audit-logs', '审计日志', 'Audit logs'], ['/admin/settings', '系统设置', 'System settings'],
+    ['/admin/settings', '系统设置', 'System settings'],
   ]) },
 ] as const
 

@@ -264,6 +264,11 @@ export default {
       dataImportResultSummary: '代理创建 {proxy_created}，复用 {proxy_reused}，失败 {proxy_failed}；账号创建 {account_created}，失败 {account_failed}',
       dataImportErrors: '失败详情',
       dataImportSuccess: '导入完成：账号 {account_created}，失败 {account_failed}',
+      dataImportPurchaseHint: 'OAuth 账号采购总价会按唯一邮箱平均分配；已有成本的邮箱不会重复记账。',
+      dataImportPurchaseSource: '账号资料导入批次采购价',
+      dataImportPurchaseSaved: '采购成本：登记 {created} 个，已有价格 {skipped} 个，缺少邮箱 {missing} 个',
+      dataImportPurchasePending: '账号已导入，但采购成本还未保存。可重试，或稍后到经营报表补录。',
+      dataImportPurchaseRetry: '重试保存成本',
       dataImportCompletedWithErrors: '导入完成但有错误：账号失败 {account_failed}，代理失败 {proxy_failed}',
       syncFromCrsTitle: '从 CRS 同步账号',
       syncFromCrsDesc:

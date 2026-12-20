@@ -645,6 +645,16 @@ func BonusAmountLTE(v float64) predicate.PaymentOrder {
 	return predicate.PaymentOrder(sql.FieldLTE(FieldBonusAmount, v))
 }
 
+// FirstRechargeSnapshotIsNil applies the IsNil predicate on the "first_recharge_snapshot" field.
+func FirstRechargeSnapshotIsNil() predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldIsNull(FieldFirstRechargeSnapshot))
+}
+
+// FirstRechargeSnapshotNotNil applies the NotNil predicate on the "first_recharge_snapshot" field.
+func FirstRechargeSnapshotNotNil() predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldNotNull(FieldFirstRechargeSnapshot))
+}
+
 // RechargeCodeEQ applies the EQ predicate on the "recharge_code" field.
 func RechargeCodeEQ(v string) predicate.PaymentOrder {
 	return predicate.PaymentOrder(sql.FieldEQ(FieldRechargeCode, v))

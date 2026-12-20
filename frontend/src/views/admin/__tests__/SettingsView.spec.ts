@@ -300,6 +300,20 @@ const ToggleStub = defineComponent({
   },
 });
 
+const AntSwitchStub = defineComponent({
+  props: { checked: Boolean },
+  emits: ['update:checked'],
+  setup(props, { emit }) {
+    return () => h('input', {
+      type: 'checkbox',
+      role: 'switch',
+      class: 'toggle-stub',
+      checked: props.checked,
+      onChange: (event: Event) => emit('update:checked', (event.target as HTMLInputElement).checked),
+    });
+  },
+});
+
 const SelectStub = defineComponent({
   props: {
     modelValue: {
@@ -570,6 +584,7 @@ function mountView() {
         AppLayout: AppLayoutStub,
         Select: SelectStub,
         Toggle: ToggleStub,
+        ASwitch: AntSwitchStub,
         Icon: true,
         ConfirmDialog: true,
         PaymentProviderList: true,
@@ -861,6 +876,27 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it("基础设置保留常用接入与计费入口；系统设置只保存渠道监控总开关", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, channel_monitor_enabled: true });
+    const wrapper = mountView();
+    await flushPromises();
+    const basic = wrapper.get('#settings-panel-general');
+    expect(basic.get('#settings-section-site-access').isVisible()).toBe(true);
+    expect(basic.get('#settings-section-purchase-mode').isVisible()).toBe(true);
+    expect(basic.get('#settings-section-model-plaza-credits').isVisible()).toBe(true);
+
+    await wrapper.get('#settings-tab-features').trigger('click');
+    const section = wrapper.get('#settings-section-feature-switches');
+    expect(section.get('#channel-monitor-master').isVisible()).toBe(true);
+    await section.get('#channel-monitor-master').setValue(false);
+    await wrapper.get('#system-settings-form').trigger('submit');
+    await flushPromises();
+    const payload = updateSettings.mock.calls.at(-1)?.[0];
+    expect(Object.keys(payload).filter(key => key.startsWith('channel_monitor_'))).toEqual(['channel_monitor_enabled']);
+    expect(payload.channel_monitor_enabled).toBe(false);
+    wrapper.unmount();
+  });
+
   it("hides suspended ticket controls even with a saved enabled value", async () => {
     ticketFeature.enabled = false;
     getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, openai_codex_ticket_enabled: true });
@@ -926,7 +962,7 @@ describe("admin SettingsView payment visible method controls", () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, custom_menu_items: menuItems });
     const wrapper = mountView();
     await flushPromises();
-    await wrapper.get('#settings-tab-menus').trigger('click');
+    await wrapper.get('#settings-index-menus').trigger('click');
     const customTab = wrapper.findAll('button').find(button => button.text() === 'admin.settings.menuTree.custom');
     expect(customTab).toBeDefined();
     await customTab!.trigger('click');
@@ -1404,7 +1440,7 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(payload).not.toHaveProperty("payment_visible_method_wxpay_enabled");
   });
 
-  it("submits the admin recharge affiliate rebate setting", async () => {
+  it("系统设置不会覆盖邀请返利页的管理员充值返利配置", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
       affiliate_enabled: true,
@@ -1418,11 +1454,8 @@ describe("admin SettingsView payment visible method controls", () => {
     await flushPromises();
 
     expect(updateSettings).toHaveBeenCalledTimes(1);
-    expect(updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        affiliate_admin_recharge_enabled: true,
-      }),
-    );
+    expect(updateSettings.mock.calls[0]?.[0]).not.toHaveProperty("affiliate_admin_recharge_enabled");
+    wrapper.unmount();
   });
 
   it("loads, edits and restores the shared Codex probe template", async () => {
@@ -1742,10 +1775,11 @@ describe("admin SettingsView payment visible method controls", () => {
     await flushPromises();
     await openGatewayTab(wrapper);
 
-    const modeSelect = wrapper.get('[data-testid="openai-ttft-mode"]');
-    expect((modeSelect.element as HTMLSelectElement).value).toBe("visible");
+    const modeSelect = wrapper.findAllComponents({ name: 'ASelect' })
+      .find(select => select.attributes('data-testid') === 'openai-ttft-mode');
+    expect(modeSelect?.props('value')).toBe('visible');
 
-    await modeSelect.setValue("semantic");
+    modeSelect?.vm.$emit('update:value', 'semantic');
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 

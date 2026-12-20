@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,31 @@ type UpdatePromoCodeRequest struct {
 	Status      *string  `json:"status" binding:"omitempty,oneof=active disabled"`
 	ExpiresAt   *int64   `json:"expires_at"`
 	Notes       *string  `json:"notes"`
+}
+
+func (req CreatePromoCodeRequest) input() *service.CreatePromoCodeInput {
+	input := &service.CreatePromoCodeInput{
+		Code: req.Code, BonusAmount: req.BonusAmount, MaxUses: req.MaxUses, Notes: req.Notes,
+	}
+	if req.ExpiresAt != nil {
+		expiry := time.Unix(*req.ExpiresAt, 0)
+		input.ExpiresAt = &expiry
+	}
+	return input
+}
+
+func (req UpdatePromoCodeRequest) input() *service.UpdatePromoCodeInput {
+	input := &service.UpdatePromoCodeInput{
+		Code: req.Code, BonusAmount: req.BonusAmount, MaxUses: req.MaxUses, Status: req.Status, Notes: req.Notes,
+	}
+	if req.ExpiresAt != nil {
+		expiry := time.Time{}
+		if *req.ExpiresAt != 0 {
+			expiry = time.Unix(*req.ExpiresAt, 0)
+		}
+		input.ExpiresAt = &expiry
+	}
+	return input
 }
 
 // List handles listing all promo codes with pagination
@@ -101,25 +127,35 @@ func (h *PromoHandler) Create(c *gin.Context) {
 		return
 	}
 
-	input := &service.CreatePromoCodeInput{
-		Code:        req.Code,
-		BonusAmount: req.BonusAmount,
-		MaxUses:     req.MaxUses,
-		Notes:       req.Notes,
-	}
-
-	if req.ExpiresAt != nil {
-		t := time.Unix(*req.ExpiresAt, 0)
-		input.ExpiresAt = &t
-	}
-
-	code, err := h.promoService.Create(c.Request.Context(), input)
+	code, err := h.promoService.Create(c.Request.Context(), req.input())
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
 	response.Success(c, dto.PromoCodeFromService(code))
+}
+
+func (h *PromoHandler) CreateBatch(c *gin.Context) {
+	var req struct {
+		CreatePromoCodeRequest
+		Count int `json:"count" binding:"required,min=2,max=100"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "请填写赠送余额和 2 至 100 的生成数量")
+		return
+	}
+	executeAdminIdempotentJSON(c, "admin.promo_codes.batch_create", req, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
+		codes, err := h.promoService.CreateBatch(ctx, req.input(), req.Count)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]*dto.PromoCode, 0, len(codes))
+		for _, code := range codes {
+			out = append(out, dto.PromoCodeFromService(code))
+		}
+		return out, nil
+	})
 }
 
 // Update handles updating a promo code
@@ -137,31 +173,30 @@ func (h *PromoHandler) Update(c *gin.Context) {
 		return
 	}
 
-	input := &service.UpdatePromoCodeInput{
-		Code:        req.Code,
-		BonusAmount: req.BonusAmount,
-		MaxUses:     req.MaxUses,
-		Status:      req.Status,
-		Notes:       req.Notes,
-	}
-
-	if req.ExpiresAt != nil {
-		if *req.ExpiresAt == 0 {
-			// 0 表示清除过期时间
-			input.ExpiresAt = &time.Time{}
-		} else {
-			t := time.Unix(*req.ExpiresAt, 0)
-			input.ExpiresAt = &t
-		}
-	}
-
-	code, err := h.promoService.Update(c.Request.Context(), codeID, input)
+	code, err := h.promoService.Update(c.Request.Context(), codeID, req.input())
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
 	response.Success(c, dto.PromoCodeFromService(code))
+}
+
+func (h *PromoHandler) BatchUpdate(c *gin.Context) {
+	var req struct {
+		IDs    []int64                `json:"ids" binding:"required,min=1,max=1000,dive,gt=0"`
+		Fields UpdatePromoCodeRequest `json:"fields"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "请选择 1 至 1000 个优惠码，并检查修改值")
+		return
+	}
+	updated, err := h.promoService.BatchUpdate(c.Request.Context(), req.IDs, req.Fields.input())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"updated": updated})
 }
 
 // Delete handles deleting a promo code

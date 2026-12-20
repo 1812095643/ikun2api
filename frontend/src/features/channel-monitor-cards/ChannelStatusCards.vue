@@ -7,7 +7,7 @@ import AntSegmented from 'ant-design-vue/es/segmented'
 import AntTag from 'ant-design-vue/es/tag'
 import ChannelStatusToolbarActions from '@/components/user/monitor/ChannelStatusToolbarActions.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
+import { platformDisplayName } from '@/constants/platformCatalog'
 import { formatMonitorPercent } from '@/features/channel-monitor-v2/monitorFormat'
 import type { MonitorRange } from '@/api/channelMonitorV2'
 import { hasMonitorSamples } from './channelStatusCards'
@@ -15,7 +15,7 @@ import { useChannelStatusCards } from './useChannelStatusCards'
 import ChannelStatusCard from './ChannelStatusCard.vue'
 
 const { t, locale } = useI18n()
-const { providerLabel } = useChannelMonitorFormat()
+const providerLabel = platformDisplayName
 const props = defineProps<{ initialRange?: MonitorRange }>()
 const { range, snapshot, matrix, loading, error, rates, countdown, sections, timelineLength, reload, setRange } = useChannelStatusCards(props.initialRange)
 const ranges: MonitorRange[] = ['90m', '24h', '7d', '30d']

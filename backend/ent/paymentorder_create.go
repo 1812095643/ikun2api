@@ -101,6 +101,12 @@ func (_c *PaymentOrderCreate) SetNillableBonusAmount(v *float64) *PaymentOrderCr
 	return _c
 }
 
+// SetFirstRechargeSnapshot sets the "first_recharge_snapshot" field.
+func (_c *PaymentOrderCreate) SetFirstRechargeSnapshot(v map[string]interface{}) *PaymentOrderCreate {
+	_c.mutation.SetFirstRechargeSnapshot(v)
+	return _c
+}
+
 // SetRechargeCode sets the "recharge_code" field.
 func (_c *PaymentOrderCreate) SetRechargeCode(v string) *PaymentOrderCreate {
 	_c.mutation.SetRechargeCode(v)
@@ -760,6 +766,10 @@ func (_c *PaymentOrderCreate) createSpec() (*PaymentOrder, *sqlgraph.CreateSpec)
 		_spec.SetField(paymentorder.FieldBonusAmount, field.TypeFloat64, value)
 		_node.BonusAmount = value
 	}
+	if value, ok := _c.mutation.FirstRechargeSnapshot(); ok {
+		_spec.SetField(paymentorder.FieldFirstRechargeSnapshot, field.TypeJSON, value)
+		_node.FirstRechargeSnapshot = value
+	}
 	if value, ok := _c.mutation.RechargeCode(); ok {
 		_spec.SetField(paymentorder.FieldRechargeCode, field.TypeString, value)
 		_node.RechargeCode = value
@@ -1098,6 +1108,24 @@ func (u *PaymentOrderUpsert) UpdateBonusAmount() *PaymentOrderUpsert {
 // AddBonusAmount adds v to the "bonus_amount" field.
 func (u *PaymentOrderUpsert) AddBonusAmount(v float64) *PaymentOrderUpsert {
 	u.Add(paymentorder.FieldBonusAmount, v)
+	return u
+}
+
+// SetFirstRechargeSnapshot sets the "first_recharge_snapshot" field.
+func (u *PaymentOrderUpsert) SetFirstRechargeSnapshot(v map[string]interface{}) *PaymentOrderUpsert {
+	u.Set(paymentorder.FieldFirstRechargeSnapshot, v)
+	return u
+}
+
+// UpdateFirstRechargeSnapshot sets the "first_recharge_snapshot" field to the value that was provided on create.
+func (u *PaymentOrderUpsert) UpdateFirstRechargeSnapshot() *PaymentOrderUpsert {
+	u.SetExcluded(paymentorder.FieldFirstRechargeSnapshot)
+	return u
+}
+
+// ClearFirstRechargeSnapshot clears the value of the "first_recharge_snapshot" field.
+func (u *PaymentOrderUpsert) ClearFirstRechargeSnapshot() *PaymentOrderUpsert {
+	u.SetNull(paymentorder.FieldFirstRechargeSnapshot)
 	return u
 }
 
@@ -1821,6 +1849,27 @@ func (u *PaymentOrderUpsertOne) AddBonusAmount(v float64) *PaymentOrderUpsertOne
 func (u *PaymentOrderUpsertOne) UpdateBonusAmount() *PaymentOrderUpsertOne {
 	return u.Update(func(s *PaymentOrderUpsert) {
 		s.UpdateBonusAmount()
+	})
+}
+
+// SetFirstRechargeSnapshot sets the "first_recharge_snapshot" field.
+func (u *PaymentOrderUpsertOne) SetFirstRechargeSnapshot(v map[string]interface{}) *PaymentOrderUpsertOne {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.SetFirstRechargeSnapshot(v)
+	})
+}
+
+// UpdateFirstRechargeSnapshot sets the "first_recharge_snapshot" field to the value that was provided on create.
+func (u *PaymentOrderUpsertOne) UpdateFirstRechargeSnapshot() *PaymentOrderUpsertOne {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.UpdateFirstRechargeSnapshot()
+	})
+}
+
+// ClearFirstRechargeSnapshot clears the value of the "first_recharge_snapshot" field.
+func (u *PaymentOrderUpsertOne) ClearFirstRechargeSnapshot() *PaymentOrderUpsertOne {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.ClearFirstRechargeSnapshot()
 	})
 }
 
@@ -2795,6 +2844,27 @@ func (u *PaymentOrderUpsertBulk) AddBonusAmount(v float64) *PaymentOrderUpsertBu
 func (u *PaymentOrderUpsertBulk) UpdateBonusAmount() *PaymentOrderUpsertBulk {
 	return u.Update(func(s *PaymentOrderUpsert) {
 		s.UpdateBonusAmount()
+	})
+}
+
+// SetFirstRechargeSnapshot sets the "first_recharge_snapshot" field.
+func (u *PaymentOrderUpsertBulk) SetFirstRechargeSnapshot(v map[string]interface{}) *PaymentOrderUpsertBulk {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.SetFirstRechargeSnapshot(v)
+	})
+}
+
+// UpdateFirstRechargeSnapshot sets the "first_recharge_snapshot" field to the value that was provided on create.
+func (u *PaymentOrderUpsertBulk) UpdateFirstRechargeSnapshot() *PaymentOrderUpsertBulk {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.UpdateFirstRechargeSnapshot()
+	})
+}
+
+// ClearFirstRechargeSnapshot clears the value of the "first_recharge_snapshot" field.
+func (u *PaymentOrderUpsertBulk) ClearFirstRechargeSnapshot() *PaymentOrderUpsertBulk {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.ClearFirstRechargeSnapshot()
 	})
 }
 

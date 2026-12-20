@@ -228,7 +228,6 @@ func TestAntigravityAssessmentDistinguishesUnreportedQuota(t *testing.T) {
 	for _, id := range []string{"off", "hidden", "wild-*"} {
 		require.NotContains(t, info.AntigravityQuota, id)
 	}
-	require.Len(t, usageQuotaTiers(info), 2)
 }
 
 func TestAntigravityAssessmentPreservesAccountAndOmitsPrivateErrors(t *testing.T) {

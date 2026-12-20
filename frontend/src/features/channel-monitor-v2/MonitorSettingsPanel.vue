@@ -22,7 +22,7 @@ import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import { useAppStore } from '@/stores/app'
 import type { AdminGroup } from '@/types'
-import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
+import { extractApiErrorMessage } from '@/utils/apiError'
 
 const { t, te } = useI18n()
 const appStore = useAppStore()
@@ -31,7 +31,7 @@ const saving = ref(false)
 const loadError = ref('')
 const saveError = ref('')
 const saveConflict = ref(false)
-const featureDisabled = ref(false)
+const visibilityAvailable = ref(false)
 const draft = ref<MonitorConfig>()
 const saved = shallowRef<MonitorConfig>()
 const modelInputs = ref<Record<string, string>>({})
@@ -40,8 +40,7 @@ const groups = shallowRef<AdminGroup[]>([])
 const groupsLoading = ref(false)
 const groupsError = ref(false)
 
-const legacyRuntime = computed(() => appStore.cachedPublicSettings?.channel_monitor_mode === 'v1')
-const featureOff = computed(() => featureDisabled.value || appStore.cachedPublicSettings?.channel_monitor_enabled === false)
+const featureOff = computed(() => appStore.cachedPublicSettings?.channel_monitor_enabled === false)
 const availablePlatforms = computed(() => CONCRETE_PLATFORM_OPTIONS.filter(option =>
   !draft.value?.platforms.some(platform => platform.platform === option.value)))
 const intervalOptions = computed(() => ([60, 300] as const).map(value => ({
@@ -78,6 +77,8 @@ const DEFAULT_IGNORED = [
 function normalizeConfig(config: MonitorConfig): MonitorConfig {
   return {
     ...config,
+    hide_throughput: config.hide_throughput !== false,
+    hide_user_ranking: config.hide_user_ranking === true,
     platforms: (config.platforms ?? []).map(platform => ({
       ...platform, models: [...new Set(platform.models ?? [])].sort(),
     })),
@@ -206,15 +207,15 @@ async function loadGroups() {
 async function load() {
   loading.value = true
   loadError.value = ''
-  featureDisabled.value = false
   try {
-    saved.value = normalizeConfig(await getConfig())
+    const config = await getConfig()
+    visibilityAvailable.value = typeof config.hide_throughput === 'boolean' && typeof config.hide_user_ranking === 'boolean'
+    saved.value = normalizeConfig(config)
     loadDraft(saved.value)
     saveError.value = ''
     saveConflict.value = false
   } catch (error) {
-    if (extractApiErrorCode(error) === 'CHANNEL_MONITOR_DISABLED') featureDisabled.value = true
-    else loadError.value = extractApiErrorMessage(error, t('channelMonitorV2.settings.loadFailed'))
+    loadError.value = extractApiErrorMessage(error, t('channelMonitorV2.settings.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -251,13 +252,10 @@ onMounted(() => {
 <template>
   <section class="monitor-admin" :aria-label="t('channelMonitorV2.settings.title')" :aria-busy="loading">
     <AntAlert v-if="featureOff" type="warning" show-icon :message="t('channelMonitorV2.settings.featureOff')">
-      <template #action><RouterLink to="/admin/settings">{{ t('admin.settings.tabs.features') }}</RouterLink></template>
-    </AntAlert>
-    <AntAlert v-else-if="legacyRuntime" type="warning" show-icon :message="t('channelMonitorV2.settings.legacyRuntime')">
-      <template #action><RouterLink to="/admin/settings">{{ t('admin.settings.tabs.features') }}</RouterLink></template>
+      <template #action><RouterLink :to="{ name: 'AdminSettings', query: { tab: 'features', section: 'feature-switches' } }">{{ t('admin.settings.tabs.features') }}</RouterLink></template>
     </AntAlert>
 
-    <AntCard v-if="draft && !featureOff" class="monitor-panel monitor-toolbar" :bordered="false">
+    <AntCard v-if="draft" class="monitor-panel monitor-toolbar" :bordered="false">
       <div class="monitor-toolbar-line">
         <div class="monitor-toolbar-controls">
           <label class="monitor-switch-label" for="monitor-aggregation">
@@ -272,7 +270,7 @@ onMounted(() => {
         </div>
         <div class="monitor-toolbar-actions">
           <AntButton v-if="dirty" :disabled="saving || loading" @click="discardChanges">{{ t('channelMonitorV2.settings.discard') }}</AntButton>
-          <RouterLink v-else-if="!legacyRuntime && draft.enabled" to="/monitor" class="monitor-status-link">
+          <RouterLink v-else-if="!featureOff && draft.enabled" to="/monitor" class="monitor-status-link">
             <EyeOutlined />{{ t('channelMonitorV2.settings.viewStatus') }}
           </RouterLink>
           <AntButton type="primary" :loading="saving" :disabled="!dirty || loading || saveConflict" @click="save">
@@ -292,11 +290,11 @@ onMounted(() => {
     <AntCard v-if="loading && !draft" class="monitor-panel monitor-loading" :bordered="false">
       <AntSpin size="small" /> {{ t('common.loading') }}
     </AntCard>
-    <AntAlert v-if="loadError && !featureOff" type="error" show-icon :message="loadError">
+    <AntAlert v-if="loadError" type="error" show-icon :message="loadError">
       <template #action><AntButton size="small" :loading="loading" @click="load">{{ t('channelMonitorV2.settings.retry') }}</AntButton></template>
     </AntAlert>
 
-    <div v-if="draft && !featureOff" class="monitor-workspace">
+    <div v-if="draft" class="monitor-workspace">
       <AntCard class="monitor-panel monitor-scope" :bordered="false">
         <header class="monitor-section-head">
           <h2>{{ t('channelMonitorV2.settings.platformsTitle') }}
@@ -329,6 +327,26 @@ onMounted(() => {
 
       <div class="monitor-secondary">
         <AntCard class="monitor-panel" :bordered="false">
+          <header class="monitor-section-head"><h2>{{ t('channelMonitorV2.settings.visibilityTitle') }}</h2></header>
+          <AntAlert v-if="!visibilityAvailable" type="info" show-icon :message="t('channelMonitorV2.settings.visibilityUnavailable')" />
+          <div class="monitor-detail-row">
+            <div>
+              <label for="monitor-hide-throughput">{{ t('channelMonitorV2.settings.hideThroughput') }}</label>
+              <p id="monitor-throughput-hint" class="monitor-hint">{{ t('channelMonitorV2.settings.hideThroughputHint') }}</p>
+            </div>
+            <AntSwitch id="monitor-hide-throughput" v-model:checked="draft.hide_throughput" :disabled="saving || loading || !visibilityAvailable"
+              :aria-label="t('channelMonitorV2.settings.hideThroughput')" aria-describedby="monitor-throughput-hint" />
+          </div>
+          <div class="monitor-detail-row">
+            <div>
+              <label for="monitor-hide-ranking">{{ t('channelMonitorV2.settings.hideUserRanking') }}</label>
+              <p id="monitor-ranking-hint" class="monitor-hint">{{ t('channelMonitorV2.settings.hideUserRankingHint') }}</p>
+            </div>
+            <AntSwitch id="monitor-hide-ranking" v-model:checked="draft.hide_user_ranking" :disabled="saving || loading || !visibilityAvailable"
+              :aria-label="t('channelMonitorV2.settings.hideUserRanking')" aria-describedby="monitor-ranking-hint" />
+          </div>
+        </AntCard>
+        <AntCard class="monitor-panel" :bordered="false">
           <header class="monitor-section-head">
             <h2 id="monitor-scope-heading">{{ t('channelMonitorV2.settings.groupsTitle') }}</h2>
             <AntButton v-if="draft.group_ids.length" type="link" size="small" :disabled="saving || loading" @click="draft.group_ids = []">
@@ -351,7 +369,7 @@ onMounted(() => {
           </AntAlert>
         </AntCard>
 
-        <AntCard class="monitor-panel" :bordered="false">
+        <AntCard class="monitor-panel monitor-scoring" :bordered="false">
           <header class="monitor-section-head"><h2>{{ t('channelMonitorV2.settings.healthScoring') }}</h2></header>
           <div class="monitor-detail-row">
             <div>
@@ -447,6 +465,7 @@ onMounted(() => {
 .monitor-detail-row { padding: 9px 0; }
 .monitor-detail-row + .monitor-detail-row { border-top: 1px solid var(--ikun-card-border); }
 .monitor-detail-row .ant-btn { flex: none; }
+.monitor-detail-row :deep(.ant-switch) { flex-shrink: 0; }
 .monitor-error-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
 .monitor-error-grid :deep(.ant-checkbox-wrapper) { margin: 0; padding: 9px 0; overflow-wrap: anywhere; }
 .monitor-drawer-hint { margin: 0 0 14px; }

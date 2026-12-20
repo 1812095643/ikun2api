@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import AntSelect from 'ant-design-vue/es/select'
 
 import OpenAIFastPolicyUserSelector from '../OpenAIFastPolicyUserSelector.vue'
 
@@ -60,7 +61,6 @@ describe('OpenAIFastPolicyUserSelector', () => {
 
     const wrapper = mount(OpenAIFastPolicyUserSelector, {
       props: { modelValue: [7] },
-      global: { stubs: { Icon: true } },
     })
     await flushPromises()
 
@@ -68,6 +68,7 @@ describe('OpenAIFastPolicyUserSelector', () => {
     expect(wrapper.text()).toContain('existing@example.com')
     expect(wrapper.text()).toContain('#7')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    wrapper.unmount()
   })
 
   it('searches after one character and adds the selected user ID', async () => {
@@ -77,23 +78,17 @@ describe('OpenAIFastPolicyUserSelector', () => {
 
     const wrapper = mount(OpenAIFastPolicyUserSelector, {
       props: { modelValue: [] },
-      global: { stubs: { Icon: true } },
     })
-    const input = wrapper.get('input')
-    await input.trigger('focus')
-    await input.setValue('a')
-    await input.trigger('input')
+    const select = wrapper.getComponent(AntSelect)
+    select.vm.$emit('search', 'a')
     vi.advanceTimersByTime(300)
     await flushPromises()
 
     expect(mockSearchUsers).toHaveBeenCalledWith('a')
-    const result = wrapper.findAll('button').find((button) =>
-      button.text().includes('alice@example.com'),
-    )
-    expect(result).toBeDefined()
-    await result!.trigger('click')
-
+    expect(select.props('options')).toEqual([{ value: 9, label: 'alice@example.com · #9' }])
+    select.vm.$emit('change', [9], [])
     expect(wrapper.emitted('update:modelValue')).toEqual([[[9]]])
+    wrapper.unmount()
   })
 
   it('keeps an unresolved saved ID visible and removable', async () => {
@@ -101,12 +96,12 @@ describe('OpenAIFastPolicyUserSelector', () => {
 
     const wrapper = mount(OpenAIFastPolicyUserSelector, {
       props: { modelValue: [42] },
-      global: { stubs: { Icon: true } },
     })
     await flushPromises()
 
     expect(wrapper.text()).toContain('User #42')
-    await wrapper.get('button[aria-label="Remove user"]').trigger('click')
+    await wrapper.get('.ant-select-selection-item-remove').trigger('click')
     expect(wrapper.emitted('update:modelValue')).toEqual([[[]]])
+    wrapper.unmount()
   })
 })

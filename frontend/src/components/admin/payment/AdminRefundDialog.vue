@@ -30,6 +30,7 @@ const balanceInsufficient = computed(() => !subscription.value && form.deduct_ba
 const validAmount = computed(() => form.amount != null && Number.isFinite(form.amount) &&
   form.amount > 0 && form.amount <= maxRefundable.value)
 const canSubmit = computed(() => validAmount.value && Boolean(form.reason.trim()) &&
+  (!props.order.first_recharge || !balanceInsufficient.value) &&
   (!props.requireForce || form.force) && !props.submitting)
 
 watch(() => props.order.id, () => {
@@ -82,13 +83,14 @@ defineExpose({ canSubmit })
     </AntFormItem>
 
     <AntAlert v-if="order.full_refund_only" type="info" show-icon :message="t('payment.admin.orderFullRefund')" />
+    <AntAlert v-else-if="order.first_recharge" type="info" show-icon :message="t('affiliate.firstRecharge.refundNote')" />
     <AntCheckbox v-else id="deduct-balance" v-model:checked="form.deduct_balance" :disabled="submitting">
       {{ t(subscription ? 'payment.admin.orderDeductSubscription' : 'payment.admin.deductBalance') }}
     </AntCheckbox>
     <AntAlert v-if="balanceInsufficient" type="warning" show-icon :message="t('payment.admin.insufficientBalance')" />
     <AntAlert v-else-if="!subscription && !form.deduct_balance" type="info" show-icon :message="t('payment.admin.noDeduction')" />
     <AntAlert v-if="warning" type="warning" show-icon :message="warning" />
-    <AntCheckbox v-if="requireForce" id="force-refund" v-model:checked="form.force" :disabled="submitting">
+    <AntCheckbox v-if="requireForce && !order.first_recharge" id="force-refund" v-model:checked="form.force" :disabled="submitting">
       {{ t('payment.admin.orderForceRefund') }}
     </AntCheckbox>
   </AntForm>

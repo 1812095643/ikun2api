@@ -264,6 +264,11 @@ export default {
       dataImportResultSummary: 'Proxies created {proxy_created}, reused {proxy_reused}, failed {proxy_failed}; Accounts created {account_created}, failed {account_failed}',
       dataImportErrors: 'Error Details',
       dataImportSuccess: 'Import completed: accounts {account_created}, failed {account_failed}',
+      dataImportPurchaseHint: 'The total OAuth purchase price is split across unique emails. Existing costs are not added again.',
+      dataImportPurchaseSource: 'Account data import purchase batch',
+      dataImportPurchaseSaved: 'Purchase costs: {created} recorded, {skipped} already priced, {missing} missing an email',
+      dataImportPurchasePending: 'Accounts were imported, but purchase costs are not saved yet. Retry or add them later in Business report.',
+      dataImportPurchaseRetry: 'Retry saving costs',
       dataImportCompletedWithErrors: 'Import completed with errors: account failed {account_failed}, proxy failed {proxy_failed}',
       syncFromCrsTitle: 'Sync Accounts from CRS',
       syncFromCrsDesc:

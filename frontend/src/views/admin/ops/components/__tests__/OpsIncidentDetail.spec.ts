@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
+import AntSegmented from 'ant-design-vue/es/segmented'
 import OpsIncidentDetail from '../OpsIncidentDetail.vue'
 import OpsIncidentStatus from '../OpsIncidentStatus.vue'
 import type { MonitorDetail, MonitorIncident } from '@/api/admin/opsMonitor'
@@ -24,7 +25,7 @@ function data(revision = 1): MonitorDetail {
   } as unknown as MonitorIncident, outcomes: { success: 0, failed: 1, cancelled: 0, unknown: 0 }, history: [], history_has_more: false, history_before_id: 0, deliveries: [] }
 }
 function mountDetail() {
-  return mount(OpsIncidentDetail, { props: { id: 'i1', refreshToken: 0 }, global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Select: true, Icon: true, RouterLink: { template: '<a><slot /></a>' }, ConnectionTimeline: true } } })
+  return mount(OpsIncidentDetail, { props: { id: 'i1', refreshToken: 0 }, global: { stubs: { BusinessDrawer: { props: ['open'], template: '<div v-if="open"><slot /><slot name="footer" /></div>' }, AntSelect: true, Icon: true, RouterLink: { template: '<a><slot /></a>' }, ConnectionTimeline: true } } })
 }
 function button(wrapper: ReturnType<typeof mountDetail>, key: string) { return wrapper.findAll('button').find(button => button.text() === 'admin.ops.enhanced.' + key)! }
 beforeEach(() => { vi.clearAllMocks(); api.detail.mockResolvedValue(data()); api.control.mockResolvedValue({ saved: true }); api.listTraces.mockResolvedValue({ items: [], retention_days: 7 }) })
@@ -83,7 +84,7 @@ describe('事件详情排障与控制', () => {
     await wrapper.setProps({ refreshToken: 1 }); await flushPromises()
     expect(api.detail).toHaveBeenCalledTimes(2)
     api.listTraces.mockRejectedValueOnce(new Error('network'))
-    await wrapper.findAll('button').find(button => button.text() === 'admin.ops.enhanced.tabs.timeline')!.trigger('click'); await flushPromises()
+    wrapper.getComponent(AntSegmented).vm.$emit('update:value', 'timeline'); await flushPromises()
     expect(wrapper.text()).toContain('admin.ops.enhanced.timelineStates.error')
     await button(wrapper, 'retry').trigger('click'); await flushPromises()
     expect(wrapper.text()).toContain('admin.ops.enhanced.timelineStates.empty')

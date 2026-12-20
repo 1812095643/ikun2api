@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import MenuManagementSettings from '../MenuManagementSettings.vue'
 import { buildSidebarGroups } from '@/components/layout/userSidebarGroups'
-import Toggle from '@/components/common/Toggle.vue'
+import AntSwitch from 'ant-design-vue/es/switch'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('zh'), t: (key: string) => key }) }))
 
@@ -12,15 +12,15 @@ describe('menu management', () => {
     const visibility = { '/news': false }
     const wrapper = mount(MenuManagementSettings, { props: { visibility, customItems: [] } })
     await wrapper.get('input[type="search"]').setValue('实时号池')
-    expect(wrapper.findAllComponents(Toggle)).toHaveLength(1)
-    expect(wrapper.getComponent(Toggle).props('modelValue')).toBe(false)
-    await wrapper.getComponent(Toggle).trigger('click')
+    expect(wrapper.findAllComponents(AntSwitch)).toHaveLength(1)
+    expect(wrapper.getComponent(AntSwitch).props('checked')).toBe(false)
+    await wrapper.getComponent(AntSwitch).trigger('click')
     expect(wrapper.emitted('update:visibility')?.at(-1)).toEqual([{ '/news': false, '/pool': true }])
     await wrapper.setProps({ visibility: { ...visibility, '/pool': true } })
     await wrapper.findAll('button').find(button => button.text() === 'admin.settings.menuTree.other')!.trigger('click')
     await wrapper.get('input[type="search"]').setValue('实时号池')
-    expect(wrapper.getComponent(Toggle).props('modelValue')).toBe(false)
-    await wrapper.getComponent(Toggle).trigger('click')
+    expect(wrapper.getComponent(AntSwitch).props('checked')).toBe(false)
+    await wrapper.getComponent(AntSwitch).trigger('click')
     expect(wrapper.emitted('update:visibility')?.at(-1)).toEqual([{ '/news': false, '/pool': true, '/admin/pool': true }])
     expect(visibility).toEqual({ '/news': false })
     wrapper.unmount()
@@ -29,9 +29,9 @@ describe('menu management', () => {
   it('searches canonical pages and preserves unrelated visibility when toggling', async () => {
     const wrapper = mount(MenuManagementSettings, { props: { visibility: { '/news': false }, customItems: [] } })
     await wrapper.get('input[type="search"]').setValue('无限画布')
-    expect(wrapper.findAllComponents(Toggle)).toHaveLength(1)
+    expect(wrapper.findAllComponents(AntSwitch)).toHaveLength(1)
     expect(wrapper.text()).toContain('无限画布')
-    await wrapper.getComponent(Toggle).trigger('click')
+    await wrapper.getComponent(AntSwitch).trigger('click')
     expect(wrapper.emitted('update:visibility')?.slice(-1)[0]).toEqual([{ '/news': false, '/image-studio': false }])
     expect(wrapper.props('visibility')).toEqual({ '/news': false })
   })
@@ -90,7 +90,7 @@ describe('menu management', () => {
     expect(tools.filter(item => item.attributes('data-menu-path') === '/chat')).toHaveLength(1)
     expect(wrapper.findAll('[data-menu-path="/model-square"]')).toHaveLength(1)
     expect(wrapper.findAll('[data-menu-path="/dashboard"]')).toHaveLength(1)
-    await wrapper.get('[data-menu-path="/model-square"]').getComponent(Toggle).trigger('click')
+    await wrapper.get('[data-menu-path="/model-square"]').getComponent(AntSwitch).trigger('click')
     expect(wrapper.emitted('update:visibility')?.at(-1)).toEqual([{ '/model-square': false }])
     wrapper.unmount()
   })

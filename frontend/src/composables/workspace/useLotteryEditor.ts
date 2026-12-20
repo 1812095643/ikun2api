@@ -2,11 +2,13 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { lotteryAPI, type LotteryActivity, type LotteryPreview, type LotterySpec } from '@/api/lottery'
 import { workspaceError } from '@/api/workspace'
 
+type LotteryForm = Omit<LotterySpec, 'capacity'> & { capacity: number | null }
+
 function inputTime(value: string) {
   return new Date(new Date(value).getTime() + 8 * 3600000).toISOString().slice(0, 16)
 }
 
-function initialSpec(activity: LotteryActivity | null): LotterySpec {
+function initialSpec(activity: LotteryActivity | null): LotteryForm {
   if (activity) {
     const spec = JSON.parse(JSON.stringify(activity.spec)) as LotterySpec
     return { ...spec, start_at: inputTime(spec.start_at), draw_at: spec.draw_at ? inputTime(spec.draw_at) : null }
@@ -17,94 +19,70 @@ function initialSpec(activity: LotteryActivity | null): LotterySpec {
     match: 'all', conditions: [],
     prizes: [{ key: 'first', amount: '10', count: 1 }, { key: 'consolation', amount: '1', count: 5 }],
     draw_mode: 'time', capacity: 0, start_at: inputTime(start.toISOString()),
-    draw_at: inputTime(new Date(start.getTime() + 24 * 3600000).toISOString())
+    draw_at: inputTime(new Date(start.getTime() + 24 * 3600000).toISOString()),
   }
 }
 
 export function useLotteryEditor(activity: LotteryActivity | null, isBusy: () => boolean) {
   const form = ref(initialSpec(activity))
   const formElement = ref<HTMLFormElement | null>(null)
-  const live = activity?.status === 'open'
-  const step = ref(live ? 3 : 1)
   const preview = ref<LotteryPreview | null>(null)
   const previewBusy = ref(false)
-  const previewError = ref('')
-  const confirmPublish = ref(false)
+  const validationError = ref('')
+  let formRevision = 0
   let alive = true
 
   watch(form, () => {
+    formRevision++
     preview.value = null
-    confirmPublish.value = false
-    previewError.value = ''
+    validationError.value = ''
   }, { deep: true, flush: 'sync' })
 
-  function validate() {
-    if (!formElement.value?.reportValidity()) return false
-    if ((step.value === 1 || live) && !form.value.title.trim()) {
-      previewError.value = '请填写活动名称。'
-      return false
+  function submission(publish = false): LotterySpec | null {
+    if (isBusy() || previewBusy.value || (publish && !preview.value)) return null
+    validationError.value = ''
+    if (!formElement.value?.reportValidity()) return null
+    const { title, draw_mode, capacity, start_at, draw_at, prizes } = form.value
+    if (!title.trim()) validationError.value = '请填写活动名称。'
+    else if (!prizes.length) validationError.value = '请至少启用一个奖项。'
+    else if (capacity && prizes.reduce((sum, prize) => sum + prize.count, 0) > capacity) {
+      validationError.value = '中奖名额不能多于报名人数上限。'
     }
-    if (step.value === 3 && !form.value.prizes.length) {
-      previewError.value = '请至少启用一个奖项。'
-      return false
+    if (validationError.value) return null
+    // 未修改的时间保留原始秒数，避免在调整已报名活动时改变报名开始时间。
+    const start = activity && start_at === inputTime(activity.spec.start_at) ? Date.parse(activity.spec.start_at) : Date.parse(`${start_at}+08:00`)
+    const draw = draw_mode === 'full' || !draw_at ? null
+      : activity?.spec.draw_at && draw_at === inputTime(activity.spec.draw_at) ? Date.parse(activity.spec.draw_at) : Date.parse(`${draw_at}+08:00`)
+    if (!Number.isFinite(start) || (draw_mode !== 'full' && (draw === null || !Number.isFinite(draw) || draw <= start))) {
+      validationError.value = '请检查报名时间，定时开奖须晚于报名开始。'
+      return null
     }
-    return true
-  }
-
-  function next() {
-    if (isBusy() || previewBusy.value || !validate()) return
-    previewError.value = ''
-    step.value = Math.min(3, step.value + 1)
-  }
-
-  function previous() {
-    if (isBusy() || previewBusy.value) return
-    previewError.value = ''
-    step.value = Math.max(1, step.value - 1)
-  }
-
-  function goTo(value: number) {
-    if (!isBusy() && !previewBusy.value && validate()) step.value = value
-  }
-
-  function payload(): LotterySpec {
-    return {
-      ...form.value,
-      title: form.value.title.trim(),
-      start_at: activity && form.value.start_at === inputTime(activity.spec.start_at)
-        ? activity.spec.start_at : new Date(`${form.value.start_at}:00+08:00`).toISOString(),
-      draw_at: form.value.draw_mode === 'full' || !form.value.draw_at
-        ? null : activity?.spec.draw_at && form.value.draw_at === inputTime(activity.spec.draw_at)
-          ? activity.spec.draw_at : new Date(`${form.value.draw_at}:00+08:00`).toISOString(),
-      capacity: Number(form.value.capacity)
+    return { ...form.value, title: title.trim(), capacity: Number(capacity),
+      start_at: activity && start_at === inputTime(activity.spec.start_at) ? activity.spec.start_at : new Date(start).toISOString(),
+      draw_at: draw === null ? null : activity?.spec.draw_at && draw_at === inputTime(activity.spec.draw_at) ? activity.spec.draw_at : new Date(draw).toISOString(),
     }
   }
 
   async function check() {
-    if (isBusy() || previewBusy.value || step.value !== 3 || !validate()) return
+    const spec = submission()
+    if (!spec) return false
     previewBusy.value = true
     preview.value = null
-    confirmPublish.value = false
-    previewError.value = ''
+    const requestRevision = formRevision
     try {
-      const snapshot = JSON.stringify(payload())
-      const result = await lotteryAPI.preview(JSON.parse(snapshot))
-      // 表单改动后丢弃旧预览，发布只能使用当前规则的服务端核验结果。
-      if (alive && snapshot === JSON.stringify(payload())) preview.value = result
+      const result = await lotteryAPI.preview(spec)
+      // 只展示当前规则的预览，不能用已改动规则的核验结果发布活动。
+      if (!alive || requestRevision !== formRevision) return false
+      preview.value = result
+      return true
     } catch (e) {
-      if (alive) previewError.value = workspaceError(e)
+      if (alive && requestRevision === formRevision) validationError.value = workspaceError(e)
+      return false
     } finally {
       if (alive) previewBusy.value = false
     }
   }
 
-  function submission(publish: boolean) {
-    if (isBusy() || previewBusy.value || (!live && step.value !== 3) || !validate()) return null
-    if (live && !confirmPublish.value) return null
-    if (publish && (!preview.value || !confirmPublish.value)) return null
-    return payload()
-  }
-
   onBeforeUnmount(() => { alive = false })
-  return { form, formElement, step, preview, previewBusy, previewError, confirmPublish, next, previous, goTo, check, submission }
+  return { form, formElement, preview, previewBusy, validationError, check, submission }
 }

@@ -2,8 +2,12 @@
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import QRCode from 'qrcode'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Icon from '@/components/icons/Icon.vue'
+import { CopyOutlined, DownloadOutlined, QrcodeOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntSpin from 'ant-design-vue/es/spin'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore } from '@/stores/app'
 import type { LotteryActivity } from '@/api/lottery'
@@ -61,27 +65,32 @@ async function copyImage() {
 </script>
 
 <template>
-  <BaseDialog show width="narrow" title="分享抽奖报名" :z-index="75" @close="emit('close')">
-    <div class="space-y-4">
-      <p class="break-words text-sm font-semibold text-gray-900 dark:text-dark-100">{{ activity.spec.title }}</p>
-      <p v-if="activity.status === 'draft'" class="text-sm text-gray-600 dark:text-dark-300">可先保存这张二维码，活动发布后用户可通过同一链接报名。</p>
-      <div class="flex min-h-44 items-center justify-center rounded-xl bg-gray-50 p-3 dark:bg-dark-700">
-        <img v-if="image" :src="image.url" alt="抽奖报名二维码" width="200" height="200" class="rounded-lg bg-white" />
-        <p v-else-if="failed" role="alert" class="text-sm text-gray-600 dark:text-dark-300">暂时无法生成二维码，请复制报名链接。</p>
-        <p v-else role="status" class="text-sm text-gray-600 dark:text-dark-300">正在生成二维码…</p>
+  <BusinessDrawer open title="分享抽奖报名" :width="460" @close="emit('close')">
+    <div class="lottery-share-panel">
+      <p class="lottery-share-title">{{ activity.spec.title }}</p>
+      <AntAlert v-if="activity.status === 'draft'" type="info" show-icon message="可提前保存二维码；活动发布后，用户才可通过同一链接报名。" />
+      <div class="lottery-share-qr">
+        <img v-if="image" :src="image.url" alt="抽奖报名二维码" width="200" height="200" />
+        <span v-else-if="failed" class="reward-note" role="alert">暂时无法生成二维码，请复制报名链接。</span>
+        <AntSpin v-else aria-label="正在生成二维码" />
       </div>
-      <label class="block space-y-1.5 text-sm font-medium text-gray-700 dark:text-dark-200">
-        <span>报名链接</span>
-        <input readonly :value="link" class="input text-sm" @focus="($event.target as HTMLInputElement).select()" />
+      <label class="reward-field" for="lottery-registration-link">报名链接
+        <AntInput id="lottery-registration-link" readonly :value="link" @focus="($event.target as HTMLInputElement).select()" />
       </label>
-      <p v-if="copyFailed" class="text-sm text-gray-600 dark:text-dark-300" role="status">
-        当前浏览器暂时无法复制图片，可
-        <a v-if="image" :href="image.url" :download="`lottery-${activity.id}.png`" class="text-primary-600 underline dark:text-primary-300">保存二维码图片</a>。
-      </p>
+      <AntAlert v-if="copyFailed" type="warning" show-icon message="浏览器未允许复制图片，可以直接下载二维码。" />
     </div>
     <template #footer>
-      <button type="button" class="btn btn-secondary" @click="copyToClipboard(link, '报名链接已复制')"><Icon name="copy" size="sm" />复制报名链接</button>
-      <button type="button" class="btn btn-primary" :disabled="!image || copying" @click="copyImage"><Icon name="clipboard" size="sm" />复制二维码图片</button>
+      <div class="lottery-registration-actions">
+        <AntButton v-if="image" :href="image.url" :download="`lottery-${activity.id}.png`">
+          <template #icon><DownloadOutlined aria-hidden="true" /></template>下载二维码
+        </AntButton>
+        <AntButton :disabled="!image" :loading="copying" @click="copyImage">
+          <template #icon><QrcodeOutlined aria-hidden="true" /></template>复制二维码图片
+        </AntButton>
+        <AntButton type="primary" @click="copyToClipboard(link, '报名链接已复制')">
+          <template #icon><CopyOutlined aria-hidden="true" /></template>复制报名链接
+        </AntButton>
+      </div>
     </template>
-  </BaseDialog>
+  </BusinessDrawer>
 </template>

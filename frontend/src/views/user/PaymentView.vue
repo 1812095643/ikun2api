@@ -65,7 +65,16 @@
             <div class="billing-recharge-grid">
               <div class="billing-surface billing-recharge-form">
                 <h2>{{ t('payment.tabTopUp') }}</h2>
-                <AntEmpty v-if="enabledMethods.length === 0" :description="t('payment.notAvailable')" />
+                <AntAlert v-if="firstRecharge" class="first-recharge-notice" type="info" show-icon
+                  :message="t('affiliate.firstRecharge.headline', { rate: firstRecharge.pay_percent / 10, saving: 100 - firstRecharge.pay_percent })"
+                  :description="t('affiliate.firstRecharge.cap', { amount: formatPaymentAmount(firstRecharge.max_discount_usd, 'USD', localeCode) })" />
+                <div v-if="firstRecharge?.pending_order_id" class="first-recharge-pending">
+                  <p>{{ t('affiliate.firstRecharge.pending') }}</p>
+                  <RouterLink :to="{ path: '/payment/result', query: { order_id: firstRecharge.pending_order_id } }">{{ t('affiliate.firstRecharge.viewOrder') }}</RouterLink>
+                  <AntButton :loading="closingFirstOrder" @click="closeFirstRechargeOrder">{{ t('affiliate.firstRecharge.closeOrder') }}</AntButton>
+                </div>
+                <AntEmpty v-else-if="rechargeMethods.length === 0"
+                  :description="t(firstRecharge ? 'affiliate.firstRecharge.methodUnavailable' : 'payment.notAvailable')" />
                 <template v-else>
                   <!-- 充值赠送活动文案（后台 Markdown 配置，空则不渲染） -->
                   <div
@@ -101,14 +110,14 @@
                   <span v-if="user?.username" class="billing-account-name" :title="user.username">{{ user.username }}</span>
                 </div>
                 <div class="billing-wallet-line"><span>{{ t('payment.currentBalance') }}</span><strong>{{ formatPaymentAmount(user?.balance ?? 0, 'USD', localeCode) }}</strong></div>
-                <template v-if="enabledMethods.length">
-                  <div v-if="validAmount > 0" class="billing-totals space-y-2 text-sm">
+                <template v-if="rechargeMethods.length && !firstRecharge?.pending_order_id">
+                  <div v-if="validAmount > 0 && (!firstRecharge || firstRechargeQuote)" class="billing-totals space-y-2 text-sm">
                     <div class="flex justify-between">
                       <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
                       <span :class="discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-900 dark:text-white'">{{ formatSelectedPaymentAmount(validAmount) }}</span>
                     </div>
                     <div v-if="discountAmount > 0" class="flex justify-between" data-testid="recharge-discount-row">
-                      <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
+                      <span class="text-gray-500 dark:text-gray-400">{{ firstRecharge ? t('affiliate.firstRecharge.discount') : t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
                       <span class="font-medium text-red-600 dark:text-red-400">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
                     </div>
                     <div v-if="feeRate > 0" class="flex justify-between">
@@ -131,8 +140,8 @@
                       {{ t('payment.rechargeRatePreview', { currency: selectedCurrency, usd: formatBalanceRechargeMultiplier(balanceRechargeMultiplier) }) }}
                     </p>
                   </div>
-                  <AntButton block type="primary" class="billing-pay-button" :loading="submitting" :disabled="!canSubmit" @click="handleSubmitRecharge">
-                    {{ t('payment.createOrder') }}<template v-if="validAmount > 0"> {{ formatSelectedPaymentAmount(totalAmount) }}</template>
+                  <AntButton block type="primary" class="billing-pay-button" :loading="submitting || firstQuoteLoading" :disabled="!canSubmit" @click="handleSubmitRecharge">
+                    {{ t('payment.createOrder') }}<template v-if="validAmount > 0 && (!firstRecharge || firstRechargeQuote)"> {{ formatSelectedPaymentAmount(totalAmount) }}</template>
                   </AntButton>
                 </template>
               </section>
@@ -280,6 +289,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { WalletOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
 import AntButton from 'ant-design-vue/es/button'
 import AntEmpty from 'ant-design-vue/es/empty'
 import AntSegmented from 'ant-design-vue/es/segmented'
@@ -296,10 +306,10 @@ import { useAppStore } from '@/stores'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { MY_SUBSCRIPTIONS_TAB, REDEEM_CODE_TAB } from '@/utils/siteBillingMode'
 import { paymentAPI } from '@/api/payment'
-import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
+import { extractApiErrorCode, extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 import { isMobileDevice } from '@/utils/device'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
-import type { SubscriptionPlan, CheckoutInfoResponse, CreateOrderResult, OrderType } from '@/types/payment'
+import type { SubscriptionPlan, CheckoutInfoResponse, CreateOrderResult, FirstRechargeExpectation, FirstRechargeQuote, OrderType } from '@/types/payment'
 import { formatBalanceRechargeMultiplier, formatRechargeBonusNumber, normalizeRechargeBonusMode, normalizeRechargeBonusTiers, quoteRechargeBonus } from '@/utils/rechargeBonus'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import AmountInput from '@/components/payment/AmountInput.vue'
@@ -508,6 +518,7 @@ function onPaymentDone() {
   const wasSubscription = paymentState.value.orderType === 'subscription'
   resetPayment()
   if (invoiceId.value) void loadInvoicePayment(invoiceId.value)
+  else if (firstRecharge.value) void reloadFirstRechargeCheckout()
   selectedPlan.value = null
   if (wasSubscription) {
     subscriptionStore.fetchActiveSubscriptions(true).catch(() => {})
@@ -534,6 +545,31 @@ const checkout = ref<CheckoutInfoResponse>({
   plans: [], balance_disabled: false, balance_recharge_multiplier: 1, subscription_usd_to_cny_rate: 0, recharge_fee_rate: 0, help_text: '', help_image_url: '', stripe_publishable_key: '',
   recharge_bonus_tiers: [], recharge_bonus_mode: 'bonus', recharge_bonus_notice: '',
 })
+const firstRecharge = computed(() => checkout.value.first_recharge)
+const firstRechargeQuote = ref<FirstRechargeQuote>()
+const firstQuoteLoading = ref(false)
+const firstQuoteError = ref('')
+const closingFirstOrder = ref(false)
+const firstRechargeResumeKey = 'ikun.first-recharge.expected'
+
+async function reloadFirstRechargeCheckout() {
+  try { checkout.value = (await paymentAPI.getCheckoutInfo()).data }
+  catch (cause) { appStore.showError(extractApiErrorMessage(cause, t('affiliate.firstRecharge.quoteRetry'))) }
+}
+
+async function closeFirstRechargeOrder() {
+  const orderId = firstRecharge.value?.pending_order_id
+  if (!orderId || closingFirstOrder.value) return
+  closingFirstOrder.value = true
+  try {
+    await paymentAPI.cancelOrder(orderId)
+    await reloadFirstRechargeCheckout()
+  } catch (cause) {
+    appStore.showError(extractApiErrorMessage(cause, t('affiliate.firstRecharge.pending')))
+  } finally {
+    closingFirstOrder.value = false
+  }
+}
 
 const renderedHelpText = computed(() => DOMPurify.sanitize(
   marked.parse(checkout.value.help_text || '', { async: false, gfm: true, breaks: false }),
@@ -541,6 +577,7 @@ const renderedHelpText = computed(() => DOMPurify.sanitize(
 
 // 充值赠送活动文案：后台 Markdown 配置，空字符串时金额卡顶部不渲染
 const renderedBonusNotice = computed(() => {
+  if (firstRecharge.value) return ''
   const raw = (checkout.value.recharge_bonus_notice || '').trim()
   if (!raw) return ''
   return DOMPurify.sanitize(marked.parse(raw, { async: false, gfm: true, breaks: true }))
@@ -590,6 +627,8 @@ watch(activeTab, (next, previous) => {
 
 const visibleMethods = computed(() => getVisibleMethods(checkout.value.methods))
 const enabledMethods = computed(() => Object.keys(visibleMethods.value))
+const rechargeMethods = computed(() => firstRecharge.value ? enabledMethods.value.filter(type =>
+  visibleMethods.value[type]?.first_recharge_supported && visibleMethods.value[type]?.available !== false) : enabledMethods.value)
 const invoiceMethods = computed<PaymentMethodOption[]>(() => {
   const current = invoice.value
   if (current?.status !== 'awaiting_payment') return []
@@ -612,7 +651,7 @@ const subscriptionUsdToCnyRate = computed(() => {
   const rate = checkout.value.subscription_usd_to_cny_rate
   return Number.isFinite(rate) && rate > 0 ? rate : 0
 })
-const rechargeBonusTiers = computed(() => normalizeRechargeBonusTiers(checkout.value.recharge_bonus_tiers))
+const rechargeBonusTiers = computed(() => firstRecharge.value ? [] : normalizeRechargeBonusTiers(checkout.value.recharge_bonus_tiers))
 const rechargeBonusMode = computed(() => normalizeRechargeBonusMode(checkout.value.recharge_bonus_mode))
 
 // Adaptive grid: center single card, 2-col for 2 plans, 3-col for 3+
@@ -702,20 +741,51 @@ const bonusQuote = computed(() => quoteRechargeBonus(rechargeBonusTiers.value, v
   mode: rechargeBonusMode.value,
   currencyDigits: currencyFractionDigits(selectedCurrency.value),
 }))
-const payBaseAmount = computed(() => bonusQuote.value.payBase)
-const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
-const creditedAmount = computed(() => bonusQuote.value.credited)
-const showBonusRow = computed(() => bonusQuote.value.mode !== 'discount' && bonusQuote.value.bonus > 0)
-const showCreditedBalance = computed(() => balanceRechargeMultiplier.value !== 1 || bonusQuote.value.percent > 0)
+const payBaseAmount = computed(() => firstRechargeQuote.value?.pay_base ?? bonusQuote.value.payBase)
+const discountAmount = computed(() => firstRechargeQuote.value?.discount_amount ?? roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
+const creditedAmount = computed(() => firstRechargeQuote.value?.credited_amount ?? bonusQuote.value.credited)
+const showBonusRow = computed(() => !firstRecharge.value && bonusQuote.value.mode !== 'discount' && bonusQuote.value.bonus > 0)
+const showCreditedBalance = computed(() => !!firstRecharge.value || balanceRechargeMultiplier.value !== 1 || bonusQuote.value.percent > 0)
+
+watch([activeTab, rechargeMethods, firstRecharge], ([tab, methods, offer]) => {
+  if (tab === 'recharge' && offer && methods.length && !methods.includes(selectedMethod.value) && paymentPhase.value === 'select') {
+    selectedMethod.value = methods[0]
+  }
+})
+
+watch([firstRecharge, validAmount, selectedMethod, activeTab, paymentPhase], ([offer, value, method, tab, phase], _, onCleanup) => {
+  firstRechargeQuote.value = undefined
+  firstQuoteError.value = ''
+  firstQuoteLoading.value = false
+  if (!offer || offer.pending_order_id || !value || tab !== 'recharge' || phase !== 'select' || !rechargeMethods.value.includes(method)) return
+  firstQuoteLoading.value = true
+  const controller = new AbortController()
+  const timer = window.setTimeout(async () => {
+    try {
+      const { data } = await paymentAPI.getFirstRechargeQuote(value, method, controller.signal)
+      if (!controller.signal.aborted) firstRechargeQuote.value = data
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        firstQuoteError.value = extractApiErrorMessage(cause, t('affiliate.firstRecharge.quoteRetry'))
+        if (['FIRST_RECHARGE_PENDING', 'FIRST_RECHARGE_QUOTE_CHANGED'].includes(extractApiErrorCode(cause) || '')) {
+          await reloadFirstRechargeCheckout()
+        }
+      }
+    } finally {
+      if (!controller.signal.aborted) firstQuoteLoading.value = false
+    }
+  }, 230)
+  onCleanup(() => { window.clearTimeout(timer); controller.abort() })
+}, { flush: 'sync' })
 
 const methodOptions = computed<PaymentMethodOption[]>(() =>
-  enabledMethods.value.map((type) => {
+  rechargeMethods.value.map((type) => {
     const ml = visibleMethods.value[type]
     return {
       type,
       display_name: ml?.display_name,
       fee_rate: feeRateFor(type),
-      available: ml?.available !== false && amountFitsMethod(payBaseAmount.value, type),
+      available: ml?.available !== false && (!!firstRecharge.value || amountFitsMethod(payBaseAmount.value, type)),
     }
   })
 )
@@ -725,11 +795,13 @@ function feeRateFor(method: string): number {
 }
 const feeRate = computed(() => feeRateFor(selectedMethod.value))
 const feeAmount = computed(() =>
+  firstRechargeQuote.value ? roundPaymentAmount(firstRechargeQuote.value.pay_amount - firstRechargeQuote.value.pay_base, firstRechargeQuote.value.currency) :
   feeRate.value > 0 && payBaseAmount.value > 0
     ? Math.ceil(((payBaseAmount.value * feeRate.value) / 100) * 100) / 100
     : 0
 )
 const totalAmount = computed(() =>
+  firstRechargeQuote.value ? firstRechargeQuote.value.pay_amount :
   feeRate.value > 0 && payBaseAmount.value > 0
     ? Math.round((payBaseAmount.value + feeAmount.value) * 100) / 100
     : payBaseAmount.value
@@ -737,6 +809,7 @@ const totalAmount = computed(() =>
 const showActualPay = computed(() => feeRate.value > 0 || discountAmount.value > 0)
 
 const amountError = computed(() => {
+  if (firstRecharge.value) return firstQuoteError.value
   if (validAmount.value <= 0) return ''
   // No method can handle this amount
   if (!enabledMethods.value.some((m) => amountFitsMethod(payBaseAmount.value, m))) {
@@ -753,7 +826,8 @@ const amountError = computed(() => {
 
 const canSubmit = computed(() =>
   validAmount.value > 0
-    && amountFitsMethod(payBaseAmount.value, selectedMethod.value)
+    && (firstRecharge.value ? !firstRecharge.value.pending_order_id && !!firstRechargeQuote.value && !firstQuoteLoading.value : true)
+    && (!!firstRecharge.value || amountFitsMethod(payBaseAmount.value, selectedMethod.value))
     && selectedLimit.value?.available !== false
 )
 
@@ -884,6 +958,22 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     if (options.wechatResumeToken) {
       payload.wechat_resume_token = options.wechatResumeToken
     }
+    if (orderType === 'balance') {
+      const quote = firstRechargeQuote.value
+      if (options.isResume) {
+        const stored = window.sessionStorage.getItem(firstRechargeResumeKey)
+        window.sessionStorage.removeItem(firstRechargeResumeKey)
+        if (stored) {
+          const resume = JSON.parse(stored) as { amount: number; expected: FirstRechargeExpectation }
+          if (resume.amount !== orderAmount) throw { reason: 'FIRST_RECHARGE_QUOTE_CHANGED' }
+          payload.first_recharge_expected = resume.expected
+        } else if (firstRecharge.value) {
+          throw { reason: 'FIRST_RECHARGE_QUOTE_CHANGED' }
+        }
+      } else if (quote) {
+        payload.first_recharge_expected = { currency: quote.currency, pay_amount: quote.pay_amount, credited_amount: quote.credited_amount }
+      }
+    }
 
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
     const openWindow = (url: string) => {
@@ -932,6 +1022,9 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     })
 
     if (decision.kind === 'wechat_oauth' && decision.oauth?.authorize_url) {
+      if (payload.first_recharge_expected) {
+        window.sessionStorage.setItem(firstRechargeResumeKey, JSON.stringify({ amount: orderAmount, expected: payload.first_recharge_expected }))
+      }
       window.location.href = buildWechatOAuthAuthorizeUrl(decision.oauth.authorize_url, {
         paymentType: visibleMethod,
         orderType,
@@ -1013,14 +1106,17 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
   } catch (err: unknown) {
     const apiErr = err as Record<string, unknown>
-    if (apiErr.reason === 'TOO_MANY_PENDING') {
+    if (apiErr.reason === 'FIRST_RECHARGE_QUOTE_CHANGED' || apiErr.reason === 'FIRST_RECHARGE_PENDING') {
+      errorMessage.value = t(apiErr.reason === 'FIRST_RECHARGE_PENDING' ? 'affiliate.firstRecharge.pending' : 'affiliate.firstRecharge.quoteRetry')
+      await reloadFirstRechargeCheckout()
+    } else if (apiErr.reason === 'TOO_MANY_PENDING') {
       const metadata = apiErr.metadata as Record<string, unknown> | undefined
       errorMessage.value = t('payment.errors.tooManyPending', { max: metadata?.max || '' })
       errorHintMessage.value = ''
     } else if (apiErr.reason === 'CANCEL_RATE_LIMITED') {
       errorMessage.value = t('payment.errors.cancelRateLimited')
       errorHintMessage.value = ''
-    } else if (await attemptMobileQrFallback(err, {
+    } else if (!(orderType === 'balance' && firstRecharge.value) && await attemptMobileQrFallback(err, {
       orderAmount,
       orderType,
       planId,
@@ -1045,6 +1141,9 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     appStore.showError(buildPaymentErrorToastMessage(errorMessage.value, errorHintMessage.value))
   } finally {
     submitting.value = false
+    if (orderType === 'balance' && firstRecharge.value && paymentPhase.value === 'select' && !firstRecharge.value.pending_order_id) {
+      void reloadFirstRechargeCheckout()
+    }
   }
 }
 
@@ -1090,6 +1189,7 @@ function shouldFallbackToDesktopQr(err: unknown, paymentMethod: string, attempte
 }
 
 async function attemptMobileQrFallback(err: unknown, context: MobileQrFallbackContext): Promise<boolean> {
+  if (context.orderType === 'balance' && firstRecharge.value) return false
   if (!shouldFallbackToDesktopQr(err, context.paymentType, context.attempted)) {
     return false
   }

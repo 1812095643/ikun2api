@@ -1,11 +1,19 @@
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntInput from 'ant-design-vue/es/input'
+import AntInputNumber from 'ant-design-vue/es/input-number'
+import AntSelect from 'ant-design-vue/es/select'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
 import { computed, onMounted, ref } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import Select, { type SelectOption } from '@/components/common/Select.vue'
+import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntTag from 'ant-design-vue/es/tag'
+import AuditConfirmDrawer from '@/components/admin/business/AuditConfirmDrawer.vue'
+import DataTable from '@/components/common/DataTable.vue'
+import type { Column } from '@/components/common/types'
 import { adminAPI } from '@/api'
 import { opsAPI } from '@/api/admin/ops'
 import type { AlertRule, MetricType, Operator } from '../types'
@@ -15,8 +23,7 @@ import { formatDateTime } from '../utils/opsFormatters'
 const { t } = useI18n()
 const appStore = useAppStore()
 
-// 与 DataTable 一致：< 768px 切换为卡片视图，避免宽表在移动端被截断。
-const isDesktopViewport = useMediaQuery('(min-width: 768px)')
+const props = defineProps<{ initialRuleId?: number | null }>()
 
 const loading = ref(false)
 const rules = ref<AlertRule[]>([])
@@ -35,8 +42,11 @@ async function load() {
 }
 
 onMounted(() => {
-  load()
-  loadGroups()
+  void load().then(() => {
+    const match = rules.value.find(rule => rule.id === props.initialRuleId)
+    if (match) openEdit(match)
+  })
+  void loadGroups()
 })
 
 const sortedRules = computed(() => {
@@ -73,7 +83,7 @@ function parsePositiveInt(value: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null
 }
 
-const groupOptionsBase = ref<SelectOption[]>([])
+const groupOptionsBase = ref<{ value: number; label: string }[]>([])
 
 async function loadGroups() {
   try {
@@ -109,9 +119,9 @@ const draftGroupId = computed<number | null>({
   }
 })
 
-const groupOptions = computed<SelectOption[]>(() => {
+const groupOptions = computed<{ value: number; label: string }[]>(() => {
   if (isGroupMetricSelected.value) return groupOptionsBase.value
-  return [{ value: null, label: t('admin.ops.alertRules.form.allGroups') }, ...groupOptionsBase.value]
+  return [{ value: 0, label: t('admin.ops.alertRules.form.allGroups') }, ...groupOptionsBase.value]
 })
 
 const metricDefinitions = computed(() => {
@@ -268,24 +278,19 @@ const selectedMetricDefinition = computed(() => {
   return metricDefinitions.value.find((m) => m.type === metricType) ?? null
 })
 
-const metricOptions = computed(() => {
-  const buildGroup = (group: MetricGroup): SelectOption[] => {
-    const items = metricDefinitions.value.filter((m) => m.group === group)
-    if (items.length === 0) return []
-    const headerValue = `__group__${group}`
-    return [
-      {
-        value: headerValue,
-        label: t(`admin.ops.alertRules.metricGroups.${group}`),
-        disabled: true,
-        kind: 'group'
-      },
-      ...items.map((m) => ({ value: m.type, label: m.label }))
-    ]
-  }
-
-  return [...buildGroup('system'), ...buildGroup('group'), ...buildGroup('account')]
-})
+const metricOptions = computed(() =>
+  (['system', 'group', 'account'] as const).map(group => ({
+    label: t('admin.ops.alertRules.metricGroups.' + group),
+    options: metricDefinitions.value.filter(metric => metric.group === group).map(metric => ({ value: metric.type, label: metric.label }))
+  }))
+)
+const columns = computed<Column[]>(() => [
+  { key: 'name', label: t('admin.ops.alertRules.table.name'), width: 290 },
+  { key: 'metric_type', label: t('admin.ops.alertRules.table.metric'), width: 240 },
+  { key: 'severity', label: t('admin.ops.alertRules.table.severity'), width: 80 },
+  { key: 'enabled', label: t('admin.ops.alertRules.table.enabled'), width: 88 },
+  { key: 'actions', label: t('admin.ops.alertRules.table.actions'), width: 100 }
+])
 
 const operatorOptions = computed(() => {
   const ops: Operator[] = ['>', '>=', '<', '<=', '==', '!=']
@@ -381,6 +386,7 @@ async function save() {
 }
 
 const showDeleteConfirm = ref(false)
+const deleting = ref(false)
 const pendingDelete = ref<AlertRule | null>(null)
 
 function requestDelete(rule: AlertRule) {
@@ -389,7 +395,8 @@ function requestDelete(rule: AlertRule) {
 }
 
 async function confirmDelete() {
-  if (!pendingDelete.value?.id) return
+  if (!pendingDelete.value?.id || deleting.value) return
+  deleting.value = true
   try {
     await opsAPI.deleteAlertRule(pendingDelete.value.id)
     showDeleteConfirm.value = false
@@ -399,6 +406,8 @@ async function confirmDelete() {
   } catch (err: any) {
     console.error('[OpsAlertRulesCard] Failed to delete rule', err)
     appStore.showError(err?.response?.data?.detail || t('admin.ops.alertRules.deleteFailed'))
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -409,126 +418,39 @@ function cancelDelete() {
 </script>
 
 <template>
-  <div class="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
-    <div class="mb-4 flex flex-wrap items-start justify-between gap-3 sm:gap-4">
-      <div>
-        <h3 class="text-sm font-bold text-gray-900 dark:text-white">{{ t('admin.ops.alertRules.title') }}</h3>
-        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.ops.alertRules.description') }}</p>
-      </div>
-
-      <div class="flex items-center gap-2">
-        <button class="btn btn-sm btn-primary" :disabled="loading" @click="openCreate">
-          {{ t('admin.ops.alertRules.create') }}
-        </button>
-        <button
-          class="flex items-center gap-1.5 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-700 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-dark-700 dark:text-gray-300 dark:hover:bg-dark-600"
-          :disabled="loading"
-          @click="load"
-        >
-          <svg class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
-          {{ t('common.refresh') }}
-        </button>
-      </div>
+  <div class="ops-field-stack">
+    <div class="ops-row justify-end">
+      <AntButton :loading="loading" @click="load">
+        <template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}
+      </AntButton>
+      <AntButton type="primary" :disabled="loading" @click="openCreate">
+        <template #icon><PlusOutlined /></template>{{ t('admin.ops.alertRules.create') }}
+      </AntButton>
     </div>
-
-    <div v-if="loading" class="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
-      {{ t('admin.ops.alertRules.loading') }}
-    </div>
-
-    <div v-else-if="sortedRules.length === 0" class="rounded-xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">
-      {{ t('admin.ops.alertRules.empty') }}
-    </div>
-
-    <div v-else class="max-h-[520px] overflow-hidden rounded-xl border border-gray-200 dark:border-dark-700">
-      <div class="max-h-[520px] overflow-y-auto">
-        <div v-if="!isDesktopViewport" class="divide-y divide-gray-100 dark:divide-dark-800">
-          <div v-for="row in sortedRules" :key="row.id" class="space-y-2 p-4">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="text-xs font-bold text-gray-900 dark:text-white">{{ row.name }}</div>
-                <div v-if="row.description" class="mt-0.5 line-clamp-2 text-[11px] text-gray-500 dark:text-gray-400">
-                  {{ row.description }}
-                </div>
-              </div>
-              <span class="shrink-0 text-xs font-bold text-gray-700 dark:text-gray-200">{{ row.severity }}</span>
-            </div>
-            <div class="text-xs text-gray-700 dark:text-gray-200">
-              <span class="font-mono">{{ row.metric_type }}</span>
-              <span class="mx-1 text-gray-400">{{ row.operator }}</span>
-              <span class="font-mono">{{ row.threshold }}</span>
-            </div>
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs text-gray-700 dark:text-gray-200">
-                {{ row.enabled ? t('common.enabled') : t('common.disabled') }}
-              </span>
-              <div class="flex items-center gap-2">
-                <button class="btn btn-sm btn-secondary" @click="openEdit(row)">{{ t('common.edit') }}</button>
-                <button class="btn btn-sm btn-danger" @click="requestDelete(row)">{{ t('common.delete') }}</button>
-              </div>
-            </div>
-            <div v-if="row.updated_at" class="text-[10px] text-gray-400">
-              {{ formatDateTime(row.updated_at) }}
-            </div>
-          </div>
+    <DataTable :data="sortedRules" :columns="columns" :loading="loading" row-key="id">
+      <template #cell-name="{ row }">
+        <span class="ops-wrap">{{ row.name }}</span>
+        <div v-if="row.description" class="ops-caption ops-wrap">{{ row.description }}</div>
+        <div v-if="row.updated_at" class="ops-caption">{{ formatDateTime(row.updated_at) }}</div>
+      </template>
+      <template #cell-metric_type="{ row }">
+        <span>{{ metricDefinitions.find(item => item.type === row.metric_type)?.label || row.metric_type }}</span>
+        <span class="ml-2 whitespace-nowrap">{{ row.operator }} {{ row.threshold }}</span>
+      </template>
+      <template #cell-severity="{ row }"><AntTag>{{ row.severity }}</AntTag></template>
+      <template #cell-enabled="{ row }"><AntTag :color="row.enabled ? 'success' : 'default'">{{ t(row.enabled ? 'common.enabled' : 'common.disabled') }}</AntTag></template>
+      <template #cell-actions="{ row }">
+        <div class="ops-row-actions">
+          <AntButton type="text" class="ops-row-action" @click="openEdit(row)"><template #icon><EditOutlined /></template>{{ t('common.edit') }}</AntButton>
+          <AntButton type="text" danger class="ops-row-action" @click="requestDelete(row)"><template #icon><DeleteOutlined /></template>{{ t('common.delete') }}</AntButton>
         </div>
-        <table v-else class="min-w-full divide-y divide-gray-200 dark:divide-dark-700">
-          <thead class="sticky top-0 z-10 bg-gray-50 dark:bg-dark-900">
-            <tr>
-              <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                {{ t('admin.ops.alertRules.table.name') }}
-              </th>
-              <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                {{ t('admin.ops.alertRules.table.metric') }}
-              </th>
-              <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                {{ t('admin.ops.alertRules.table.severity') }}
-              </th>
-              <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                {{ t('admin.ops.alertRules.table.enabled') }}
-              </th>
-              <th class="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                {{ t('admin.ops.alertRules.table.actions') }}
-              </th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-800">
-            <tr v-for="row in sortedRules" :key="row.id" class="hover:bg-gray-50 dark:hover:bg-dark-700/50">
-              <td class="px-4 py-3">
-                <div class="text-xs font-bold text-gray-900 dark:text-white">{{ row.name }}</div>
-                <div v-if="row.description" class="mt-0.5 line-clamp-2 text-[11px] text-gray-500 dark:text-gray-400">
-                  {{ row.description }}
-                </div>
-                <div v-if="row.updated_at" class="mt-1 text-[10px] text-gray-400">
-                  {{ formatDateTime(row.updated_at) }}
-                </div>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 text-xs text-gray-700 dark:text-gray-200">
-                <span class="font-mono">{{ row.metric_type }}</span>
-                <span class="mx-1 text-gray-400">{{ row.operator }}</span>
-                <span class="font-mono">{{ row.threshold }}</span>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 text-xs font-bold text-gray-700 dark:text-gray-200">
-                {{ row.severity }}
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 text-xs text-gray-700 dark:text-gray-200">
-                {{ row.enabled ? t('common.enabled') : t('common.disabled') }}
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 text-right text-xs">
-                <button class="btn btn-sm btn-secondary" @click="openEdit(row)">{{ t('common.edit') }}</button>
-                <button class="ml-2 btn btn-sm btn-danger" @click="requestDelete(row)">{{ t('common.delete') }}</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <BaseDialog
-      :show="showEditor"
+      </template>
+      <template #empty><AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('admin.ops.alertRules.empty')" /></template>
+    </DataTable>
+    <BusinessDrawer class="ops-drawer"
+      :open="showEditor"
       :title="editingId ? t('admin.ops.alertRules.editTitle') : t('admin.ops.alertRules.createTitle')"
-      width="wide"
+      :width="720" :busy="saving"
       @close="showEditor = false"
     >
       <div class="space-y-4">
@@ -541,18 +463,18 @@ function cancelDelete() {
 
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div class="md:col-span-2">
-            <label class="input-label">{{ t('admin.ops.alertRules.form.name') }}</label>
-            <input v-model="draft!.name" class="input" type="text" />
+            <label class="ops-input-label">{{ t('admin.ops.alertRules.form.name') }}</label>
+            <AntInput v-model:value="draft!.name" />
           </div>
 
           <div class="md:col-span-2">
-            <label class="input-label">{{ t('admin.ops.alertRules.form.description') }}</label>
-            <input v-model="draft!.description" class="input" type="text" />
+            <label class="ops-input-label">{{ t('admin.ops.alertRules.form.description') }}</label>
+            <AntInput v-model:value="draft!.description" />
           </div>
 
           <div>
-            <label class="input-label">{{ t('admin.ops.alertRules.form.metric') }}</label>
-            <Select v-model="draft!.metric_type" :options="metricOptions" />
+            <label class="ops-input-label">{{ t('admin.ops.alertRules.form.metric') }}</label>
+            <AntSelect v-model:value="draft!.metric_type" :options="metricOptions" />
             <div v-if="selectedMetricDefinition" class="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400">
               <p>{{ selectedMetricDefinition.description }}</p>
               <p>
@@ -568,21 +490,21 @@ function cancelDelete() {
           </div>
 
           <div>
-            <label class="input-label">{{ t('admin.ops.alertRules.form.operator') }}</label>
-            <Select v-model="draft!.operator" :options="operatorOptions" />
+            <label class="ops-input-label">{{ t('admin.ops.alertRules.form.operator') }}</label>
+            <AntSelect v-model:value="draft!.operator" :options="operatorOptions" />
           </div>
 
           <div class="md:col-span-2">
-            <label class="input-label">
+            <label class="ops-input-label">
               {{ t('admin.ops.alertRules.form.groupId') }}
               <span v-if="isGroupMetricSelected" class="ml-1 text-red-500">*</span>
             </label>
-            <Select
-              v-model="draftGroupId"
+            <AntSelect
+              :value="draftGroupId ?? (isGroupMetricSelected ? undefined : 0)" @update:value="draftGroupId = Number($event) || null"
               :options="groupOptions"
-              searchable
+              show-search option-filter-prop="label"
               :placeholder="t('admin.ops.alertRules.form.groupPlaceholder')"
-              :error="isGroupMetricSelected && !draftGroupId"
+              :status="isGroupMetricSelected && !draftGroupId ? 'error' : undefined"
             />
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ isGroupMetricSelected ? t('admin.ops.alertRules.hints.groupRequired') : t('admin.ops.alertRules.hints.groupOptional') }}
@@ -590,62 +512,57 @@ function cancelDelete() {
           </div>
 
           <div>
-            <label class="input-label">{{ t('admin.ops.alertRules.form.threshold') }}</label>
-            <input v-model.number="draft!.threshold" class="input" type="number" />
+            <label class="ops-input-label">{{ t('admin.ops.alertRules.form.threshold') }}</label>
+            <AntInputNumber v-model:value="draft!.threshold" />
           </div>
 
           <div>
-            <label class="input-label">{{ t('admin.ops.alertRules.form.severity') }}</label>
-            <Select v-model="draft!.severity" :options="severityOptions" />
+            <label class="ops-input-label">{{ t('admin.ops.alertRules.form.severity') }}</label>
+            <AntSelect v-model:value="draft!.severity" :options="severityOptions" />
           </div>
 
           <div>
-            <label class="input-label">{{ t('admin.ops.alertRules.form.window') }}</label>
-            <Select v-model="draft!.window_minutes" :options="windowOptions" />
+            <label class="ops-input-label">{{ t('admin.ops.alertRules.form.window') }}</label>
+            <AntSelect v-model:value="draft!.window_minutes" :options="windowOptions" />
           </div>
 
           <div>
-            <label class="input-label">{{ t('admin.ops.alertRules.form.sustained') }}</label>
-            <input v-model.number="draft!.sustained_minutes" class="input" type="number" min="1" max="1440" />
+            <label class="ops-input-label">{{ t('admin.ops.alertRules.form.sustained') }}</label>
+            <AntInputNumber v-model:value="draft!.sustained_minutes" :min="1" :max="1440" />
           </div>
 
           <div>
-            <label class="input-label">{{ t('admin.ops.alertRules.form.cooldown') }}</label>
-            <input v-model.number="draft!.cooldown_minutes" class="input" type="number" min="0" max="1440" />
+            <label class="ops-input-label">{{ t('admin.ops.alertRules.form.cooldown') }}</label>
+            <AntInputNumber v-model:value="draft!.cooldown_minutes" :min="0" :max="1440" />
           </div>
 
           <div class="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800/50 md:col-span-2">
             <span class="text-xs font-bold text-gray-700 dark:text-gray-200">{{ t('admin.ops.alertRules.form.enabled') }}</span>
-            <input v-model="draft!.enabled" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+            <AntCheckbox v-model:checked="draft!.enabled" class="w-4" />
           </div>
 
           <div class="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800/50 md:col-span-2">
             <span class="text-xs font-bold text-gray-700 dark:text-gray-200">{{ t('admin.ops.alertRules.form.notifyEmail') }}</span>
-            <input v-model="draft!.notify_email" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+            <AntCheckbox v-model:checked="draft!.notify_email" class="w-4" />
           </div>
         </div>
       </div>
 
       <template #footer>
         <div class="flex items-center justify-end gap-2">
-          <button class="btn btn-secondary" :disabled="saving" @click="showEditor = false">
+          <AntButton :disabled="saving" @click="showEditor = false">
             {{ t('common.cancel') }}
-          </button>
-          <button class="btn btn-primary" :disabled="saving" @click="save">
+          </AntButton>
+          <AntButton type="primary" :loading="saving" @click="save">
             {{ saving ? t('common.saving') : t('common.save') }}
-          </button>
+          </AntButton>
         </div>
       </template>
-    </BaseDialog>
+    </BusinessDrawer>
 
-    <ConfirmDialog
-      :show="showDeleteConfirm"
-      :title="t('admin.ops.alertRules.deleteConfirmTitle')"
-      :message="t('admin.ops.alertRules.deleteConfirmMessage')"
-      :confirmText="t('common.delete')"
-      :cancelText="t('common.cancel')"
-      @confirm="confirmDelete"
-      @cancel="cancelDelete"
-    />
+
+    <AuditConfirmDrawer :open="showDeleteConfirm" :busy="deleting" :title="t('admin.ops.alertRules.deleteConfirmTitle')"
+      :message="t('admin.ops.alertRules.deleteConfirmMessage')" :confirm-text="t('common.delete')"
+      @close="cancelDelete" @confirm="confirmDelete" />
   </div>
 </template>

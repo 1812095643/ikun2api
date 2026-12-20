@@ -34,9 +34,10 @@
           <DownOutlined :class="{ expanded: codesOpen }" />{{ t('auth.page.optionalCode', { codes: optionalCodes.join(' / ') }) }}
         </button>
         <div v-show="codesOpen" id="register-optional-fields" class="auth-codes" :class="{ 'auth-fields-row': optionalCodes.length > 1 }">
-          <div v-if="!invitationCodeEnabled && affiliateEnabled" data-testid="affiliate-invitation-field">
-            <AuthField id="affiliate_code" v-model:value="formData.aff_code" :label="t('auth.invitationCodeLabel')"
-              optional autocomplete="off" :disabled="registrationActionDisabled" :placeholder="t('auth.invitationCodePlaceholder')" />
+          <div v-if="affiliateEnabled" data-testid="affiliate-invitation-field">
+            <AuthField id="affiliate_code" v-model:value="formData.aff_code" :label="t('affiliate.firstRecharge.referralCode')"
+              optional autocomplete="off" :disabled="registrationActionDisabled" :placeholder="t('affiliate.firstRecharge.referralCode')"
+              :hint="firstRechargeHint || undefined" @update:value="!$event.trim() && clearAffiliateReferralCode()" />
           </div>
           <AuthField v-if="promoCodeEnabled" id="promo_code" v-model:value="formData.promo_code"
             :label="t('auth.promoCodeLabel')" optional autocomplete="off" :disabled="registrationActionDisabled"
@@ -102,6 +103,9 @@
 import { redirectAfterAuth } from '@/components/auth/redirectAfterAuth'
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
 import { computed, ref, reactive, onMounted, onUnmounted, watch, toRef } from 'vue'
+import { watchDebounced } from '@vueuse/core'
+import { businessMoney } from '@/utils/business'
+import type { FirstRechargeOffer } from '@/types/payment'
 import { useLoginAgreement } from '@/components/auth/useLoginAgreement'
 import { isValidEmail, usePasswordPair } from '@/components/auth/authFields'
 import { rememberLoginMethod } from '@/components/auth/loginMethod'
@@ -129,6 +133,7 @@ import {
   startOAuthLogin,
   type OAuthLoginStart,
   validatePromoCode,
+  previewFirstRecharge,
   validateInvitationCode
 } from '@/api/auth'
 import { buildAuthErrorMessage } from '@/utils/authError'
@@ -268,8 +273,28 @@ const showOAuthLogin = computed(
 const registrationActionDisabled = computed(() => isLoading.value || !settingsLoaded.value)
 const { matches, validatePasswords, validateConfirmation } = usePasswordPair(toRef(formData, 'password'), confirmPassword, errors)
 const codesOpen = ref(false)
+const firstRechargeOffer = ref<FirstRechargeOffer | null>(null)
+const firstRechargeHint = computed(() => {
+  const offer = firstRechargeOffer.value
+  if (!offer || !affiliateEnabled.value) return ''
+  return t('affiliate.firstRecharge.headline', { rate: offer.pay_percent / 10, saving: 100 - offer.pay_percent }) +
+    ' · ' + t('affiliate.firstRecharge.cap', { amount: businessMoney(offer.max_discount_usd) })
+})
+watch(() => formData.aff_code, () => { firstRechargeOffer.value = null }, { flush: 'sync' })
+watchDebounced([affiliateEnabled, () => formData.aff_code], async ([enabled, raw], _, onCleanup) => {
+  const code = raw.trim()
+  if (!enabled || !/^[a-z0-9_-]{4,32}$/i.test(code)) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const offer = await previewFirstRecharge(code, controller.signal)
+    if (!controller.signal.aborted && formData.aff_code.trim() === code) firstRechargeOffer.value = offer
+  } catch {
+    // 预览网络异常不阻止注册，资格由服务端注册事务判定。
+  }
+}, { debounce: 280 })
 const optionalCodes = computed(() => [
-  !invitationCodeEnabled.value && affiliateEnabled.value && t('auth.invitationCodeLabel'),
+  affiliateEnabled.value && t('affiliate.firstRecharge.referralCode'),
   promoCodeEnabled.value && t('auth.promoCodeLabel')
 ].filter(Boolean))
 watch(email, () => { errors.email = ''; errorMessage.value = '' })
@@ -333,7 +358,7 @@ async function loadSettings() {
     }
     if (previous) formData.aff_code = previous.aff_code || ''
     else syncAffiliateReferralCode()
-    if (formData.aff_code && affiliateEnabled.value && !invitationCodeEnabled.value) codesOpen.value = true
+    if (formData.aff_code && affiliateEnabled.value) codesOpen.value = true
     settingsLoaded.value = true
   } catch (error) {
     console.error('Failed to load public settings:', error)

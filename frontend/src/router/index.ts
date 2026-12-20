@@ -490,24 +490,17 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/connections',
     name: 'AdminConnectionDiagnostics',
-    component: () => import('@/views/admin/ConnectionDiagnosticsView.vue'),
+    redirect: to => ({ name: 'AdminOps', query: { ...to.query, panel: 'connections' }, hash: to.hash }),
     meta: { requiresAuth: true, requiresAdmin: true, title: 'Connection diagnostics', titleKey: 'connections.title' }
   },
   {
     path: '/admin/audit-logs',
     name: 'AdminAuditLogs',
-    component: () => import('@/views/admin/AuditLogView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Audit Logs',
-      titleKey: 'admin.audit.title',
-      descriptionKey: 'admin.audit.description'
-    }
+    redirect: to => ({ name: 'AdminOps', query: { ...to.query, tab: 'audit' }, hash: to.hash })
   },
   {
-    path: '/admin/user-request-audit', name: 'AdminUserRequestAudit', component: () => import('@/views/admin/UserRequestAuditView.vue'),
-    meta: { requiresAuth: true, requiresAdmin: true, title: 'User Request Audit', titleKey: 'admin.userRequestAudit.title', descriptionKey: 'admin.userRequestAudit.description' }
+    path: '/admin/user-request-audit', name: 'AdminUserRequestAudit',
+    redirect: to => ({ name: 'AdminSecurityAudit', query: { ...to.query, tab: 'requests' }, hash: to.hash })
   },
   {
     path: '/admin/receivables', name: 'AdminReceivables', component: () => import('@/views/admin/ReceivablesView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '记账收款', titleKey: 'business.ledger' }
@@ -570,7 +563,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/monitor',
     name: 'ChannelStatus',
-    component: () => import('@/views/user/ChannelStatusView.vue'),
+    component: () => import('@/views/user/ChannelStatusCardsView.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -657,22 +650,15 @@ const routes: RouteRecordRaw[] = [
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
-      title: 'Redeem Code Management',
-      titleKey: 'admin.redeem.title',
-      descriptionKey: 'admin.redeem.description'
+      title: 'Voucher Codes',
+      titleKey: 'nav.codeManagement',
+      descriptionKey: 'admin.codes.description'
     }
   },
   {
     path: '/admin/promo-codes',
     name: 'AdminPromoCodes',
-    component: () => import('@/views/admin/PromoCodesView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Promo Code Management',
-      titleKey: 'admin.promo.title',
-      descriptionKey: 'admin.promo.description'
-    }
+    redirect: to => ({ name: 'AdminRedeem', query: { ...to.query, tab: 'promo' }, hash: to.hash })
   },
   {
     path: '/admin/settings',
@@ -687,30 +673,25 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/admin/risk-control',
-    name: 'AdminRiskControl',
-    component: () => import('@/views/admin/RiskControlView.vue'),
+    path: '/admin/security-audit',
+    name: 'AdminSecurityAudit',
+    component: () => import('@/views/admin/SecurityAuditView.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
-      title: 'Risk Control',
-      titleKey: 'admin.riskControl.title',
-      descriptionKey: 'admin.riskControl.description',
-      requiresRiskControl: true
+      title: 'Security Audit',
+      titleKey: 'nav.securityAudit',
     }
+  },
+  {
+    path: '/admin/risk-control',
+    name: 'AdminRiskControl',
+    redirect: to => ({ name: 'AdminSecurityAudit', query: { ...to.query, tab: 'moderation' }, hash: to.hash })
   },
   {
     path: '/admin/prompt-audit',
     name: 'AdminPromptAudit',
-    component: () => import('@/features/prompt-audit/PromptAuditView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Prompt Audit',
-      titleKey: 'admin.promptAudit.title',
-      descriptionKey: 'admin.promptAudit.description',
-      requiresRiskControl: true
-    }
+    redirect: to => ({ name: 'AdminSecurityAudit', query: { ...to.query, tab: 'prompt' }, hash: to.hash })
   },
   // 「实时号池」是一个页面内两个标签（账号池 / 使用记录），按身份自适应数据源。
   {
@@ -790,6 +771,17 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/business-report',
+    name: 'AdminBusinessReport',
+    component: () => import('@/views/admin/BusinessReportView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Business report',
+      titleKey: 'nav.businessReport'
+    }
+  },
+  {
     path: '/admin/orders/invoices',
     name: 'AdminInvoices',
     component: () => import('@/views/admin/orders/AdminInvoicesView.vue'),
@@ -830,6 +822,7 @@ const router = createRouter({
       const checkin = document.getElementById('checkin')
       if (checkin) return { left: 0, top: window.scrollY + checkin.getBoundingClientRect().top - 96 }
     }
+    if (to.name === 'AdminSettings' && _from.name === 'AdminSettings') return false
     // Scroll to top for new routes
     return { top: 0 }
   }
@@ -990,7 +983,7 @@ router.beforeEach(async (to, _from, next) => {
   // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
   // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
-  if ((to.meta.requiresPayment || to.meta.requiresRiskControl) && !appStore.publicSettingsLoaded) {
+  if ((to.meta.requiresPayment || to.meta.requiresRiskControl || to.name === 'AdminSecurityAudit') && !appStore.publicSettingsLoaded) {
     try {
       await appStore.fetchPublicSettings()
     } catch (error) {
@@ -1023,6 +1016,13 @@ router.beforeEach(async (to, _from, next) => {
     appStore.cachedPublicSettings?.risk_control_enabled === false
   ) {
     next(authStore.isAdmin ? '/admin/settings' : '/dashboard')
+    return
+  }
+
+  // 审核总开关只限制两套模型链路，不影响原本独立可访问的用户请求归档。
+  if (to.name === 'AdminSecurityAudit' && appStore.publicSettingsLoaded &&
+      appStore.cachedPublicSettings?.risk_control_enabled === false && to.query.tab && to.query.tab !== 'requests') {
+    next({ name: 'AdminSecurityAudit', query: { ...to.query, tab: 'requests' }, hash: to.hash, replace: true })
     return
   }
 

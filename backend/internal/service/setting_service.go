@@ -413,8 +413,7 @@ func (s *SettingService) SetOnUpdateCallback(callback func()) {
 
 // SubscribeChannelMonitorRuntime registers a listener that is invoked after
 // settings are successfully persisted (and process caches refreshed).
-// Used by ChannelMonitorRunner / ChannelMonitorV2Aggregator for immediate
-// mode flips without waiting for poll intervals.
+// 渠道监控聚合器通过它及时响应总开关，不必等待下一个轮询周期。
 func (s *SettingService) SubscribeChannelMonitorRuntime(listener func()) (unsubscribe func()) {
 	if s == nil || listener == nil {
 		return func() {}

@@ -35,8 +35,11 @@ const (
 	channelMonitorV2MaxBackoff     = 10 * time.Minute
 )
 
-// channelMonitorRuntimeSubscriber is the optional settings hook that lets the
-// aggregator wake immediately when channel_monitor_enabled / mode flips.
+type channelMonitorEnableReader interface {
+	IsChannelMonitorEnabled(ctx context.Context) bool
+}
+
+// 总开关保存后及时唤醒聚合循环，不必等下一个常规轮询。
 type channelMonitorRuntimeSubscriber interface {
 	SubscribeChannelMonitorRuntime(listener func()) (unsubscribe func())
 }
@@ -44,7 +47,7 @@ type channelMonitorRuntimeSubscriber interface {
 type ChannelMonitorV2Aggregator struct {
 	repo       ChannelMonitorV2Repository
 	db         *sql.DB
-	settings   channelMonitorRuntimeReader
+	settings   channelMonitorEnableReader
 	instanceID string
 	stopCh     chan struct{}
 	// kickCh wakes the loop early after a settings change (buffered 1).
@@ -68,7 +71,7 @@ type ChannelMonitorV2Aggregator struct {
 	cancel        context.CancelFunc
 }
 
-func NewChannelMonitorV2Aggregator(repo ChannelMonitorV2Repository, db *sql.DB, settings channelMonitorRuntimeReader) *ChannelMonitorV2Aggregator {
+func NewChannelMonitorV2Aggregator(repo ChannelMonitorV2Repository, db *sql.DB, settings channelMonitorEnableReader) *ChannelMonitorV2Aggregator {
 	return &ChannelMonitorV2Aggregator{
 		repo:          repo,
 		db:            db,
@@ -187,10 +190,10 @@ func (s *ChannelMonitorV2Aggregator) loop() {
 
 func (s *ChannelMonitorV2Aggregator) passiveAggregationAllowed(ctx context.Context) bool {
 	if s == nil || s.settings == nil {
-		// Fail closed without settings: do not aggregate under ambiguous mode.
+		// 没有可用设置时不运行聚合。
 		return false
 	}
-	return s.settings.GetChannelMonitorRuntime(ctx).PassiveAggregationAllowed()
+	return s.settings.IsChannelMonitorEnabled(ctx)
 }
 
 func (s *ChannelMonitorV2Aggregator) wait(interval time.Duration) bool {

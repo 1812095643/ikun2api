@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { DOMWrapper, VueWrapper } from '@vue/test-utils'
+import AntSelect from 'ant-design-vue/es/select'
+import AntSegmented from 'ant-design-vue/es/segmented'
 
 import RiskControlView from '../RiskControlView.vue'
 import type { ContentModerationAPIKeyStatus, ContentModerationConfig, ContentModerationLog, UpdateContentModerationConfig } from '@/api/admin/riskControl'
@@ -155,15 +157,14 @@ const runtimeStatus = () => ({
   last_cleanup_deleted_non_hit: 0,
 })
 
-const AppLayoutStub = { template: '<div><slot /></div>' }
-const BaseDialogStub = defineComponent({
+const BusinessDrawerStub = defineComponent({
   props: {
-    show: {
+    open: {
       type: Boolean,
       default: false,
     },
   },
-  template: '<div v-if="show"><slot /><slot name="footer" /></div>',
+  template: '<div v-if="open"><slot /><slot name="footer" /></div>',
 })
 const ModelWhitelistSelectorStub = defineComponent({
   props: {
@@ -192,6 +193,16 @@ const ModelWhitelistSelectorStub = defineComponent({
       })
   },
 })
+
+function findSettingsTab(wrapper: VueWrapper, key: string) {
+  const tab = wrapper.findAll('[role="tab"]').find(item => item.text() === 'admin.riskControl.tabs.' + key)
+  if (!tab) throw new Error('settings tab not found: ' + key)
+  return tab
+}
+
+function findThreshold(wrapper: VueWrapper, category: string) {
+  return wrapper.get<HTMLInputElement>('input[id="risk-threshold-' + category + '"]')
+}
 
 function findButtonByText(wrapper: VueWrapper, text: string): DOMWrapper<HTMLButtonElement> {
   const button = wrapper.findAll<HTMLButtonElement>('button').find((item) => item.text().includes(text))
@@ -232,10 +243,10 @@ describe('admin RiskControlView', () => {
 
   it('loads and saves the account exemption list in the audit scope settings', async () => {
     getConfig.mockResolvedValue({ ...baseConfig(), exempt_account_ids: [11] })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true, AccountAuditAllowlist: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { BusinessDrawer: BusinessDrawerStub, Icon: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, AccountAuditAllowlist: true } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.scope').trigger('click')
+    await findSettingsTab(wrapper, 'scope').trigger('click')
     const allowlist = wrapper.findComponent({ name: 'AccountAuditAllowlist' })
     expect(allowlist.props('modelValue')).toEqual([11])
     allowlist.vm.$emit('update:modelValue', [11, 22])
@@ -259,22 +270,24 @@ describe('admin RiskControlView', () => {
     const otherEngine = activeEngine === 'openai' ? 'typesafe' : 'openai'
     getConfig.mockResolvedValue({ ...profiles[activeEngine], engine_configs: profiles })
     getStatus.mockResolvedValue({ ...runtimeStatus(), engine: activeEngine, api_key_statuses: profiles[activeEngine].api_key_statuses })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { BusinessDrawer: BusinessDrawerStub, Icon: true, ModelWhitelistSelector: ModelWhitelistSelectorStub } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
     const engine = () => wrapper.findComponent('[data-test="audit-engine-select"]')
     const keyPanel = () => wrapper.get('[data-test="audit-key-statuses"]')
     expect(keyPanel().text()).toContain(profiles[activeEngine].api_key_statuses[0].masked)
-    engine().vm.$emit('update:modelValue', otherEngine)
+    engine().vm.$emit('update:value', otherEngine)
     await flushPromises()
     expect(keyPanel().text()).toContain(profiles[otherEngine].api_key_statuses[0].masked)
     expect(keyPanel().text()).not.toContain(profiles[activeEngine].api_key_statuses[0].masked)
     expect(keyPanel().text()).toContain(otherEngine === 'openai' ? 'admin.riskControl.apiKeyStatusFrozen' : 'admin.riskControl.apiKeyStatusOk')
-    await findButtonByText(wrapper, 'admin.riskControl.refreshStatus').trigger('click')
+    wrapper.getComponent(AntSegmented).vm.$emit('update:value', 'runtime')
+    await flushPromises()
+    await findButtonByText(wrapper, 'common.refresh').trigger('click')
     await flushPromises()
     expect(keyPanel().text()).toContain(profiles[otherEngine].api_key_statuses[0].masked)
     expect(keyPanel().text()).not.toContain(profiles[activeEngine].api_key_statuses[0].masked)
-    engine().vm.$emit('update:modelValue', activeEngine)
+    engine().vm.$emit('update:value', activeEngine)
     await flushPromises()
     expect(keyPanel().text()).toContain(profiles[activeEngine].api_key_statuses[0].masked)
     expect(keyPanel().text()).not.toContain(profiles[otherEngine].api_key_statuses[0].masked)
@@ -294,21 +307,21 @@ describe('admin RiskControlView', () => {
       created_at: '2026-11-27T00:00:00Z',
     }
     listLogs.mockResolvedValue({ items: [row], total: 1, page: 1, page_size: 20, pages: 1 })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { BusinessDrawer: BusinessDrawerStub, Icon: true, ModelWhitelistSelector: ModelWhitelistSelectorStub } } })
     await flushPromises()
 
-    const badge = wrapper.findAll('span.rounded-md').find((el) => el.text() === 'admin.riskControl.action.imageSafety')
-    expect(badge).toBeDefined()
-    expect(badge!.classes()).toContain('bg-pink-100')
-    expect(badge!.classes()).not.toContain('bg-amber-100')
+    const badge = wrapper.findAll('.ant-tag').find((el) => el.text() === 'admin.riskControl.action.imageSafety')
+    expect(badge?.classes()).toContain('ant-tag-warning')
+    expect(wrapper.text()).not.toContain('admin.riskControl.action.error')
+    wrapper.unmount()
   })
 
   it('shows an empty key panel for an unconfigured draft engine', async () => {
     getStatus.mockResolvedValue({ ...runtimeStatus(), api_key_statuses: [{ masked: '********oa01', configured: true, status: 'ok' }] })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { BusinessDrawer: BusinessDrawerStub, Icon: true, ModelWhitelistSelector: ModelWhitelistSelectorStub } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    wrapper.findComponent('[data-test="audit-engine-select"]').vm.$emit('update:modelValue', 'typesafe')
+    wrapper.findComponent('[data-test="audit-engine-select"]').vm.$emit('update:value', 'typesafe')
     await flushPromises()
     expect(wrapper.get('[data-test="audit-key-statuses"]').text()).toContain('admin.riskControl.apiKeyHealthEmpty')
     expect(wrapper.get('[data-test="audit-key-statuses"]').text()).not.toContain('********oa01')
@@ -317,25 +330,27 @@ describe('admin RiskControlView', () => {
   })
 
   it('preserves both engine drafts and saves thresholds independently', async () => {
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { BusinessDrawer: BusinessDrawerStub, Icon: true, ModelWhitelistSelector: ModelWhitelistSelectorStub } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
     await wrapper.get('[data-test="audit-base-url"]').setValue('https://openai-edited.example')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.riskThresholds').trigger('click')
-    await wrapper.get('[data-test="risk-threshold-sexual"]').setValue('73')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.basic').trigger('click')
+    await findSettingsTab(wrapper, 'riskThresholds').trigger('click')
+    await findThreshold(wrapper, 'sexual').setValue('73')
+    await findSettingsTab(wrapper, 'basic').trigger('click')
     const engine = () => wrapper.findComponent('[data-test="audit-engine-select"]')
-    engine().vm.$emit('update:modelValue', 'typesafe')
+    engine().vm.$emit('update:value', 'typesafe')
     await flushPromises()
     expect((wrapper.get('[data-test="audit-model"]').element as HTMLInputElement).value).toBe('jev-latest')
     await wrapper.get('[data-test="audit-base-url"]').setValue('https://typesafe-edited.example')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.riskThresholds').trigger('click')
-    expect((wrapper.get('[data-test="risk-threshold-sexual"]').element as HTMLInputElement).value).toBe('65')
-    await wrapper.get('[data-test="risk-threshold-sexual"]').setValue('91')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.basic').trigger('click')
-    engine().vm.$emit('update:modelValue', 'openai')
+    await findSettingsTab(wrapper, 'riskThresholds').trigger('click')
+    expect(Number(findThreshold(wrapper, 'sexual').element.value)).toBe(65)
+    await findThreshold(wrapper, 'sexual').setValue('91')
+    await findSettingsTab(wrapper, 'basic').trigger('click')
+    engine().vm.$emit('update:value', 'openai')
     await flushPromises()
     expect((wrapper.get('[data-test="audit-base-url"]').element as HTMLInputElement).value).toBe('https://openai-edited.example')
+    engine().vm.$emit('update:value', 'typesafe')
+    await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
     await flushPromises()
     expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({ engine: 'openai', engine_configs: {
@@ -349,10 +364,10 @@ describe('admin RiskControlView', () => {
 
   it('tests the draft engine without switching the active engine', async () => {
     testAPIKeys.mockResolvedValue({ items: [{ status: 'ok', configured: false }], image_count: 0 })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { BusinessDrawer: BusinessDrawerStub, Icon: true, ModelWhitelistSelector: ModelWhitelistSelectorStub } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    wrapper.findComponent('[data-test="audit-engine-select"]').vm.$emit('update:modelValue', 'typesafe')
+    wrapper.findComponent('[data-test="audit-engine-select"]').vm.$emit('update:value', 'typesafe')
     await flushPromises()
     await wrapper.get('textarea[autocomplete="new-password"]').setValue('test-only-key')
     await findButtonByText(wrapper, 'admin.riskControl.testInputApiKeys').trigger('click')
@@ -365,11 +380,11 @@ describe('admin RiskControlView', () => {
 
   it.each(['openai', 'typesafe'] as const)('restores the shared defaults for %s without replacing saved thresholds on load', async (engine) => {
     getConfig.mockResolvedValue({ ...baseConfig(), engine, thresholds: { sexual: 0.8, harassment: 0.8 } })
-    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    const wrapper = mount(RiskControlView, { global: { stubs: { BusinessDrawer: BusinessDrawerStub, Icon: true, ModelWhitelistSelector: ModelWhitelistSelectorStub } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.riskThresholds').trigger('click')
-    expect((wrapper.get('[data-test="risk-threshold-sexual"]').element as HTMLInputElement).value).toBe('80')
+    await findSettingsTab(wrapper, 'riskThresholds').trigger('click')
+    expect(Number(findThreshold(wrapper, 'sexual').element.value)).toBe(80)
     await findButtonByText(wrapper, 'admin.riskControl.riskThresholdReset').trigger('click')
     const defaults = {
       harassment: 98, 'harassment/threatening': 90, hate: 65, 'hate/threatening': 65,
@@ -377,7 +392,7 @@ describe('admin RiskControlView', () => {
       'self-harm/instructions': 65, sexual: 65, 'sexual/minors': 65, violence: 95, 'violence/graphic': 95,
     }
     for (const [category, value] of Object.entries(defaults)) {
-      expect((wrapper.get(`[data-test="risk-threshold-${category}"]`).element as HTMLInputElement).value).toBe(String(value))
+      expect(Number(findThreshold(wrapper, category).element.value)).toBe(value)
     }
     if (engine === 'typesafe') expect(wrapper.text()).toContain('admin.riskControl.typeSafeThresholds')
     expect(updateConfig).not.toHaveBeenCalled()
@@ -388,14 +403,9 @@ describe('admin RiskControlView', () => {
     const wrapper = mount(RiskControlView, {
       global: {
         stubs: {
-          AppLayout: AppLayoutStub,
-          BaseDialog: BaseDialogStub,
+          BusinessDrawer: BusinessDrawerStub,
           Icon: true,
-          Select: true,
-          Toggle: true,
-          Pagination: true,
           ModelWhitelistSelector: ModelWhitelistSelectorStub,
-          ProxySelector: true,
         },
       },
     })
@@ -403,8 +413,10 @@ describe('admin RiskControlView', () => {
     await flushPromises()
 
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.scope').trigger('click')
-    await findButtonByText(wrapper, 'admin.riskControl.modelFilterInclude').trigger('click')
+    await findSettingsTab(wrapper, 'scope').trigger('click')
+    const include = wrapper.findAll('.ant-segmented-item').find(item => item.text() === 'admin.riskControl.modelFilterInclude')
+    expect(include).toBeDefined()
+    await include!.get('input').setValue()
     await wrapper.get('[data-test="model-filter-input"]').setValue('gpt-5.5, gpt-5.4')
     await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
     await flushPromises()
@@ -422,14 +434,9 @@ describe('admin RiskControlView', () => {
     const wrapper = mount(RiskControlView, {
       global: {
         stubs: {
-          AppLayout: AppLayoutStub,
-          BaseDialog: BaseDialogStub,
+          BusinessDrawer: BusinessDrawerStub,
           Icon: true,
-          Select: true,
-          Toggle: true,
-          Pagination: true,
           ModelWhitelistSelector: ModelWhitelistSelectorStub,
-          ProxySelector: true,
         },
       },
     })
@@ -437,9 +444,9 @@ describe('admin RiskControlView', () => {
     await flushPromises()
 
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.riskThresholds').trigger('click')
-    await wrapper.get('[data-test="risk-threshold-sexual"]').setValue('72')
-    await wrapper.get('[data-test="risk-threshold-harassment"]').setValue('99')
+    await findSettingsTab(wrapper, 'riskThresholds').trigger('click')
+    await findThreshold(wrapper, 'sexual').setValue('72')
+    await findThreshold(wrapper, 'harassment').setValue('99')
     await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
     await flushPromises()
 
@@ -463,18 +470,15 @@ describe('admin RiskControlView', () => {
     const wrapper = mount(RiskControlView, {
       global: {
         stubs: {
-          AppLayout: AppLayoutStub,
-          BaseDialog: BaseDialogStub,
+          BusinessDrawer: BusinessDrawerStub,
           Icon: true,
-          Select: true,
-          Toggle: true,
-          Pagination: true,
           ModelWhitelistSelector: ModelWhitelistSelectorStub,
-          ProxySelector: true,
         },
       },
     })
 
+    await flushPromises()
+    wrapper.getComponent(AntSegmented).vm.$emit('update:value', 'runtime')
     await flushPromises()
 
     expect(wrapper.text()).toContain('admin.riskControl.workerStatusHint')
@@ -531,18 +535,15 @@ describe('admin RiskControlView', () => {
     const wrapper = mount(RiskControlView, {
       global: {
         stubs: {
-          AppLayout: AppLayoutStub,
-          BaseDialog: BaseDialogStub,
+          BusinessDrawer: BusinessDrawerStub,
           Icon: true,
-          Select: true,
-          Toggle: true,
-          Pagination: true,
           ModelWhitelistSelector: ModelWhitelistSelectorStub,
-          ProxySelector: true,
         },
       },
     })
 
+    await flushPromises()
+    wrapper.getComponent(AntSegmented).vm.$emit('update:value', 'runtime')
     await flushPromises()
 
     expect(wrapper.text()).toContain('admin.riskControl.preBlockSyncStatus')
@@ -567,12 +568,11 @@ describe('admin RiskControlView', () => {
     expect(runtimeCards.classes()).toEqual(expect.arrayContaining([
       'grid',
       'grid-cols-1',
-      'xl:grid-cols-[minmax(0,520px)_minmax(0,1fr)]',
     ]))
     expect(syncCard.element.parentElement).toBe(runtimeCards.element)
     expect(apiKeyLoadCard.element.parentElement).toBe(runtimeCards.element)
-    expect(syncCard.classes()).toContain('card')
-    expect(apiKeyLoadCard.classes()).toContain('card')
+    expect(syncCard.classes()).toContain('ant-card')
+    expect(apiKeyLoadCard.classes()).toContain('ant-card')
     expect(syncCard.get('h2').text()).toBe('admin.riskControl.preBlockSyncStatus')
     expect(syncCard.text()).toContain('admin.riskControl.preBlockSyncHint')
     expect(apiKeyLoadCard.get('h2').text()).toBe('admin.riskControl.preBlockAPIKeyLoad')
@@ -611,14 +611,9 @@ describe('admin RiskControlView', () => {
     const wrapper = mount(RiskControlView, {
       global: {
         stubs: {
-          AppLayout: AppLayoutStub,
-          BaseDialog: BaseDialogStub,
+          BusinessDrawer: BusinessDrawerStub,
           Icon: true,
-          Select: true,
-          Toggle: true,
-          Pagination: true,
           ModelWhitelistSelector: ModelWhitelistSelectorStub,
-          ProxySelector: true,
         },
       },
     })
@@ -627,10 +622,10 @@ describe('admin RiskControlView', () => {
     expect(wrapper.get('[data-test="excluded-accounts-overview"]').text()).toContain('Anthropic-OAuth-1')
 
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
-    await findButtonByText(wrapper, 'admin.riskControl.tabs.scope').trigger('click')
+    await findSettingsTab(wrapper, 'scope').trigger('click')
 
-    const searchInput = wrapper.get('[data-test="excluded-account-search"]')
-    await searchInput.trigger('focus')
+    const searchInput = wrapper.findAllComponents(AntSelect).find(item => item.attributes('data-test') === 'excluded-account-search')!
+    searchInput.vm.$emit('dropdownVisibleChange', true)
     await flushPromises()
 
     expect(searchAccounts).toHaveBeenCalledWith({
@@ -640,7 +635,8 @@ describe('admin RiskControlView', () => {
       limit: 20,
     })
 
-    await wrapper.get('[data-test="excluded-account-option-202"]').trigger('click')
+    searchInput.vm.$emit('select', 202, {})
+    await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
     await flushPromises()
 

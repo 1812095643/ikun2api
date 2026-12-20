@@ -47,3 +47,6 @@
     overflow-wrap: anywhere;
   }
 }
+.first-recharge-notice { margin-block: 0 14px; }
+.first-recharge-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.first-recharge-pending p { flex-basis: 100%; margin: 0 0 4px; color: var(--ikun-muted); }

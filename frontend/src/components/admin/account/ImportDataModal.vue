@@ -32,7 +32,7 @@
               <span v-if="files.length > 1"> · {{ fileListTitle }}</span>
             </div>
           </div>
-          <AntButton @click="openFilePicker" class="shrink-0">
+          <AntButton :disabled="importing || purchaseCostPending" @click="openFilePicker" class="shrink-0">
             {{ t('common.chooseFile') }}
           </AntButton>
         </div>
@@ -45,6 +45,27 @@
           @change="handleFileChange"
         />
       </div>
+
+      <section v-if="files.length" class="purchase-import-fields">
+        <div class="purchase-import-title">{{ t('admin.businessReport.accountCosts') }}</div>
+        <div class="purchase-import-grid">
+          <label for="import-purchase-total">{{ t('admin.businessReport.batchTotal') }}</label>
+          <AntInputNumber id="import-purchase-total" v-model:value="purchaseTotal" :min="0" :precision="6" :controls="false" :placeholder="t('admin.businessReport.optional')" />
+          <label for="import-purchase-currency">{{ t('admin.businessReport.accounts.currency') }}</label>
+          <AntSelect id="import-purchase-currency" v-model:value="purchaseCurrency" :options="[
+            { value: 'CNY', label: t('admin.businessReport.accounts.cny') },
+            { value: 'CREDIT', label: t('admin.businessReport.accounts.credit') }
+          ]" />
+          <label for="import-purchase-date">{{ t('admin.businessReport.accounts.date') }}</label>
+          <AntDatePicker id="import-purchase-date" v-model:value="purchaseDate" value-format="YYYY-MM-DD" />
+        </div>
+        <div class="purchase-import-hint">{{ t('admin.accounts.dataImportPurchaseHint') }}</div>
+        <AntAlert v-if="purchaseCostPending" type="warning" show-icon :message="t('admin.accounts.dataImportPurchasePending')">
+          <template #action>
+            <AntButton size="small" @click="retryPurchaseCost">{{ t('admin.accounts.dataImportPurchaseRetry') }}</AntButton>
+          </template>
+        </AntAlert>
+      </section>
 
       <div
         v-if="result"
@@ -78,7 +99,7 @@
           {{ t('common.cancel') }}
         </AntButton>
         <AntButton html-type="submit" type="primary" form="import-data-form"
-          :disabled="importing">
+          :disabled="importing || purchaseCostPending">
           {{ importing ? t('admin.accounts.dataImporting') : t('admin.accounts.dataImportButton') }}
         </AntButton>
       </div>
@@ -89,8 +110,12 @@
 <script setup lang="ts">
 import AntAlert from 'ant-design-vue/es/alert'
 import AntButton from 'ant-design-vue/es/button'
+import AntDatePicker from 'ant-design-vue/es/date-picker'
+import AntInputNumber from 'ant-design-vue/es/input-number'
+import AntSelect from 'ant-design-vue/es/select'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import dayjs from 'dayjs'
 import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
@@ -117,6 +142,11 @@ const dragDepth = ref(0)
 const dragActive = computed(() => dragDepth.value > 0)
 const hasCreatedData = ref(false)
 const result = ref<AdminDataImportResult | null>(null)
+const purchaseTotal = ref<number>()
+const purchaseCurrency = ref<'CNY' | 'CREDIT'>('CNY')
+const purchaseDate = ref(dayjs().format('YYYY-MM-DD'))
+const purchaseCostPending = ref(false)
+const pendingPurchaseIDs = ref<number[]>([])
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const selectedFilesLabel = computed(() => {
@@ -136,6 +166,11 @@ watch(
       dragDepth.value = 0
       hasCreatedData.value = false
       result.value = null
+      purchaseTotal.value = undefined
+      purchaseCurrency.value = 'CNY'
+      purchaseDate.value = dayjs().format('YYYY-MM-DD')
+      purchaseCostPending.value = false
+      pendingPurchaseIDs.value = []
       if (fileInput.value) {
         fileInput.value.value = ''
       }
@@ -168,7 +203,7 @@ const isJsonFile = (sourceFile: File) => {
 }
 
 const setSelectedFiles = (sourceFiles: FileList | File[] | null | undefined) => {
-  if (importing.value) return
+  if (importing.value || purchaseCostPending.value) return
   const incoming = Array.from(sourceFiles || [])
   const picked = incoming.filter(isJsonFile)
   if (!picked.length) {
@@ -260,8 +295,13 @@ const mergeDataPayloads = (payloads: AdminDataPayload[]): AdminDataPayload => {
 }
 
 const handleImport = async () => {
+  if (purchaseCostPending.value) return
   if (files.value.length === 0) {
     appStore.showError(t('admin.accounts.dataImportSelectFile'))
+    return
+  }
+  if (purchaseTotal.value != null && !purchaseDate.value) {
+    appStore.showWarning(t('admin.businessReport.required'))
     return
   }
 
@@ -288,10 +328,25 @@ const handleImport = async () => {
 
     const res = await adminAPI.accounts.importData({
       data: dataPayload,
-      skip_default_group_bind: true
+      skip_default_group_bind: true,
+      ...(purchaseTotal.value == null ? {} : { include_purchase_candidates: true })
     })
 
     result.value = res
+    pendingPurchaseIDs.value = res.purchase_account_ids ?? []
+    if (purchaseTotal.value != null && pendingPurchaseIDs.value.length) {
+      try {
+        const costResult = await recordPurchase(purchaseTotal.value)
+        purchaseCostPending.value = false
+        appStore.showSuccess(t('admin.accounts.dataImportPurchaseSaved', costResult))
+      } catch {
+        purchaseCostPending.value = true
+        hasCreatedData.value = res.account_created > 0 || res.proxy_created > 0
+        appStore.showWarning(t('admin.accounts.dataImportPurchasePending'))
+      }
+    } else if (purchaseTotal.value != null) {
+      appStore.showWarning(t('admin.businessReport.noPurchaseCandidates'))
+    }
 
     const msgParams: Record<string, unknown> = {
       account_created: res.account_created,
@@ -306,7 +361,7 @@ const handleImport = async () => {
         hasCreatedData.value = true
       }
       appStore.showError(t('admin.accounts.dataImportCompletedWithErrors', msgParams))
-    } else {
+    } else if (!purchaseCostPending.value) {
       appStore.showSuccess(t('admin.accounts.dataImportSuccess', msgParams))
       emit('imported')
     }
@@ -316,4 +371,37 @@ const handleImport = async () => {
     importing.value = false
   }
 }
+
+function recordPurchase(total: number) {
+  return adminAPI.businessReport.createAccountPurchaseBatch({
+    account_ids: pendingPurchaseIDs.value,
+    total_amount: total,
+    currency: purchaseCurrency.value,
+    occurred_at: purchaseDate.value,
+    description: t('admin.accounts.dataImportPurchaseSource')
+  })
+}
+
+const retryPurchaseCost = async () => {
+  if (importing.value || !purchaseCostPending.value || purchaseTotal.value == null || !purchaseDate.value) return
+  importing.value = true
+  try {
+    const costResult = await recordPurchase(purchaseTotal.value)
+    purchaseCostPending.value = false
+    appStore.showSuccess(t('admin.accounts.dataImportPurchaseSaved', costResult))
+    emit('imported')
+  } catch {
+    appStore.showWarning(t('admin.accounts.dataImportPurchasePending'))
+  } finally {
+    importing.value = false
+  }
+}
 </script>
+
+<style scoped>
+.purchase-import-fields { display: grid; gap: 9px; padding: 14px; border: 1px solid var(--ikun-line); border-radius: 10px; }
+.purchase-import-title { font-weight: 600; }
+.purchase-import-grid { display: grid; grid-template-columns: minmax(95px, .7fr) minmax(150px, 1.3fr); align-items: center; gap: 9px 12px; }
+.purchase-import-grid :deep(.ant-input-number), .purchase-import-grid :deep(.ant-picker), .purchase-import-grid :deep(.ant-select) { width: 100%; }
+.purchase-import-hint { color: var(--ikun-muted); font-size: 13px; }
+</style>

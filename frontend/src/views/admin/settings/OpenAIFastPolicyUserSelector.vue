@@ -1,229 +1,111 @@
+<script setup lang="ts">
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import AntSelect from 'ant-design-vue/es/select'
+import { adminAPI } from '@/api/admin'
+import type { SimpleUser } from '@/api/admin/usage'
+
+const props = defineProps<{ modelValue: number[]; inputId?: string; disabled?: boolean }>()
+const emit = defineEmits<{ 'update:modelValue': [ids: number[]] }>()
+const { t } = useI18n()
+const tr = (key: string, params: Record<string, number> = {}) => t('admin.settings.openaiFastPolicy.' + key, params)
+const search = shallowRef('')
+const loading = shallowRef(false)
+const results = shallowRef<SimpleUser[]>([])
+const selectedUsers = shallowRef<Record<number, SimpleUser>>({})
+let timer: ReturnType<typeof setTimeout> | undefined
+let revision = 0
+
+function normalizeIds(ids: unknown[]) {
+  return [...new Set(ids.filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0))]
+}
+
+const selectedIds = computed(() => normalizeIds(props.modelValue))
+const options = computed(() => {
+  const selected = new Set(selectedIds.value)
+  const candidates = results.value.filter(user => !selected.has(user.id)).sort((a, b) => Number(a.deleted) - Number(b.deleted))
+  return [
+    ...selectedIds.value.map(id => ({ value: id, label: userLabel(id, selectedUsers.value[id]) })),
+    ...candidates.map(user => ({ value: user.id, label: userLabel(user.id, user) })),
+  ]
+})
+
+function userLabel(id: number, user?: SimpleUser) {
+  if (!user?.email) return tr('userIdFallback', { id })
+  return [user.email, '#' + id, user.deleted ? tr('userDeleted') : ''].filter(Boolean).join(' · ')
+}
+
+function startSearch(value: string) {
+  if (value === search.value) return
+  search.value = value
+  clearTimeout(timer)
+  const requestId = ++revision
+  const term = value.trim()
+  results.value = []
+  loading.value = Boolean(term)
+  if (!term) return
+  timer = setTimeout(async () => {
+    try {
+      const users = await adminAPI.usage.searchUsers(term)
+      if (requestId === revision) results.value = users ?? []
+    } catch {
+      if (requestId === revision) results.value = []
+    } finally {
+      if (requestId === revision) loading.value = false
+    }
+  }, 300)
+}
+
+function changeSelection(value: unknown) {
+  if (!Array.isArray(value)) return
+  const ids = normalizeIds(value)
+  const users = { ...selectedUsers.value }
+  for (const user of results.value) {
+    if (ids.includes(user.id)) users[user.id] = user
+  }
+  selectedUsers.value = users
+  emit('update:modelValue', ids)
+  startSearch('')
+}
+
+watch(selectedIds, async (ids, _, onCleanup) => {
+  const missing = ids.filter(id => !selectedUsers.value[id])
+  if (!missing.length) return
+  let active = true
+  onCleanup(() => { active = false })
+  // 依次回填已保存的选择；找不到用户时仍保留编号，避免保存时误删。
+  for (let start = 0; start < missing.length && active; start += 6) {
+    const users = await Promise.all(missing.slice(start, start + 6).map(async id => {
+      try {
+        const user = await adminAPI.users.getById(id, true)
+        return { id: user.id, email: user.email, deleted: Boolean(user.deleted_at) }
+      } catch {
+        return null
+      }
+    }))
+    if (!active) return
+    const next = { ...selectedUsers.value }
+    for (const user of users) if (user && props.modelValue.includes(user.id)) next[user.id] = user
+    selectedUsers.value = next
+  }
+}, { immediate: true })
+
+onScopeDispose(() => { clearTimeout(timer); revision++ })
+</script>
+
 <template>
-  <div ref="containerRef" class="relative">
-    <div v-if="selectedUserIds.length > 0" class="mb-2 flex flex-wrap gap-2">
-      <span
-        v-for="userId in selectedUserIds"
-        :key="userId"
-        class="inline-flex max-w-full items-center gap-1.5 rounded-md bg-gray-100 px-2.5 py-1.5 text-xs text-gray-700 dark:bg-dark-600 dark:text-gray-200"
-      >
-        <span class="max-w-64 truncate font-medium" :title="selectedUserLabel(userId)">
-          {{ selectedUserLabel(userId) }}
-        </span>
-        <span class="shrink-0 text-gray-400">#{{ userId }}</span>
-        <span
-          v-if="selectedUsers[userId]?.deleted"
-          class="shrink-0 text-gray-400"
-        >
-          {{ t("admin.settings.openaiFastPolicy.userDeleted") }}
-        </span>
-        <button
-          type="button"
-          class="shrink-0 rounded text-gray-400 hover:text-red-600 dark:hover:text-red-400"
-          :aria-label="t('admin.settings.openaiFastPolicy.removeUser')"
-          :title="t('admin.settings.openaiFastPolicy.removeUser')"
-          @click="removeUser(userId)"
-        >
-          <Icon name="x" size="xs" :stroke-width="2" />
-        </button>
-      </span>
-    </div>
-
-    <div class="relative">
-      <Icon
-        name="search"
-        size="sm"
-        class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-      />
-      <input
-        v-model="searchQuery"
-        type="text"
-        autocomplete="off"
-        class="input input-sm w-full pl-9"
-        :placeholder="t('admin.settings.openaiFastPolicy.userSearchPlaceholder')"
-        @input="debounceSearch"
-        @focus="showDropdown = true"
-      />
-    </div>
-
-    <div
-      v-if="showDropdown && searchQuery.trim()"
-      class="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-600 dark:bg-dark-700"
-    >
-      <div v-if="searchLoading" class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
-        {{ t("common.loading") }}
-      </div>
-      <div
-        v-else-if="availableResults.length === 0"
-        class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400"
-      >
-        {{ t("admin.settings.openaiFastPolicy.userSearchEmpty") }}
-      </div>
-      <template v-else>
-        <button
-          v-for="user in availableResults"
-          :key="user.id"
-          type="button"
-          class="flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-dark-600"
-          @click="selectUser(user)"
-        >
-          <span class="min-w-0 truncate font-medium text-gray-900 dark:text-white">
-            {{ user.email }}
-            <span v-if="user.deleted" class="ml-1 text-xs font-normal text-gray-400">
-              {{ t("admin.settings.openaiFastPolicy.userDeleted") }}
-            </span>
-          </span>
-          <span class="shrink-0 text-xs text-gray-400">#{{ user.id }}</span>
-        </button>
-      </template>
-    </div>
-  </div>
+  <AntSelect :id="inputId" :value="selectedIds" :options="options" :search-value="search" :disabled="disabled"
+    :loading="loading" :filter-option="false" option-label-prop="label" mode="multiple" show-search class="policy-user-select"
+    :placeholder="tr('userSearchPlaceholder')" :aria-label="inputId ? undefined : tr('userSearchPlaceholder')"
+    @search="startSearch" @change="changeSelection">
+    <template #notFoundContent>
+      {{ loading ? t('common.loading') : tr(search.trim() ? 'userSearchEmpty' : 'userSearchPlaceholder') }}
+    </template>
+  </AntSelect>
 </template>
 
-<script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
-import { adminAPI } from "@/api/admin";
-import type { SimpleUser } from "@/api/admin/usage";
-import Icon from "@/components/icons/Icon.vue";
-
-const props = defineProps<{
-  modelValue: number[];
-}>();
-
-const emit = defineEmits<{
-  "update:modelValue": [value: number[]];
-}>();
-
-const { t } = useI18n();
-const containerRef = ref<HTMLElement | null>(null);
-const searchQuery = ref("");
-const searchResults = ref<SimpleUser[]>([]);
-const searchLoading = ref(false);
-const showDropdown = ref(false);
-const selectedUsers = ref<Record<number, SimpleUser>>({});
-let searchTimer: ReturnType<typeof setTimeout> | null = null;
-let searchSequence = 0;
-
-const selectedUserIds = computed(() =>
-  Array.from(new Set(props.modelValue.filter((id) => Number.isInteger(id) && id > 0))),
-);
-
-const availableResults = computed(() => {
-  const selected = new Set(selectedUserIds.value);
-  return searchResults.value
-    .filter((user) => !selected.has(user.id))
-    .sort((a, b) => Number(a.deleted) - Number(b.deleted));
-});
-
-function selectedUserLabel(userId: number): string {
-  return selectedUsers.value[userId]?.email ||
-    t("admin.settings.openaiFastPolicy.userIdFallback", { id: userId });
-}
-
-function clearPendingSearch(): void {
-  if (searchTimer) {
-    clearTimeout(searchTimer);
-    searchTimer = null;
-  }
-  searchSequence += 1;
-}
-
-function debounceSearch(): void {
-  clearPendingSearch();
-  const query = searchQuery.value.trim();
-  showDropdown.value = true;
-  if (!query) {
-    searchResults.value = [];
-    searchLoading.value = false;
-    return;
-  }
-
-  const sequence = searchSequence;
-  searchTimer = setTimeout(async () => {
-    searchLoading.value = true;
-    try {
-      const results = await adminAPI.usage.searchUsers(query);
-      if (sequence === searchSequence) {
-        searchResults.value = results;
-      }
-    } catch {
-      if (sequence === searchSequence) {
-        searchResults.value = [];
-      }
-    } finally {
-      if (sequence === searchSequence) {
-        searchLoading.value = false;
-      }
-    }
-  }, 300);
-}
-
-function selectUser(user: SimpleUser): void {
-  selectedUsers.value = { ...selectedUsers.value, [user.id]: user };
-  emit("update:modelValue", [...selectedUserIds.value, user.id]);
-  clearPendingSearch();
-  searchQuery.value = "";
-  searchResults.value = [];
-  searchLoading.value = false;
-  showDropdown.value = false;
-}
-
-function removeUser(userId: number): void {
-  emit(
-    "update:modelValue",
-    selectedUserIds.value.filter((id) => id !== userId),
-  );
-}
-
-async function hydrateSelectedUsers(userIds: number[]): Promise<void> {
-  const missing = userIds.filter((id) => !selectedUsers.value[id]);
-  if (missing.length === 0) return;
-
-  const users = await Promise.all(
-    missing.map(async (id) => {
-      try {
-        const user = await adminAPI.users.getById(id, true);
-        return {
-          id: user.id,
-          email: user.email,
-          deleted: Boolean(user.deleted_at),
-        } satisfies SimpleUser;
-      } catch {
-        return null;
-      }
-    }),
-  );
-
-  const next = { ...selectedUsers.value };
-  for (const user of users) {
-    if (user && props.modelValue.includes(user.id)) {
-      next[user.id] = user;
-    }
-  }
-  selectedUsers.value = next;
-}
-
-function handleDocumentClick(event: MouseEvent): void {
-  const target = event.target as Node | null;
-  if (target && !containerRef.value?.contains(target)) {
-    showDropdown.value = false;
-  }
-}
-
-watch(
-  selectedUserIds,
-  (userIds) => {
-    void hydrateSelectedUsers(userIds);
-  },
-  { immediate: true },
-);
-
-onMounted(() => {
-  document.addEventListener("click", handleDocumentClick);
-});
-
-onUnmounted(() => {
-  clearPendingSearch();
-  document.removeEventListener("click", handleDocumentClick);
-});
-</script>
+<style scoped>
+.policy-user-select { width: 100%; }
+.policy-user-select :deep(.ant-select-selection-item) { max-width: 100%; }
+.policy-user-select :deep(.ant-select-selection-item-content) { overflow-wrap: anywhere; }
+</style>

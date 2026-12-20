@@ -9,13 +9,17 @@ import type { Column } from '@/components/common/types'
 import type { AffiliateInvitee } from '@/types'
 import { formatCurrency, formatDateTime } from '@/utils/format'
 
-defineProps<{ invitees: readonly AffiliateInvitee[]; refreshing: boolean; transferring: boolean }>()
+const props = defineProps<{ invitees: readonly AffiliateInvitee[]; refreshing: boolean; transferring: boolean }>()
 const emit = defineEmits<{ refresh: [] }>()
 const { t } = useI18n()
 const titleId = useId()
 const columns = computed<Column[]>(() => [
   { key: 'email', label: t('affiliate.invitees.columns.email'), formatter: value => value || '—' },
   { key: 'username', label: t('affiliate.invitees.columns.username'), formatter: value => value || '—' },
+  ...(props.invitees.some(invitee => invitee.first_recharge_state) ? [{
+    key: 'first_recharge_state', label: t('affiliate.firstRecharge.status'),
+    formatter: (value?: string) => value ? t('affiliate.firstRecharge.states.' + value) : '—',
+  }] : []),
   { key: 'total_rebate', label: t('affiliate.invitees.columns.rebate'), align: 'right', formatter: formatCurrencyValue },
   { key: 'created_at', label: t('affiliate.invitees.columns.joinedAt'), align: 'right', formatter: value => formatDateTime(value) || '—' },
 ])

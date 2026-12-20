@@ -104,7 +104,11 @@ func (r *redeemCodeRepository) GetByCode(ctx context.Context, code string) (*ser
 }
 
 func (r *redeemCodeRepository) Delete(ctx context.Context, id int64) error {
-	_, err := r.client.RedeemCode.Delete().Where(redeemcode.IDEQ(id)).Exec(ctx)
+	// 清理预览只记录要删除的 ID；提交时必须保护期间已被兑换的记录。
+	err := r.client.RedeemCode.DeleteOneID(id).Where(redeemcode.StatusNEQ(service.StatusUsed)).Exec(ctx)
+	if dbent.IsNotFound(err) {
+		return service.ErrRedeemCodeNotFound
+	}
 	return err
 }
 
@@ -300,6 +304,10 @@ func (r *redeemCodeRepository) batchUpdate(ctx context.Context, client *dbent.Cl
 	}
 
 	up := client.RedeemCode.Update().Where(redeemcode.IDIn(ids...))
+	if fields.TouchesUsedSensitiveFields() {
+		// 读取后可能发生兑换，写入时也要守住已使用状态，不能把已兑换的码恢复为可用。
+		up.Where(redeemcode.StatusNEQ(service.StatusUsed))
+	}
 	if fields.Status != nil {
 		up.SetStatus(*fields.Status)
 	}
@@ -326,6 +334,9 @@ func (r *redeemCodeRepository) batchUpdate(ctx context.Context, client *dbent.Cl
 		return 0, err
 	}
 	if affected != len(ids) {
+		if fields.TouchesUsedSensitiveFields() {
+			return 0, service.ErrRedeemCodeUsed
+		}
 		return 0, service.ErrRedeemCodeNotFound
 	}
 	return int64(affected), nil

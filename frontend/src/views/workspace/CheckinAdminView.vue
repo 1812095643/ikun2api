@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import WorkspaceShell from '@/components/workspace/WorkspaceShell.vue'
+import AppLayout from '@/components/layout/AppLayout.vue'
 import CheckinAdmin from '@/components/checkin/CheckinAdmin.vue'
+import '@/styles/admin-rewards.css'
 </script>
-<template><WorkspaceShell><CheckinAdmin /></WorkspaceShell></template>
+
+<template>
+  <AppLayout><CheckinAdmin /></AppLayout>
+</template>

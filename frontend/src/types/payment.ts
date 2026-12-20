@@ -48,6 +48,7 @@ export interface PaymentConfig {
 }
 
 export interface MethodLimit {
+  first_recharge_supported?: boolean
   currency?: string
   display_name?: string
   daily_limit: number
@@ -68,6 +69,7 @@ export interface MethodLimitsResponse {
 
 /** Response from /payment/checkout-info API — single call for the payment page */
 export interface CheckoutInfoResponse {
+  first_recharge?: FirstRechargeOffer & { pending_order_id?: number }
   subscription_purchase_disabled?: boolean
   methods: Record<string, MethodLimit>
   global_min: number
@@ -94,9 +96,28 @@ export interface CheckoutInfoResponse {
   alipay_mobile_precreate_deep_link?: boolean
 }
 
+export interface FirstRechargeOffer {
+  pay_percent: number
+  max_discount_usd: number
+}
+
+export interface FirstRechargeExpectation {
+  currency: string
+  pay_amount: number
+  credited_amount: number
+}
+
+export interface FirstRechargeQuote extends FirstRechargeExpectation {
+  original_amount: number
+  pay_base: number
+  discount_amount: number
+  discount_usd: number
+}
+
 // ==================== Orders ====================
 
 export interface PaymentOrder {
+  first_recharge?: boolean
   id: number
   user_id: number
   amount: number
@@ -205,6 +226,7 @@ export interface ProviderInstance {
 // ==================== Request / Response ====================
 
 export interface CreateOrderRequest {
+  first_recharge_expected?: FirstRechargeExpectation
   amount: number
   payment_type: string
   order_type: string

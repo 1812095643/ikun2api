@@ -151,24 +151,24 @@
 
         <template #cell-actions="{ row }">
           <AntButton
-            type="text" size="small"
+            type="text" size="small" :class="{ 'ops-row-action': summaryFirst }"
             :aria-label="t('admin.ops.errorLog.details')"
             :title="t('admin.ops.errorLog.details')"
             @click.stop="emit('openErrorDetail', row.id)"
           >
             <template #icon><FileTextOutlined /></template>
+            <template v-if="summaryFirst">{{ t('admin.ops.errorLog.details') }}</template>
           </AntButton>
         </template>
 
         <template #empty>
-          <AntEmpty v-if="usageLayout" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('admin.ops.errorLog.noErrors')" />
-          <EmptyState v-else :message="t('admin.ops.errorLog.noErrors')" />
+          <AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('admin.ops.errorLog.noErrors')" />
         </template>
       </DataTable>
     </div>
 
     <div class="flex-shrink-0">
-      <component :is="usageLayout ? UsagePagination : Pagination"
+      <UsagePagination
         v-if="total > 0"
         :total="total"
         :page="page"
@@ -188,8 +188,6 @@ import AntButton from 'ant-design-vue/es/button'
 import AntEmpty from 'ant-design-vue/es/empty'
 import DataTable from '@/components/common/DataTable.vue'
 import UsageUserMenu from '@/components/admin/usage/UsageUserMenu.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
-import Pagination from '@/components/common/Pagination.vue'
 import UsagePagination from '@/components/usage/UsagePagination.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar.vue'

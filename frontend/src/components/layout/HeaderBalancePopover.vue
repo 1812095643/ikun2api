@@ -3,7 +3,7 @@ import { computed, shallowRef, useId, watch } from 'vue'
 import { useNow } from '@vueuse/core'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { BarcodeOutlined, CreditCardOutlined, OrderedListOutlined, RightOutlined, WalletOutlined } from '@ant-design/icons-vue'
+import { BarcodeOutlined, CreditCardOutlined, OrderedListOutlined, RightOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
 import AntDropdown from 'ant-design-vue/es/dropdown'
 import { useAppStore, useAuthStore, useSubscriptionStore } from '@/stores'
@@ -28,6 +28,7 @@ const receivableLoading = shallowRef(false)
 let receivableRequestId = 0
 const anchor = shallowRef<HTMLElement | null>(null)
 const panelId = useId()
+const walletFillId = useId()
 const balanceActive = useBalanceActivity(() => props.user)
 const available = computed(() => Number(props.user.balance ?? 0))
 const frozen = computed(() => Number(props.user.frozen_balance ?? 0))
@@ -115,7 +116,22 @@ function closeOnEscape(event: KeyboardEvent) {
         :aria-label="`${t('common.availableQuota')} ${formatMoney(availableQuota)}`"
         :aria-expanded="open" :aria-controls="open ? panelId : undefined"
       >
-        <template #icon><WalletOutlined aria-hidden="true" /></template>
+        <template #icon>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient :id="walletFillId" x1="0" y1="0" x2="1" y2="1">
+                <stop stop-color="#77c5ff" />
+                <stop offset="1" stop-color="#3164ed" />
+              </linearGradient>
+            </defs>
+            <rect x="1" y="4.5" width="20" height="16" rx="3.5" fill="#2347a4" />
+            <rect x="3" y="5.25" width="15.5" height="9" rx="1.8" transform="rotate(-15 3 5.25)" fill="#ffbc49" />
+            <path d="M4 7.8 18.9 3.8" stroke="#ffdf92" stroke-width="1.6" />
+            <path d="M1 7c.6 1 1.6 1.5 3 1.5h15a3 3 0 0 1 3 3V19a3 3 0 0 1-3 3H4.5A3.5 3.5 0 0 1 1 18.5Z" :fill="`url(#${walletFillId})`" />
+            <path d="M17 12h5a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-5a3 3 0 0 1 0-6Z" fill="#eaf5ff" />
+            <circle cx="17.5" cy="15" r="1.25" fill="#2959bd" />
+          </svg>
+        </template>
         <span class="ikun-balance-amount">{{ formatMoney(availableQuota) }}</span>
       </AntButton>
       <template #overlay>
@@ -277,7 +293,7 @@ function closeOnEscape(event: KeyboardEvent) {
 .ikun-balance-link:active { scale: var(--ikun-press-scale); transition-duration: var(--ikun-press-duration); }
 
 @media (max-width: 479px) {
-  .ikun-topbar .ikun-topbar-balance { gap: 4px; padding-inline: 5px; }
+  .ikun-topbar .ikun-topbar-balance { --ikun-nav-icon-size: 20px; gap: 4px; padding-inline: 5px; }
 }
 
 @media (pointer: coarse) {
@@ -294,9 +310,11 @@ function closeOnEscape(event: KeyboardEvent) {
   .header-balance[data-active]::before {
     position: absolute;
     inset: -1px;
-    padding: 1px;
+    padding: 2px;
     border-radius: inherit;
-    background: conic-gradient(from var(--ikun-balance-angle), transparent 260deg, currentColor 335deg, transparent 360deg);
+    background:
+      conic-gradient(from var(--ikun-balance-angle), transparent 305deg, rgb(255 255 255 / 85%) 350deg, transparent),
+      conic-gradient(from var(--ikun-balance-angle), #ff5079, #ff9746, #ffdb52, #40df9a, #36d9ff, #547bff, #b76aff, #ff5079);
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask-composite: exclude;
     animation: balance-border-travel 2.8s linear infinite;
@@ -309,30 +327,7 @@ function closeOnEscape(event: KeyboardEvent) {
   to { --ikun-balance-angle: 360deg; }
 }
 
-.header-balance::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  box-shadow: inset 0 0 0 1px currentColor, 0 0 8px -2px currentColor;
-  opacity: 0;
-}
-
-.header-balance[data-active]::after {
-  animation: balance-consumption 1.8s ease-in-out infinite;
-}
-
-@keyframes balance-consumption {
-  0%, 100% { opacity: 0.15; }
-  50% { opacity: 0.8; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .header-balance[data-active]::before { content: none; }
-  .header-balance[data-active]::after {
-    animation: none;
-    opacity: 0.6;
-  }
+  .header-balance[data-active]::before { animation: none; }
 }
 </style>

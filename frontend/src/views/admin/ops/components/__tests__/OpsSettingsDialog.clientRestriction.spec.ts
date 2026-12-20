@@ -48,7 +48,7 @@ describe('Ops client restriction error filter', () => {
     api.updateAdvancedSettings.mockImplementation(async (value) => { stored = JSON.parse(JSON.stringify(value)); return stored })
     const wrapper = mount(OpsSettingsDialog, {
       props: { show: false },
-      global: { stubs: { BaseDialog: { template: '<section><slot /><slot name="footer" /></section>' }, Select: true } },
+      global: { stubs: { BusinessDrawer: { template: '<section><slot /><slot name="footer" /></section>' }, AntSelect: true } },
     })
     await wrapper.setProps({ show: true })
     await flushPromises()

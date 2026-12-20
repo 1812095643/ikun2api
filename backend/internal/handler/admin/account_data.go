@@ -73,17 +73,19 @@ type DataAccount struct {
 }
 
 type DataImportRequest struct {
-	Data                 DataPayload `json:"data"`
-	SkipDefaultGroupBind *bool       `json:"skip_default_group_bind"`
+	Data                      DataPayload `json:"data"`
+	SkipDefaultGroupBind      *bool       `json:"skip_default_group_bind"`
+	IncludePurchaseCandidates bool        `json:"include_purchase_candidates,omitempty"`
 }
 
 type DataImportResult struct {
-	ProxyCreated   int               `json:"proxy_created"`
-	ProxyReused    int               `json:"proxy_reused"`
-	ProxyFailed    int               `json:"proxy_failed"`
-	AccountCreated int               `json:"account_created"`
-	AccountFailed  int               `json:"account_failed"`
-	Errors         []DataImportError `json:"errors,omitempty"`
+	ProxyCreated       int               `json:"proxy_created"`
+	ProxyReused        int               `json:"proxy_reused"`
+	ProxyFailed        int               `json:"proxy_failed"`
+	AccountCreated     int               `json:"account_created"`
+	AccountFailed      int               `json:"account_failed"`
+	PurchaseAccountIDs []int64           `json:"purchase_account_ids,omitempty"`
+	Errors             []DataImportError `json:"errors,omitempty"`
 }
 
 type DataImportError struct {
@@ -466,6 +468,9 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 		}
 		h.scheduleGrokImportProbe(created)
 		result.AccountCreated++
+		if req.IncludePurchaseCandidates && created.Type == service.AccountTypeOAuth {
+			result.PurchaseAccountIDs = append(result.PurchaseAccountIDs, created.ID)
+		}
 	}
 
 	// 异步设置 Antigravity 隐私，避免大量导入时阻塞请求

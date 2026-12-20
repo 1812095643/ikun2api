@@ -41,6 +41,32 @@ func TestUpdateSettingsPartialPayloadKeepsUnsentKeys(t *testing.T) {
 	require.Equal(t, "true", repo.values[service.SettingKeyTurnstileEnabled])
 }
 
+func TestUpdateSettingsPartialAuditPolicyKeepsUnsentAuditKeys(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		service.SettingKeyRiskControlEnabled:          "true",
+		service.SettingKeyCyberPolicyUserAllowlist:    "7,12",
+		service.SettingKeyCyberSessionBlockEnabled:    "true",
+		service.SettingKeyCyberSessionBlockTTLSeconds: "1800",
+		service.SettingKeyAuditLogRetentionDays:       "90",
+	})
+
+	rec := doUpdateSettings(t, h, map[string]any{"audit_log_retention_days": 0}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "0", repo.lastUpdates[service.SettingKeyAuditLogRetentionDays])
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyRiskControlEnabled)
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyCyberPolicyUserAllowlist)
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyCyberSessionBlockEnabled)
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyCyberSessionBlockTTLSeconds)
+
+	rec = doUpdateSettings(t, h, map[string]any{"risk_control_enabled": false}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "false", repo.lastUpdates[service.SettingKeyRiskControlEnabled])
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyCyberPolicyUserAllowlist)
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyCyberSessionBlockEnabled)
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyCyberSessionBlockTTLSeconds)
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyAuditLogRetentionDays)
+}
+
 // A full payload keeps whole-document semantics: fields explicitly set to their
 // zero value are still cleared.
 func TestUpdateSettingsFullPayloadStillClearsSentEmptyFields(t *testing.T) {

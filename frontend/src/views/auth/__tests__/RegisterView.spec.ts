@@ -224,7 +224,7 @@ describe('RegisterView', () => {
     ).toBeTruthy()
   })
 
-  it('uses the mandatory invitation field without duplicating the affiliate field', async () => {
+  it('keeps the required registration code separate from the optional referral code', async () => {
     getPublicSettingsMock.mockResolvedValueOnce({
       ...publicSettings,
       invitation_code_enabled: true
@@ -233,7 +233,9 @@ describe('RegisterView', () => {
     const wrapper = mountRegister()
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="affiliate-invitation-field"]').exists()).toBe(false)
+    const referral = wrapper.get('[data-testid="affiliate-invitation-field"]')
+    expect(referral.text()).toContain('affiliate.firstRecharge.referralCode')
+    expect(referral.get('input').attributes('id')).toBe('affiliate_code')
     expect(wrapper.get('#invitation_code').exists()).toBe(true)
   })
 

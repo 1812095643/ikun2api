@@ -1,0 +1,151 @@
+.settings-workspace {
+  --settings-gap: 14px;
+  --settings-top: var(--ikun-masthead-height, 64px);
+  min-width: 0;
+  max-width: 1480px;
+  margin-inline: auto;
+  container-type: inline-size;
+}
+
+.settings-workspace-loading {
+  display: grid;
+  min-height: 260px;
+  place-items: center;
+}
+
+.settings-workspace-toolbar {
+  position: sticky;
+  inset-block-start: var(--settings-top);
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-block-end: var(--settings-gap);
+  padding: 8px 10px;
+  border: 1px solid var(--ikun-card-border);
+  border-radius: 10px;
+  background: var(--ikun-panel);
+}
+
+.settings-workspace-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 2px;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+
+.settings-workspace-tabs .ant-btn,
+.settings-workspace-actions .ant-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.settings-workspace-tabs .ant-btn { padding-inline: 8px; }
+.settings-workspace .settings-workspace-tabs .ant-btn,
+.settings-workspace .settings-workspace-index .ant-btn {
+  border-color: transparent;
+  box-shadow: none;
+}
+.settings-workspace-toolbar .ant-btn > :is(.ant-btn-icon, .anticon, .ant-btn-loading-icon) {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  margin: 0;
+}
+.settings-workspace-toolbar .ant-btn > :is(.ant-btn-icon, .anticon, .ant-btn-loading-icon) + span { margin-inline-start: 0; }
+.settings-workspace-toolbar .ant-btn svg { display: block; }
+.settings-workspace-tabs .ant-btn[aria-selected="true"],
+.settings-workspace-index .ant-btn[aria-current="location"] {
+  background: color-mix(in srgb, var(--ikun-accent) 10%, var(--ikun-panel));
+  color: var(--ikun-accent);
+}
+
+.settings-workspace-actions { display: flex; align-items: center; gap: 8px; }
+.settings-search { width: 188px; }
+.settings-search-result { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+.settings-search-result small { color: var(--ikun-muted); font-size: 12px; }
+.settings-workspace-toolbar + .ant-alert { margin-block-end: var(--settings-gap); }
+
+.settings-workspace-grid { display: grid; grid-template-columns: minmax(160px, 185px) minmax(0, 1fr); align-items: start; gap: var(--settings-gap); }
+.settings-workspace-content { min-width: 0; }
+.settings-workspace-index {
+  position: sticky;
+  inset-block-start: calc(var(--settings-top) + var(--settings-toolbar-height, 50px) + var(--settings-gap));
+  max-height: calc(100dvh - var(--settings-top) - var(--settings-toolbar-height, 50px) - 2 * var(--settings-gap));
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 5px;
+  border: 1px solid var(--ikun-card-border);
+  border-radius: 10px;
+  background: var(--ikun-panel);
+}
+.settings-index-group { display: grid; gap: 2px; }
+.settings-index-group + .settings-index-group { margin-block-start: 5px; padding-block-start: 5px; border-top: 1px solid var(--ikun-card-border); }
+.settings-index-heading { padding: 5px 8px 2px; color: var(--ikun-muted); font-size: 12px; }
+.settings-workspace-index .ant-btn { display: flex; height: auto; min-height: 32px; align-items: center; justify-content: flex-start; padding: 4px 8px; text-align: start; white-space: normal; }
+.settings-mobile-index.ant-select { display: none; }
+
+.system-settings-panel,
+.system-settings-section { display: grid; gap: var(--settings-gap); min-width: 0; }
+.system-settings-section { scroll-margin-block-start: calc(var(--settings-top) + var(--settings-toolbar-height, 50px) + var(--settings-gap)); }
+.system-settings-section:focus { outline: none; }
+.system-settings-section .card {
+  min-width: 0;
+  border: 1px solid var(--ikun-card-border);
+  border-radius: 10px;
+  background: var(--ikun-panel);
+  box-shadow: none;
+}
+.settings-workspace .settings-ant-card > .ant-card-body { padding: 0; }
+.settings-card-head,
+.system-settings-section :is(.card, .settings-ant-card > .ant-card-body) > .border-b { padding: 14px 18px; border-bottom: 1px solid var(--ikun-card-border); }
+.settings-card-head h2, .system-settings-section .card h2 { margin: 0; color: var(--ikun-text); font-size: 16px; line-height: 1.45; }
+.settings-card-head p, .system-settings-section .card h2 + p { margin: 4px 0 0; color: var(--ikun-muted); font-size: 13px; line-height: 1.65; }
+.settings-card-body,
+.system-settings-section :is(.card, .settings-ant-card > .ant-card-body) > .p-6 { padding: 16px 18px; }
+.settings-identity-grid { container-type: inline-size; }
+.settings-identity-fields { display: grid; align-items: start; gap: 16px 20px; }
+@container (min-width: 555px) {
+  .settings-identity-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-identity-logo { grid-column: 1 / -1; }
+}
+.system-settings-section .ant-select { min-width: 0; max-width: 100%; }
+.system-settings-section .ant-switch { flex-shrink: 0; }
+.system-settings-section .settings-select { min-width: min(100%, 150px); }
+.system-settings-section .settings-input { max-width: 100%; min-width: 0; }
+.settings-radio-options { display: grid; gap: 7px; }
+.settings-feature-list { padding-inline: 18px; }
+.settings-workspace .default-sub-group-select { width: 100%; }
+.settings-workspace .default-sub-delete-btn { align-self: end; }
+
+@container (max-width: 760px) {
+  .settings-workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  .settings-workspace-index { display: none; }
+  .settings-mobile-index.ant-select {
+    position: sticky;
+    inset-block-start: calc(var(--settings-top) + var(--settings-toolbar-height, 98px) + 6px);
+    z-index: 15;
+    display: block;
+    width: 100%;
+  }
+  .system-settings-section { scroll-margin-block-start: calc(var(--settings-top) + var(--settings-toolbar-height, 98px) + 50px); }
+}
+
+@container (max-width: 560px) {
+  .settings-workspace-toolbar { padding: 7px; }
+  .settings-workspace-tabs { flex-basis: 100%; }
+  .settings-workspace-actions { width: 100%; }
+  .settings-search { flex: 1; min-width: 0; }
+  .settings-card-head,
+  .settings-card-body,
+  .system-settings-section :is(.card, .settings-ant-card > .ant-card-body) > :is(.border-b, .p-6) { padding-inline: 13px; }
+  .settings-feature-list { padding-inline: 13px; }
+}

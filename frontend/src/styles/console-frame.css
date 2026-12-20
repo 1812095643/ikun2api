@@ -16,6 +16,8 @@
 .account-action-popup,
 .admin-order-drawer,
 .admin-invoice-drawer,
+.admin-announcement-drawer,
+.admin-code-drawer,
 .team-drawer,
 .reset-context-drawer,
 .channel-history-tooltip,
@@ -63,7 +65,7 @@
   --ikun-nav-font-size: var(--ikun-text-sm);
 }
 
-html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .account-drawer, .group-rate-multipliers-drawer, .group-rpm-overrides-drawer, .downstream-pricing-rules-drawer, .downstream-drawer, .account-action-popup, .admin-order-drawer, .admin-invoice-drawer, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .model-square-drawer, .ikun-announcement-drawer, .ikun-announcement-modal, .ikun-support-modal, .ikun-auth-page, .ikun-onboarding-modal, .ikun-tour-dock, .tutorial-site, .tutorial-search-dialog, .keys-overlay, .keys-group-select-popup) {
+html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .account-drawer, .group-rate-multipliers-drawer, .group-rpm-overrides-drawer, .downstream-pricing-rules-drawer, .downstream-drawer, .account-action-popup, .admin-order-drawer, .admin-invoice-drawer, .admin-announcement-drawer, .admin-code-drawer, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .model-square-drawer, .ikun-announcement-drawer, .ikun-announcement-modal, .ikun-support-modal, .ikun-auth-page, .ikun-onboarding-modal, .ikun-tour-dock, .tutorial-site, .tutorial-search-dialog, .keys-overlay, .keys-group-select-popup) {
   --ikun-canvas: #141414;
   --ikun-panel: #1f1f1f;
   --ikun-line: #303030;
@@ -372,25 +374,36 @@ html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-d
 }
 
 .ikun-topbar .ikun-topbar-balance {
+  --ikun-nav-icon-size: 22px;
   position: relative;
-  border-color: var(--ikun-balance-border);
-  background: var(--ikun-balance-bg);
-  color: var(--ikun-balance-text);
+  gap: 6px;
+  padding-inline: 7px;
+  border-radius: 9px;
+  background: var(--ikun-nav-hover);
+  color: var(--ikun-text);
   font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
 .ikun-topbar .ikun-topbar-balance:is(:hover, [aria-expanded="true"]) {
-  border-color: var(--ikun-balance-text);
-  background: var(--ikun-balance-bg);
-  color: var(--ikun-balance-text);
+  background: var(--ikun-nav-selected);
+  color: var(--ikun-text);
 }
+/* 放大的头像占用左侧内边距，不挤动用户名和相邻按钮。 */
+.ikun-topbar .ikun-topbar-avatar-trigger { padding-inline-start: 4px; }
 :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar {
   flex: none;
   background: #e6f4ff;
   color: #0958d9;
-  font-size: 11px;
   font-weight: 500;
 }
+/* 按头像内框居中文字，不依赖 Ant 自带的固定行高来定位。 */
+.ikun-topbar-avatar > .ant-avatar-string {
+  display: inline-flex;
+  align-items: center;
+  inset-block: 0;
+  font-size: 13px;
+}
+.ikun-mobile-utilities .ikun-topbar-avatar > .ant-avatar-string { font-size: 11px; }
 html.dark :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar { background: #193c60; color: #bae0ff; }
 .ikun-topbar-user-name { max-width: 116px; }
 .ikun-topbar-user-chevron { flex: none; color: var(--ikun-muted); font-size: 10px; }
@@ -642,7 +655,7 @@ html.dark :is(.ikun-topbar, .ikun-mobile-utilities) .ikun-topbar-avatar { backgr
   box-shadow: none;
 }
 
-:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page,
+:is(.ikun-billing-history, .ikun-news-page, .reset-monitor, .reset-context-drawer, .channel-monitor-page, .announcement-admin, .admin-announcement-drawer, .admin-code-page, .admin-code-drawer,
     .usage-records-head, .usage-range-trigger, .group-list, .group-editor-drawer, .group-rate-multipliers-drawer,
     .group-rpm-overrides-drawer, .vault-page, .proxy-page, .upstream-page, .account-drawer:has(.vault-form, .proxy-form, .binding-panel, .proxy-import, .quality-report, .balance-detail-summary, #upstream-balance-form, #upstream-balance-monitoring), .downstream-page, .downstream-drawer, .downstream-pricing-rules-drawer) {
   & .ant-btn:has(> :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon)) {

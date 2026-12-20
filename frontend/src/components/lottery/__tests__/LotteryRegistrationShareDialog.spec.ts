@@ -39,7 +39,7 @@ describe('抽奖报名分享', () => {
       props: { activity: { id: 42, spec: { title: '报名测试' } } as LotteryActivity },
       global: {
         plugins: [router, createPinia()],
-        stubs: { BaseDialog: { template: '<div><slot/><slot name="footer"/></div>' } },
+        stubs: { BusinessDrawer: { template: '<div><slot/><slot name="footer"/></div>' } },
       },
     })
     await flushPromises()

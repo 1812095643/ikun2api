@@ -109,6 +109,48 @@ export interface WithdrawAffiliateQuotaRequest {
   amount: number
 }
 
+export interface FirstRechargeCampaign {
+  enabled: boolean
+  pay_percent: number
+  max_discount_usd: number
+  all_inviters: boolean
+  inviter_ids: number[]
+  rebate_after_first: boolean
+}
+
+export interface AffiliatePolicy {
+  rebate_rate: number
+  freeze_hours: number
+  duration_days: number
+  per_invitee_cap: number
+  admin_recharge: boolean
+  promotion_template: string
+}
+
+export interface FirstRechargeStats {
+  enabled: boolean
+  registrations: number
+  paid: number
+  net_paid: Record<string, number>
+  discount_usd: number
+  rebate_usd: number
+}
+
+export interface AffiliateTrendPoint {
+  date: string
+  invitations: number
+  first_recharge: number
+  net_rebate: number
+  transfer: number
+  withdraw: number
+}
+
+export interface AffiliateTrends {
+  bucket: 'day' | 'week' | 'month' | 'year'
+  default_range: boolean
+  points: AffiliateTrendPoint[]
+}
+
 export interface AffiliateWithdrawResult {
   ledger_id: number
   user_id: number
@@ -263,6 +305,36 @@ export async function getRecordsSummary(params: AffiliateRecordsScope, signal?: 
   return data
 }
 
+export async function getFirstRechargeCampaign(signal?: AbortSignal): Promise<FirstRechargeCampaign> {
+  const { data } = await apiClient.get<FirstRechargeCampaign>('/admin/affiliates/first-recharge', { signal })
+  return data
+}
+
+export async function getPolicy(signal?: AbortSignal): Promise<AffiliatePolicy> {
+  const { data } = await apiClient.get<AffiliatePolicy>('/admin/affiliates/policy', { signal })
+  return data
+}
+
+export async function savePolicy(policy: AffiliatePolicy): Promise<AffiliatePolicy> {
+  const { data } = await apiClient.put<AffiliatePolicy>('/admin/affiliates/policy', policy)
+  return data
+}
+
+export async function saveFirstRechargeCampaign(payload: FirstRechargeCampaign): Promise<FirstRechargeCampaign> {
+  const { data } = await apiClient.put<FirstRechargeCampaign>('/admin/affiliates/first-recharge', payload)
+  return data
+}
+
+export async function getFirstRechargeStats(params: AffiliateRecordsScope, signal?: AbortSignal): Promise<FirstRechargeStats> {
+  const { data } = await apiClient.get<FirstRechargeStats>('/admin/affiliates/first-recharge/summary', { params, signal })
+  return data
+}
+
+export async function getTrends(params: AffiliateRecordsScope, signal?: AbortSignal): Promise<AffiliateTrends> {
+  const { data } = await apiClient.get<AffiliateTrends>('/admin/affiliates/trends', { params, signal })
+  return data
+}
+
 export async function getUserOverview(userId: number, signal?: AbortSignal): Promise<AffiliateUserOverview> {
   const { data } = await apiClient.get<AffiliateUserOverview>(
     `/admin/affiliates/users/${userId}/overview`,
@@ -302,6 +374,12 @@ export const affiliatesAPI = {
   listRebateRecords,
   listTransferRecords,
   getRecordsSummary,
+  getFirstRechargeCampaign,
+  getPolicy,
+  savePolicy,
+  saveFirstRechargeCampaign,
+  getFirstRechargeStats,
+  getTrends,
   getUserOverview,
   withdrawUserQuota,
 }

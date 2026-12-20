@@ -207,6 +207,31 @@ func (s *PromoService) Create(ctx context.Context, input *CreatePromoCodeInput) 
 	return promoCode, nil
 }
 
+func (s *PromoService) CreateBatch(ctx context.Context, input *CreatePromoCodeInput, count int) ([]*PromoCode, error) {
+	if input == nil || strings.TrimSpace(input.Code) != "" || count < 2 || count > 100 {
+		return nil, infraerrors.BadRequest("PROMO_BATCH_CREATE_INVALID", "批量生成需留空优惠码，且数量为 2 至 100")
+	}
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	txCtx := dbent.NewTxContext(ctx, tx)
+	codes := make([]*PromoCode, 0, count)
+	for i := 0; i < count; i++ {
+		code, err := s.Create(txCtx, input)
+		if err != nil {
+			return nil, err
+		}
+		codes = append(codes, code)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return codes, nil
+}
+
 // GetByID 根据ID获取优惠码
 func (s *PromoService) GetByID(ctx context.Context, id int64) (*PromoCode, error) {
 	code, err := s.promoRepo.GetByID(ctx, id)
@@ -250,6 +275,41 @@ func (s *PromoService) Update(ctx context.Context, id int64, input *UpdatePromoC
 	}
 
 	return promoCode, nil
+}
+
+func (s *PromoService) BatchUpdate(ctx context.Context, ids []int64, fields *UpdatePromoCodeInput) (int, error) {
+	if len(ids) < 1 || len(ids) > 1000 || fields == nil || fields.Code != nil ||
+		(fields.BonusAmount == nil && fields.MaxUses == nil && fields.Status == nil && fields.ExpiresAt == nil && fields.Notes == nil) {
+		return 0, infraerrors.BadRequest("PROMO_BATCH_UPDATE_INVALID", "请选择优惠码和要修改的字段")
+	}
+	unique := make([]int64, 0, len(ids))
+	seen := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return 0, infraerrors.BadRequest("PROMO_BATCH_UPDATE_INVALID_ID", "优惠码 ID 必须为正整数")
+		}
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			unique = append(unique, id)
+		}
+	}
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	updated, err := s.promoRepo.BatchUpdate(dbent.NewTxContext(ctx, tx), unique, fields)
+	if err != nil {
+		return 0, err
+	}
+	if updated != len(unique) {
+		return 0, ErrPromoCodeNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return updated, nil
 }
 
 // Delete 删除优惠码

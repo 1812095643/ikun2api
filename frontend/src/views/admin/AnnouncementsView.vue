@@ -1,625 +1,310 @@
-<template>
-  <AppLayout>
-    <TablePageLayout>
-      <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
-          <!-- Left: Search + Filters -->
-          <div class="flex-1 sm:max-w-64">
-            <input
-              v-model="searchQuery"
-              type="text"
-              :placeholder="t('admin.announcements.searchAnnouncements')"
-              class="input"
-              @input="handleSearch"
-            />
-          </div>
-          <Select
-            v-model="filters.status"
-            :options="statusFilterOptions"
-            class="w-40"
-            @change="handleStatusChange"
-          />
-
-          <!-- Right: Action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button
-              @click="loadAnnouncements"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button @click="openCreateDialog" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-1" />
-              {{ t('admin.announcements.createAnnouncement') }}
-            </button>
-          </div>
-        </div>
-      </template>
-
-      <template #table>
-        <DataTable
-          :columns="columns"
-          :data="announcements"
-          :loading="loading"
-          :server-side-sort="true"
-          default-sort-key="created_at"
-          default-sort-order="desc"
-          @sort="handleSort"
-        >
-          <template #cell-title="{ value, row }">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="truncate font-medium text-gray-900 dark:text-white">{{ value }}</span>
-              </div>
-              <div class="mt-1 flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
-                <span>#{{ row.id }}</span>
-                <span class="text-gray-300 dark:text-dark-700">·</span>
-                <span>{{ formatDateTime(row.created_at) }}</span>
-              </div>
-            </div>
-          </template>
-
-          <template #cell-status="{ value }">
-            <span
-              :class="[
-                'badge',
-                value === 'active'
-                  ? 'badge-success'
-                  : value === 'draft'
-                    ? 'badge-gray'
-                    : 'badge-warning'
-              ]"
-            >
-              {{ statusLabel(value) }}
-            </span>
-          </template>
-
-          <template #cell-notify_mode="{ row }">
-            <span
-              :class="[
-                'badge',
-                row.notify_mode === 'popup'
-                  ? 'badge-warning'
-                  : 'badge-gray'
-              ]"
-            >
-              {{ row.notify_mode === 'popup' ? t('admin.announcements.notifyModeLabels.popup') : t('admin.announcements.notifyModeLabels.silent') }}
-            </span>
-          </template>
-
-          <template #cell-targeting="{ row }">
-            <span class="text-sm text-gray-600 dark:text-gray-300">
-              {{ targetingSummary(row.targeting) }}
-            </span>
-          </template>
-
-          <template #cell-timeRange="{ row }">
-            <div class="text-sm text-gray-600 dark:text-gray-300">
-              <div>
-                <span class="font-medium">{{ t('admin.announcements.form.startsAt') }}:</span>
-                <span class="ml-1">{{ row.starts_at ? formatDateTime(row.starts_at) : t('admin.announcements.timeImmediate') }}</span>
-              </div>
-              <div class="mt-0.5">
-                <span class="font-medium">{{ t('admin.announcements.form.endsAt') }}:</span>
-                <span class="ml-1">{{ row.ends_at ? formatDateTime(row.ends_at) : t('admin.announcements.timeNever') }}</span>
-              </div>
-            </div>
-          </template>
-
-          <template #cell-created_at="{ value }">
-            <span class="text-sm text-gray-500 dark:text-dark-400">{{ formatDateTime(value) }}</span>
-          </template>
-
-          <template #cell-actions="{ row }">
-            <div class="flex items-center space-x-1">
-              <button
-                @click="openPreview(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-                :title="t('admin.announcements.preview')"
-              >
-                <Icon name="eye" size="sm" />
-              </button>
-              <button
-                @click="openReadStatus(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-                :title="t('admin.announcements.readStatus')"
-              >
-                <Icon name="chartBar" size="sm" />
-              </button>
-              <button
-                @click="openEditDialog(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-dark-600 dark:hover:text-gray-300"
-                :title="t('common.edit')"
-              >
-                <Icon name="edit" size="sm" />
-              </button>
-              <button
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-                :title="t('common.delete')"
-              >
-                <Icon name="trash" size="sm" />
-              </button>
-            </div>
-          </template>
-
-          <template #empty>
-            <EmptyState
-              :title="t('empty.noData')"
-              :description="t('admin.announcements.createFirstAnnouncement')"
-              :action-text="t('admin.announcements.createAnnouncement')"
-              @action="openCreateDialog"
-            />
-          </template>
-        </DataTable>
-      </template>
-
-      <template #pagination>
-        <Pagination
-          v-if="pagination.total > 0"
-          :page="pagination.page"
-          :total="pagination.total"
-          :page-size="pagination.page_size"
-          @update:page="handlePageChange"
-          @update:pageSize="handlePageSizeChange"
-        />
-      </template>
-    </TablePageLayout>
-
-    <!-- Create/Edit Dialog -->
-    <BaseDialog
-      :show="showEditDialog"
-      :title="isEditing ? t('admin.announcements.editAnnouncement') : t('admin.announcements.createAnnouncement')"
-      width="wide"
-      @close="closeEdit"
-    >
-      <form id="announcement-form" @submit.prevent="handleSave" class="space-y-4">
-        <div>
-          <label class="input-label">{{ t('admin.announcements.form.title') }}</label>
-          <input v-model="form.title" type="text" class="input" required />
-        </div>
-
-        <div>
-          <label class="input-label">{{ t('admin.announcements.form.content') }}</label>
-          <textarea v-model="form.content" rows="6" class="input" required></textarea>
-        </div>
-
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div>
-            <label class="input-label">{{ t('admin.announcements.form.status') }}</label>
-            <Select v-model="form.status" :options="statusOptions" />
-          </div>
-          <div>
-            <label class="input-label">{{ t('admin.announcements.form.notifyMode') }}</label>
-            <Select v-model="form.notify_mode" :options="notifyModeOptions" />
-            <p class="input-hint">{{ t('admin.announcements.form.notifyModeHint') }}</p>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div>
-            <label class="input-label">{{ t('admin.announcements.form.startsAt') }}</label>
-            <input v-model="form.starts_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
-            <p class="input-hint">{{ t('admin.announcements.form.startsAtHint') }}</p>
-          </div>
-          <div>
-            <label class="input-label">{{ t('admin.announcements.form.endsAt') }}</label>
-            <input v-model="form.ends_at_str" type="datetime-local" max="9999-12-31T23:59" class="input" />
-            <p class="input-hint">{{ t('admin.announcements.form.endsAtHint') }}</p>
-          </div>
-        </div>
-
-        <AnnouncementTargetingEditor
-          v-model="form.targeting"
-          :groups="subscriptionGroups"
-        />
-      </form>
-
-      <template #footer>
-        <div class="flex justify-end gap-3">
-          <button type="button" @click="closeEdit" class="btn btn-secondary">
-            {{ t('common.cancel') }}
-          </button>
-          <button type="submit" form="announcement-form" :disabled="saving" class="btn btn-primary">
-            {{ saving ? t('common.saving') : t('common.save') }}
-          </button>
-        </div>
-      </template>
-    </BaseDialog>
-
-    <!-- Delete Confirmation -->
-    <ConfirmDialog
-      :show="showDeleteDialog"
-      :title="t('admin.announcements.deleteAnnouncement')"
-      :message="t('admin.announcements.deleteConfirm')"
-      :confirm-text="t('common.delete')"
-      :cancel-text="t('common.cancel')"
-      danger
-      @confirm="confirmDelete"
-      @cancel="showDeleteDialog = false"
-    />
-
-    <!-- Read Status Dialog -->
-    <AnnouncementReadStatusDialog
-      :show="showReadStatusDialog"
-      :announcement-id="readStatusAnnouncementId"
-      @close="showReadStatusDialog = false"
-    />
-
-    <AnnouncementPopup
-      :announcement="previewAnnouncement"
-      mode="preview"
-      @close="previewAnnouncement = null"
-    />
-  </AppLayout>
-</template>
-
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAppStore } from '@/stores/app'
-import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { useMediaQuery } from '@vueuse/core'
+import { DeleteOutlined, EditOutlined, ReadOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntCard from 'ant-design-vue/es/card'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntInput from 'ant-design-vue/es/input'
+import AntPopconfirm from 'ant-design-vue/es/popconfirm'
+import AntSelect from 'ant-design-vue/es/select'
+import AntTable, { type TableProps } from 'ant-design-vue/es/table'
+import type { ColumnsType } from 'ant-design-vue/es/table/interface'
+import AntTag from 'ant-design-vue/es/tag'
 import { adminAPI } from '@/api/admin'
-import { formatDateTime, formatDateTimeLocalInput, parseDateTimeLocalInput } from '@/utils/format'
-import type { AdminGroup, Announcement, AnnouncementTargeting } from '@/types'
-import type { Column } from '@/components/common/types'
-
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import Pagination from '@/components/common/Pagination.vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import Select from '@/components/common/Select.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
-import Icon from '@/components/icons/Icon.vue'
+import AnnouncementContent from '@/components/common/AnnouncementContent.vue'
+import AnnouncementAdminDrawer from '@/components/admin/announcements/AnnouncementAdminDrawer.vue'
+import AnnouncementEditorDrawer from '@/components/admin/announcements/AnnouncementEditorDrawer.vue'
+import AnnouncementReadStatusDrawer from '@/components/admin/announcements/AnnouncementReadStatusDrawer.vue'
+import UsagePagination from '@/components/usage/UsagePagination.vue'
+import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { useAppStore } from '@/stores/app'
+import type { Announcement, AnnouncementStatus } from '@/types'
+import { formatDateTimeToMinute } from '@/utils/format'
 
-import AnnouncementTargetingEditor from '@/components/admin/announcements/AnnouncementTargetingEditor.vue'
-import AnnouncementReadStatusDialog from '@/components/admin/announcements/AnnouncementReadStatusDialog.vue'
-import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
+type SortKey = 'title' | 'status' | 'notify_mode' | 'created_at'
+type Panel = { kind: 'editor'; announcement?: Announcement } | { kind: 'preview' | 'read'; announcement: Announcement }
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const appStore = useAppStore()
-
+const compact = useMediaQuery('(max-width: 640px)')
 const announcements = ref<Announcement[]>([])
-const loading = ref(false)
-
-const filters = reactive({
-  status: '',
+const rows = computed(() => announcements.value.map(announcement => ({ id: announcement.id, announcement })))
+const loading = ref(true)
+const listFailed = ref(false)
+const search = ref('')
+const status = ref<AnnouncementStatus>()
+const pagination = reactive({ page: 1, size: getPersistedPageSize(), total: 0 })
+const sort = reactive<{ key: SortKey; order: 'asc' | 'desc' }>({ key: 'created_at', order: 'desc' })
+const hasFilters = computed(() => Boolean(search.value.trim() || status.value))
+const statusOptions = computed(() => (['draft', 'active', 'archived'] as const).map(value => ({
+  value, label: t('admin.announcements.statusLabels.' + value),
+})))
+const sortable = (key: SortKey) => ({
+  key, sorter: true as const, sortDirections: ['ascend', 'descend', 'ascend'] as ('ascend' | 'descend')[],
+  sortOrder: sort.key === key ? (sort.order === 'asc' ? 'ascend' as const : 'descend' as const) : null,
 })
-const searchQuery = ref('')
-
-const pagination = reactive({
-  page: 1,
-  page_size: getPersistedPageSize(),
-  total: 0,
-  pages: 0
-})
-
-const sortState = reactive({
-  sort_by: 'created_at',
-  sort_order: 'desc' as 'asc' | 'desc'
-})
-
-const statusFilterOptions = computed(() => [
-  { value: '', label: t('admin.announcements.allStatus') },
-  { value: 'draft', label: t('admin.announcements.statusLabels.draft') },
-  { value: 'active', label: t('admin.announcements.statusLabels.active') },
-  { value: 'archived', label: t('admin.announcements.statusLabels.archived') }
+const columns = computed<ColumnsType<Announcement>>(() => [
+  { ...sortable('title'), title: t('admin.announcements.columns.title') },
+  ...(!compact.value ? [
+    { ...sortable('status'), title: t('admin.announcements.columns.status'), width: 104 },
+    { ...sortable('notify_mode'), title: t('admin.announcements.columns.notifyMode'), width: 115 },
+    { key: 'targeting', title: t('admin.announcements.columns.targeting'), width: 113 },
+    { key: 'schedule', title: t('admin.announcements.columns.timeRange'), width: 183 },
+    { ...sortable('created_at'), title: t('admin.announcements.columns.createdAt'), width: 148 },
+  ] : []),
+  { key: 'actions', title: t('admin.announcements.columns.actions'), align: 'center', width: compact.value ? 140 : 150 },
 ])
 
-const statusOptions = computed(() => [
-  { value: 'draft', label: t('admin.announcements.statusLabels.draft') },
-  { value: 'active', label: t('admin.announcements.statusLabels.active') },
-  { value: 'archived', label: t('admin.announcements.statusLabels.archived') }
-])
-
-const notifyModeOptions = computed(() => [
-  { value: 'silent', label: t('admin.announcements.notifyModeLabels.silent') },
-  { value: 'popup', label: t('admin.announcements.notifyModeLabels.popup') }
-])
-
-const columns = computed<Column[]>(() => [
-  { key: 'title', label: t('admin.announcements.columns.title'), sortable: true },
-  { key: 'status', label: t('admin.announcements.columns.status'), sortable: true },
-  { key: 'notify_mode', label: t('admin.announcements.columns.notifyMode'), sortable: true },
-  { key: 'targeting', label: t('admin.announcements.columns.targeting') },
-  { key: 'timeRange', label: t('admin.announcements.columns.timeRange') },
-  { key: 'created_at', label: t('admin.announcements.columns.createdAt'), sortable: true },
-  { key: 'actions', label: t('admin.announcements.columns.actions') }
-])
-
-const statusLabel = (status: string) => {
-  if (status === 'draft') return t('admin.announcements.statusLabels.draft')
-  if (status === 'active') return t('admin.announcements.statusLabels.active')
-  if (status === 'archived') return t('admin.announcements.statusLabels.archived')
-  return status
+function lifecycle(row: Announcement) {
+  if (row.status !== 'active') return row.status
+  const now = Date.now()
+  if (row.ends_at && Date.parse(row.ends_at) <= now) return 'ended'
+  if (row.starts_at && Date.parse(row.starts_at) > now) return 'scheduled'
+  return 'live'
 }
 
-const targetingSummary = (targeting: AnnouncementTargeting) => {
-  const anyOf = targeting?.any_of ?? []
-  if (!anyOf || anyOf.length === 0) return t('admin.announcements.targetingSummaryAll')
-  return t('admin.announcements.targetingSummaryCustom', { groups: anyOf.length })
+const statusColors = { draft: undefined, archived: undefined, ended: undefined, scheduled: 'blue', live: 'green' }
+const dateLabel = (value?: string) => formatDateTimeToMinute(value, locale.value)
+const audienceLabel = (row: Announcement) => row.targeting?.any_of?.length
+  ? t('admin.announcements.targetingSummaryCustom', { groups: row.targeting.any_of.length })
+  : t('admin.announcements.targetingSummaryAll')
+
+let controller: AbortController | undefined
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+
+function clearSearchTimer() {
+  clearTimeout(searchTimer)
+  searchTimer = undefined
 }
 
-// ===== CRUD / list =====
-let currentController: AbortController | null = null
-
-async function loadAnnouncements() {
-  currentController?.abort()
-  const requestController = new AbortController()
-  currentController = requestController
-  const { signal } = requestController
-
+async function load() {
+  clearSearchTimer()
+  controller?.abort()
+  const request = new AbortController()
+  controller = request
+  loading.value = true
+  listFailed.value = false
   try {
-    loading.value = true
-    const res = await adminAPI.announcements.list(pagination.page, pagination.page_size, {
-      status: filters.status || undefined,
-      search: searchQuery.value || undefined,
-      sort_by: sortState.sort_by,
-      sort_order: sortState.sort_order
-    }, { signal })
-
-    if (signal.aborted || currentController !== requestController) return
-
-    announcements.value = res.items
-    pagination.total = res.total
-    pagination.pages = res.pages
-    pagination.page = res.page
-    pagination.page_size = res.page_size
-  } catch (error: any) {
-    if (
-      signal.aborted ||
-      currentController !== requestController ||
-      error?.name === 'AbortError' ||
-      error?.code === 'ERR_CANCELED'
-    ) {
-      return
+    const page = await adminAPI.announcements.list(pagination.page, pagination.size, {
+      status: status.value,
+      search: search.value.trim() || undefined,
+      sort_by: sort.key,
+      sort_order: sort.order,
+    }, { signal: request.signal })
+    if (request.signal.aborted) return
+    const lastPage = Math.max(1, Math.ceil(page.total / page.page_size))
+    if (pagination.page > lastPage) {
+      pagination.page = lastPage
+      return load()
     }
-    console.error('Error loading announcements:', error)
-    appStore.showError(error.response?.data?.detail || t('admin.announcements.failedToLoad'))
+    announcements.value = page.items
+    Object.assign(pagination, { page: page.page, size: page.page_size, total: page.total })
+  } catch {
+    if (!request.signal.aborted) listFailed.value = true
   } finally {
-    if (currentController === requestController) {
+    if (controller === request) {
+      controller = undefined
       loading.value = false
-      currentController = null
     }
   }
 }
 
-function handlePageChange(page: number) {
+function updateSearch(value: string) {
+  if (value === search.value) return
+  search.value = value
+  pagination.page = 1
+  clearSearchTimer()
+  controller?.abort()
+  if (!value.trim()) return void load()
+  searchTimer = setTimeout(load, 260)
+}
+
+function updateStatus(value: unknown) {
+  status.value = value === 'draft' || value === 'active' || value === 'archived' ? value : undefined
+  changePage(1)
+}
+
+function changePage(page: number) {
   pagination.page = page
-  loadAnnouncements()
+  void load()
 }
 
-function handlePageSizeChange(pageSize: number) {
-  pagination.page_size = pageSize
-  pagination.page = 1
-  loadAnnouncements()
+function changeSize(size: number) {
+  pagination.size = size
+  changePage(1)
 }
 
-function handleStatusChange() {
-  pagination.page = 1
-  loadAnnouncements()
+function resetFilters() {
+  search.value = ''
+  updateStatus(undefined)
 }
 
-function handleSort(key: string, order: 'asc' | 'desc') {
-  sortState.sort_by = key
-  sortState.sort_order = order
-  pagination.page = 1
-  loadAnnouncements()
+const sortTable: NonNullable<TableProps<Announcement>['onChange']> = (_, __, sorter, extra) => {
+  if (extra.action !== 'sort' || Array.isArray(sorter) || !sorter.columnKey) return
+  sort.key = sorter.columnKey as SortKey
+  sort.order = sorter.order === 'ascend' ? 'asc' : 'desc'
+  changePage(1)
 }
 
-let searchDebounceTimer: number | null = null
-function handleSearch() {
-  if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer)
-  searchDebounceTimer = window.setTimeout(() => {
-    pagination.page = 1
-    loadAnnouncements()
-  }, 300)
+const panel = ref<Panel>()
+const panelOpen = ref(false)
+function openPanel(next: Panel) {
+  panel.value = next
+  panelOpen.value = true
+}
+function closePanel() { panelOpen.value = false }
+function clearPanel() { if (!panelOpen.value) panel.value = undefined }
+function afterSave(created: boolean) {
+  closePanel()
+  if (created) pagination.page = 1
+  void load()
 }
 
-// ===== Create/Edit dialog =====
-const showEditDialog = ref(false)
-const saving = ref(false)
-const editingAnnouncement = ref<Announcement | null>(null)
-
-const isEditing = computed(() => !!editingAnnouncement.value)
-
-const form = reactive({
-  title: '',
-  content: '',
-  status: 'draft',
-  notify_mode: 'silent',
-  starts_at_str: '',
-  ends_at_str: '',
-  targeting: { any_of: [] } as AnnouncementTargeting
-})
-
-const subscriptionGroups = ref<AdminGroup[]>([])
-
-async function loadSubscriptionGroups() {
+const deleting = ref<number>()
+async function remove(row: Announcement) {
+  if (deleting.value !== undefined) return
+  deleting.value = row.id
   try {
-    const all = await adminAPI.groups.getAll()
-    subscriptionGroups.value = (all || []).filter((g) => g.subscription_type === 'subscription')
-  } catch (error: any) {
-    console.error('Error loading groups:', error)
-    // not fatal
-  }
-}
-
-function resetForm() {
-  form.title = ''
-  form.content = ''
-  form.status = 'draft'
-  form.notify_mode = 'silent'
-  form.starts_at_str = ''
-  form.ends_at_str = ''
-  form.targeting = { any_of: [] }
-}
-
-function fillFormFromAnnouncement(a: Announcement) {
-  form.title = a.title
-  form.content = a.content
-  form.status = a.status
-  form.notify_mode = a.notify_mode || 'silent'
-
-  // Backend returns RFC3339 strings
-  form.starts_at_str = a.starts_at ? formatDateTimeLocalInput(Math.floor(new Date(a.starts_at).getTime() / 1000)) : ''
-  form.ends_at_str = a.ends_at ? formatDateTimeLocalInput(Math.floor(new Date(a.ends_at).getTime() / 1000)) : ''
-
-  form.targeting = a.targeting ?? { any_of: [] }
-}
-
-function openCreateDialog() {
-  editingAnnouncement.value = null
-  resetForm()
-  showEditDialog.value = true
-}
-
-function openEditDialog(row: Announcement) {
-  editingAnnouncement.value = row
-  fillFormFromAnnouncement(row)
-  showEditDialog.value = true
-}
-
-function closeEdit() {
-  showEditDialog.value = false
-  editingAnnouncement.value = null
-}
-
-function buildCreatePayload() {
-  const startsAt = parseDateTimeLocalInput(form.starts_at_str)
-  const endsAt = parseDateTimeLocalInput(form.ends_at_str)
-
-  return {
-    title: form.title,
-    content: form.content,
-    status: form.status as any,
-    notify_mode: form.notify_mode as any,
-    targeting: form.targeting,
-    starts_at: startsAt ?? undefined,
-    ends_at: endsAt ?? undefined
-  }
-}
-
-function buildUpdatePayload(original: Announcement) {
-  const payload: any = {}
-
-  if (form.title !== original.title) payload.title = form.title
-  if (form.content !== original.content) payload.content = form.content
-  if (form.status !== original.status) payload.status = form.status
-  if (form.notify_mode !== (original.notify_mode || 'silent')) payload.notify_mode = form.notify_mode
-
-  // starts_at / ends_at: distinguish unchanged vs clear(0) vs set
-  const originalStarts = original.starts_at ? Math.floor(new Date(original.starts_at).getTime() / 1000) : null
-  const originalEnds = original.ends_at ? Math.floor(new Date(original.ends_at).getTime() / 1000) : null
-
-  const newStarts = parseDateTimeLocalInput(form.starts_at_str)
-  const newEnds = parseDateTimeLocalInput(form.ends_at_str)
-
-  if (newStarts !== originalStarts) {
-    payload.starts_at = newStarts === null ? 0 : newStarts
-  }
-  if (newEnds !== originalEnds) {
-    payload.ends_at = newEnds === null ? 0 : newEnds
-  }
-
-  // targeting: do shallow compare by JSON
-  if (JSON.stringify(form.targeting ?? {}) !== JSON.stringify(original.targeting ?? {})) {
-    payload.targeting = form.targeting
-  }
-
-  return payload
-}
-
-async function handleSave() {
-  // Frontend validation for targeting (to avoid ANNOUNCEMENT_INVALID_TARGET)
-  const anyOf = form.targeting?.any_of ?? []
-  if (anyOf.length > 50) {
-    appStore.showError(t('admin.announcements.failedToCreate'))
-    return
-  }
-  for (const g of anyOf) {
-    const allOf = g?.all_of ?? []
-    if (allOf.length > 50) {
-      appStore.showError(t('admin.announcements.failedToCreate'))
-      return
-    }
-  }
-
-  saving.value = true
-  try {
-    if (!editingAnnouncement.value) {
-      const payload = buildCreatePayload()
-      await adminAPI.announcements.create(payload)
-      appStore.showSuccess(t('common.success'))
-      showEditDialog.value = false
-      await loadAnnouncements()
-      return
-    }
-
-    const original = editingAnnouncement.value
-    const payload = buildUpdatePayload(original)
-    await adminAPI.announcements.update(original.id, payload)
-    appStore.showSuccess(t('common.success'))
-    showEditDialog.value = false
-    editingAnnouncement.value = null
-    await loadAnnouncements()
-  } catch (error: any) {
-    console.error('Failed to save announcement:', error)
-    appStore.showError(error.response?.data?.detail || (editingAnnouncement.value ? t('admin.announcements.failedToUpdate') : t('admin.announcements.failedToCreate')))
+    await adminAPI.announcements.delete(row.id)
+    appStore.showSuccess(t('admin.announcements.deleted'))
+    void load()
+  } catch {
+    appStore.showError(t('admin.announcements.failedToDelete'))
   } finally {
-    saving.value = false
+    deleting.value = undefined
   }
 }
 
-// ===== Delete =====
-const showDeleteDialog = ref(false)
-const deletingAnnouncement = ref<Announcement | null>(null)
-
-function handleDelete(row: Announcement) {
-  deletingAnnouncement.value = row
-  showDeleteDialog.value = true
-}
-
-async function confirmDelete() {
-  if (!deletingAnnouncement.value) return
-
-  try {
-    await adminAPI.announcements.delete(deletingAnnouncement.value.id)
-    appStore.showSuccess(t('common.success'))
-    showDeleteDialog.value = false
-    deletingAnnouncement.value = null
-    await loadAnnouncements()
-  } catch (error: any) {
-    console.error('Failed to delete announcement:', error)
-    appStore.showError(error.response?.data?.detail || t('admin.announcements.failedToDelete'))
-  }
-}
-
-// ===== Read status =====
-const showReadStatusDialog = ref(false)
-const readStatusAnnouncementId = ref<number | null>(null)
-const previewAnnouncement = ref<Announcement | null>(null)
-
-function openPreview(row: Announcement) {
-  previewAnnouncement.value = row
-}
-
-function openReadStatus(row: Announcement) {
-  readStatusAnnouncementId.value = row.id
-  showReadStatusDialog.value = true
-}
-
-onMounted(async () => {
-  await loadSubscriptionGroups()
-  await loadAnnouncements()
-})
-
+onMounted(load)
 onUnmounted(() => {
-  if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer)
-  currentController?.abort()
+  clearSearchTimer()
+  controller?.abort()
 })
 </script>
+
+<template>
+  <AppLayout>
+    <AntCard class="announcement-admin" :body-style="{ padding: 0 }">
+      <header class="announcement-toolbar" role="search" :aria-label="t('admin.announcements.searchAnnouncements')">
+        <AntInput class="announcement-search" :value="search" allow-clear
+          :placeholder="t('admin.announcements.searchAnnouncements')" :aria-label="t('admin.announcements.searchAnnouncements')"
+          @update:value="updateSearch" @press-enter="changePage(1)">
+          <template #prefix><SearchOutlined aria-hidden="true" /></template>
+        </AntInput>
+        <AntSelect class="announcement-status-filter" :options="statusOptions" :value="status" allow-clear
+          :placeholder="t('admin.announcements.allStatus')" :aria-label="t('admin.announcements.columns.status')"
+          @change="updateStatus" />
+        <div class="announcement-toolbar-actions">
+          <AntButton :loading="loading" @click="load">
+            <template #icon><ReloadOutlined aria-hidden="true" /></template>{{ t('common.refresh') }}
+          </AntButton>
+          <AntButton type="primary" @click="openPanel({ kind: 'editor' })">
+            <template #icon><PlusOutlined aria-hidden="true" /></template>{{ t('admin.announcements.createAnnouncement') }}
+          </AntButton>
+        </div>
+      </header>
+
+      <AntAlert v-if="listFailed" class="announcement-list-error" type="warning" show-icon
+        :message="t('admin.announcements.failedToLoad')">
+        <template #action><AntButton type="link" size="small" @click="load">{{ t('common.tryAgain') }}</AntButton></template>
+      </AntAlert>
+      <template v-else>
+        <AntTable class="announcement-table" row-key="id" size="middle" :columns="columns" :data-source="rows"
+          :pagination="false" :loading="loading" :scroll="{ x: compact ? '100%' : 986 }" table-layout="fixed"
+          :show-sorter-tooltip="false" @change="sortTable">
+          <template #bodyCell="{ column, record: { announcement: row } }">
+            <div v-if="column.key === 'title'" class="announcement-identity">
+              <AntButton type="link" class="announcement-title-link" :title="row.title"
+                :aria-label="t('admin.announcements.previewNamed', { title: row.title })"
+                @click="openPanel({ kind: 'preview', announcement: row })">{{ row.title }}</AntButton>
+              <div class="announcement-identity-meta">
+                <span class="announcement-caption">#{{ row.id }}</span>
+                <AntTag v-if="compact" :color="statusColors[lifecycle(row)]">
+                  {{ t('admin.announcements.statusLabels.' + lifecycle(row)) }}
+                </AntTag>
+              </div>
+            </div>
+            <AntTag v-else-if="column.key === 'status'" :color="statusColors[lifecycle(row)]">
+              {{ t('admin.announcements.statusLabels.' + lifecycle(row)) }}
+            </AntTag>
+            <AntTag v-else-if="column.key === 'notify_mode'" :color="row.notify_mode === 'popup' ? 'gold' : undefined">
+              {{ t('admin.announcements.notifyModeLabels.' + (row.notify_mode || 'silent')) }}
+            </AntTag>
+            <span v-else-if="column.key === 'targeting'">{{ audienceLabel(row) }}</span>
+            <dl v-else-if="column.key === 'schedule'" class="announcement-schedule">
+              <dt>{{ t('admin.announcements.scheduleStart') }}</dt>
+              <dd><time v-if="row.starts_at" :datetime="row.starts_at">{{ dateLabel(row.starts_at) }}</time><span v-else>{{ t('admin.announcements.timeImmediate') }}</span></dd>
+              <dt>{{ t('admin.announcements.scheduleEnd') }}</dt>
+              <dd><time v-if="row.ends_at" :datetime="row.ends_at">{{ dateLabel(row.ends_at) }}</time><span v-else>{{ t('admin.announcements.timeNever') }}</span></dd>
+            </dl>
+            <time v-else-if="column.key === 'created_at'" class="announcement-date" :datetime="row.created_at">{{ dateLabel(row.created_at) }}</time>
+            <div v-else-if="column.key === 'actions'" class="announcement-row-actions">
+              <AntButton type="text" size="small" @click="openPanel({ kind: 'editor', announcement: row })">
+                <template #icon><EditOutlined aria-hidden="true" /></template>{{ t('common.edit') }}
+              </AntButton>
+              <AntButton type="text" size="small" @click="openPanel({ kind: 'read', announcement: row })">
+                <template #icon><ReadOutlined aria-hidden="true" /></template>{{ t('admin.announcements.readAction') }}
+              </AntButton>
+              <AntPopconfirm placement="topRight" :title="t('admin.announcements.deleteAnnouncement')"
+                :description="t('admin.announcements.deleteConfirm', { title: row.title })"
+                :ok-text="t('common.delete')" :ok-button-props="{ danger: true }" :cancel-text="t('common.cancel')"
+                @confirm="remove(row)">
+                <AntButton type="text" size="small" danger :loading="deleting === row.id" :disabled="deleting !== undefined && deleting !== row.id">
+                  <template #icon><DeleteOutlined aria-hidden="true" /></template>{{ t('common.delete') }}
+                </AntButton>
+              </AntPopconfirm>
+            </div>
+          </template>
+          <template #emptyText>
+            <AntEmpty v-if="!loading" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE"
+              :description="t(hasFilters ? 'admin.announcements.noMatches' : 'admin.announcements.createFirstAnnouncement')">
+              <AntButton v-if="hasFilters" size="small" @click="resetFilters">{{ t('common.reset') }}</AntButton>
+            </AntEmpty>
+            <span v-else aria-hidden="true"></span>
+          </template>
+        </AntTable>
+        <UsagePagination :page="pagination.page" :page-size="pagination.size" :total="pagination.total" :loading="loading"
+          @update:page="changePage" @update:page-size="changeSize" />
+      </template>
+    </AntCard>
+
+    <AnnouncementEditorDrawer v-if="panel?.kind === 'editor'" :key="panel.announcement?.id ?? 'new'"
+      :open="panelOpen" :announcement="panel.announcement" @close="closePanel" @closed="clearPanel" @saved="afterSave" />
+    <AnnouncementReadStatusDrawer v-else-if="panel?.kind === 'read'" :open="panelOpen" :announcement-id="panel.announcement.id"
+      :announcement-title="panel.announcement.title" @close="closePanel" @closed="clearPanel" />
+    <AnnouncementAdminDrawer v-else-if="panel?.kind === 'preview'" :open="panelOpen" :title="t('admin.announcements.preview')"
+      :width="660" @close="closePanel" @closed="clearPanel">
+      <div class="announcement-preview">
+        <h3>{{ panel.announcement.title }}</h3>
+        <div class="announcement-preview-meta">
+          <AntTag :color="statusColors[lifecycle(panel.announcement)]">
+            {{ t('admin.announcements.statusLabels.' + lifecycle(panel.announcement)) }}
+          </AntTag>
+          <AntTag>{{ audienceLabel(panel.announcement) }}</AntTag>
+          <AntTag :color="panel.announcement.notify_mode === 'popup' ? 'gold' : undefined">
+            {{ t('admin.announcements.notifyModeLabels.' + (panel.announcement.notify_mode || 'silent')) }}
+          </AntTag>
+        </div>
+        <p class="announcement-caption announcement-preview-dates">
+          <span>{{ t('admin.announcements.columns.timeRange') }}：{{ dateLabel(panel.announcement.starts_at) || t('admin.announcements.timeImmediate') }} – {{ dateLabel(panel.announcement.ends_at) || t('admin.announcements.timeNever') }}</span>
+          <span>{{ t('admin.announcements.columns.createdAt') }}：{{ dateLabel(panel.announcement.created_at) }}</span>
+        </p>
+        <AnnouncementContent :content="panel.announcement.content" />
+      </div>
+      <template #footer>
+        <AntButton @click="openPanel({ kind: 'read', announcement: panel.announcement })">
+          <template #icon><ReadOutlined aria-hidden="true" /></template>{{ t('admin.announcements.readStatus') }}
+        </AntButton>
+        <AntButton type="primary" @click="openPanel({ kind: 'editor', announcement: panel.announcement })">
+          <template #icon><EditOutlined aria-hidden="true" /></template>{{ t('common.edit') }}
+        </AntButton>
+      </template>
+    </AnnouncementAdminDrawer>
+  </AppLayout>
+</template>
+
+<style src="@/styles/admin-announcements.css"></style>

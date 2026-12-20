@@ -187,6 +187,18 @@ func (_u *PaymentOrderUpdate) AddBonusAmount(v float64) *PaymentOrderUpdate {
 	return _u
 }
 
+// SetFirstRechargeSnapshot sets the "first_recharge_snapshot" field.
+func (_u *PaymentOrderUpdate) SetFirstRechargeSnapshot(v map[string]interface{}) *PaymentOrderUpdate {
+	_u.mutation.SetFirstRechargeSnapshot(v)
+	return _u
+}
+
+// ClearFirstRechargeSnapshot clears the value of the "first_recharge_snapshot" field.
+func (_u *PaymentOrderUpdate) ClearFirstRechargeSnapshot() *PaymentOrderUpdate {
+	_u.mutation.ClearFirstRechargeSnapshot()
+	return _u
+}
+
 // SetRechargeCode sets the "recharge_code" field.
 func (_u *PaymentOrderUpdate) SetRechargeCode(v string) *PaymentOrderUpdate {
 	_u.mutation.SetRechargeCode(v)
@@ -926,6 +938,12 @@ func (_u *PaymentOrderUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if value, ok := _u.mutation.AddedBonusAmount(); ok {
 		_spec.AddField(paymentorder.FieldBonusAmount, field.TypeFloat64, value)
 	}
+	if value, ok := _u.mutation.FirstRechargeSnapshot(); ok {
+		_spec.SetField(paymentorder.FieldFirstRechargeSnapshot, field.TypeJSON, value)
+	}
+	if _u.mutation.FirstRechargeSnapshotCleared() {
+		_spec.ClearField(paymentorder.FieldFirstRechargeSnapshot, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.RechargeCode(); ok {
 		_spec.SetField(paymentorder.FieldRechargeCode, field.TypeString, value)
 	}
@@ -1292,6 +1310,18 @@ func (_u *PaymentOrderUpdateOne) SetNillableBonusAmount(v *float64) *PaymentOrde
 // AddBonusAmount adds value to the "bonus_amount" field.
 func (_u *PaymentOrderUpdateOne) AddBonusAmount(v float64) *PaymentOrderUpdateOne {
 	_u.mutation.AddBonusAmount(v)
+	return _u
+}
+
+// SetFirstRechargeSnapshot sets the "first_recharge_snapshot" field.
+func (_u *PaymentOrderUpdateOne) SetFirstRechargeSnapshot(v map[string]interface{}) *PaymentOrderUpdateOne {
+	_u.mutation.SetFirstRechargeSnapshot(v)
+	return _u
+}
+
+// ClearFirstRechargeSnapshot clears the value of the "first_recharge_snapshot" field.
+func (_u *PaymentOrderUpdateOne) ClearFirstRechargeSnapshot() *PaymentOrderUpdateOne {
+	_u.mutation.ClearFirstRechargeSnapshot()
 	return _u
 }
 
@@ -2063,6 +2093,12 @@ func (_u *PaymentOrderUpdateOne) sqlSave(ctx context.Context) (_node *PaymentOrd
 	}
 	if value, ok := _u.mutation.AddedBonusAmount(); ok {
 		_spec.AddField(paymentorder.FieldBonusAmount, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.FirstRechargeSnapshot(); ok {
+		_spec.SetField(paymentorder.FieldFirstRechargeSnapshot, field.TypeJSON, value)
+	}
+	if _u.mutation.FirstRechargeSnapshotCleared() {
+		_spec.ClearField(paymentorder.FieldFirstRechargeSnapshot, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.RechargeCode(); ok {
 		_spec.SetField(paymentorder.FieldRechargeCode, field.TypeString, value)

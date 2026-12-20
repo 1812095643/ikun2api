@@ -43,7 +43,11 @@ func (h *ChannelMonitorV2Handler) GetConfig(c *gin.Context) {
 }
 
 func (h *ChannelMonitorV2Handler) UpdateConfig(c *gin.Context) {
-	var input service.ChannelMonitorV2Config
+	var input struct {
+		service.ChannelMonitorV2Config
+		HideThroughput  *bool `json:"hide_throughput"`
+		HideUserRanking *bool `json:"hide_user_ranking"`
+	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.BadRequest(c, "invalid channel monitor v2 config")
 		return
@@ -53,7 +57,24 @@ func (h *ChannelMonitorV2Handler) UpdateConfig(c *gin.Context) {
 		response.Unauthorized(c, "user not found in context")
 		return
 	}
-	updated, err := h.service.UpdateConfig(c.Request.Context(), input, input.Version, subject.UserID)
+	cfg := input.ChannelMonitorV2Config
+	// 兼容尚未提交可见性字段的客户端，避免一次普通更新把指标暴露给用户。
+	if input.HideThroughput == nil || input.HideUserRanking == nil {
+		current, err := h.service.GetConfig(c.Request.Context())
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		cfg.HideThroughput = current.HideThroughput
+		cfg.HideUserRanking = current.HideUserRanking
+	}
+	if input.HideThroughput != nil {
+		cfg.HideThroughput = *input.HideThroughput
+	}
+	if input.HideUserRanking != nil {
+		cfg.HideUserRanking = *input.HideUserRanking
+	}
+	updated, err := h.service.UpdateConfig(c.Request.Context(), cfg, input.Version, subject.UserID)
 	if err != nil {
 		if errors.Is(err, service.ErrChannelMonitorV2ConfigConflict) {
 			response.Error(c, http.StatusConflict, err.Error())

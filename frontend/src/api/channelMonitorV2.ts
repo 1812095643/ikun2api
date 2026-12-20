@@ -102,6 +102,8 @@ export interface MonitorConfig {
   version: number
   enabled: boolean
   refresh_interval_seconds: 60 | 300
+  hide_throughput: boolean
+  hide_user_ranking: boolean
   platforms: Array<{ platform: string; enabled: boolean; models: string[] }>
   group_ids: number[]
   health_thresholds: {

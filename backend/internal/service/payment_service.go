@@ -69,23 +69,25 @@ func generateRandomString(n int) string {
 }
 
 type CreateOrderRequest struct {
-	UserID          int64
-	Amount          float64
-	PaymentType     string
-	OpenID          string
-	ClientIP        string
-	IsMobile        bool
-	IsWeChatBrowser bool
-	SrcHost         string
-	SrcURL          string
-	ReturnURL       string
-	PaymentSource   string
-	OrderType       string
-	PlanID          int64
-	Locale          string
-	InvoiceID       int64
-	invoiceFeeMinor int64
-	invoicePriorID  int64
+	FirstRechargeExpected *FirstRechargeExpectation
+	firstRechargeQuote    *FirstRechargeQuote
+	UserID                int64
+	Amount                float64
+	PaymentType           string
+	OpenID                string
+	ClientIP              string
+	IsMobile              bool
+	IsWeChatBrowser       bool
+	SrcHost               string
+	SrcURL                string
+	ReturnURL             string
+	PaymentSource         string
+	OrderType             string
+	PlanID                int64
+	Locale                string
+	InvoiceID             int64
+	invoiceFeeMinor       int64
+	invoicePriorID        int64
 }
 
 type CreateOrderResponse struct {
@@ -128,17 +130,18 @@ type OrderListParams struct {
 }
 
 type RefundPlan struct {
-	OrderID         int64
-	Order           *dbent.PaymentOrder
-	RefundAmount    float64
-	GatewayAmount   float64
-	Reason          string
-	Force           bool
-	DeductBalance   bool
-	DeductionType   string
-	BalanceToDeduct float64
-	SubDaysToDeduct int
-	SubscriptionID  int64
+	firstRechargeAttempt string
+	OrderID              int64
+	Order                *dbent.PaymentOrder
+	RefundAmount         float64
+	GatewayAmount        float64
+	Reason               string
+	Force                bool
+	DeductBalance        bool
+	DeductionType        string
+	BalanceToDeduct      float64
+	SubDaysToDeduct      int
+	SubscriptionID       int64
 	// deductionHeld 表示扣减已在进入 REFUND_PENDING 前执行并保留，终态收敛时不再重复扣减。
 	deductionHeld bool
 }
@@ -236,6 +239,9 @@ type PaymentService struct {
 
 func NewPaymentService(entClient *dbent.Client, registry *payment.Registry, loadBalancer payment.LoadBalancer, redeemService *RedeemService, subscriptionSvc *SubscriptionService, configService *PaymentConfigService, userRepo UserRepository, groupRepo GroupRepository, affiliateService *AffiliateService) *PaymentService {
 	svc := &PaymentService{entClient: entClient, registry: registry, loadBalancer: newVisibleMethodLoadBalancer(loadBalancer, configService), redeemService: redeemService, subscriptionSvc: subscriptionSvc, configService: configService, userRepo: userRepo, groupRepo: groupRepo, affiliateService: affiliateService}
+	if affiliateService != nil {
+		affiliateService.firstRechargePaymentConfig = configService
+	}
 	svc.resumeService = psNewPaymentResumeService(configService)
 	return svc
 }

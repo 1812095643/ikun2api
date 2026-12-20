@@ -30925,6 +30925,7 @@ type PaymentOrderMutation struct {
 	addfee_rate              *float64
 	bonus_amount             *float64
 	addbonus_amount          *float64
+	first_recharge_snapshot  *map[string]interface{}
 	recharge_code            *string
 	out_trade_no             *string
 	payment_type             *string
@@ -31495,6 +31496,55 @@ func (m *PaymentOrderMutation) AddedBonusAmount() (r float64, exists bool) {
 func (m *PaymentOrderMutation) ResetBonusAmount() {
 	m.bonus_amount = nil
 	m.addbonus_amount = nil
+}
+
+// SetFirstRechargeSnapshot sets the "first_recharge_snapshot" field.
+func (m *PaymentOrderMutation) SetFirstRechargeSnapshot(value map[string]interface{}) {
+	m.first_recharge_snapshot = &value
+}
+
+// FirstRechargeSnapshot returns the value of the "first_recharge_snapshot" field in the mutation.
+func (m *PaymentOrderMutation) FirstRechargeSnapshot() (r map[string]interface{}, exists bool) {
+	v := m.first_recharge_snapshot
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFirstRechargeSnapshot returns the old "first_recharge_snapshot" field's value of the PaymentOrder entity.
+// If the PaymentOrder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PaymentOrderMutation) OldFirstRechargeSnapshot(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFirstRechargeSnapshot is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFirstRechargeSnapshot requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFirstRechargeSnapshot: %w", err)
+	}
+	return oldValue.FirstRechargeSnapshot, nil
+}
+
+// ClearFirstRechargeSnapshot clears the value of the "first_recharge_snapshot" field.
+func (m *PaymentOrderMutation) ClearFirstRechargeSnapshot() {
+	m.first_recharge_snapshot = nil
+	m.clearedFields[paymentorder.FieldFirstRechargeSnapshot] = struct{}{}
+}
+
+// FirstRechargeSnapshotCleared returns if the "first_recharge_snapshot" field was cleared in this mutation.
+func (m *PaymentOrderMutation) FirstRechargeSnapshotCleared() bool {
+	_, ok := m.clearedFields[paymentorder.FieldFirstRechargeSnapshot]
+	return ok
+}
+
+// ResetFirstRechargeSnapshot resets all changes to the "first_recharge_snapshot" field.
+func (m *PaymentOrderMutation) ResetFirstRechargeSnapshot() {
+	m.first_recharge_snapshot = nil
+	delete(m.clearedFields, paymentorder.FieldFirstRechargeSnapshot)
 }
 
 // SetRechargeCode sets the "recharge_code" field.
@@ -33040,7 +33090,7 @@ func (m *PaymentOrderMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PaymentOrderMutation) Fields() []string {
-	fields := make([]string, 0, 41)
+	fields := make([]string, 0, 42)
 	if m.subscription_snapshot != nil {
 		fields = append(fields, paymentorder.FieldSubscriptionSnapshot)
 	}
@@ -33067,6 +33117,9 @@ func (m *PaymentOrderMutation) Fields() []string {
 	}
 	if m.bonus_amount != nil {
 		fields = append(fields, paymentorder.FieldBonusAmount)
+	}
+	if m.first_recharge_snapshot != nil {
+		fields = append(fields, paymentorder.FieldFirstRechargeSnapshot)
 	}
 	if m.recharge_code != nil {
 		fields = append(fields, paymentorder.FieldRechargeCode)
@@ -33190,6 +33243,8 @@ func (m *PaymentOrderMutation) Field(name string) (ent.Value, bool) {
 		return m.FeeRate()
 	case paymentorder.FieldBonusAmount:
 		return m.BonusAmount()
+	case paymentorder.FieldFirstRechargeSnapshot:
+		return m.FirstRechargeSnapshot()
 	case paymentorder.FieldRechargeCode:
 		return m.RechargeCode()
 	case paymentorder.FieldOutTradeNo:
@@ -33281,6 +33336,8 @@ func (m *PaymentOrderMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldFeeRate(ctx)
 	case paymentorder.FieldBonusAmount:
 		return m.OldBonusAmount(ctx)
+	case paymentorder.FieldFirstRechargeSnapshot:
+		return m.OldFirstRechargeSnapshot(ctx)
 	case paymentorder.FieldRechargeCode:
 		return m.OldRechargeCode(ctx)
 	case paymentorder.FieldOutTradeNo:
@@ -33416,6 +33473,13 @@ func (m *PaymentOrderMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetBonusAmount(v)
+		return nil
+	case paymentorder.FieldFirstRechargeSnapshot:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFirstRechargeSnapshot(v)
 		return nil
 	case paymentorder.FieldRechargeCode:
 		v, ok := value.(string)
@@ -33776,6 +33840,9 @@ func (m *PaymentOrderMutation) ClearedFields() []string {
 	if m.FieldCleared(paymentorder.FieldUserNotes) {
 		fields = append(fields, paymentorder.FieldUserNotes)
 	}
+	if m.FieldCleared(paymentorder.FieldFirstRechargeSnapshot) {
+		fields = append(fields, paymentorder.FieldFirstRechargeSnapshot)
+	}
 	if m.FieldCleared(paymentorder.FieldPayURL) {
 		fields = append(fields, paymentorder.FieldPayURL)
 	}
@@ -33852,6 +33919,9 @@ func (m *PaymentOrderMutation) ClearField(name string) error {
 		return nil
 	case paymentorder.FieldUserNotes:
 		m.ClearUserNotes()
+		return nil
+	case paymentorder.FieldFirstRechargeSnapshot:
+		m.ClearFirstRechargeSnapshot()
 		return nil
 	case paymentorder.FieldPayURL:
 		m.ClearPayURL()
@@ -33944,6 +34014,9 @@ func (m *PaymentOrderMutation) ResetField(name string) error {
 		return nil
 	case paymentorder.FieldBonusAmount:
 		m.ResetBonusAmount()
+		return nil
+	case paymentorder.FieldFirstRechargeSnapshot:
+		m.ResetFirstRechargeSnapshot()
 		return nil
 	case paymentorder.FieldRechargeCode:
 		m.ResetRechargeCode()

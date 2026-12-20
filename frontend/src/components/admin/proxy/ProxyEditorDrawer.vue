@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
 import AntAlert from 'ant-design-vue/es/alert'
@@ -17,6 +17,7 @@ import { useAppStore } from '@/stores/app'
 import type { Proxy, UpdateProxyRequest } from '@/types'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
+import { businessReportAPI, type BusinessCostEntry, type BusinessCostInput } from '@/api/admin/businessReport'
 import { parseProxyReplacement, parseProxyUrl, proxyHostPort } from '@/utils/proxyUrl'
 
 const props = defineProps<{ proxy: Proxy | null }>()
@@ -36,6 +37,28 @@ const passwordDirty = ref(false)
 const imported = ref<UpdateProxyRequest | null>(null)
 const pasteError = ref('')
 const reviewPaste = ref(false)
+const purchaseAmount = ref<number>()
+const purchaseCurrency = ref<'CNY' | 'CREDIT'>('CNY')
+const purchaseDate = ref(dayjs().format('YYYY-MM-DD'))
+const purchaseNote = ref('')
+const purchaseCostLoading = ref(false)
+const purchaseLoadFailed = ref(false)
+const purchaseOriginal = shallowRef<BusinessCostEntry>()
+const pendingPurchaseId = ref<number>()
+const purchaseDraft = computed<BusinessCostInput | undefined>(() => purchaseAmount.value == null ? undefined : ({
+  amount: purchaseAmount.value,
+  currency: purchaseCurrency.value,
+  occurred_at: purchaseDate.value,
+  description: purchaseNote.value.trim(),
+}))
+const purchaseChanged = computed(() => {
+  const value = purchaseDraft.value
+  const old = purchaseOriginal.value
+  return Boolean(value && (!old || ['amount', 'currency', 'occurred_at', 'description'].some(key => {
+    const field = key as keyof BusinessCostInput
+    return field !== 'category' && value[field] !== old[field]
+  })))
+})
 const formId = props.proxy ? 'edit-proxy-form' : 'create-proxy-form'
 const form = reactive({
   name: props.proxy?.name ?? '',
@@ -50,6 +73,45 @@ const form = reactive({
   backup_proxy_id: props.proxy?.backup_proxy_id ?? undefined,
 })
 const original = { ...form }
+async function loadPurchaseCost(signal?: AbortSignal) {
+  if (!props.proxy) return
+  purchaseCostLoading.value = true
+  purchaseLoadFailed.value = false
+  try {
+    const { cost } = await businessReportAPI.getProxyPurchase(props.proxy.id, signal)
+    purchaseOriginal.value = cost
+    purchaseAmount.value = cost?.amount
+    purchaseCurrency.value = cost?.currency ?? 'CNY'
+    purchaseDate.value = cost?.occurred_at || dayjs().format('YYYY-MM-DD')
+    purchaseNote.value = cost?.description || ''
+  } catch {
+    if (!signal?.aborted) purchaseLoadFailed.value = true
+  } finally {
+    purchaseCostLoading.value = false
+  }
+}
+watch(() => props.proxy?.id, (_, __, onCleanup) => {
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  void loadPurchaseCost(controller.signal)
+}, { immediate: true })
+
+async function savePurchase(proxyId: number): Promise<boolean> {
+  if (!purchaseDraft.value || !purchaseChanged.value) return true
+  try {
+    await businessReportAPI.upsertProxyPurchase(proxyId, purchaseDraft.value)
+    return true
+  } catch (cause) {
+    pendingPurchaseId.value = proxyId
+    app.showWarning(extractApiErrorMessage(cause, t('admin.proxies.purchaseCostSaveFailed')))
+    return false
+  }
+}
+
+function closeDrawer() {
+  if (pendingPurchaseId.value) emit('saved')
+  else emit('close')
+}
 const protocols = computed(() => ['http', 'https', 'socks5', 'socks5h'].map(value => ({
   value, label: t(`admin.proxies.protocols.${value}`)
 })))
@@ -115,7 +177,7 @@ async function pasteReplacement(event: ClipboardEvent) {
     return
   }
   // 只在专用输入框即时换址。已有草稿或将清除原认证时留给管理员确认保存。
-  const dirty = passwordDirty.value || (Object.keys(original) as (keyof typeof original)[]).some(key => original[key] !== form[key])
+  const dirty = purchaseChanged.value || passwordDirty.value || (Object.keys(original) as (keyof typeof original)[]).some(key => original[key] !== form[key])
   const clearsAuth = fields.password === '' && (props.proxy.has_password || props.proxy.username)
   if (dirty || clearsAuth) {
     reviewPaste.value = true
@@ -154,6 +216,14 @@ const batch = computed(() => {
 })
 async function save() {
   if (saving.value) return
+  if (purchaseDraft.value && !purchaseDate.value) return app.showWarning(t('admin.businessReport.required'))
+  if (pendingPurchaseId.value) {
+    saving.value = true
+    try {
+      if (await savePurchase(pendingPurchaseId.value)) emit('saved')
+    } finally { saving.value = false }
+    return
+  }
   const isBatch = mode.value === 'batch'
   if (isBatch && !batch.value.proxies.length) return
   if (!isBatch) {
@@ -191,9 +261,11 @@ async function save() {
           ...(props.proxy.status === 'expired' && form.status === 'inactive' ? {} : { status: form.status }),
           ...(passwordDirty.value ? { password } : {})
         })
+        if (!await savePurchase(props.proxy.id)) return
         app.showSuccess(t('admin.proxies.proxyUpdated'))
       } else {
-        await adminAPI.proxies.create({ ...payload, username: username || null, password: password || null })
+        const created = await adminAPI.proxies.create({ ...payload, username: username || null, password: password || null })
+        if (!await savePurchase(created.id)) return
         app.showSuccess(t('admin.proxies.proxyCreated'))
       }
     }
@@ -209,14 +281,14 @@ async function save() {
 
 <template>
   <AccountDrawer :show="true" :title="t(proxy ? 'admin.proxies.editProxy' : 'admin.proxies.createProxy')"
-    :busy="saving" :page="mode" @after-open-change="focusQuickInput" @close="emit('close')">
+    :busy="saving" :page="mode" @after-open-change="focusQuickInput" @close="closeDrawer">
     <form :id="formId" class="proxy-form" :inert="saving" autocomplete="off" @submit.prevent="save">
-      <AntSegmented v-if="!proxy" v-model:value="mode" block :disabled="saving" :options="[
+      <AntSegmented v-if="!proxy && !pendingPurchaseId" v-model:value="mode" block :disabled="saving" :options="[
         { value: 'standard', label: t('admin.proxies.standardAdd') },
         { value: 'batch', label: t('admin.proxies.batchAdd') }
       ]" />
       <template v-if="mode === 'standard'">
-        <div class="field">
+        <div v-if="!pendingPurchaseId" class="field">
           <label for="edit-proxy-url">{{ t(proxy ? 'admin.proxies.quickReplace' : 'admin.proxies.importUrl') }}
             <span v-if="proxy">{{ t('admin.proxies.replaceHint') }}</span>
           </label>
@@ -230,7 +302,7 @@ async function save() {
           <AntAlert v-else-if="proxy && imported && !form.username && !form.password && (proxy.username || proxy.has_password)" show-icon type="warning" :message="t('admin.proxies.clearsAuth')" />
           <AntAlert v-else-if="reviewPaste" type="info" show-icon :message="t('admin.proxies.reviewReplacement')" />
         </div>
-        <div class="pair identity">
+        <div v-if="!pendingPurchaseId" class="pair identity">
           <div class="field">
             <label for="proxy-name">{{ t('admin.proxies.name') }}</label>
             <AntInput id="proxy-name" v-model:value="form.name" :placeholder="t('admin.proxies.enterProxyName')" required />
@@ -243,7 +315,7 @@ async function save() {
             ]" />
           </div>
         </div>
-        <div class="connection">
+        <div v-if="!pendingPurchaseId" class="connection">
           <div class="field">
             <label for="proxy-protocol">{{ t('admin.proxies.protocol') }}</label>
             <AntSelect id="proxy-protocol" v-model:value="form.protocol" :options="protocols" :dropdown-match-select-width="false">
@@ -259,7 +331,7 @@ async function save() {
             <AntInputNumber id="proxy-port" v-model:value="form.port" :min="1" :max="65535" :precision="0" :controls="false" />
           </div>
         </div>
-        <div class="pair">
+        <div v-if="!pendingPurchaseId" class="pair">
           <div class="field">
             <label for="proxy-username">{{ t('admin.proxies.username') }}</label>
             <AntInput id="proxy-username" v-model:value="form.username" :placeholder="t('admin.proxies.optionalAuth')" autocomplete="off" allow-clear />
@@ -270,7 +342,7 @@ async function save() {
               autocomplete="new-password" @input="passwordDirty = true" />
           </div>
         </div>
-        <div class="field validity">
+        <div v-if="!pendingPurchaseId" class="field validity">
           <label for="proxy-expiry">{{ t('admin.proxies.expiresAt') }}
             <span v-if="proxy?.created_at">{{ t('admin.proxies.fromCreated', { date: baseDate.format('YYYY-MM-DD') }) }}</span>
           </label>
@@ -286,7 +358,37 @@ async function save() {
             </div>
           </div>
         </div>
-        <div class="pair">
+        <section class="purchase-cost" :aria-busy="purchaseCostLoading">
+          <div class="purchase-cost-title">{{ t('admin.proxies.purchaseCost') }}</div>
+          <AntAlert v-if="pendingPurchaseId" type="warning" show-icon :message="t('admin.proxies.purchaseCostSaveFailed')" />
+          <AntAlert v-if="purchaseLoadFailed" type="warning" show-icon :message="t('admin.businessReport.loadFailed')">
+            <template #action><AntButton size="small" @click="loadPurchaseCost()">{{ t('common.tryAgain') }}</AntButton></template>
+          </AntAlert>
+          <div v-if="!purchaseLoadFailed" class="pair">
+            <div class="field">
+              <label for="proxy-purchase-amount">{{ t('admin.proxies.purchaseAmount') }}</label>
+              <AntInputNumber id="proxy-purchase-amount" v-model:value="purchaseAmount" :min="0" :precision="6" :controls="false" :disabled="purchaseCostLoading" />
+            </div>
+            <div class="field">
+              <label for="proxy-purchase-currency">{{ t('admin.businessReport.accounts.currency') }}</label>
+              <AntSelect id="proxy-purchase-currency" v-model:value="purchaseCurrency" :options="[
+                { value: 'CNY', label: t('admin.businessReport.accounts.cny') },
+                { value: 'CREDIT', label: t('admin.businessReport.accounts.credit') }
+              ]" :disabled="purchaseCostLoading" />
+            </div>
+          </div>
+          <div v-if="!purchaseLoadFailed && purchaseAmount != null" class="pair">
+            <div class="field">
+              <label for="proxy-purchase-date">{{ t('admin.proxies.purchaseDate') }}</label>
+              <AntDatePicker id="proxy-purchase-date" v-model:value="purchaseDate" value-format="YYYY-MM-DD" :disabled="purchaseCostLoading" />
+            </div>
+            <div class="field">
+              <label for="proxy-purchase-note">{{ t('admin.proxies.purchaseNote') }}</label>
+              <AntInput id="proxy-purchase-note" v-model:value="purchaseNote" :placeholder="t('admin.proxies.purchaseNotePlaceholder')" :disabled="purchaseCostLoading" />
+            </div>
+          </div>
+        </section>
+        <div v-if="!pendingPurchaseId" class="pair">
           <div class="field">
             <label for="proxy-fallback">{{ t('admin.proxies.fallbackMode') }}</label>
             <AntSelect id="proxy-fallback" v-model:value="form.fallback_mode" :options="fallbackModes" />
@@ -313,10 +415,10 @@ async function save() {
       <ProxyAdBanner v-if="!proxy" />
     </form>
     <template #footer>
-      <AntButton :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</AntButton>
+      <AntButton :disabled="saving" @click="closeDrawer">{{ t('common.cancel') }}</AntButton>
       <AntButton type="primary" html-type="submit" :form="formId" :loading="saving" :disabled="mode === 'batch' && !batch.proxies.length">
         <template #icon><SaveOutlined v-if="proxy" /><PlusOutlined v-else /></template>
-        {{ mode === 'batch' ? t('admin.proxies.importProxies', { count: batch.proxies.length }) : t(proxy ? 'common.save' : 'common.create') }}
+        {{ pendingPurchaseId ? t('admin.businessReport.accounts.save') : mode === 'batch' ? t('admin.proxies.importProxies', { count: batch.proxies.length }) : t(proxy ? 'common.save' : 'common.create') }}
       </AntButton>
     </template>
   </AccountDrawer>
@@ -335,6 +437,8 @@ async function save() {
 .pair > :only-child { grid-column: 1 / -1; }
 .connection { grid-template-columns: 126px minmax(0, 1fr) 88px; }
 .validity { border-top: 1px solid var(--ikun-line); padding-top: 16px; gap: 8px; }
+.purchase-cost { display: grid; gap: 12px; border-top: 1px solid var(--ikun-line); padding-top: 16px; }
+.purchase-cost-title { font-weight: 600; }
 .expiry-row { grid-template-columns: minmax(140px, 1fr) 100px auto; gap: 8px; }
 .presets, .counts { flex-wrap: wrap; gap: 5px; }
 .presets .ant-btn { padding-inline: 6px; }

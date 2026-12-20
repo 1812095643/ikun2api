@@ -289,6 +289,91 @@ func (h *AffiliateHandler) GetRecordsSummary(c *gin.Context) {
 	response.Success(c, summary)
 }
 
+func (h *AffiliateHandler) GetTrends(c *gin.Context) {
+	trends, err := h.affiliateService.AdminGetTrends(c.Request.Context(), parseAffiliateRecordFilter(c, 1, 20), c.Query("timezone"))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, trends)
+}
+
+func (h *AffiliateHandler) GetFirstRechargeCampaign(c *gin.Context) {
+	cfg, err := h.affiliateService.GetFirstRechargeCampaign(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, cfg)
+}
+
+func (h *AffiliateHandler) GetPolicy(c *gin.Context) {
+	cfg, err := h.affiliateService.GetPolicy(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, cfg)
+}
+
+func (h *AffiliateHandler) UpdatePolicy(c *gin.Context) {
+	var req struct {
+		RebateRate        *float64 `json:"rebate_rate" binding:"required"`
+		FreezeHours       *int     `json:"freeze_hours" binding:"required"`
+		DurationDays      *int     `json:"duration_days" binding:"required"`
+		PerInviteeCap     *float64 `json:"per_invitee_cap" binding:"required"`
+		AdminRecharge     *bool    `json:"admin_recharge" binding:"required"`
+		PromotionTemplate *string  `json:"promotion_template" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "请检查邀请返利规则后再保存。")
+		return
+	}
+	cfg := service.AffiliatePolicy{
+		RebateRate: *req.RebateRate, FreezeHours: *req.FreezeHours, DurationDays: *req.DurationDays,
+		PerInviteeCap: *req.PerInviteeCap, AdminRecharge: *req.AdminRecharge, PromotionTemplate: *req.PromotionTemplate,
+	}
+	if err := h.affiliateService.UpdatePolicy(c.Request.Context(), cfg); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	h.GetPolicy(c)
+}
+
+func (h *AffiliateHandler) UpdateFirstRechargeCampaign(c *gin.Context) {
+	var req struct {
+		Enabled          *bool    `json:"enabled" binding:"required"`
+		PayPercent       *int     `json:"pay_percent" binding:"required"`
+		MaxDiscountUSD   *float64 `json:"max_discount_usd" binding:"required"`
+		AllInviters      *bool    `json:"all_inviters" binding:"required"`
+		InviterIDs       []int64  `json:"inviter_ids" binding:"max=100"`
+		RebateAfterFirst *bool    `json:"rebate_after_first" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "请检查首充活动设置后再保存。")
+		return
+	}
+	cfg := service.AffiliateFirstRechargeCampaign{
+		AffiliateFirstRechargeOffer: service.AffiliateFirstRechargeOffer{PayPercent: *req.PayPercent, MaxDiscountUSD: *req.MaxDiscountUSD},
+		Enabled:                     *req.Enabled, AllInviters: *req.AllInviters, InviterIDs: req.InviterIDs, RebateAfterFirst: *req.RebateAfterFirst,
+	}
+	ctx := c.Request.Context()
+	if err := h.affiliateService.UpdateFirstRechargeCampaign(ctx, cfg); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	h.GetFirstRechargeCampaign(c)
+}
+
+func (h *AffiliateHandler) GetFirstRechargeStats(c *gin.Context) {
+	stats, err := h.affiliateService.GetFirstRechargeStats(c.Request.Context(), parseAffiliateRecordFilter(c, 1, 20))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, stats)
+}
+
 func parseAffiliateRecordFilter(c *gin.Context, page, pageSize int) service.AffiliateRecordFilter {
 	userID, err := strconv.ParseInt(c.Query("user_id"), 10, 64)
 	if err != nil || userID < 0 {

@@ -32,4 +32,17 @@ describe('进行中抽奖管理', () => {
   await state.edit(activity()); expect(state.editorOpen.value).toBe(false); expect(state.selected.value?.status).toBe('drawn')
   wrapper.unmount()
  })
+ it('发布未确认时再次提交沿用已保存草稿，不重复创建', async () => {
+  const { state, wrapper } = setup(); await flushPromises(); state.create()
+  const spec = activity().spec
+  api.save.mockResolvedValue({ id: 8, status: 'draft', revision: 'draft-revision' })
+  api.publish.mockRejectedValueOnce(new Error('连接中断')).mockResolvedValueOnce({ status: 'open' })
+  await state.save(spec, true)
+  expect(state.editorOpen.value).toBe(true)
+  expect(state.error.value).toContain('草稿已保存')
+  await state.save(spec, true)
+  expect(api.save.mock.calls).toEqual([[spec, undefined, undefined], [spec, 8, 'draft-revision']])
+  expect(state.editorOpen.value).toBe(false)
+  wrapper.unmount()
+ })
 })

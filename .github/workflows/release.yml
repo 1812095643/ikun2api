@@ -236,7 +236,9 @@ jobs:
           export IKUN_TOOLS_TEST_DSN="$IKUN_BUSINESS_TEST_DSN"
           export IKUN_RELOGIN_TEST_DSN="$IKUN_BUSINESS_TEST_DSN"
           export IKUN_UNIVERSAL_TEST_DSN="$IKUN_BUSINESS_TEST_DSN"
+          export IKUN_BUSINESS_REPORT_TEST_DSN="$IKUN_BUSINESS_TEST_DSN"
           cd backend
+          go test -tags unit ./internal/handler/admin -run '^TestBusinessReport' -count=1 -timeout=120s
           SCOPED_ADMIN_TEST_DSN="$IKUN_BUSINESS_TEST_DSN" go test -tags unit ./internal/service ./internal/handler/admin -run '^Test(ClaudeWeb|SettingHandlerClaudeWebIdlePolicy)' -count=1 -timeout=180s
           go test -tags unit ./internal/service ./internal/workspace ./internal/handler/admin -run 'Test(AdminReceivables|ManualReceivables|ValidateReceivable|OnAccount|BusinessAdmin|Downstream|Relogin|AutomaticRelogin|UpstreamBalance|PaymentFee|PaymentMethodLimitsExpose|CreateOrderInTxKeepsMethod|GetAvailableMethodLimits|UpdatePaymentConfig|ParsePaymentConfig|GetPaymentConfig|CalculateCreateOrder)' -count=1 -timeout=180s
           go test -tags unit ./internal/repository -run 'Test(UsageBillingBatchPostgres|OpenAIServiceTierPostgresPersistence|SchedulerMetadata|SchedulerSnapshotKeepsOpenAIServiceTiers|OpenAIRecoveryPostgres|ClaudeWebCredentialErrorPostgres)' -count=1 -timeout=180s

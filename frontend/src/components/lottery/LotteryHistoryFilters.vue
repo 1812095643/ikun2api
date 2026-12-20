@@ -21,7 +21,7 @@ defineEmits<{ apply: []; refresh: [] }>()
     <AntInput v-if="manage" v-model:value="search" class="lottery-activity-search" allow-clear :maxlength="100"
       aria-label="邮箱、用户名或用户编号" placeholder="邮箱、用户名或用户编号" @press-enter.prevent="$emit('apply')" />
     <AntSelect v-model:value="result" class="lottery-result-select" :options="historyFilterOptions" aria-label="参与结果" />
-    <AntButton html-type="submit" :disabled="loading">查询</AntButton>
+    <AntButton v-if="!manage" html-type="submit" :disabled="loading">查询</AntButton>
     <AntButton aria-label="刷新参与记录" :loading="loading" @click="$emit('refresh')">
       <template #icon><ReloadOutlined aria-hidden="true" /></template>刷新
     </AntButton>

@@ -50,9 +50,7 @@ const segment = (start: number, end: number, total: number): UserRequestAuditCon
 const mountView = () => mount(UserRequestAuditView, {
   global: {
     stubs: {
-      AppLayout: { template: '<div><slot /></div>' },
-      TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
-      Pagination: true, Select: true, BaseDialog: true, ConfirmDialog: true, Icon: true,
+      BusinessDrawer: { props: ['open', 'title'], template: '<div v-if="open"><slot /><slot name="footer" /></div>' },
     },
   },
 })

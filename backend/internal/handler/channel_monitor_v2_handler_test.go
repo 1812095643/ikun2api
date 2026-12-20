@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/MACOS-DO/sub4api/internal/server/middleware"
@@ -21,6 +22,52 @@ type channelMonitorV2GroupAuthorizerStub struct {
 func (s *channelMonitorV2GroupAuthorizerStub) GetAvailableGroups(_ context.Context, userID int64) ([]service.Group, error) {
 	s.calls = append(s.calls, userID)
 	return s.groups, s.err
+}
+
+type channelMonitorVisibilityRepo struct {
+	service.ChannelMonitorV2Repository
+	config service.ChannelMonitorV2Config
+}
+
+func (r *channelMonitorVisibilityRepo) GetConfig(context.Context) (*service.ChannelMonitorV2Config, error) {
+	return &r.config, nil
+}
+
+func (r *channelMonitorVisibilityRepo) UpdateConfig(_ context.Context, cfg service.ChannelMonitorV2Config, version int) (*service.ChannelMonitorV2Config, error) {
+	if version != r.config.Version {
+		return nil, service.ErrChannelMonitorV2ConfigConflict
+	}
+	r.config = cfg
+	r.config.Version++
+	return &r.config, nil
+}
+
+func TestChannelMonitorV2UpdateVisibility(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		visibility  string
+		wantHideRPM bool
+	}{
+		{"省略字段保留现值", "", true},
+		{"只更新明确提交的开关", `,"hide_throughput":false`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &channelMonitorVisibilityRepo{config: service.ChannelMonitorV2Config{
+				Version: 7, HideThroughput: true, HideUserRanking: true,
+			}}
+			h := NewChannelMonitorV2Handler(service.NewChannelMonitorV2Service(repo), nil)
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			body := `{"version":7,"enabled":true,"refresh_interval_seconds":60` + tt.visibility + "}"
+			c.Request = httptest.NewRequest(http.MethodPut, "/config", strings.NewReader(body))
+			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})
+			h.UpdateConfig(c)
+			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+			require.Equal(t, tt.wantHideRPM, repo.config.HideThroughput)
+			require.True(t, repo.config.HideUserRanking)
+			require.Equal(t, 8, repo.config.Version)
+		})
+	}
 }
 
 func TestChannelMonitorV2QueryListSupportsRepeatedAndCommaValues(t *testing.T) {

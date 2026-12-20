@@ -301,22 +301,13 @@ func TestErrorRateTTFTAndCacheScoreHelpers(t *testing.T) {
 	require.Equal(t, "healthy", cacheRateBand(0.50, 0.20, 0.05))
 }
 
-type channelMonitorV2RuntimeStub struct {
-	rt ChannelMonitorRuntime
-}
-
-func (s channelMonitorV2RuntimeStub) GetChannelMonitorRuntime(context.Context) ChannelMonitorRuntime {
-	return s.rt
-}
-
 func TestChannelMonitorV2UsersHiddenWhenSettingEnabled(t *testing.T) {
 	selfID, otherID := int64(7), int64(9)
-	repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Enabled: true}, users: &ChannelMonitorV2List[ChannelMonitorV2UserRow]{Items: []ChannelMonitorV2UserRow{
+	repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Enabled: true, HideUserRanking: true}, users: &ChannelMonitorV2List[ChannelMonitorV2UserRow]{Items: []ChannelMonitorV2UserRow{
 		{UserID: &otherID, Email: "other@example.com", Username: "other"},
 		{UserID: &selfID, Email: "self@example.com", Username: "self"},
 	}}}
 	svc := NewChannelMonitorV2Service(repo)
-	svc.SetRuntimeReader(channelMonitorV2RuntimeStub{rt: ChannelMonitorRuntime{HideUserRanking: true}})
 
 	hidden, err := svc.Users(context.Background(), ChannelMonitorV2Filter{}, selfID, false)
 	require.NoError(t, err)

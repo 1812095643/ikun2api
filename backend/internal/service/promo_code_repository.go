@@ -14,6 +14,7 @@ type PromoCodeRepository interface {
 	GetByCode(ctx context.Context, code string) (*PromoCode, error)
 	GetByCodeForUpdate(ctx context.Context, code string) (*PromoCode, error) // 带行锁的查询，用于并发控制
 	Update(ctx context.Context, code *PromoCode) error
+	BatchUpdate(ctx context.Context, ids []int64, fields *UpdatePromoCodeInput) (int, error)
 	Delete(ctx context.Context, id int64) error
 
 	// 列表查询

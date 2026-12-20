@@ -3,16 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MonitorConfig } from '@/api/channelMonitorV2'
 import ChannelMonitorView from '@/views/admin/ChannelMonitorView.vue'
 
-const { getConfig, updateConfig, getGroups, listLegacy, settings, notify } = vi.hoisted(() => ({
-  getConfig: vi.fn(), updateConfig: vi.fn(), getGroups: vi.fn(), listLegacy: vi.fn(), notify: vi.fn(),
-  settings: { channel_monitor_enabled: true, channel_monitor_mode: 'v2' },
+const { getConfig, updateConfig, getGroups, settings, notify } = vi.hoisted(() => ({
+  getConfig: vi.fn(), updateConfig: vi.fn(), getGroups: vi.fn(), notify: vi.fn(),
+  settings: { channel_monitor_enabled: true },
 }))
 
 vi.mock('@/api/channelMonitorV2', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/api/channelMonitorV2')>(), getConfig, updateConfig,
 }))
 vi.mock('@/api/admin', () => ({
-  adminAPI: { groups: { getAllIncludingInactive: getGroups }, channelMonitor: { list: listLegacy } },
+  adminAPI: { groups: { getAllIncludingInactive: getGroups } },
 }))
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({ cachedPublicSettings: settings, showSuccess: notify }),
@@ -25,6 +25,7 @@ vi.mock('vue-i18n', async (importOriginal) => ({
 function config(): MonitorConfig {
   return {
     version: 7, enabled: true, refresh_interval_seconds: 60,
+    hide_throughput: true, hide_user_ranking: false,
     platforms: [{ platform: 'openai', enabled: true, models: ['gpt-test'] }],
     group_ids: [12], ignored_error_categories: [],
     health_thresholds: {
@@ -59,20 +60,25 @@ function button(wrapper: Awaited<ReturnType<typeof mountPage>>, key: string) {
 describe('管理员渠道监控', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    settings.channel_monitor_mode = 'v2'
+    settings.channel_monitor_enabled = true
     getConfig.mockResolvedValue(config())
     updateConfig.mockImplementation(async (payload: MonitorConfig) => ({ ...payload, version: payload.version + 1 }))
     getGroups.mockResolvedValue([{ id: 12, name: '文本分组', platform: 'openai' }])
   })
 
-  it('旧站全局模式不会把管理页带回主动探测', async () => {
-    settings.channel_monitor_mode = 'v1'
+  it('总开关关闭仍能保存可见性，不显示用户状态入口', async () => {
+    settings.channel_monitor_enabled = false
     const wrapper = await mountPage()
     expect(getConfig).toHaveBeenCalledOnce()
-    expect(listLegacy).not.toHaveBeenCalled()
-    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('channelMonitorV2.settings.platformsTitle')
-    expect(wrapper.text()).toContain('channelMonitorV2.settings.legacyRuntime')
+    expect(wrapper.text()).toContain('channelMonitorV2.settings.featureOff')
+    expect(wrapper.text()).not.toContain('channelMonitorV2.settings.viewStatus')
+    expect(wrapper.get('#monitor-hide-throughput').attributes('aria-checked')).toBe('true')
+    await wrapper.get('#monitor-hide-throughput').trigger('click')
+    await wrapper.get('#monitor-hide-ranking').trigger('click')
+    await button(wrapper, 'common.save').trigger('click')
+    await flushPromises()
+    expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({ hide_throughput: false, hide_user_ranking: true }))
     wrapper.unmount()
   })
 
@@ -100,7 +106,7 @@ describe('管理员渠道监控', () => {
 
   it('抽屉取消不改草稿，应用后才随主配置保存', async () => {
     const wrapper = await mountPage()
-    const editErrors = wrapper.get('.monitor-detail-row button')
+    const editErrors = wrapper.get('.monitor-scoring .monitor-detail-row button')
     await editErrors.trigger('click')
     await wrapper.get('input[type="checkbox"]').setValue(true)
     await button(wrapper, 'common.cancel').trigger('click')
