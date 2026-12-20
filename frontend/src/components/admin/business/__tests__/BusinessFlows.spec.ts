@@ -1,12 +1,10 @@
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import ReceivablePaymentDialog from '../ReceivablePaymentDialog.vue'
+import ReceivableDrawer from '../ReceivableDrawer.vue'
 import DownstreamStatusDrawer from '../DownstreamStatusDrawer.vue'
 import AntSelect from 'ant-design-vue/es/select'
 import type { AdminUser } from '@/types'
 import DownstreamActionDialog from '../DownstreamActionDialog.vue'
-import ReceivableCreditDialog from '../ReceivableCreditDialog.vue'
-import Select from '@/components/common/Select.vue'
 import type { ReceivableAccount } from '@/api/admin/business'
 const mocks = vi.hoisted(() => ({
   history: vi.fn(),
@@ -32,7 +30,10 @@ vi.mock('@/api/admin', () => ({
   }
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => mocks }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (original) => ({
+  ...(await original<typeof import('vue-i18n')>()),
+  useI18n: () => ({ t: (key: string) => key }),
+}))
 const user: ReceivableAccount = {
   user_id: 8,
   email: 'reseller@example.invalid',
@@ -91,10 +92,11 @@ describe('下游购买限制', () => {
 describe('receivable collection', () => {
   it('补录仅调用记账接口，超时重试使用同一操作编号', async () => {
     mocks.credit.mockRejectedValue({ message: 'timeout' })
-    const w = mount(ReceivableCreditDialog, { global })
+    const w = mount(ReceivableDrawer, { props: { initialMode: 'credit' }, global })
     await flushPromises()
-    w.getComponent(Select).vm.$emit('update:modelValue', 8)
-    await w.get('#receivable-credit-amount').setValue('7.12345678')
+    w.getComponent(AntSelect).vm.$emit('change', 8)
+    await flushPromises()
+    await w.get('#ledger-amount').setValue('7.12345678')
     await w.get('form').trigger('submit')
     await flushPromises()
     await w.get('form').trigger('submit')
@@ -105,11 +107,13 @@ describe('receivable collection', () => {
     expect(mocks.payment).not.toHaveBeenCalled()
     expect(w.emitted('saved')).toBeUndefined()
   })
-  it('preserves exact decimal text and the operation id when retrying a timeout', async () => {
+  it('部分收款保留八位小数，超时重试复用操作编号', async () => {
     mocks.payment.mockRejectedValue({ message: 'timeout' })
-    const w = mount(ReceivablePaymentDialog, { props: { user }, global })
+    const w = mount(ReceivableDrawer, { props: { initialMode: 'payment', initialAccount: user }, global })
     await flushPromises()
-    await w.get('#receipt-amount').setValue('3.12345678')
+    expect((w.get('#ledger-amount').element as HTMLInputElement).value).toBe('10')
+    await w.get('#ledger-amount').setValue('3.12345678')
+    expect(w.text()).toContain('$6.87654322')
     await w.get('form').trigger('submit')
     await flushPromises()
     await w.get('form').trigger('submit')
@@ -120,19 +124,29 @@ describe('receivable collection', () => {
     )
     expect(w.emitted('saved')).toBeUndefined()
   })
-  it('blocks an amount above the freshly loaded debt', async () => {
+  it('用最新欠款填入全额，阻止超收；登记后在原抽屉打开最新明细', async () => {
     mocks.history.mockResolvedValue({
       account: { ...user, outstanding: '2' },
       items: [],
       total: 0
     })
-    const w = mount(ReceivablePaymentDialog, { props: { user }, global })
+    const w = mount(ReceivableDrawer, { props: { initialMode: 'payment', initialAccount: user }, global })
     await flushPromises()
-    await w.get('#receipt-amount').setValue('3')
+    expect((w.get('#ledger-amount').element as HTMLInputElement).value).toBe('2')
+    await w.get('#ledger-amount').setValue('2.00000001')
     await w.get('form').trigger('submit')
     await flushPromises()
     expect(mocks.payment).not.toHaveBeenCalled()
-    expect(mocks.showError).toHaveBeenCalledWith('business.excessPayment')
+    expect(w.get('#ledger-amount-error').text()).toBe('business.excessPayment')
+    await w.findAll('button').find(button => button.text() === 'business.fillOutstanding')!.trigger('click')
+    mocks.history.mockResolvedValueOnce({ account: { ...user, outstanding: '0', credited: '2', received: '2' }, items: [], total: 0 })
+    mocks.payment.mockResolvedValueOnce({ outstanding_after: '0' })
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.payment.mock.lastCall?.[1].amount).toBe('2')
+    expect(w.emitted('saved')).toHaveLength(1)
+    expect(w.find('form').exists()).toBe(false)
+    expect(w.get('.ledger-account-totals').text()).toContain('$0.00')
   })
 })
 describe('existing per-group multiplier shortcut', () => {

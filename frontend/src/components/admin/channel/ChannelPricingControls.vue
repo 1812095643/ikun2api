@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Select from '@/components/common/Select.vue'
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
 import channelsAPI, { type ChannelPricingOptions, type ChannelVideoRateTier } from '@/api/admin/channels'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { perTokenToMTok } from './types'
 import type { PricingFormEntry } from './types'
 
-const props = defineProps<{ entry: PricingFormEntry; platform?: string }>()
+const props = defineProps<{ entry: PricingFormEntry }>()
 const emit = defineEmits<{ update: [entry: PricingFormEntry] }>()
 const { t } = useI18n()
 const options = computed(() => props.entry.pricing_options ?? {})
@@ -86,7 +90,7 @@ async function convert() {
   error.value = ''
   try {
     const pricing = await channelsAPI.getModelDefaultPricing(models[0])
-    if (!pricing.found) { error.value = t('admin.channels.form.pricePlaceholder'); return }
+    if (!pricing.found) { error.value = t('admin.channels.workspace.noCatalogPrice'); return }
     if (props.entry.models[0] !== models[0] || options.value.cny_per_usd !== rate || currency.value !== 'CNY') return
     const converted = (price: number | undefined | null) => price == null ? null : perTokenToMTok(price * rate)
     emit('update', { ...props.entry,
@@ -101,36 +105,65 @@ async function convert() {
 </script>
 
 <template>
-  <div class="mt-3 space-y-2 border-b border-gray-100 pb-3 dark:border-dark-600">
-    <div class="grid gap-2 sm:grid-cols-3">
-      <label><span class="input-label">{{ t('admin.channels.form.pricingCurrency') }}</span><Select :model-value="currency" :options="currencyChoices" @update:model-value="changeCurrency" /></label>
-      <label v-if="currency === 'CNY'"><span class="input-label">{{ t('admin.channels.form.pricingExchange') }}</span>
-        <input :value="options.cny_per_usd" type="number" min="0.001" max="10000" step="any" class="input"
-          @input="change({ cny_per_usd: Number(($event.target as HTMLInputElement).value) })" />
+  <div class="pricing-control-area">
+    <div class="pricing-currency-controls">
+      <label><span>{{ t('admin.channels.form.pricingCurrency') }}</span>
+        <AntSelect :value="currency" :options="currencyChoices" :aria-label="t('admin.channels.form.pricingCurrency')" @update:value="changeCurrency" />
       </label>
-      <label v-if="entry.billing_mode === 'video'"><span class="input-label">{{ t('admin.channels.form.videoUnit') }}</span><Select :model-value="video?.unit ?? 'legacy'" :options="units" @update:model-value="changeUnit" /></label>
+      <label v-if="currency === 'CNY'"><span>{{ t('admin.channels.form.pricingExchange') }}</span>
+        <AntInput :value="options.cny_per_usd" type="number" inputmode="decimal" min="0.001" max="10000" step="any"
+          @update:value="change({ cny_per_usd: Number($event) })" />
+      </label>
+      <label v-if="entry.billing_mode === 'video'"><span>{{ t('admin.channels.form.videoUnit') }}</span>
+        <AntSelect :value="video?.unit ?? 'legacy'" :options="units" :aria-label="t('admin.channels.form.videoUnit')" @update:value="changeUnit" />
+      </label>
     </div>
-    <p v-if="currency === 'CNY'" class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.pricingCurrencyHint') }}</p>
-    <div class="flex flex-wrap gap-2">
-      <button v-if="currency === 'CNY' && entry.billing_mode === 'token' && entry.models.length === 1" type="button" class="btn btn-secondary btn-sm"
-        :disabled="converting" @click="convert">{{ t('admin.channels.form.convertOfficialPricing') }}</button>
-      <button v-if="isDeepseek" type="button" class="btn btn-secondary btn-sm" @click="peak">{{ t('admin.channels.form.deepseekPeakPreset') }}</button>
+    <p v-if="currency === 'CNY'" class="pricing-currency-hint">{{ t('admin.channels.form.pricingCurrencyHint') }}</p>
+    <div v-if="isDeepseek || (currency === 'CNY' && entry.billing_mode === 'token' && entry.models.length === 1)" class="flex flex-wrap gap-2">
+      <AntButton v-if="currency === 'CNY' && entry.billing_mode === 'token' && entry.models.length === 1" size="small"
+        :loading="converting" @click="convert">{{ t('admin.channels.form.convertOfficialPricing') }}</AntButton>
+      <AntButton v-if="isDeepseek" size="small" @click="peak">{{ t('admin.channels.form.deepseekPeakPreset') }}</AntButton>
     </div>
-    <p v-if="error" role="alert" class="text-xs text-red-600">{{ error }}</p>
+    <AntAlert v-if="error" show-icon type="warning" :message="error" />
     <div v-if="entry.billing_mode === 'video' && video" class="space-y-2">
       <div class="flex items-center justify-between gap-2 text-sm">
         <span>{{ t('admin.channels.form.videoSpecific') }}</span>
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="(video.tiers?.length ?? 0) >= 48" @click="tier(-1)">{{ t('admin.channels.form.addVideoRate') }}</button>
+        <AntButton size="small" :disabled="(video.tiers?.length ?? 0) >= 48" @click="tier(-1)">
+          <template #icon><PlusOutlined /></template>{{ t('admin.channels.form.addVideoRate') }}
+        </AntButton>
       </div>
-      <div v-for="(item,i) in video.tiers" :key="i" class="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_.8fr_1fr_.8fr_auto]">
-        <label><span class="input-label">{{ t('admin.channels.form.videoSize') }}</span><Select :model-value="item.resolution || ''" :options="sizes" @update:model-value="tier(i,{ resolution: String($event) })" /></label>
-        <label><span class="input-label">{{ t('admin.channels.form.videoTime') }}</span>
-          <input :value="item.seconds || ''" type="number" min="1" max="15" step="1" class="input" :placeholder="t('admin.channels.form.anyVideoTime')" @input="tier(i,{ seconds: Number(($event.target as HTMLInputElement).value) || undefined })" /></label>
-        <label><span class="input-label">{{ t('admin.channels.form.videoAudio') }}</span><Select :model-value="item.audio == null ? 'any' : item.audio ? 'yes' : 'no'" :options="audio" @update:model-value="tier(i,{ audio: $event === 'any' ? undefined : $event === 'yes' })" /></label>
-        <label><span class="input-label">{{ t('admin.channels.form.videoTierPrice') }} ({{ currency }})</span>
-          <input :value="item.price" type="number" min="0" step="any" class="input" @input="tier(i,{ price: Number(($event.target as HTMLInputElement).value) })" /></label>
-        <button type="button" class="btn btn-secondary" @click="tier(i)">{{ t('common.delete') }}</button>
+      <div v-for="(item, i) in video.tiers" :key="i" class="pricing-video-controls">
+        <label><span>{{ t('admin.channels.form.videoSize') }}</span>
+          <AntSelect :value="item.resolution || ''" :options="sizes" :aria-label="t('admin.channels.form.videoSize')" @update:value="tier(i, { resolution: String($event) })" />
+        </label>
+        <label><span>{{ t('admin.channels.form.videoTime') }}</span>
+          <AntInput :value="item.seconds || ''" type="number" inputmode="numeric" min="1" max="15" step="1"
+            :placeholder="t('admin.channels.form.anyVideoTime')" @update:value="tier(i, { seconds: Number($event) || undefined })" />
+        </label>
+        <label><span>{{ t('admin.channels.form.videoAudio') }}</span>
+          <AntSelect :value="item.audio == null ? 'any' : item.audio ? 'yes' : 'no'" :options="audio" :aria-label="t('admin.channels.form.videoAudio')"
+            @update:value="tier(i, { audio: $event === 'any' ? undefined : $event === 'yes' })" />
+        </label>
+        <label><span>{{ t('admin.channels.form.videoTierPrice') }} ({{ currency }})</span>
+          <AntInput :value="item.price" type="number" inputmode="decimal" min="0" step="any" @update:value="tier(i, { price: Number($event) })" />
+        </label>
+        <AntButton type="text" danger :aria-label="t('common.remove')" @click="tier(i)"><template #icon><DeleteOutlined /></template></AntButton>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.pricing-control-area { display: grid; gap: 8px; }
+.pricing-currency-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.pricing-control-area label { display: grid; gap: 4px; min-width: 0; color: var(--ikun-muted); font-size: var(--ikun-text-sm, 13px); }
+.pricing-currency-controls label { flex: 0 1 176px; }
+.pricing-control-area :deep(.ant-select) { width: 100%; }
+.pricing-currency-hint { margin: 0; color: var(--ikun-muted); font-size: var(--ikun-text-sm, 13px); }
+.pricing-video-controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }
+@media (max-width: 600px) {
+  .pricing-currency-controls label { flex: 1 1 130px; }
+  .pricing-video-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pricing-video-controls > .ant-btn { grid-column: -2 / -1; justify-self: end; }
+}
+</style>

@@ -3,10 +3,13 @@
 package service
 
 import (
+	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	dbent "github.com/MACOS-DO/sub4api/ent"
+	"github.com/MACOS-DO/sub4api/internal/payment"
 	"github.com/stretchr/testify/require"
 )
 
@@ -144,4 +147,67 @@ func TestPaymentDashboardCalendarRangeIncludesWholeDaysAcrossDST(t *testing.T) {
 		_, _, err := paymentDashboardRange(now, query)
 		require.Error(t, err)
 	}
+}
+
+func TestPaymentDashboardOrderAttentionAndDrilldown(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentOrderLifecycleTestClient(t)
+	svc := &PaymentService{entClient: client}
+	user, err := client.User.Create().SetEmail("payment-dashboard@example.test").SetPasswordHash("test").Save(ctx)
+	require.NoError(t, err)
+
+	first := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	previous, next := first.AddDate(0, 0, -1), first.AddDate(0, 0, 1)
+	create := func(number, status string, created time.Time, paid *time.Time) int64 {
+		order, err := client.PaymentOrder.Create().SetUserID(user.ID).SetUserEmail(user.Email).SetUserName("preview").
+			SetAmount(20).SetPayAmount(20).SetFeeRate(0).SetRechargeCode(number).SetOutTradeNo(number).
+			SetPaymentType(payment.TypeAlipay).SetPaymentTradeNo("").SetOrderType(payment.OrderTypeBalance).
+			SetStatus(status).SetExpiresAt(next).SetCreatedAt(created).SetNillablePaidAt(paid).
+			SetClientIP("127.0.0.1").SetSrcHost("payment-dashboard.example.test").Save(ctx)
+		require.NoError(t, err)
+		return order.ID
+	}
+	paidInPeriod := create("dashboard-paid", OrderStatusCompleted, previous, &first)
+	require.NoError(t, client.PaymentOrder.UpdateOneID(paidInPeriod).SetOrderType("").Exec(ctx))
+	createdInPeriod := create("dashboard-created", OrderStatusCompleted, first, &next)
+	failedAfterPayment := create("dashboard-paid-failed", OrderStatusFailed, previous, &previous)
+	create("dashboard-unpaid-failed", OrderStatusFailed, first, nil)
+	create("dashboard-refund", OrderStatusRefundRequested, previous, &previous)
+	create("dashboard-pending", OrderStatusPending, first, nil)
+
+	stats, err := svc.GetDashboardAnalytics(ctx, PaymentDashboardQuery{StartDate: "2026-11-01", EndDate: "2026-11-01", Timezone: "UTC"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{OrderStatusRefundRequested: 1, OrderStatusFailed: 1}, stats.AttentionOrders)
+	require.Equal(t, 1, stats.TotalCount)
+
+	orders, count, err := svc.AdminListOrders(ctx, user.ID, OrderListParams{
+		StartDate: "2026-11-01", EndDate: "2026-11-01", Timezone: "UTC", DateScope: "paid",
+		PaymentType: payment.TypeAlipay, OrderType: payment.OrderTypeBalance,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	require.Equal(t, paidInPeriod, orders[0].ID)
+
+	orders, count, err = svc.AdminListOrders(ctx, 0, OrderListParams{
+		StartDate: "2026-11-01", EndDate: "2026-11-01", Timezone: "UTC", DateScope: "created", Status: OrderStatusCompleted,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	require.Equal(t, createdInPeriod, orders[0].ID)
+
+	orders, count, err = svc.AdminListOrders(ctx, 0, OrderListParams{Status: OrderStatusFailed, DateScope: "paid"})
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	require.Equal(t, failedAfterPayment, orders[0].ID)
+
+	require.NoError(t, client.PaymentOrder.UpdateOneID(paidInPeriod).SetPaymentTradeNo("gateway-reconcile-001").Exec(ctx))
+	orders, count, err = svc.AdminListOrders(ctx, 0, OrderListParams{Keyword: " GATEWAY-RECONCILE-001 "})
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	require.Equal(t, paidInPeriod, orders[0].ID)
+
+	orders, count, err = svc.AdminListOrders(ctx, 0, OrderListParams{Keyword: fmt.Sprintf("#%d", createdInPeriod)})
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	require.Equal(t, createdInPeriod, orders[0].ID)
 }

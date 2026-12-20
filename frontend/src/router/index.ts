@@ -550,8 +550,8 @@ const routes: RouteRecordRaw[] = [
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
-      title: 'Channel Management',
-      titleKey: 'admin.channels.title',
+      title: 'Channel pricing',
+      titleKey: 'nav.channelPricing',
       descriptionKey: 'admin.channels.description'
     }
   },
@@ -798,14 +798,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/orders/plans',
     name: 'AdminPaymentPlans',
-    component: () => import('@/views/admin/orders/AdminPaymentPlansView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Subscription Plans',
-      titleKey: 'nav.paymentPlans',
-      requiresPayment: true
-    }
+    redirect: to => ({ name: 'AdminSubscriptions', query: { ...to.query, tab: 'plans' }, hash: to.hash })
   },
 
   // ==================== 404 Not Found ====================

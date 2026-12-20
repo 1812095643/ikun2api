@@ -14,8 +14,9 @@ export interface UniversalRecord { id: number; action: string; actor_id?: number
 export interface UniversalHold { id: string; api_key_id: number; amount: number; state: string; expires_at: string; created_at: string }
 export interface UniversalRecords { events: UniversalRecord[]; holds: UniversalHold[] }
 export interface UniversalList { items: UniversalSubscription[]; total: number; page: number; page_size: number }
+export interface UniversalSubscriptionFilters { user_id?: number; plan_id?: number; status?: UniversalSubscription['status'] }
 export const universalSubscriptionsAPI = {
- async list(admin = false, params: { page?: number; page_size?: number; user_id?: number } = {}) {
+ async list(admin = false, params: UniversalSubscriptionFilters & { page?: number; page_size?: number } = {}) {
   return (await apiClient.get<UniversalList>(`${admin ? '/admin' : ''}/subscriptions/universal`, { params })).data
  },
  async grant(data: { user_id: number; plan_id: number; operation_id: string; notes: string }) {

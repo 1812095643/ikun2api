@@ -3,10 +3,12 @@ import {
   apiIntervalsToForm,
   apiTimePricingToForm,
   createDefaultTimePricingForm,
+  findModelConflict,
   formIntervalsToAPI,
   formReasoningEffortMultipliersToAPI,
   formTimePricingToAPI,
   isValidPositiveMultiplier,
+  uncoveredPricingModels,
   validateIntervals,
   validateReasoningEffortMultipliers,
   validateTimePricing,
@@ -14,6 +16,14 @@ import {
   type TimePricingFormEntry,
   type TimePricingPeriodFormEntry,
 } from '../types'
+
+it('同步目录时跳过已覆盖的模型、通配符命中和仅大小写不同的重复项', () => {
+  expect(uncoveredPricingModels(['claude-opus-4.*', 'gpt-5'], [
+    'Claude-Opus-4-6', 'GPT-5', 'gpt-5-mini', 'GPT-5-MINI', 'claude-sonnet-4-6',
+  ])).toEqual(['gpt-5-mini', 'claude-sonnet-4-6'])
+  expect(findModelConflict(['claude-opus-4.6', 'claude-opus-4-6'], true)).toEqual(['claude-opus-4.6', 'claude-opus-4-6'])
+  expect(findModelConflict(['claude-opus-4.6', 'claude-opus-4-6'])).toBeNull()
+})
 
 describe('reasoning effort multipliers', () => {
   it('serializes independent overrides without altering their values', () => {

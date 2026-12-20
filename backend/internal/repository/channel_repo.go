@@ -193,7 +193,20 @@ func (r *channelRepository) List(ctx context.Context, params pagination.Paginati
 		argIdx++
 	}
 	if search != "" {
-		where = append(where, fmt.Sprintf("(c.name ILIKE $%d OR c.description ILIKE $%d)", argIdx, argIdx))
+		// 同一搜索条件用于计数和取页；只匹配已配置的模型名和映射，不扫整份渠道配置。
+		where = append(where, fmt.Sprintf(`(
+			c.name ILIKE $%[1]d OR c.description ILIKE $%[1]d
+			OR EXISTS (
+				SELECT 1 FROM channel_model_pricing p
+				CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(p.models) = 'array' THEN p.models END) AS model(name)
+				WHERE p.channel_id = c.id AND model.name ILIKE $%[1]d
+			)
+			OR EXISTS (
+				SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(c.model_mapping) = 'object' THEN c.model_mapping END) AS platform(id, mappings)
+				CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(platform.mappings) = 'object' THEN platform.mappings END) AS mapping(source, target)
+				WHERE mapping.source ILIKE $%[1]d OR mapping.target ILIKE $%[1]d
+			)
+		)`, argIdx))
 		args = append(args, "%"+escapeLike(search)+"%")
 		argIdx++
 	}
@@ -207,7 +220,7 @@ func (r *channelRepository) List(ctx context.Context, params pagination.Paginati
 		return nil, nil, fmt.Errorf("count channels: %w", err)
 	}
 
-	pageSize := params.Limit() // 约束在 [1, 100]
+	pageSize := params.Limit()
 	page := params.Page
 	if page < 1 {
 		page = 1

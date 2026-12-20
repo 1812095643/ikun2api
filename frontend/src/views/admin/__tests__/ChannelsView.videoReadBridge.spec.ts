@@ -1,8 +1,7 @@
-import { defineComponent } from 'vue'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel, CreateChannelRequest, UpdateChannelRequest } from '@/api/admin/channels'
-import ChannelsView from '@/views/admin/ChannelsView.vue'
+import { mountChannelPricing as mountView, clickChannelButton as clickButton, selectChannelGroup, openChannelFeatures, channelSelect } from './channelPricingTestHelpers'
 
 const { listChannels, createChannel, updateChannel, getGroups, showSuccess, showError } = vi.hoisted(() => ({
   listChannels: vi.fn(),
@@ -16,7 +15,7 @@ const { listChannels, createChannel, updateChannel, getGroups, showSuccess, show
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     channels: { list: listChannels, create: createChannel, update: updateChannel },
-    groups: { getAll: getGroups },
+    groups: { getAllIncludingInactive: getGroups },
     settings: { getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false }) }
   }
 }))
@@ -25,55 +24,8 @@ vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess, showError })
 
 vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
-  useI18n: () => ({ t: (key: string) => key })
+  useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } })
 }))
-
-function mountView() {
-  return mount(ChannelsView, {
-    global: {
-      stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
-        TablePageLayout: defineComponent({
-          template: '<section><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
-        }),
-        BaseDialog: defineComponent({
-          props: ['show'],
-          template: '<section v-if="show"><slot /><slot name="footer" /></section>'
-        }),
-        DataTable: defineComponent({
-          props: ['data'],
-          template: '<div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div>'
-        }),
-        Select: defineComponent({
-          props: ['modelValue', 'options'],
-          emits: ['update:modelValue'],
-          template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option></select>'
-        }),
-        Pagination: true,
-        ConfirmDialog: true,
-        EmptyState: true,
-        Icon: true,
-        PlatformIcon: true,
-        PricingEntryCard: true
-      }
-    }
-  })
-}
-
-type View = ReturnType<typeof mountView>
-
-async function clickButton(wrapper: View, text: string) {
-  const button = wrapper.findAll('button').find(button => button.text() === text)
-  expect(button).toBeDefined()
-  await button!.trigger('click')
-  await flushPromises()
-}
-
-function platformCheckbox(wrapper: View, platform: string) {
-  return wrapper.findAll('label')
-    .find(label => label.text() === `admin.groups.platforms.${platform}`)!
-    .get('input[type="checkbox"]')
-}
 
 function makeChannel(features: Record<string, unknown>): Channel {
   return {
@@ -113,13 +65,12 @@ describe('ChannelsView Codex video_read bridge', () => {
     await flushPromises()
     await clickButton(wrapper, 'admin.channels.createChannel')
     await wrapper.get('input[required]').setValue('OpenAI video channel')
-    await platformCheckbox(wrapper, 'openai').setValue(true)
     await clickButton(wrapper, 'admin.groups.platforms.openai')
-    await wrapper.findAll('label').find(label => label.text().includes('OpenAI group'))!
-      .get('input[type="checkbox"]').setValue(true)
+    await openChannelFeatures(wrapper, 'openai')
+    await selectChannelGroup(wrapper, 22)
 
     expect(
-      (wrapper.get('[data-testid="channel-codex-video-read-bridge-select"]').element as HTMLSelectElement).value
+      channelSelect(wrapper, 'admin.channels.form.codexVideoReadBridge').props('value')
     ).toBe('inherit')
 
     await wrapper.get('#channel-form').trigger('submit')
@@ -129,8 +80,9 @@ describe('ChannelsView Codex video_read bridge', () => {
     expect(createChannel.mock.calls[0][0].features_config).not.toHaveProperty('codex_video_read_bridge')
 
     await clickButton(wrapper, 'common.edit')
-    await clickButton(wrapper, 'admin.groups.platforms.openai')
-    await wrapper.get('[data-testid="channel-codex-video-read-bridge-select"]').setValue('enabled')
+    await openChannelFeatures(wrapper, 'openai')
+    channelSelect(wrapper, 'admin.channels.form.codexVideoReadBridge').vm.$emit('update:value', 'enabled')
+    await flushPromises()
     await wrapper.get('#channel-form').trigger('submit')
     await flushPromises()
     expect(updateChannel).toHaveBeenCalledOnce()
@@ -138,19 +90,21 @@ describe('ChannelsView Codex video_read bridge', () => {
 
     updateChannel.mockClear()
     await clickButton(wrapper, 'common.edit')
-    await clickButton(wrapper, 'admin.groups.platforms.openai')
+    await openChannelFeatures(wrapper, 'openai')
     expect(
-      (wrapper.get('[data-testid="channel-codex-video-read-bridge-select"]').element as HTMLSelectElement).value
+      channelSelect(wrapper, 'admin.channels.form.codexVideoReadBridge').props('value')
     ).toBe('enabled')
-    await wrapper.get('[data-testid="channel-codex-video-read-bridge-select"]').setValue('disabled')
+    channelSelect(wrapper, 'admin.channels.form.codexVideoReadBridge').vm.$emit('update:value', 'disabled')
+    await flushPromises()
     await wrapper.get('#channel-form').trigger('submit')
     await flushPromises()
     expect(updateChannel.mock.calls[0][1].features_config?.codex_video_read_bridge).toEqual({ openai: false })
 
     updateChannel.mockClear()
     await clickButton(wrapper, 'common.edit')
-    await clickButton(wrapper, 'admin.groups.platforms.openai')
-    await wrapper.get('[data-testid="channel-codex-video-read-bridge-select"]').setValue('inherit')
+    await openChannelFeatures(wrapper, 'openai')
+    channelSelect(wrapper, 'admin.channels.form.codexVideoReadBridge').vm.$emit('update:value', 'inherit')
+    await flushPromises()
     await wrapper.get('#channel-form').trigger('submit')
     await flushPromises()
     expect(updateChannel.mock.calls[0][1].features_config).not.toHaveProperty('codex_video_read_bridge')
@@ -162,9 +116,9 @@ describe('ChannelsView Codex video_read bridge', () => {
     const wrapper = mountView()
     await flushPromises()
     await clickButton(wrapper, 'common.edit')
-    await clickButton(wrapper, 'admin.groups.platforms.openai')
+    await openChannelFeatures(wrapper, 'openai')
     expect(
-      (wrapper.get('[data-testid="channel-codex-video-read-bridge-select"]').element as HTMLSelectElement).value
+      channelSelect(wrapper, 'admin.channels.form.codexVideoReadBridge').props('value')
     ).toBe('enabled')
     wrapper.unmount()
   })

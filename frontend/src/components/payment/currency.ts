@@ -46,6 +46,15 @@ export function formatDecimalInputForCurrency(amount: number, currency?: string 
   return amount.toFixed(paymentCurrencyFractionDigits(normalizePaymentCurrency(currency)))
 }
 
+// 保留币种的小数位，单位由界面单独展示。
+export function formatPaymentAmountValue(amount: number, currency: string, locale?: string): string {
+  const digits = paymentCurrencyFractionDigits(normalizePaymentCurrency(currency))
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(amount)
+}
+
 export function formatPaymentAmount(amount: number, currency?: string | null, locale?: string): string {
   const normalized = normalizePaymentCurrency(currency)
   const fractionDigits = paymentCurrencyFractionDigits(normalized)

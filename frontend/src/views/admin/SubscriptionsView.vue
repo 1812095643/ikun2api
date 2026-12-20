@@ -1,28 +1,130 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import AntCard from 'ant-design-vue/es/card'
+import AntTabs, { TabPane as AntTabPane } from 'ant-design-vue/es/tabs'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import ArchivedSubscriptions from '@/components/admin/subscription/ArchivedSubscriptions.vue'
 import UniversalSubscriptionsManager from '@/components/admin/subscription/UniversalSubscriptionsManager.vue'
+import UniversalSubscriptionGrantDialog from '@/components/admin/subscription/UniversalSubscriptionGrantDialog.vue'
 import AdminPaymentPlansView from './orders/AdminPaymentPlansView.vue'
-import adminAPI from '@/api/admin'
-import { ref } from 'vue'
+import { adminPaymentAPI } from '@/api/admin/payment'
+import { universalError, type UniversalSubscription, type UniversalSubscriptionFilters } from '@/api/universalSubscriptions'
+import type { SubscriptionPlan } from '@/types/payment'
+
+type Tab = 'users' | 'plans' | 'legacy'
+const { t } = useI18n()
 const route = useRoute()
-const tab = shallowRef<'plans' | 'users' | 'legacy'>(route.query.user_id ? 'users' : 'plans')
-const legacy = ref<Array<{ id: number; user_id: number; group_id: number; status: string; expires_at: string | null }>>([])
-async function showLegacy() { tab.value = 'legacy'; try { legacy.value = (await adminAPI.subscriptions.list(1, 100)).items } catch { legacy.value = [] } }
+const router = useRouter()
+const statuses: UniversalSubscription['status'][] = ['active', 'scheduled', 'expired', 'suspended', 'revoked']
+const tabs = computed(() => [
+  { key: 'users', label: t('admin.subscriptions.workspace.users') },
+  { key: 'plans', label: t('nav.paymentPlans') },
+  { key: 'legacy', label: t('admin.subscriptions.workspace.archive') },
+])
+const tab = computed<Tab>(() => route.query.tab === 'plans' || route.query.tab === 'legacy' ? route.query.tab : 'users')
+const grantContext = ref<{ userId?: number; planId?: number }>()
+const plans = ref<SubscriptionPlan[]>([])
+const plansLoading = ref(false)
+const plansError = ref('')
+const listRevision = ref(0)
+let plansGeneration = 0
+
+function readId(value: unknown) {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return undefined
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined
+}
+
+const filters = computed<UniversalSubscriptionFilters>(() => ({
+  user_id: readId(route.query.user_id),
+  plan_id: readId(route.query.plan_id),
+  status: statuses.find(status => status === route.query.status),
+}))
+
+function chooseTab(key: string | number) {
+  if (key !== 'users' && key !== 'plans' && key !== 'legacy') return
+  void router.push({ query: { ...route.query, tab: key === 'users' ? undefined : key } })
+}
+
+function updateFilters(next: UniversalSubscriptionFilters) {
+  void router.replace({ query: {
+    ...route.query,
+    user_id: next.user_id == null ? undefined : String(next.user_id),
+    plan_id: next.plan_id == null ? undefined : String(next.plan_id),
+    status: next.status,
+  } })
+}
+
+function viewPlanSubscriptions(planId: number) {
+  void router.push({ query: { ...route.query, tab: undefined, user_id: undefined, plan_id: String(planId), status: undefined } })
+}
+
+function openGrant(planId = filters.value.plan_id, userId = filters.value.user_id) {
+  grantContext.value = { userId, planId }
+}
+
+async function afterGrant(result: UniversalSubscription) {
+  grantContext.value = undefined
+  const sameList = tab.value === 'users' && filters.value.user_id === result.user_id && !filters.value.plan_id && !filters.value.status
+  const query: LocationQueryRaw = {
+    ...route.query, tab: undefined, user_id: String(result.user_id), plan_id: undefined, status: undefined,
+  }
+  await router.push({ query })
+  if (sameList) listRevision.value++
+}
+
+async function loadPlans() {
+  const generation = ++plansGeneration
+  plansLoading.value = true
+  plansError.value = ''
+  try {
+    const { data } = await adminPaymentAPI.getPlans()
+    if (generation !== plansGeneration) return
+    plans.value = (data ?? []).map(plan => ({
+      ...plan,
+      features: Array.isArray(plan.features) ? plan.features : String(plan.features ?? '').split('\n').map(value => value.trim()).filter(Boolean),
+    }))
+  } catch (err) {
+    if (generation === plansGeneration) plansError.value = universalError(err, t('admin.subscriptions.workspace.plansUnavailable'))
+  } finally {
+    if (generation === plansGeneration) plansLoading.value = false
+  }
+}
+
+onMounted(loadPlans)
 </script>
+
 <template>
- <AppLayout>
-  <div class="space-y-5">
-   <p class="text-sm leading-6 text-gray-500 dark:text-gray-400">管理全站通用的限时额度。套餐总额度与日、周、月限额共同生效，支持在线购买和管理员发放。</p>
-   <div class="flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800" role="tablist" aria-label="订阅管理">
-    <button role="tab" :aria-selected="tab === 'plans'" class="rounded-lg px-4 py-2 text-sm" :class="tab === 'plans' ? 'bg-white text-primary-600 shadow-sm dark:bg-dark-700' : 'text-gray-500'" @click="tab = 'plans'">套餐档位</button>
-    <button role="tab" :aria-selected="tab === 'users'" class="rounded-lg px-4 py-2 text-sm" :class="tab === 'users' ? 'bg-white text-primary-600 shadow-sm dark:bg-dark-700' : 'text-gray-500'" @click="tab = 'users'">用户订阅与记录</button>
-    <button role="tab" :aria-selected="tab === 'legacy'" class="rounded-lg px-4 py-2 text-sm" :class="tab === 'legacy' ? 'bg-white text-primary-600 shadow-sm dark:bg-dark-700' : 'text-gray-500'" @click="showLegacy">旧订阅存档</button>
-   </div>
-   <AdminPaymentPlansView v-if="tab === 'plans'" embedded />
-   <UniversalSubscriptionsManager v-else-if="tab === 'users'" />
-   <section v-else class="card overflow-x-auto p-5"><p class="mb-4 text-sm text-gray-500">旧分组订阅已停用，保留历史记录，不再销售、发放或参与扣费。</p><table class="w-full text-left text-sm"><thead><tr class="border-b dark:border-dark-600"><th class="p-2">编号</th><th>用户</th><th>分组</th><th>原状态</th><th>原到期时间</th></tr></thead><tbody><tr v-for="row in legacy" :key="row.id" class="border-b dark:border-dark-700"><td class="p-2">{{ row.id }}</td><td>{{ row.user_id }}</td><td>{{ row.group_id }}</td><td>{{ row.status }}</td><td>{{ row.expires_at ? new Date(row.expires_at).toLocaleString() : '—' }}</td></tr></tbody></table><p v-if="!legacy.length" class="py-8 text-center text-gray-500">暂无旧订阅记录</p></section>
-  </div>
- </AppLayout>
+  <AppLayout>
+    <AntCard class="subscription-workspace" :body-style="{ padding: 0 }">
+      <AntTabs :active-key="tab" destroy-inactive-tab-pane @change="chooseTab">
+        <AntTabPane v-for="item in tabs" :key="item.key" :tab="item.label">
+          <UniversalSubscriptionsManager
+            v-if="item.key === 'users'"
+            :filters="filters" :plans="plans" :plans-loading="plansLoading" :revision="listRevision"
+            @filters="updateFilters" @grant="openGrant()"
+          />
+          <AdminPaymentPlansView
+            v-else-if="item.key === 'plans'"
+            :plans="plans" :loading="plansLoading" :error="plansError"
+            @refresh="loadPlans" @grant="openGrant($event)" @subscriptions="viewPlanSubscriptions"
+          />
+          <ArchivedSubscriptions
+            v-else :user-id="filters.user_id"
+            @user="updateFilters({ ...filters, user_id: $event })"
+          />
+        </AntTabPane>
+      </AntTabs>
+    </AntCard>
+    <UniversalSubscriptionGrantDialog
+      v-if="grantContext"
+      :initial-user-id="grantContext.userId" :initial-plan-id="grantContext.planId"
+      :plans="plans" :plans-loading="plansLoading" :plans-error="plansError"
+      @close="grantContext = undefined" @saved="afterGrant" @retry-plans="loadPlans"
+    />
+  </AppLayout>
 </template>
+
+<style src="./admin-subscriptions.css"></style>

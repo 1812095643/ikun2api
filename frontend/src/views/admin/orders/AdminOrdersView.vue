@@ -1,333 +1,339 @@
-<template>
-  <AppLayout>
-    <div class="space-y-4">
-      <!-- Filters -->
-      <div class="card p-4">
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="flex-1 sm:max-w-64">
-            <input v-model="orderSearch" type="text" :placeholder="t('payment.admin.searchOrders')" class="input" @input="debounceLoadOrders" />
-          </div>
-          <Select v-model="orderFilters.status" :options="statusFilterOptions" class="w-36" @change="loadOrders" />
-          <Select v-model="orderFilters.payment_type" :options="paymentTypeFilterOptions" class="w-40" @change="loadOrders" />
-          <Select v-model="orderFilters.order_type" :options="orderTypeFilterOptions" class="w-36" @change="loadOrders" />
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button @click="loadOrders" :disabled="ordersLoading" class="btn btn-secondary" :title="t('common.refresh')">
-              <Icon name="refresh" size="md" :class="ordersLoading ? 'animate-spin' : ''" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Table -->
-      <OrderTable :orders="orders" :loading="ordersLoading" show-user>
-        <template #actions="{ row }">
-          <div class="flex items-center gap-1">
-            <button @click="showOrderDetail(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-600">
-              <Icon name="eye" size="sm" />
-              {{ t('common.view') }}
-            </button>
-            <button v-if="row.status === 'PENDING'" @click="handleCancelOrder(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
-              <Icon name="x" size="sm" />
-              {{ t('payment.orders.cancel') }}
-            </button>
-            <button v-if="row.status === 'FAILED'" @click="handleRetryOrder(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/20">
-              <Icon name="refresh" size="sm" />
-              {{ t('payment.admin.retry') }}
-            </button>
-            <template v-if="row.status === 'REFUND_REQUESTED'">
-              <span v-if="row.refund_amount" class="rounded-full bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">{{ creditedAmountSymbol }}{{ row.refund_amount.toFixed(2) }}</span>
-              <button @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
-                <Icon name="check" size="sm" />
-                {{ t('payment.admin.approveRefund') }}
-              </button>
-            </template>
-            <button v-else-if="row.status === 'REFUND_FAILED'" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
-              <Icon name="refresh" size="sm" />
-              {{ t('payment.admin.retryRefund') }}
-            </button>
-            <button v-else-if="row.status === 'REFUND_PENDING'" :disabled="refundQueryingIds.has(row.id)" @click="handleQueryRefund(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-orange-600 hover:bg-orange-50 disabled:opacity-60 dark:text-orange-400 dark:hover:bg-orange-900/20">
-              <Icon name="refresh" size="sm" :class="refundQueryingIds.has(row.id) ? 'animate-spin' : ''" />
-              {{ t('payment.admin.queryRefundStatus') }}
-            </button>
-            <button v-else-if="row.status === 'COMPLETED' || row.status === 'PARTIALLY_REFUNDED'" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20">
-              <Icon name="dollar" size="sm" />
-              {{ t('payment.admin.refund') }}
-            </button>
-          </div>
-        </template>
-      </OrderTable>
-      <Pagination v-if="orderPagination.total > 0" :page="orderPagination.page" :total="orderPagination.total" :page-size="orderPagination.page_size" @update:page="handleOrderPageChange" @update:pageSize="handleOrderPageSizeChange" />
-    </div>
-
-    <!-- Order Detail Dialog -->
-    <BaseDialog :show="showDetailDialog" :title="t('payment.admin.orderDetail')" width="wide" @close="showDetailDialog = false">
-      <div v-if="selectedOrder" class="space-y-4">
-        <div class="grid grid-cols-2 gap-4">
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</p><p class="font-mono text-sm font-medium text-gray-900 dark:text-white">#{{ selectedOrder.id }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ selectedOrder.out_trade_no }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</p><OrderStatusBadge :status="selectedOrder.status" /></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.amount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ creditedAmountSymbol }}{{ selectedOrder.amount.toFixed(2) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol(selectedOrder) }}{{ selectedOrder.pay_amount.toFixed(2) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.paymentMethod') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ t('payment.methods.' + selectedOrder.payment_type, selectedOrder.payment_type) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.feeRate') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.fee_rate }}%</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.createdAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.created_at) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.expiresAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.expires_at) }}</p></div>
-          <div v-if="selectedOrder.paid_at"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.paidAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.paid_at) }}</p></div>
-          <div v-if="selectedOrder.refund_amount"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundAmount') }}</p><p class="text-sm font-medium text-red-600 dark:text-red-400">{{ creditedAmountSymbol }}{{ selectedOrder.refund_amount.toFixed(2) }}</p></div>
-          <div v-if="selectedOrder.refund_reason" class="col-span-2"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundReason') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.refund_reason }}</p></div>
-          <!-- Refund request info -->
-          <div v-if="selectedOrder.refund_requested_at" class="col-span-2 border-t border-gray-200 pt-3 dark:border-dark-600">
-            <p class="mb-2 text-xs font-medium text-purple-600 dark:text-purple-400">{{ t('payment.admin.refundRequestInfo') }}</p>
-            <div class="grid grid-cols-2 gap-4">
-              <div>
-                <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundRequestedAt') }}</p>
-                <p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.refund_requested_at) }}</p>
-              </div>
-              <div>
-                <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundRequestedBy') }}</p>
-                <p class="text-sm text-gray-700 dark:text-gray-300">#{{ selectedOrder.refund_requested_by }}</p>
-              </div>
-              <div class="col-span-2">
-                <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.refundRequestReason') }}</p>
-                <p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.refund_request_reason }}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-        <!-- Audit Logs -->
-        <div v-if="orderAuditLogs.length > 0" class="border-t border-gray-200 pt-4 dark:border-dark-600">
-          <p class="mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('payment.admin.auditLogs') }}</p>
-          <div class="max-h-48 space-y-2 overflow-y-auto">
-            <div v-for="log in orderAuditLogs" :key="log.id" class="rounded-lg border border-gray-100 bg-gray-50 p-2.5 dark:border-dark-600 dark:bg-dark-800">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-gray-700 dark:text-gray-300">{{ log.action }}</span>
-                <span class="text-xs text-gray-400">{{ formatDateTime(log.created_at) }}</span>
-              </div>
-              <div v-if="log.detail" class="mt-1 break-all text-xs text-gray-500 dark:text-gray-400">{{ log.detail }}</div>
-              <div v-if="log.operator" class="mt-1 text-xs text-gray-400">{{ t('payment.admin.operator') }}: {{ log.operator }}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </BaseDialog>
-
-    <AdminRefundDialog :show="showRefundDialog" :order="selectedOrder" :submitting="refundSubmitting" :require-force="refundRequireForce" :warning="refundWarning" @confirm="handleRefund" @cancel="closeRefundDialog" />
-  </AppLayout>
-</template>
-
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useAppStore } from '@/stores/app'
-import { adminPaymentAPI } from '@/api/admin/payment'
-import { extractI18nErrorMessage } from '@/utils/apiError'
-import { formatOrderDateTime } from '@/components/payment/orderUtils'
-import type { PaymentOrder } from '@/types/payment'
+import dayjs, { type Dayjs } from 'dayjs'
+import { CalendarOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntCard from 'ant-design-vue/es/card'
+import AntDatePicker from 'ant-design-vue/es/date-picker'
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
+import AntTag from 'ant-design-vue/es/tag'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import Pagination from '@/components/common/Pagination.vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Select from '@/components/common/Select.vue'
-import Icon from '@/components/icons/Icon.vue'
-import AdminRefundDialog from '@/components/admin/payment/AdminRefundDialog.vue'
-import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
-import OrderTable from '@/components/payment/OrderTable.vue'
-import { currencySymbol } from '@/components/payment/currency'
-
-interface AuditLog {
-  id: number
-  action: string
-  detail: string | null
-  operator: string | null
-  created_at: string
-}
+import AdminOrderTable from '@/components/admin/payment/AdminOrderTable.vue'
+import AdminOrderDrawer from '@/components/admin/payment/AdminOrderDrawer.vue'
+import type { OrderAction, OrderDrawerRequest } from '@/components/admin/payment/adminOrderPresentation'
+import { adminPaymentAPI } from '@/api/admin/payment'
+import type { AdminPaymentOrder, OrderStatus, PaymentOrderDateScope } from '@/types/payment'
+import { extractI18nErrorMessage } from '@/utils/apiError'
 
 const { t } = useI18n()
-const appStore = useAppStore()
+const route = useRoute()
+const router = useRouter()
+const orders = ref<AdminPaymentOrder[]>([])
+const loading = ref(false)
+const listError = ref('')
+const pagination = reactive({ page: 1, size: 20, total: 0 })
+const drawer = shallowRef<OrderDrawerRequest | null>(null)
+const dateOpen = ref(false)
+const dateDraft = reactive({ start: '', end: '', scope: 'created' as PaymentOrderDateScope })
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+let controller: AbortController | undefined
 
-const ordersLoading = ref(false)
-const orders = ref<PaymentOrder[]>([])
-const orderSearch = ref('')
-const orderFilters = reactive({ status: '', payment_type: '', order_type: '' })
-const orderPagination = reactive({ page: 1, page_size: 20, total: 0 })
-const selectedOrder = ref<PaymentOrder | null>(null)
-const showDetailDialog = ref(false)
-const showRefundDialog = ref(false)
-const refundSubmitting = ref(false)
-const refundRequireForce = ref(false)
-const refundWarning = ref('')
-const refundQueryingIds = ref(new Set<number>())
-const orderAuditLogs = ref<AuditLog[]>([])
-const creditedAmountSymbol = currencySymbol('USD')
+const filterKeys = ['keyword', 'status', 'payment_type', 'order_type', 'user_id', 'start_date', 'end_date', 'date_scope', 'timezone'] as const
+type FilterKey = typeof filterKeys[number]
+const statuses: OrderStatus[] = [
+  'PENDING', 'PAID', 'RECHARGING', 'COMPLETED', 'EXPIRED', 'CANCELLED', 'FAILED',
+  'REFUND_REQUESTED', 'REFUNDING', 'REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'REFUND_FAILED',
+]
+const fulfillmentOption = 'paid-failed'
+const attentionStatuses = [
+  { value: 'REFUND_REQUESTED', key: 'reviewRefunds' },
+  { value: 'REFUND_PENDING', key: 'orderRefundPendingFilter' },
+  { value: 'REFUND_FAILED', key: 'retryRefunds' },
+  { value: fulfillmentOption, key: 'retryFulfillment' },
+] as const
 
-function paymentAmountSymbol(order: PaymentOrder | null | undefined): string {
-  return currencySymbol(order?.currency)
+function routeText(key: string) {
+  const value = route.query[key]
+  return typeof value === 'string' ? value : ''
+}
+function positiveId(value: string) {
+  const id = /^\d+$/.test(value) ? Number(value) : 0
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
-function debounceLoadOrders() {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => loadOrders(), 300)
+const search = ref(routeText('keyword'))
+const userId = computed(() => positiveId(routeText('user_id')))
+const scope = computed<PaymentOrderDateScope>(() => routeText('date_scope') === 'paid' ? 'paid' : 'created')
+const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const timezone = computed(() => routeText('timezone') || browserTimezone)
+const hasDate = computed(() => Boolean(routeText('start_date') || routeText('end_date')))
+const dateLabel = computed(() => {
+  const start = routeText('start_date')
+  const end = routeText('end_date')
+  if (start && end) {
+    return t(scope.value === 'paid' ? 'payment.admin.orderPaidRange' : 'payment.admin.orderCreatedRange',
+      { range: start === end ? start : start + ' → ' + end })
+  }
+  return scope.value === 'paid' ? t('payment.admin.paidOrdersOnly') : ''
+})
+const filtered = computed(() => filterKeys.some(key => key !== 'timezone' && routeText(key)))
+const statusValue = computed(() => routeText('status') === 'FAILED' && scope.value === 'paid'
+  ? fulfillmentOption : routeText('status'))
+const scopeOptions = computed(() => [
+  { value: 'created', label: t('payment.orders.createdAt') },
+  { value: 'paid', label: t('payment.admin.paidAt') },
+])
+
+function withSelected(values: readonly string[], selected: string, label: (value: string) => string) {
+  return [...new Set(selected ? [...values, selected] : values)].map(value => ({ value, label: label(value) }))
+}
+const statusOptions = computed(() => [
+  { value: '', label: t('payment.admin.allStatuses') },
+  {
+    label: t('payment.admin.attentionTitle'),
+    options: attentionStatuses.map(({ value, key }) => ({ value, label: t('payment.admin.' + key) })),
+  },
+  {
+    label: t('payment.orders.status'),
+    options: withSelected(statuses, routeText('status'), value => t('payment.status.' + value.toLowerCase(), value))
+      .filter(option => !attentionStatuses.some(status => status.value === option.value)),
+  },
+])
+const methods = computed(() => withSelected(['alipay', 'wxpay', 'stripe', 'airwallex', 'easypay', 'alipay_direct', 'wxpay_direct'],
+  routeText('payment_type'), value => t('payment.methods.' + value, value)))
+const types = computed(() => withSelected(['balance', 'subscription', 'invoice_fee'], routeText('order_type'), value => t(
+  value === 'balance' ? 'payment.admin.balanceOrder' : value === 'subscription' ? 'payment.admin.subscriptionOrder'
+    : value === 'invoice_fee' ? 'invoices.payment' : value,
+)))
+
+function applyFilters(patch: Partial<Record<FilterKey, string | undefined>> = {}, closeDetail = false) {
+  clearTimeout(searchTimer)
+  const query: LocationQueryRaw = { ...route.query }
+  for (const [key, value] of Object.entries({ keyword: search.value.trim(), ...patch })) {
+    if (value) query[key] = value
+    else delete query[key]
+  }
+  if (closeDetail) delete query.order_id
+  void router.replace({ query })
+}
+
+function updateSearch(event: Event) {
+  search.value = (event.target as HTMLInputElement).value
+  clearTimeout(searchTimer)
+  if (!search.value.trim()) applyFilters()
+  else searchTimer = setTimeout(() => applyFilters(), 280)
+}
+
+function updateStatus(value: unknown) {
+  const status = typeof value === 'string' ? value : ''
+  const patch: Partial<Record<FilterKey, string | undefined>> = { status }
+  if (status === fulfillmentOption) {
+    patch.status = 'FAILED'
+    patch.date_scope = 'paid'
+  } else if (statusValue.value === fulfillmentOption && !hasDate.value) {
+    patch.date_scope = undefined
+  }
+  applyFilters(patch)
+}
+
+function resetDateDraft() {
+  dateDraft.start = routeText('start_date')
+  dateDraft.end = routeText('end_date')
+  dateDraft.scope = scope.value
+}
+function toggleDates() {
+  if (!dateOpen.value) resetDateDraft()
+  dateOpen.value = !dateOpen.value
+}
+
+const completeRange = computed(() => Boolean(dateDraft.start) === Boolean(dateDraft.end))
+const invalidRange = computed(() => Boolean(dateDraft.start && dateDraft.end &&
+  (dateDraft.end < dateDraft.start || dayjs(dateDraft.end).diff(dayjs(dateDraft.start), 'day') >= 366)))
+const disableStart = (value: Dayjs) => Boolean(dateDraft.end && value.isAfter(dayjs(dateDraft.end), 'day'))
+const disableEnd = (value: Dayjs) => Boolean(dateDraft.start && value.isBefore(dayjs(dateDraft.start), 'day'))
+
+function applyDates() {
+  if (!completeRange.value || invalidRange.value) return
+  applyFilters({
+    start_date: dateDraft.start, end_date: dateDraft.end, date_scope: dateDraft.scope === 'paid' ? 'paid' : undefined,
+    timezone: dateDraft.start ? timezone.value : undefined,
+  })
+  dateOpen.value = false
+}
+function clearDate() {
+  dateOpen.value = false
+  applyFilters({ start_date: undefined, end_date: undefined, date_scope: undefined, timezone: undefined })
+}
+function clearFilters() {
+  search.value = ''
+  clearTimeout(searchTimer)
+  const query = { ...route.query }
+  for (const key of filterKeys) delete query[key]
+  dateOpen.value = false
+  void router.replace({ query })
 }
 
 async function loadOrders() {
-  ordersLoading.value = true
+  controller?.abort()
+  const request = new AbortController()
+  controller = request
+  loading.value = true
+  listError.value = ''
   try {
-    const res = await adminPaymentAPI.getOrders({
-      page: orderPagination.page, page_size: orderPagination.page_size,
-      keyword: orderSearch.value || undefined, status: orderFilters.status || undefined,
-      payment_type: orderFilters.payment_type || undefined, order_type: orderFilters.order_type || undefined,
-    })
-    orders.value = res.data.items || []
-    orderPagination.total = res.data.total || 0
-  } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-  } finally { ordersLoading.value = false }
-}
-
-function handleOrderPageChange(page: number) { orderPagination.page = page; loadOrders() }
-function handleOrderPageSizeChange(size: number) { orderPagination.page_size = size; orderPagination.page = 1; loadOrders() }
-
-const statusFilterOptions = computed(() => [
-  { value: '', label: t('payment.admin.allStatuses') },
-  { value: 'PENDING', label: t('payment.status.pending') },
-  { value: 'PAID', label: t('payment.status.paid') },
-  { value: 'COMPLETED', label: t('payment.status.completed') },
-  { value: 'EXPIRED', label: t('payment.status.expired') },
-  { value: 'CANCELLED', label: t('payment.status.cancelled') },
-  { value: 'FAILED', label: t('payment.status.failed') },
-  { value: 'REFUNDED', label: t('payment.status.refunded') },
-  { value: 'REFUND_REQUESTED', label: t('payment.status.refund_requested') },
-  { value: 'REFUND_PENDING', label: t('payment.status.refund_pending') },
-  { value: 'REFUND_FAILED', label: t('payment.status.refund_failed') },
-])
-
-const paymentTypeFilterOptions = computed(() => [
-  { value: '', label: t('payment.admin.allPaymentTypes') },
-  { value: 'alipay', label: t('payment.methods.alipay') },
-  { value: 'wxpay', label: t('payment.methods.wxpay') },
-  { value: 'stripe', label: t('payment.methods.stripe') },
-  { value: 'airwallex', label: t('payment.methods.airwallex') },
-])
-
-const orderTypeFilterOptions = computed(() => [
-  { value: '', label: t('payment.admin.allOrderTypes') },
-  { value: 'balance', label: t('payment.admin.balanceOrder') },
-  { value: 'subscription', label: t('payment.admin.subscriptionOrder') },
-  { value: 'invoice_fee', label: t('invoices.payment') },
-])
-
-async function showOrderDetail(order: PaymentOrder) {
-  selectedOrder.value = order
-  orderAuditLogs.value = []
-  showDetailDialog.value = true
-  try {
-    const res = await adminPaymentAPI.getOrder(order.id)
-    const data = res.data as unknown as Record<string, unknown>
-    if (data.order) selectedOrder.value = data.order as PaymentOrder
-    orderAuditLogs.value = ((data.auditLogs || data.audit_logs || []) as unknown) as AuditLog[]
-  } catch (_err: unknown) { /* keep cached order data */ }
-}
-
-const orderRoute = useRoute()
-watch(() => orderRoute?.query.order_id, async (raw, _previous, onCleanup) => {
-  const id = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : 0
-  if (!Number.isSafeInteger(id) || id <= 0) return
-  let canceled = false
-  onCleanup(() => { canceled = true })
-  try {
-    const res = await adminPaymentAPI.getOrder(id)
-    if (canceled) return
-    const data = res.data as unknown as Record<string, unknown>
-    if (data.order) {
-      selectedOrder.value = data.order as PaymentOrder
-      orderAuditLogs.value = (data.auditLogs || data.audit_logs || []) as AuditLog[]
-      showDetailDialog.value = true
+    const { data } = await adminPaymentAPI.getOrders({
+      page: pagination.page, page_size: pagination.size,
+      keyword: routeText('keyword') || undefined, status: routeText('status') || undefined,
+      payment_type: routeText('payment_type') || undefined, order_type: routeText('order_type') || undefined,
+      user_id: userId.value, start_date: routeText('start_date') || undefined,
+      end_date: routeText('end_date') || undefined, timezone: hasDate.value ? timezone.value : undefined,
+      date_scope: routeText('date_scope') ? scope.value : undefined,
+    }, { signal: request.signal })
+    if (request.signal.aborted) return
+    const lastPage = Math.max(1, Math.ceil(data.total / pagination.size))
+    if (pagination.page > lastPage) {
+      pagination.page = lastPage
+      void loadOrders()
+      return
     }
-  } catch (err: unknown) {
-    if (!canceled) appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+    orders.value = data.items || []
+    pagination.total = data.total || 0
+  } catch (err) {
+    if (!request.signal.aborted) {
+      orders.value = []
+      pagination.total = 0
+      listError.value = extractI18nErrorMessage(err, t, 'payment.errors', t('payment.admin.orderListUnavailable'))
+    }
+  } finally {
+    if (!request.signal.aborted) loading.value = false
   }
+}
+
+function refresh() {
+  if (search.value.trim() !== routeText('keyword')) applyFilters()
+  else void loadOrders()
+}
+function changePage(page: number, size: number) {
+  pagination.page = size === pagination.size ? page : 1
+  pagination.size = size
+  void loadOrders()
+}
+
+function openOrder(order: AdminPaymentOrder, action?: OrderAction) {
+  drawer.value = { id: order.id, order, action }
+}
+function closeOrder() {
+  drawer.value = null
+  if (route.query.order_id) applyFilters({}, true)
+}
+function filterUser(id: number) {
+  drawer.value = null
+  applyFilters({ user_id: String(id) }, true)
+}
+
+watch(() => routeText('keyword'), value => { search.value = value })
+watch(filterKeys.map(key => () => routeText(key)), () => {
+  pagination.page = 1
+  void loadOrders()
+}, { immediate: true })
+watch(() => routeText('order_id'), value => {
+  const id = positiveId(value)
+  drawer.value = id ? { id, order: orders.value.find(order => order.id === id) } : null
 }, { immediate: true })
 
-async function handleCancelOrder(order: PaymentOrder) {
-  try { await adminPaymentAPI.cancelOrder(order.id); appStore.showSuccess(t('payment.admin.orderCancelled')); loadOrders() }
-  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
-}
-
-async function handleRetryOrder(order: PaymentOrder) {
-  try { await adminPaymentAPI.retryRecharge(order.id); appStore.showSuccess(t('payment.admin.retrySuccess')); loadOrders() }
-  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
-}
-
-function openRefundDialog(order: PaymentOrder) {
-  selectedOrder.value = order
-  refundRequireForce.value = false
-  refundWarning.value = ''
-  showRefundDialog.value = true
-}
-
-function closeRefundDialog() {
-  showRefundDialog.value = false
-  refundRequireForce.value = false
-  refundWarning.value = ''
-}
-
-function isRefundPendingWarning(warning: string | undefined): boolean {
-  return /pending|处理中|待/.test(String(warning || '').toLowerCase())
-}
-
-async function handleRefund(data: { amount: number; reason: string; deduct_balance: boolean; force: boolean }) {
-  if (!selectedOrder.value) return
-  refundSubmitting.value = true
-  try {
-    const res = await adminPaymentAPI.refundOrder(selectedOrder.value.id, { amount: data.amount, reason: data.reason, deduct_balance: data.deduct_balance, force: data.force })
-    if (res.data.success) {
-      appStore.showSuccess(t('payment.admin.refundSuccess'))
-      closeRefundDialog()
-      loadOrders()
-      return
-    }
-    if (isRefundPendingWarning(res.data.warning)) {
-      appStore.showSuccess(t('payment.admin.refundPending'))
-      closeRefundDialog()
-      loadOrders()
-      return
-    }
-    if (res.data.require_force) {
-      // Backend needs an explicit force confirmation (e.g. the user spent their
-      // balance after requesting the refund). Keep the dialog open and surface
-      // the force checkbox instead of dropping the admin back to the list.
-      refundRequireForce.value = true
-      refundWarning.value = res.data.warning || ''
-      return
-    }
-    appStore.showError(res.data.warning || t('common.error'))
-  } catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
-  finally { refundSubmitting.value = false }
-}
-
-async function handleQueryRefund(order: PaymentOrder) {
-  refundQueryingIds.value = new Set(refundQueryingIds.value).add(order.id)
-  try {
-    const res = await adminPaymentAPI.queryRefund(order.id)
-    if (res.data.success) {
-      appStore.showSuccess(t('payment.admin.refundSuccess'))
-    } else if (isRefundPendingWarning(res.data.warning)) {
-      appStore.showSuccess(t('payment.admin.refundPending'))
-    } else {
-      appStore.showError(res.data.warning || t('common.error'))
-    }
-    loadOrders()
-  } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-  } finally {
-    const next = new Set(refundQueryingIds.value)
-    next.delete(order.id)
-    refundQueryingIds.value = next
-  }
-}
-
-function formatDateTime(dateStr: string): string { return formatOrderDateTime(dateStr) }
-
-onMounted(() => loadOrders())
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer)
+  controller?.abort()
+})
 </script>
+
+<template>
+  <AppLayout>
+    <AntCard class="orders-workspace" :body-style="{ padding: 0 }">
+      <div class="orders-toolbar" role="search" :aria-label="t('payment.admin.searchOrders')">
+        <AntInput :value="search" allow-clear class="order-search" :placeholder="t('payment.admin.orderSearchPlaceholder')"
+          :aria-label="t('payment.admin.orderSearchPlaceholder')" @change="updateSearch" @press-enter="applyFilters()">
+          <template #prefix><SearchOutlined /></template>
+        </AntInput>
+        <AntSelect class="order-select" :value="statusValue" :options="statusOptions" :dropdown-match-select-width="false"
+          :aria-label="t('payment.orders.status')" :allow-clear="Boolean(statusValue)" @change="updateStatus" />
+        <AntSelect class="order-select" :value="routeText('payment_type') || undefined" :options="methods"
+          :placeholder="t('payment.admin.allPaymentTypes')" :aria-label="t('payment.admin.allPaymentTypes')" allow-clear
+          @change="value => applyFilters({ payment_type: String(value || '') })" />
+        <AntSelect class="order-select" :value="routeText('order_type') || undefined" :options="types"
+          :placeholder="t('payment.admin.allOrderTypes')" :aria-label="t('payment.admin.allOrderTypes')" allow-clear
+          @change="value => applyFilters({ order_type: String(value || '') })" />
+        <AntButton class="order-date-button" :type="dateOpen || dateLabel ? 'primary' : 'default'"
+          :ghost="Boolean(dateLabel && !dateOpen)" :aria-expanded="dateOpen" aria-controls="order-date-filters"
+          @click="toggleDates">
+          <template #icon><CalendarOutlined /></template>{{ t('payment.admin.orderDateFilter') }}
+        </AntButton>
+        <AntButton v-if="filtered" type="link" class="order-clear" @click="clearFilters">
+          {{ t('payment.admin.clearOrderFilters') }}
+        </AntButton>
+        <AntButton :loading="loading" class="order-refresh" @click="refresh">
+          <template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}
+        </AntButton>
+      </div>
+
+      <div v-if="dateOpen" id="order-date-filters" class="order-date-filters">
+        <AntSelect v-model:value="dateDraft.scope" :options="scopeOptions" class="order-select"
+          :aria-label="t('payment.admin.orderDateFilter')" />
+        <AntDatePicker :value="dateDraft.start || undefined" value-format="YYYY-MM-DD" class="order-date-field"
+          :placeholder="t('payment.admin.orderStartDate')" :aria-label="t('payment.admin.orderStartDate')"
+          :disabled-date="disableStart" @change="value => { dateDraft.start = typeof value === 'string' ? value : '' }" />
+        <AntDatePicker :value="dateDraft.end || undefined" value-format="YYYY-MM-DD" class="order-date-field"
+          :placeholder="t('payment.admin.orderEndDate')" :aria-label="t('payment.admin.orderEndDate')"
+          :disabled-date="disableEnd" @change="value => { dateDraft.end = typeof value === 'string' ? value : '' }" />
+        <AntButton type="primary" :disabled="!completeRange || invalidRange" @click="applyDates">{{ t('common.apply') }}</AntButton>
+        <span v-if="timezone" class="order-date-zone">{{ t('payment.admin.timezoneLabel', { timezone }) }}</span>
+        <AntAlert v-if="invalidRange || !completeRange" type="info" show-icon class="order-date-note"
+          :message="t(invalidRange ? 'payment.admin.dashboardRangeLimit' : 'payment.admin.orderRangeIncomplete')" />
+      </div>
+
+      <div v-if="dateLabel || userId" class="order-filter-tags">
+        <AntTag v-if="dateLabel" closable @close.prevent="clearDate">{{ dateLabel }}</AntTag>
+        <AntTag v-if="userId" closable @close.prevent="applyFilters({ user_id: undefined })">
+          {{ t('payment.admin.orderUserFilter', { id: userId }) }}
+        </AntTag>
+      </div>
+
+      <AntAlert v-if="listError" class="order-list-error" type="warning" show-icon :message="listError">
+        <template #action><AntButton type="link" size="small" @click="refresh">{{ t('common.tryAgain') }}</AntButton></template>
+      </AntAlert>
+      <AdminOrderTable v-else :orders="orders" :loading="loading" :page="pagination.page" :page-size="pagination.size"
+        :total="pagination.total" :date-scope="scope" :timezone="timezone" :filtered="filtered"
+        @open="openOrder" @page="changePage" @clear="clearFilters" />
+    </AntCard>
+
+    <AdminOrderDrawer :request="drawer" :timezone="timezone" :scoped-user-id="userId" @close="closeOrder"
+      @filter-user="filterUser" @updated="loadOrders" />
+  </AppLayout>
+</template>
+
+<style scoped>
+.orders-workspace { min-width: 0; overflow: hidden; }
+.orders-toolbar, .order-filter-tags, .order-date-filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.orders-toolbar { padding: 10px 14px; border-bottom: 1px solid var(--ikun-line); }
+.orders-workspace :deep(.ant-btn), .orders-workspace :deep(.anticon), .orders-workspace :deep(.ant-btn-icon) {
+  align-items: center; justify-content: center;
+}
+.order-refresh, .order-date-button, .order-clear,
+.order-refresh :deep(.anticon), .order-date-button :deep(.anticon),
+.order-refresh :deep(.ant-btn-icon), .order-date-button :deep(.ant-btn-icon) {
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.order-search { flex: 1 1 240px; min-width: min(100%, 216px); }
+.order-search :deep(.ant-input-prefix) { color: var(--ikun-muted); }
+.order-select { flex: 0 1 145px; min-width: 118px; }
+.order-clear { padding-inline: 4px; }
+.order-date-filters { padding: 9px 14px; border-bottom: 1px solid var(--ikun-line); }
+.order-date-field { width: 144px; }
+.order-date-zone { color: var(--ikun-muted); font-size: var(--ikun-text-caption, 12px); }
+.order-date-note { width: 100%; padding-block: 3px; }
+.order-filter-tags { padding: 8px 14px; border-bottom: 1px solid var(--ikun-line); }
+.order-filter-tags :deep(.ant-tag) { margin-inline-end: 0; }
+.order-list-error { margin: 12px 14px; }
+@media (max-width: 640px) {
+  .orders-toolbar, .order-date-filters, .order-filter-tags { padding-inline: 10px; }
+  .orders-toolbar .order-select { flex: 1 1 120px; min-width: 0; }
+  .orders-toolbar .order-search { flex-basis: 100%; }
+  .order-date-filters .order-select { flex: 1 0 100%; }
+  .order-date-field { flex: 1 1 110px; min-width: 0; }
+}
+</style>

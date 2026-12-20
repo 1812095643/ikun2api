@@ -19,6 +19,7 @@ import (
 const (
 	SettingInvoiceEnabled  = "invoice_enabled"
 	settingInvoiceTemplate = "invoice_preview_template"
+	defaultInvoiceTaxRate  = "6"
 	InvoiceFeeCurrency     = payment.DefaultPaymentCurrency
 	InvoiceMaxFileSize     = 8 << 20
 	invoiceFileTTL         = 72 * time.Hour
@@ -34,10 +35,11 @@ const (
 )
 
 var (
-	errInvoiceNotFound    = infraerrors.NotFound("INVOICE_NOT_FOUND", "找不到这条发票记录")
-	errInvoiceChanged     = infraerrors.Conflict("INVOICE_CHANGED", "申请状态或预览已变化，请刷新后再操作")
-	errInvoiceAmount      = infraerrors.BadRequest("INVOICE_AMOUNT", "请填写正确的金额和币种小数位数")
-	invoiceDecimalPattern = regexp.MustCompile(`^[0-9]{1,12}(\.[0-9]{1,3})?$`)
+	errInvoiceNotFound       = infraerrors.NotFound("INVOICE_NOT_FOUND", "找不到这条发票记录")
+	errInvoiceChanged        = infraerrors.Conflict("INVOICE_CHANGED", "申请状态或预览已变化，请刷新后再操作")
+	errInvoiceTaxRateChanged = infraerrors.Conflict("INVOICE_TAX_RATE_CHANGED", "开票税率已更新，请刷新并核对金额后再提交")
+	errInvoiceAmount         = infraerrors.BadRequest("INVOICE_AMOUNT", "请填写正确的金额和币种小数位数")
+	invoiceDecimalPattern    = regexp.MustCompile(`^[0-9]{1,12}(\.[0-9]{1,3})?$`)
 )
 
 type InvoiceHeader struct {
@@ -75,12 +77,14 @@ type InvoicePolicy struct {
 }
 
 type InvoiceTemplate struct {
-	Policy      *InvoicePolicy `json:"policy,omitempty"`
-	Enabled     bool           `json:"enabled"`
-	SellerName  string         `json:"seller_name"`
-	SellerTaxID string         `json:"seller_tax_id"`
-	ItemName    string         `json:"item_name"`
-	Notes       string         `json:"notes"`
+	Policy         *InvoicePolicy `json:"policy,omitempty"`
+	Enabled        bool           `json:"enabled"`
+	FinanceEmail   string         `json:"finance_email,omitempty"`
+	SellerName     string         `json:"seller_name"`
+	SellerTaxID    string         `json:"seller_tax_id"`
+	ItemName       string         `json:"item_name"`
+	Notes          string         `json:"notes"`
+	DefaultTaxRate string         `json:"default_tax_rate"`
 }
 
 type InvoicePreview struct {
@@ -94,6 +98,14 @@ type InvoicePreview struct {
 	Subtotal    string        `json:"subtotal"`
 	Tax         string        `json:"tax"`
 	Total       string        `json:"total"`
+	TaxRate     string        `json:"tax_rate,omitempty"`
+}
+
+type InvoiceReviewAmounts struct {
+	Subtotal string `json:"subtotal"`
+	Tax      string `json:"tax"`
+	Total    string `json:"total"`
+	TaxRate  string `json:"tax_rate"`
 }
 
 type InvoiceApproval struct {
@@ -111,34 +123,35 @@ type InvoiceEvent struct {
 }
 
 type InvoiceRequest struct {
-	ID                  int64             `json:"id"`
-	UserID              int64             `json:"user_id"`
-	SourceOrderIDs      []int64           `json:"source_order_ids,omitempty"`
-	SourceRedeemIDs     []int64           `json:"source_redeem_ids,omitempty"`
-	Applicant           *InvoiceApplicant `json:"applicant,omitempty"`
-	SourceOrderID       *int64            `json:"source_order_id"`
-	RequestedAmount     string            `json:"requested_amount"`
-	Currency            string            `json:"currency"`
-	Header              InvoiceHeader     `json:"header"`
-	Status              string            `json:"status"`
-	Preview             *InvoicePreview   `json:"preview"`
-	Version             int               `json:"version"`
-	ConfirmedAt         *time.Time        `json:"confirmed_at"`
-	Fee                 string            `json:"fee"`
-	FeeCurrency         string            `json:"fee_currency"`
-	PlatformPays        bool              `json:"platform_pays"`
-	BalancePaymentUSD   string            `json:"balance_payment_usd,omitempty"`
-	BalancePaidUSD      string            `json:"balance_paid_usd,omitempty"`
-	PaymentOrderID      *int64            `json:"payment_order_id"`
-	Number              *string           `json:"number"`
-	AttachmentExpiresAt *time.Time        `json:"attachment_expires_at"`
-	SentAt              *time.Time        `json:"sent_at"`
-	ResendRequestedAt   *time.Time        `json:"resend_requested_at"`
-	ResentAt            *time.Time        `json:"resent_at"`
-	MailFailed          bool              `json:"mail_failed"`
-	Events              []InvoiceEvent    `json:"events,omitempty"`
-	CreatedAt           time.Time         `json:"created_at"`
-	UpdatedAt           time.Time         `json:"updated_at"`
+	ID                  int64                 `json:"id"`
+	UserID              int64                 `json:"user_id"`
+	SourceOrderIDs      []int64               `json:"source_order_ids,omitempty"`
+	SourceRedeemIDs     []int64               `json:"source_redeem_ids,omitempty"`
+	Applicant           *InvoiceApplicant     `json:"applicant,omitempty"`
+	SourceOrderID       *int64                `json:"source_order_id"`
+	RequestedAmount     string                `json:"requested_amount"`
+	Currency            string                `json:"currency"`
+	Header              InvoiceHeader         `json:"header"`
+	Status              string                `json:"status"`
+	Preview             *InvoicePreview       `json:"preview"`
+	ReviewAmounts       *InvoiceReviewAmounts `json:"review_amounts,omitempty"`
+	Version             int                   `json:"version"`
+	ConfirmedAt         *time.Time            `json:"confirmed_at"`
+	Fee                 string                `json:"fee"`
+	FeeCurrency         string                `json:"fee_currency"`
+	PlatformPays        bool                  `json:"platform_pays"`
+	BalancePaymentUSD   string                `json:"balance_payment_usd,omitempty"`
+	BalancePaidUSD      string                `json:"balance_paid_usd,omitempty"`
+	PaymentOrderID      *int64                `json:"payment_order_id"`
+	Number              *string               `json:"number"`
+	AttachmentExpiresAt *time.Time            `json:"attachment_expires_at"`
+	SentAt              *time.Time            `json:"sent_at"`
+	ResendRequestedAt   *time.Time            `json:"resend_requested_at"`
+	ResentAt            *time.Time            `json:"resent_at"`
+	MailFailed          bool                  `json:"mail_failed"`
+	Events              []InvoiceEvent        `json:"events,omitempty"`
+	CreatedAt           time.Time             `json:"created_at"`
+	UpdatedAt           time.Time             `json:"updated_at"`
 }
 
 func checkInvoiceText(v *string, max int, required bool) bool {

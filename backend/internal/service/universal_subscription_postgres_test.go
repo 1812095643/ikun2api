@@ -92,6 +92,45 @@ func TestUniversalPostgresGrantQueueIdempotencyAndSnapshot(t *testing.T) {
 	require.NoError(t, db.QueryRow(`SELECT balance FROM users WHERE id=1`).Scan(&balance))
 	require.Equal(t, float64(100), balance)
 }
+
+func TestUniversalPostgresListFiltersBeforePagination(t *testing.T) {
+	s, _ := universalPostgresFixture(t)
+	ctx := context.Background()
+	now := time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	plan := universalTestPlan()
+	plan.PlanID = 10
+	first, err := s.Grant(ctx, 1, plan, nil, nil, "admin:filter-first", "")
+	require.NoError(t, err)
+	next, err := s.Grant(ctx, 1, plan, nil, nil, "admin:filter-next", "")
+	require.NoError(t, err)
+	plan.PlanID = 20
+	_, err = s.Grant(ctx, 2, plan, nil, nil, "admin:filter-other", "")
+	require.NoError(t, err)
+
+	filters := UniversalSubscriptionFilters{UserID: 1, PlanID: 10, Status: "scheduled"}
+	list, total, err := s.ListFiltered(ctx, filters, 0, 1)
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	require.Len(t, list, 1)
+	require.Equal(t, next.ID, list[0].ID)
+	require.Equal(t, filters.Status, list[0].Status)
+
+	filters.UserID = 2
+	list, total, err = s.ListFiltered(ctx, filters, 0, 1)
+	require.NoError(t, err)
+	require.Zero(t, total)
+	require.Empty(t, list)
+
+	now = first.ExpiresAt
+	filters = UniversalSubscriptionFilters{PlanID: 10, Status: "expired"}
+	list, total, err = s.ListFiltered(ctx, filters, 0, 1)
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	require.Len(t, list, 1)
+	require.Equal(t, first.ID, list[0].ID)
+	require.Equal(t, filters.Status, list[0].Status)
+}
 func TestUniversalPostgresConcurrentKeysShareQuotaAndSettleOnce(t *testing.T) {
 	s, db := universalPostgresFixture(t)
 	ctx := context.Background()

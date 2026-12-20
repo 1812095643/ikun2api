@@ -114,14 +114,15 @@ describe('PricingEntryCard request multipliers', () => {
     expect(update().reasoning_effort_multipliers).toEqual({ high: '0.75' })
     await wrapper.setProps({ entry: update() })
 
-    await wrapper.get('[data-testid="reasoning-effort-multipliers"] button').trigger('click')
+    await wrapper.findAll('[data-testid="reasoning-effort-multipliers"] button')
+      .find(button => button.text() === 'admin.channels.form.clearReasoningEffortMultipliers')!.trigger('click')
     expect(update().reasoning_effort_multipliers).toBeNull()
     await wrapper.setProps({ entry: update() })
     expect(wrapper.get<HTMLInputElement>('[data-reasoning-effort="high"]').element.value).toBe('')
   })
 
   it('clearing the last configured level restores default billing', async () => {
-    const wrapper = shallowMount(PricingEntryCard, {
+    const wrapper = mount(PricingEntryCard, {
       props: { entry: { ...createEntry(), reasoning_effort_multipliers: { max: 3 } } },
     })
     await wrapper.get('[data-reasoning-effort="max"]').setValue('')
@@ -138,7 +139,7 @@ describe('PricingEntryCard request multipliers', () => {
   })
 
   it('does not assign a model-specific multiplier to Fable', () => {
-    const wrapper = shallowMount(PricingEntryCard, {
+    const wrapper = mount(PricingEntryCard, {
       props: { entry: { ...createEntry(), models: ['claude-fable-5-1'] } },
     })
     expect(wrapper.get<HTMLInputElement>('[data-reasoning-effort="max"]').element.value).toBe('')
@@ -165,8 +166,8 @@ describe('PricingEntryCard request multipliers', () => {
 
 describe('reseller price scope', () => {
   it('defaults existing price cards to applying to resellers and can turn it off', async () => {
-    const wrapper = shallowMount(PricingEntryCard, { props: { entry: createEntry(), enableDownstreamScope: true } })
-    const checkbox = wrapper.get('[data-test="pricing-downstream-scope"]')
+    const wrapper = mount(PricingEntryCard, { props: { entry: createEntry(), enableDownstreamScope: true } })
+    const checkbox = wrapper.get('input[data-test="pricing-downstream-scope"]')
     expect((checkbox.element as HTMLInputElement).checked).toBe(true)
     await checkbox.setValue(false)
     expect(wrapper.emitted('update')?.[0]?.[0]).toMatchObject({ apply_to_downstream: false })

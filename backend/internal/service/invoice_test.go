@@ -4,6 +4,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"io"
 	"mime"
@@ -11,6 +12,7 @@ import (
 	"net/mail"
 	"testing"
 
+	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,6 +30,50 @@ func TestInvoiceAmountAndFeeUseExactMinorUnits(t *testing.T) {
 	require.True(t, exactInvoicePayment(325, 3.25))
 	require.False(t, exactInvoicePayment(325, 3.24))
 	require.False(t, exactInvoicePayment(325, 3.249))
+}
+
+func TestInvoiceReviewAmountsSplitInclusiveTotal(t *testing.T) {
+	for _, tt := range []struct{ total, currency, rate, net, tax string }{
+		{"106.00", "CNY", "6", "100.00", "6.00"},
+		{"500.00", "CNY", "6", "471.70", "28.30"},
+		{"12.25", "CNY", "0", "12.25", "0.00"},
+		{"0.53", "CNY", "6", "0.50", "0.03"},
+		{"0.01", "CNY", "100", "0.00", "0.01"},
+		{"106.500", "KWD", "6.50", "100.000", "6.500"},
+	} {
+		got, err := invoiceReviewAmounts(&InvoiceRequest{RequestedAmount: tt.total, Currency: tt.currency}, tt.rate)
+		require.NoError(t, err)
+		require.Equal(t, tt.net, got.Subtotal)
+		require.Equal(t, tt.tax, got.Tax)
+		require.Equal(t, tt.total, got.Total)
+	}
+	inv := &InvoiceRequest{RequestedAmount: "201.00", Currency: "CNY", Preview: &InvoicePreview{TaxRate: "0"}}
+	got, err := invoiceReviewAmounts(inv, "6")
+	require.NoError(t, err)
+	require.Equal(t, "0", got.TaxRate)
+	require.Equal(t, "0.00", got.Tax)
+}
+
+func TestInvoiceDefaultTaxRateSettings(t *testing.T) {
+	ctx := context.Background()
+	repo := newMockSettingRepo()
+	svc := &InvoiceService{settings: NewSettingService(repo, nil)}
+	require.NoError(t, repo.Set(ctx, settingInvoiceTemplate, `{"seller_name":"已有开票单位"}`))
+	tpl, err := svc.Template(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "6", tpl.DefaultTaxRate)
+	for _, rate := range []string{"-1", "100.01", "6.005", "1e1", "6%"} {
+		require.Equal(t, "INVOICE_TAX_RATE", infraerrors.Reason(svc.SaveTemplate(ctx, InvoiceTemplate{DefaultTaxRate: rate})))
+	}
+	require.NoError(t, svc.SaveTemplate(ctx, InvoiceTemplate{DefaultTaxRate: " 4.50 "}))
+	tpl, err = svc.Template(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "4.5", tpl.DefaultTaxRate)
+	require.NoError(t, svc.SaveTemplate(ctx, InvoiceTemplate{DefaultTaxRate: "0"}))
+	require.NoError(t, svc.SaveTemplate(ctx, InvoiceTemplate{SellerName: "更新抬头"}))
+	tpl, err = svc.Template(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "0", tpl.DefaultTaxRate)
 }
 
 func TestInvoiceFinalizedPreviewCannotBeReopenedByReview(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"html"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	dbent "github.com/MACOS-DO/sub4api/ent"
@@ -17,6 +18,8 @@ import (
 
 type invoiceMailer interface {
 	sendEmailWithAttachment(context.Context, string, string, string, emailAttachment) error
+	GetSMTPConfig(context.Context) (*SMTPConfig, error)
+	SendEmailWithConfig(*SMTPConfig, string, string, string) error
 }
 
 func invoiceFileType(data []byte) (string, error) {
@@ -97,6 +100,8 @@ mail_attempts=0,mail_error=NULL,mail_lease=NULL,updated_at=NOW() WHERE id=$1`, i
 
 const invoiceMailMaxAttempts = 5
 
+var invoiceMailRetryDelays = [...]time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
+
 type invoiceMailJob struct {
 	id                   int64
 	lease, email, number string
@@ -170,6 +175,7 @@ func (s *InvoiceService) deliver(ctx context.Context, job invoiceMailJob) error 
 func (s *InvoiceService) finishDelivery(ctx context.Context, job invoiceMailJob, result string, missing bool) error {
 	return invoiceTx(ctx, s.db, func(q *dbent.Client) error {
 		kind := ""
+		status := invoiceCompleted
 		var exec sql.Result
 		var err error
 		switch {
@@ -182,11 +188,11 @@ mail_next_at=NULL,mail_lease=NULL,mail_error=NULL,updated_at=NOW() WHERE id=$1 A
 				kind = "resent"
 			}
 		case !missing && job.attempts < invoiceMailMaxAttempts:
-			delay := []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}[job.attempts-1]
+			delay := invoiceMailRetryDelays[job.attempts-1]
 			exec, err = q.ExecContext(ctx, `UPDATE invoice_requests SET mail_next_at=$3,mail_lease=NULL,updated_at=NOW()
 WHERE id=$1 AND mail_lease=$2`, job.id, job.lease, time.Now().Add(delay))
 		default:
-			status := invoiceDeliveryFailed
+			status = invoiceDeliveryFailed
 			if job.resend {
 				status = invoiceCompleted
 			}
@@ -202,7 +208,7 @@ mail_error=$4,updated_at=NOW() WHERE id=$1 AND mail_lease=$2`, job.id, job.lease
 		}
 		count, err := exec.RowsAffected()
 		if err == nil && count > 0 && kind != "" {
-			err = invoiceEvent(ctx, q, job.id, 0, kind, "")
+			err = invoiceStatusEvent(ctx, q, job.id, 0, kind, "", status)
 		}
 		return err
 	})
@@ -210,19 +216,22 @@ mail_error=$4,updated_at=NOW() WHERE id=$1 AND mail_lease=$2`, job.id, job.lease
 
 func (s *InvoiceService) StartWorker() func() {
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ticker := time.NewTicker(15 * time.Second)
-		defer ticker.Stop()
-		for {
-			s.RunDelivery(ctx)
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
+	var done sync.WaitGroup
+	for _, run := range []func(context.Context){s.RunDelivery, s.runStatusMail} {
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			ticker := time.NewTicker(15 * time.Second)
+			defer ticker.Stop()
+			for ctx.Err() == nil {
+				run(ctx)
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
 			}
-		}
-	}()
-	return func() { cancel(); <-done }
+		}()
+	}
+	return func() { cancel(); done.Wait() }
 }

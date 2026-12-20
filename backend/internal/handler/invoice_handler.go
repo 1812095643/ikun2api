@@ -141,8 +141,13 @@ func (h *InvoiceHandler) Detail(admin bool) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		v, err := h.service.Get(c.Request.Context(), user, id)
 		c.Header("Cache-Control", "private, no-store")
+		if admin {
+			v, err := h.service.GetAdminDetail(c.Request.Context(), id)
+			invoiceReply(c, v, err)
+			return
+		}
+		v, err := h.service.Get(c.Request.Context(), user, id)
 		invoiceReply(c, v, err)
 	}
 }

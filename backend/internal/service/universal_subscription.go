@@ -372,7 +372,18 @@ func (s *UniversalSubscriptionService) Grant(ctx context.Context, userID int64, 
 	})
 	return
 }
+
+type UniversalSubscriptionFilters struct {
+	UserID int64
+	PlanID int64
+	Status string
+}
+
 func (s *UniversalSubscriptionService) List(ctx context.Context, userID int64, offset, limit int) ([]UniversalSubscription, int, error) {
+	return s.ListFiltered(ctx, UniversalSubscriptionFilters{UserID: userID}, offset, limit)
+}
+
+func (s *UniversalSubscriptionService) ListFiltered(ctx context.Context, filters UniversalSubscriptionFilters, offset, limit int) ([]UniversalSubscription, int, error) {
 	if s == nil || s.client == nil {
 		return nil, 0, ErrUniversalUnavailable
 	}
@@ -382,19 +393,29 @@ func (s *UniversalSubscriptionService) List(ctx context.Context, userID int64, o
 	if offset < 0 {
 		offset = 0
 	}
-	rows, err := s.client.QueryContext(ctx, `SELECT count(*) FROM universal_subscriptions WHERE ($1::bigint=0 OR user_id=$1)`, userID)
+	now := s.now()
+	// 排期和到期是实时时间推导出的状态，筛选须在分页前完成并与列表展示使用同一时刻。
+	const scope = ` FROM universal_subscriptions s
+		WHERE ($1::bigint=0 OR s.user_id=$1) AND ($2::bigint=0 OR s.plan_id=$2)
+		AND ($3::text='' OR CASE
+			WHEN s.status='active' AND s.expires_at<=$4::timestamptz THEN 'expired'
+			WHEN s.status='active' AND s.starts_at>$4::timestamptz THEN 'scheduled'
+			ELSE s.status END=$3)`
+	rows, err := s.client.QueryContext(ctx, `SELECT count(*)`+scope, filters.UserID, filters.PlanID, filters.Status, now)
 	if err != nil {
 		return nil, 0, err
 	}
 	var total int
 	if rows.Next() {
 		err = rows.Scan(&total)
+	} else {
+		err = rows.Err()
 	}
 	rows.Close()
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err = s.client.QueryContext(ctx, `SELECT `+universalColumns+` FROM universal_subscriptions s WHERE ($1::bigint=0 OR s.user_id=$1) ORDER BY s.created_at DESC,s.id DESC LIMIT $2 OFFSET $3`, userID, limit, offset)
+	rows, err = s.client.QueryContext(ctx, `SELECT `+universalColumns+scope+` ORDER BY s.created_at DESC,s.id DESC LIMIT $5 OFFSET $6`, filters.UserID, filters.PlanID, filters.Status, now, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -412,7 +433,6 @@ func (s *UniversalSubscriptionService) List(ctx context.Context, userID int64, o
 	if err != nil {
 		return nil, 0, err
 	}
-	now := s.now()
 	for i := range out {
 		x := &out[i]
 		normalizeUniversalWindows(x, now)

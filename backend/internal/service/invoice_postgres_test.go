@@ -25,6 +25,27 @@ type invoiceRecordedMail struct {
 	attempts   int
 	to         string
 	attachment emailAttachment
+	config     *SMTPConfig
+	notices    []invoiceRecordedNotice
+	failTo     string
+}
+
+type invoiceRecordedNotice struct{ to, subject, body string }
+
+func (m *invoiceRecordedMail) GetSMTPConfig(context.Context) (*SMTPConfig, error) {
+	if m.config == nil {
+		return nil, ErrEmailNotConfigured
+	}
+	return m.config, nil
+}
+
+func (m *invoiceRecordedMail) SendEmailWithConfig(_ *SMTPConfig, to, subject, body string) error {
+	if to == m.failTo {
+		m.failTo = ""
+		return errors.New("temporary local mailbox failure")
+	}
+	m.notices = append(m.notices, invoiceRecordedNotice{to, subject, body})
+	return nil
 }
 
 func (m *invoiceRecordedMail) sendEmailWithAttachment(_ context.Context, to, _, _ string, file emailAttachment) error {
@@ -51,7 +72,14 @@ func TestInvoicePostgresWorkflow(t *testing.T) {
 	addUser := func() *dbent.User {
 		u, err := client.User.Create().SetEmail(uuid.NewString() + "@example.test").SetPasswordHash("integration-test").SetBalance(7.50).Save(ctx)
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = client.User.DeleteOneID(u.ID).Exec(context.Background()) })
+		t.Cleanup(func() {
+			cleanupCtx := context.Background()
+			_, cleanupErr := client.ExecContext(cleanupCtx, "DELETE FROM invoice_requests WHERE user_id=$1", u.ID)
+			require.NoError(t, cleanupErr)
+			_, cleanupErr = client.ExecContext(cleanupCtx, "DELETE FROM payment_orders WHERE user_id=$1", u.ID)
+			require.NoError(t, cleanupErr)
+			require.NoError(t, client.User.DeleteOneID(u.ID).Exec(cleanupCtx))
+		})
 		return u
 	}
 	owner, other := addUser(), addUser()
@@ -76,19 +104,33 @@ func TestInvoicePostgresWorkflow(t *testing.T) {
 	_, err = invoices.Get(ctx, other.ID, id)
 	require.ErrorIs(t, err, errInvoiceNotFound)
 
-	approval := InvoiceApproval{Fee: "3.25", Preview: InvoicePreview{Header: h, SellerName: "示例公司", ItemName: "技术服务", InvoiceType: "电子发票", Tax: "25.11"}}
+	detail, err := invoices.GetAdminDetail(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, &InvoiceReviewAmounts{Total: "3750.11", Subtotal: "3537.84", Tax: "212.27", TaxRate: "6"}, detail.ReviewAmounts)
+	approval := InvoiceApproval{Fee: "3.25", Preview: InvoicePreview{Header: h, SellerName: "示例公司", ItemName: "技术服务", InvoiceType: "电子发票", Tax: "25.11", Total: "3750.11", TaxRate: "13"}}
+	_, err = invoices.Review(ctx, other.ID, id, approval)
+	require.ErrorIs(t, err, errInvoiceTaxRateChanged)
+	approval.Preview.TaxRate = detail.ReviewAmounts.TaxRate
 	result, err = invoices.Review(ctx, other.ID, id, approval)
 	require.NoError(t, err)
 	require.False(t, result.PlatformPays)
 	require.Equal(t, "3750.11", result.Preview.Total)
-	require.Equal(t, "3725.00", result.Preview.Subtotal)
+	require.Equal(t, "3537.84", result.Preview.Subtotal)
+	require.Equal(t, "212.27", result.Preview.Tax)
+	require.Equal(t, "212.27", result.Fee)
+	require.NoError(t, invoices.SaveTemplate(ctx, InvoiceTemplate{Enabled: true, SellerName: "示例公司", ItemName: "技术服务", DefaultTaxRate: "13"}))
 	result, err = invoices.RequestRevision(ctx, owner.ID, id, 1, "修改金额", "revised@example.test", "3700.00")
 	require.NoError(t, err)
 	require.Equal(t, invoiceRevision, result.Status)
 	approval.Version = 1
+	_, err = invoices.Review(ctx, other.ID, id, approval)
+	require.ErrorIs(t, err, errInvoiceChanged)
+	approval.Preview.Total = "3700.00"
 	result, err = invoices.Review(ctx, other.ID, id, approval)
 	require.NoError(t, err)
 	require.Equal(t, "3700.00", result.Preview.Total)
+	require.Equal(t, "6", result.Preview.TaxRate)
+	require.Equal(t, "209.43", result.Fee)
 	_, err = invoices.Confirm(ctx, owner.ID, id, 1)
 	require.ErrorIs(t, err, errInvoiceChanged)
 	result, err = invoices.Confirm(ctx, owner.ID, id, 2)
@@ -102,7 +144,7 @@ func TestInvoicePostgresWorkflow(t *testing.T) {
 	req := CreateOrderRequest{UserID: owner.ID, InvoiceID: id, Amount: .01, PaymentType: payment.TypeAlipay, OrderType: payment.OrderTypeInvoiceFee, SrcHost: "127.0.0.1"}
 	_, err = payments.prepareInvoicePayment(ctx, &req)
 	require.NoError(t, err)
-	require.Equal(t, 3.25, req.Amount)
+	require.Equal(t, 209.43, req.Amount)
 	user := &User{ID: owner.ID, Email: owner.Email, Username: owner.Username}
 	order, err := payments.createOrderInTx(ctx, req, user, nil, &PaymentConfig{}, req.Amount, req.Amount, 0, req.Amount, 0, nil)
 	require.NoError(t, err)
@@ -114,9 +156,9 @@ func TestInvoicePostgresWorkflow(t *testing.T) {
 	require.ErrorIs(t, err, errInvoiceChanged)
 	_, _, err = payments.PrepareRefund(ctx, order.ID, 0, "", false, false)
 	require.Equal(t, "INVOICE_FINALIZED", infraerrors.Reason(err))
-	require.ErrorContains(t, payments.confirmPayment(ctx, order.ID, "test-payment", 3.24, "", nil), "amount mismatch")
-	require.NoError(t, payments.confirmPayment(ctx, order.ID, "test-payment", 3.25, "", nil))
-	require.NoError(t, payments.confirmPayment(ctx, order.ID, "test-payment", 3.25, "", nil))
+	require.ErrorContains(t, payments.confirmPayment(ctx, order.ID, "test-payment", 209.42, "", nil), "amount mismatch")
+	require.NoError(t, payments.confirmPayment(ctx, order.ID, "test-payment", 209.43, "", nil))
+	require.NoError(t, payments.confirmPayment(ctx, order.ID, "test-payment", 209.43, "", nil))
 	actual, err := client.User.Get(ctx, owner.ID)
 	require.NoError(t, err)
 	require.Equal(t, owner.Balance, actual.Balance)
@@ -170,8 +212,11 @@ func TestInvoicePostgresWorkflow(t *testing.T) {
 	covered, err := invoices.Create(ctx, owner.ID, InvoiceApplication{Header: h, Amount: "500.00", Currency: "CNY"})
 	require.NoError(t, err)
 	approval.Version, approval.PlatformPays = 0, true
-	_, err = invoices.Review(ctx, other.ID, covered.ID, approval)
+	approval.Preview.Total, approval.Preview.TaxRate = "500.00", "13"
+	covered, err = invoices.Review(ctx, other.ID, covered.ID, approval)
 	require.NoError(t, err)
+	require.Equal(t, "57.52", covered.Preview.Tax)
+	require.Equal(t, "0.00", covered.Fee)
 	covered, err = invoices.Confirm(ctx, owner.ID, covered.ID, 1)
 	require.NoError(t, err)
 	require.Equal(t, invoiceIssue, covered.Status)
@@ -194,9 +239,14 @@ func TestInvoiceBalancePaymentPostgres(t *testing.T) {
 	user, err := db.User.Create().SetEmail(uuid.NewString() + "@example.test").SetPasswordHash("invoice-test").SetBalance(7.5).Save(ctx)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_, _ = db.ExecContext(context.Background(), "DELETE FROM invoice_requests WHERE user_id=$1", user.ID)
-		_, _ = db.ExecContext(context.Background(), "DELETE FROM payment_orders WHERE user_id=$1", user.ID)
-		_ = db.User.DeleteOneID(user.ID).Exec(context.Background())
+		cleanupCtx := context.Background()
+		_, cleanupErr := db.ExecContext(cleanupCtx, "DELETE FROM invoice_balance_payments WHERE invoice_id IN (SELECT id FROM invoice_requests WHERE user_id=$1)", user.ID)
+		require.NoError(t, cleanupErr)
+		_, cleanupErr = db.ExecContext(cleanupCtx, "DELETE FROM invoice_requests WHERE user_id=$1", user.ID)
+		require.NoError(t, cleanupErr)
+		_, cleanupErr = db.ExecContext(cleanupCtx, "DELETE FROM payment_orders WHERE user_id=$1", user.ID)
+		require.NoError(t, cleanupErr)
+		require.NoError(t, db.User.DeleteOneID(user.ID).Exec(cleanupCtx))
 	})
 	order := invoiceTestOrder(t, db, user, 1000, "CNY")
 	settings := newMockSettingRepo()
@@ -220,8 +270,7 @@ func TestInvoiceBalancePaymentPostgres(t *testing.T) {
 	})
 	require.NoError(t, err)
 	approval := InvoiceApproval{
-		Fee:     "5.00",
-		Preview: InvoicePreview{Header: header, SellerName: "本地财务", ItemName: "技术服务", InvoiceType: "电子发票", Tax: "0.00"},
+		Preview: InvoicePreview{Header: header, SellerName: "本地财务", ItemName: "技术服务", InvoiceType: "电子发票", Total: "500.00", TaxRate: "6"},
 	}
 	invoice, err = invoices.Review(ctx, user.ID, invoice.ID, approval)
 	require.NoError(t, err)
@@ -252,13 +301,13 @@ func TestInvoiceBalancePaymentPostgres(t *testing.T) {
 
 	actual, err := db.User.Get(ctx, user.ID)
 	require.NoError(t, err)
-	require.InDelta(t, user.Balance-0.69444445, actual.Balance, 0.00000001)
+	require.InDelta(t, user.Balance-3.93055556, actual.Balance, 0.00000001)
 	duplicate, err := invoices.PayBalance(ctx, user.ID, invoice.ID, input)
 	require.NoError(t, err)
 	require.Equal(t, invoiceIssue, duplicate.Status)
 	actual, err = db.User.Get(ctx, user.ID)
 	require.NoError(t, err)
-	require.InDelta(t, user.Balance-0.69444445, actual.Balance, 0.00000001)
+	require.InDelta(t, user.Balance-3.93055556, actual.Balance, 0.00000001)
 }
 
 func invoiceTestOrder(t *testing.T, db *dbent.Client, u *dbent.User, amount float64, currency string) *dbent.PaymentOrder {

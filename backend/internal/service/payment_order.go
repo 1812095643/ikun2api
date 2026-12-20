@@ -929,31 +929,65 @@ func (s *PaymentService) GetUserOrders(ctx context.Context, userID int64, p Orde
 // AdminListOrders returns a paginated list of orders. If userID > 0, filters by user.
 func (s *PaymentService) AdminListOrders(ctx context.Context, userID int64, p OrderListParams) ([]*dbent.PaymentOrder, int, error) {
 	q := s.entClient.PaymentOrder.Query()
+	if p.DateScope != "" && p.DateScope != "created" && p.DateScope != "paid" {
+		return nil, 0, infraerrors.BadRequest("INVALID_DATE_SCOPE", "请选择下单时间或支付时间")
+	}
+	if p.StartDate != "" || p.EndDate != "" {
+		start, end, err := paymentDashboardRange(time.Now(), PaymentDashboardQuery{
+			StartDate: p.StartDate, EndDate: p.EndDate, Timezone: p.Timezone,
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+		if p.DateScope == "paid" {
+			q = q.Where(paymentorder.PaidAtGTE(start), paymentorder.PaidAtLT(end))
+		} else {
+			q = q.Where(paymentorder.CreatedAtGTE(start), paymentorder.CreatedAtLT(end))
+		}
+	} else if p.DateScope == "paid" {
+		q = q.Where(paymentorder.PaidAtNotNil())
+	}
 	if userID > 0 {
 		q = q.Where(paymentorder.UserIDEQ(userID))
 	}
 	if p.Status != "" {
 		q = q.Where(paymentorder.StatusEQ(p.Status))
 	}
-	if p.OrderType != "" {
+	if p.OrderType == payment.OrderTypeBalance {
+		// 旧订单的空类型与支付概览保持同一口径，归入余额充值。
+		q = q.Where(paymentorder.OrderTypeIn(payment.OrderTypeBalance, ""))
+	} else if p.OrderType != "" {
 		q = q.Where(paymentorder.OrderTypeEQ(p.OrderType))
 	}
 	if p.PaymentType != "" {
 		q = q.Where(paymentorder.PaymentTypeEQ(p.PaymentType))
 	}
-	if p.Keyword != "" {
-		q = q.Where(paymentorder.Or(
-			paymentorder.OutTradeNoContainsFold(p.Keyword),
-			paymentorder.UserEmailContainsFold(p.Keyword),
-			paymentorder.UserNameContainsFold(p.Keyword),
-		))
+	if keyword := strings.TrimSpace(p.Keyword); keyword != "" {
+		match := paymentorder.Or(
+			paymentorder.OutTradeNoContainsFold(keyword),
+			paymentorder.PaymentTradeNoContainsFold(keyword),
+			paymentorder.UserEmailContainsFold(keyword),
+			paymentorder.UserNameContainsFold(keyword),
+		)
+		if id, err := strconv.ParseInt(strings.TrimPrefix(keyword, "#"), 10, 64); err == nil && id > 0 {
+			if strings.HasPrefix(keyword, "#") {
+				match = paymentorder.IDEQ(id)
+			} else {
+				match = paymentorder.Or(match, paymentorder.IDEQ(id))
+			}
+		}
+		q = q.Where(match)
 	}
 	total, err := q.Clone().Count(ctx)
 	if err != nil {
 		return nil, 0, fmt.Errorf("count admin orders: %w", err)
 	}
 	ps, pg := applyPagination(p.PageSize, p.Page)
-	orders, err := q.Order(dbent.Desc(paymentorder.FieldCreatedAt)).Limit(ps).Offset((pg - 1) * ps).All(ctx)
+	orderBy := paymentorder.FieldCreatedAt
+	if p.DateScope == "paid" {
+		orderBy = paymentorder.FieldPaidAt
+	}
+	orders, err := q.Order(dbent.Desc(orderBy, paymentorder.FieldID)).Limit(ps).Offset((pg - 1) * ps).All(ctx)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query admin orders: %w", err)
 	}

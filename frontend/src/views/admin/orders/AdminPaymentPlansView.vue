@@ -1,191 +1,139 @@
-<template>
-  <component :is="embedded ? 'div' : AppLayout">
-    <div class="space-y-4">
-      <!-- Actions -->
-      <div class="flex items-center justify-end gap-2">
-        <button @click="loadPlans" :disabled="plansLoading" class="btn btn-secondary" :title="t('common.refresh')">
-          <Icon name="refresh" size="md" :class="plansLoading ? 'animate-spin' : ''" />
-        </button>
-        <button @click="openPlanEdit(null)" class="btn btn-primary">{{ t('payment.admin.createPlan') }}</button>
-      </div>
-
-      <!-- Plans Table -->
-      <DataTable :columns="planColumns" :data="plans" :loading="plansLoading">
-        <template #cell-name="{ value, row }">
-          <span class="text-sm font-medium" :class="getPlanNameClass(row.group_id)">{{ value }}</span>
-        </template>
-        <template #cell-group_id><span class="badge badge-primary">全站通用</span></template>
-        <template #cell-price="{ value, row }">
-          <div class="text-sm">
-            <span class="font-medium text-gray-900 dark:text-white">{{ planCurrencySymbol(row.currency) }}{{ (value ?? 0).toFixed(2) }}</span>
-            <span v-if="row.currency" class="ml-1 text-xs text-gray-400">{{ row.currency }}</span>
-            <span v-if="row.original_price" class="ml-1 text-xs text-gray-400 line-through">{{ planCurrencySymbol(row.currency) }}{{ row.original_price.toFixed(2) }}</span>
-          </div>
-        </template>
-        <template #cell-validity_days="{ value, row }">
-          <span class="text-sm">{{ value }} {{ t('payment.admin.' + (row.validity_unit === 'day' ? 'days' : (row.validity_unit || 'days'))) }}</span>
-        </template>
-        <template #cell-for_sale="{ value, row }">
-          <button
-            type="button"
-            :class="[
-              'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-              value ? 'bg-primary-500' : 'bg-gray-300 dark:bg-dark-600'
-            ]"
-            @click="toggleForSale(row)"
-          >
-            <span :class="[
-              'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-              value ? 'translate-x-4' : 'translate-x-0'
-            ]" />
-          </button>
-        </template>
-        <template #cell-actions="{ row }">
-          <div class="flex items-center gap-2">
-            <button @click="openPlanEdit(row)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400">
-              <Icon name="edit" size="sm" />
-              <span class="text-xs">{{ t('common.edit') }}</span>
-            </button>
-            <button @click="confirmDeletePlan(row)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400">
-              <Icon name="trash" size="sm" />
-              <span class="text-xs">{{ t('common.delete') }}</span>
-            </button>
-          </div>
-        </template>
-      </DataTable>
-    </div>
-
-    <!-- Plan Edit Dialog -->
-    <PlanEditDialog :show="showPlanDialog" :plan="editingPlan" :groups="groups" :payment-config="paymentConfig" @close="showPlanDialog = false" @saved="loadPlans" />
-
-    <ConfirmDialog :show="showDeletePlanDialog" :title="t('payment.admin.deletePlan')" :message="t('payment.admin.deletePlanConfirm')" :confirm-text="t('common.delete')" danger @confirm="handleDeletePlan" @cancel="showDeletePlanDialog = false" />
-  </component>
-</template>
-
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { DeleteOutlined, EditOutlined, ProfileOutlined, GiftOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntPopconfirm from 'ant-design-vue/es/popconfirm'
+import AntSelect from 'ant-design-vue/es/select'
+import AntSwitch from 'ant-design-vue/es/switch'
+import AntTable, { type ColumnsType } from 'ant-design-vue/es/table'
 import { useAppStore } from '@/stores/app'
-import { adminPaymentAPI } from '@/api/admin/payment'
-import type { AdminPaymentConfig } from '@/api/admin/payment'
-import { extractI18nErrorMessage } from '@/utils/apiError'
-import adminAPI from '@/api/admin'
+import { adminPaymentAPI, type AdminPaymentConfig } from '@/api/admin/payment'
+import { universalError, subscriptionMoney } from '@/api/universalSubscriptions'
 import type { SubscriptionPlan } from '@/types/payment'
-import type { AdminGroup } from '@/types'
-import type { Column } from '@/components/common/types'
-import AppLayout from '@/components/layout/AppLayout.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import Icon from '@/components/icons/Icon.vue'
-import PlanEditDialog from './PlanEditDialog.vue'
 import { currencySymbol } from '@/components/payment/currency'
-import { platformTextClass } from '@/utils/platformColors'
+import PlanEditDialog from './PlanEditDialog.vue'
 
-defineProps<{ embedded?: boolean }>()
+const props = defineProps<{ plans: SubscriptionPlan[]; loading?: boolean; error?: string }>()
+const emit = defineEmits<{ refresh: []; grant: [id: number]; subscriptions: [id: number] }>()
 const { t } = useI18n()
-const appStore = useAppStore()
+const tr = (key: string) => t('admin.subscriptions.workspace.' + key)
+const app = useAppStore()
+const editorOpen = shallowRef(false)
+const editingPlan = shallowRef<SubscriptionPlan | null>(null)
+const paymentConfig = shallowRef<AdminPaymentConfig | null>(null)
+const mutating = ref(new Set<number>())
+const saleFilter = shallowRef<'all' | 'listed' | 'unlisted'>('all')
 
-function planCurrencySymbol(currency?: string): string {
-  return currencySymbol(currency || 'USD')
-}
-
-// ==================== Groups ====================
-
-const groups = ref<AdminGroup[]>([])
-const paymentConfig = ref<AdminPaymentConfig | null>(null)
-
-async function loadGroups() {
-  try {
-    groups.value = await adminAPI.groups.getAll()
-  } catch { /* ignore */ }
-}
-
-async function loadPaymentConfig() {
-  try {
-    const res = await adminPaymentAPI.getConfig()
-    paymentConfig.value = res.data
-  } catch { /* preview only */ }
-}
-
-function getGroup(id: number): AdminGroup | undefined {
-  return groups.value.find(g => g.id === id)
-}
-
-
-function getPlanNameClass(groupId: number): string {
-  const group = getGroup(groupId)
-  return group ? platformTextClass(group.platform) : 'text-gray-900 dark:text-white'
-}
-
-
-// ==================== Plans ====================
-
-const plansLoading = ref(false)
-const plans = ref<SubscriptionPlan[]>([])
-const showPlanDialog = ref(false)
-const showDeletePlanDialog = ref(false)
-const editingPlan = ref<SubscriptionPlan | null>(null)
-const deletingPlanId = ref<number | null>(null)
-
-const planColumns = computed((): Column[] => [
-  { key: 'id', label: 'ID' },
-  { key: 'name', label: t('payment.admin.planName') },
-  { key: 'group_id', label: '适用范围' },
-  { key: 'total_credit_usd', label: '总额度（USD）' },
-  { key: 'daily_limit_usd', label: '日上限' },
-  { key: 'weekly_limit_usd', label: '周上限' },
-  { key: 'monthly_limit_usd', label: '月上限' },
-  { key: 'price', label: t('payment.admin.price') },
-  { key: 'validity_days', label: t('payment.admin.validity') },
-  { key: 'for_sale', label: t('payment.admin.forSale') },
-  { key: 'sort_order', label: t('payment.admin.sortOrder') },
-  { key: 'actions', label: t('common.actions') },
+const saleOptions = computed(() => [
+  { value: 'all', label: tr('allSale') }, { value: 'listed', label: tr('listed') }, { value: 'unlisted', label: tr('unlisted') },
+])
+const visiblePlans = computed(() => props.plans.filter(plan => saleFilter.value === 'all' || plan.for_sale === (saleFilter.value === 'listed')))
+const columns = computed<ColumnsType<SubscriptionPlan>>(() => [
+  { key: 'name', title: t('payment.admin.planName'), width: 190 },
+  { key: 'price', title: tr('salePrice'), width: 125 },
+  { key: 'quota', title: tr('quota'), width: 235 },
+  { key: 'validity', title: t('payment.admin.validity'), width: 84 },
+  { key: 'for_sale', title: t('payment.admin.forSale'), width: 112 },
+  { key: 'actions', title: t('common.actions'), width: 192, align: 'right' },
 ])
 
-async function loadPlans() {
-  plansLoading.value = true
-  try {
-    const res = await adminPaymentAPI.getPlans()
-    // Backend returns features as newline-separated string; parse to array
-    plans.value = (res.data || []).map((p: Omit<SubscriptionPlan, 'features'> & { features: string | string[] }) => ({
-      ...p,
-      features: typeof p.features === 'string'
-        ? p.features.split('\n').map((f: string) => f.trim()).filter(Boolean)
-        : (p.features || []),
-    }))
-  }
-  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
-  finally { plansLoading.value = false }
-}
+const formattedPrice = (value: number, currency?: string) =>
+  currencySymbol(currency || 'USD') + Number(value).toFixed(2)
+const limit = (value?: number | null) => value ? subscriptionMoney(value) : tr('noLimit')
 
-function openPlanEdit(plan: SubscriptionPlan | null) {
+async function openPlan(plan: SubscriptionPlan | null) {
   editingPlan.value = plan
-  showPlanDialog.value = true
+  editorOpen.value = true
+  if (paymentConfig.value) return
+  try { paymentConfig.value = (await adminPaymentAPI.getConfig()).data } catch { /* 价格预览不可用不阻止保存。 */ }
 }
 
+function afterSave() {
+  saleFilter.value = 'all'
+  emit('refresh')
+}
 
-/** Quick toggle for_sale from the list */
-async function toggleForSale(plan: SubscriptionPlan) {
+async function mutate(plan: SubscriptionPlan, remove = false) {
+  if (mutating.value.has(plan.id) || props.loading) return
+  mutating.value.add(plan.id)
   try {
-    await adminPaymentAPI.updatePlan(plan.id, { for_sale: !plan.for_sale })
-    plan.for_sale = !plan.for_sale
-  } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+    if (remove) {
+      await adminPaymentAPI.deletePlan(plan.id)
+      app.showSuccess(t('common.deleted'))
+    } else {
+      await adminPaymentAPI.updatePlan(plan.id, { for_sale: !plan.for_sale })
+      app.showSuccess(tr(plan.for_sale ? 'unlisted' : 'listed'))
+    }
+    emit('refresh')
+  } catch (error) {
+    app.showError(universalError(error, tr('tryAgain')))
+  } finally {
+    mutating.value.delete(plan.id)
   }
 }
-
-function confirmDeletePlan(plan: SubscriptionPlan) { deletingPlanId.value = plan.id; showDeletePlanDialog.value = true }
-async function handleDeletePlan() {
-  if (!deletingPlanId.value) return
-  try { await adminPaymentAPI.deletePlan(deletingPlanId.value); appStore.showSuccess(t('common.deleted')); showDeletePlanDialog.value = false; loadPlans() }
-  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
-}
-
-// ==================== Lifecycle ====================
-
-onMounted(() => {
-  loadGroups()
-  loadPaymentConfig()
-  loadPlans()
-})
 </script>
+
+<template>
+  <div>
+    <header class="subscription-toolbar">
+      <AntSelect v-model:value="saleFilter" :options="saleOptions" :aria-label="t('payment.admin.forSale')" style="min-width: 122px" />
+      <div class="subscription-toolbar-actions">
+        <AntButton :loading="loading" @click="emit('refresh')"><template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}</AntButton>
+        <AntButton type="primary" @click="openPlan(null)"><template #icon><PlusOutlined /></template>{{ t('payment.admin.createPlan') }}</AntButton>
+      </div>
+    </header>
+    <AntAlert v-if="error" type="error" class="subscription-list-alert" show-icon :message="error" />
+    <AntTable size="small" row-key="id" :columns="columns" :data-source="visiblePlans" :loading="loading" :pagination="false" :scroll="{ x: 938 }">
+      <template #emptyText>
+        <AntEmpty :description="tr(error ? 'plansUnavailable' : 'noPlans')">
+          <AntButton v-if="!error && saleFilter !== 'all'" @click="saleFilter = 'all'">{{ t('common.clear') }}</AntButton>
+        </AntEmpty>
+      </template>
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'name'">
+          <span class="subscription-primary">{{ record.name }}</span>
+          <span class="subscription-meta">#{{ record.id }} · {{ t('payment.admin.sortOrder') }} {{ record.sort_order }}</span>
+        </template>
+        <template v-else-if="column.key === 'price'">
+          <div class="subscription-inline">
+            <span class="subscription-number">{{ formattedPrice(record.price, record.currency) }}</span><span v-if="record.currency" class="subscription-meta">{{ record.currency }}</span>
+          </div>
+          <del v-if="record.original_price" class="subscription-meta subscription-number">{{ formattedPrice(record.original_price, record.currency) }}</del>
+        </template>
+        <template v-else-if="column.key === 'quota'">
+          <span class="subscription-number">{{ limit(record.total_credit_usd) }} <span class="subscription-meta">USD</span></span>
+          <div class="subscription-inline subscription-meta">
+            <span>{{ tr('day') }} {{ limit(record.daily_limit_usd) }}</span>
+            <span>{{ tr('week') }} {{ limit(record.weekly_limit_usd) }}</span>
+            <span>{{ tr('month') }} {{ limit(record.monthly_limit_usd) }}</span>
+          </div>
+        </template>
+        <span v-else-if="column.key === 'validity'" class="subscription-number">{{ t('admin.subscriptions.workspace.days', { count: record.validity_days }) }}</span>
+        <template v-else-if="column.key === 'for_sale'">
+          <div class="subscription-inline">
+            <AntSwitch size="small" :checked="record.for_sale" :loading="mutating.has(record.id)" :disabled="loading" :aria-label="record.name + ' · ' + t('payment.admin.forSale')" @change="mutate(record as SubscriptionPlan)" />
+            <span class="subscription-meta">{{ tr(record.for_sale ? 'listed' : 'unlisted') }}</span>
+          </div>
+        </template>
+        <template v-else-if="column.key === 'actions'">
+          <div class="subscription-row-actions">
+            <AntButton type="text" @click="emit('subscriptions', record.id)"><ProfileOutlined />{{ tr('viewSubscriptions') }}</AntButton>
+            <AntButton type="text" @click="emit('grant', record.id)"><GiftOutlined />{{ tr('grantShort') }}</AntButton>
+            <AntButton type="text" @click="openPlan(record as SubscriptionPlan)"><EditOutlined />{{ t('common.edit') }}</AntButton>
+            <AntPopconfirm
+              :title="t('payment.admin.deletePlan') + '「' + record.name + '」?'" :description="tr('deletePlanHint')"
+              :ok-text="t('common.delete')" :cancel-text="t('common.cancel')" :ok-button-props="{ danger: true }"
+              placement="left" @confirm="mutate(record as SubscriptionPlan, true)"
+            >
+              <AntButton type="text" danger :disabled="mutating.has(record.id)"><DeleteOutlined />{{ t('common.delete') }}</AntButton>
+            </AntPopconfirm>
+          </div>
+        </template>
+      </template>
+    </AntTable>
+    <PlanEditDialog :show="editorOpen" :plan="editingPlan" :payment-config="paymentConfig" @close="editorOpen = false" @saved="afterSave" />
+  </div>
+</template>

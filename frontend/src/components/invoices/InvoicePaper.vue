@@ -61,7 +61,9 @@ function money(value: string) {
           <tr>
             <th scope="col">{{ t('invoices.item') }}</th>
             <th scope="col" class="paper-money">{{ t('invoices.subtotal') }}</th>
-            <th scope="col" class="paper-money">{{ t('invoices.tax') }}</th>
+            <th scope="col" class="paper-money">
+              {{ preview.tax_rate ? t('invoices.taxWithRate', { rate: preview.tax_rate }) : t('invoices.tax') }}
+            </th>
           </tr>
         </thead>
         <tbody>

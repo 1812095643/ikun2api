@@ -14,6 +14,8 @@
 .downstream-pricing-rules-drawer,
 .downstream-drawer,
 .account-action-popup,
+.admin-order-drawer,
+.admin-invoice-drawer,
 .team-drawer,
 .reset-context-drawer,
 .channel-history-tooltip,
@@ -61,7 +63,7 @@
   --ikun-nav-font-size: var(--ikun-text-sm);
 }
 
-html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .account-drawer, .group-rate-multipliers-drawer, .group-rpm-overrides-drawer, .downstream-pricing-rules-drawer, .downstream-drawer, .account-action-popup, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .model-square-drawer, .ikun-announcement-drawer, .ikun-announcement-modal, .ikun-support-modal, .ikun-auth-page, .ikun-onboarding-modal, .ikun-tour-dock, .tutorial-site, .tutorial-search-dialog, .keys-overlay, .keys-group-select-popup) {
+html.dark :is(.ikun-console, .ikun-mobile-nav, .ikun-nav-flyout, .ikun-checkin-drawer, .lottery-user-drawer, .lottery-share-modal, .lottery-blindbox-modal, .keys-drawer, .account-drawer, .group-rate-multipliers-drawer, .group-rpm-overrides-drawer, .downstream-pricing-rules-drawer, .downstream-drawer, .account-action-popup, .admin-order-drawer, .admin-invoice-drawer, .team-drawer, .reset-context-drawer, .channel-history-tooltip, .usage-date-popup, .usage-details-popup, .official-vendor-drawer, .model-square-drawer, .ikun-announcement-drawer, .ikun-announcement-modal, .ikun-support-modal, .ikun-auth-page, .ikun-onboarding-modal, .ikun-tour-dock, .tutorial-site, .tutorial-search-dialog, .keys-overlay, .keys-group-select-popup) {
   --ikun-canvas: #141414;
   --ikun-panel: #1f1f1f;
   --ikun-line: #303030;

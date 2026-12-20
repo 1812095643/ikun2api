@@ -1,64 +1,121 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend, Filler } from '@/utils/siteChart'
+import AntCard from 'ant-design-vue/es/card'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntSegmented from 'ant-design-vue/es/segmented'
+import AntSelect from 'ant-design-vue/es/select'
+import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Filler } from '@/utils/siteChart'
 import { Line } from 'vue-chartjs'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
-import type { DailyPaymentStats, CurrencyAmounts } from '@/types/payment'
+import type { ChartOptions } from 'chart.js'
+import type { DailyPaymentStats } from '@/types/payment'
 import { usePaymentChartTheme } from './usePaymentChartTheme'
 
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend, Filler)
-const props = defineProps<{ data: DailyPaymentStats[]; loading?: boolean }>()
-const { t } = useI18n()
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Filler)
+const props = defineProps<{ data: DailyPaymentStats[] }>()
+const { t, locale } = useI18n()
 const theme = usePaymentChartTheme()
 const metric = shallowRef<'amount' | 'net' | 'refund' | 'count'>('amount')
+const chosenCurrency = shallowRef('')
 const metrics = computed(() => [
   { value: 'amount' as const, label: t('payment.admin.trendRevenue') },
   { value: 'net' as const, label: t('payment.admin.trendNet') },
   { value: 'refund' as const, label: t('payment.admin.trendRefund') },
-  { value: 'count' as const, label: t('payment.admin.trendOrders') }
+  { value: 'count' as const, label: t('payment.admin.trendOrders') },
 ])
-const colors = ['#14b8a6', '#3b82f6', '#f59e0b', '#ef4444']
+const currencyOptions = computed(() => {
+  const selected = metric.value
+  if (selected === 'count') return []
+  const currencies = props.data.flatMap(day => Object.keys(day[selected] || {}))
+  return [...new Set(currencies)].sort().map(value => ({ value, label: value }))
+})
+const currency = computed(() => currencyOptions.value.some(item => item.value === chosenCurrency.value)
+  ? chosenCurrency.value : currencyOptions.value[0]?.value)
 const chartData = computed(() => {
-  if (!props.data.length) return null
-  const series = props.data.map(day => metric.value === 'count' ? {} : (day[metric.value] || {})) as CurrencyAmounts[]
-  const currencies = [...new Set(series.flatMap(amounts => Object.keys(amounts)))].sort()
-  const count = metric.value === 'count'
+  const selected = metric.value
+  const unit = currency.value
+  const count = selected === 'count'
+  const values = props.data.map(day => count ? day.count : unit ? day[selected]?.[unit] : undefined)
+  if (count ? !values.some(Boolean) : !values.some(value => value !== undefined)) return null
   return {
     labels: props.data.map(day => day.date),
-    datasets: (count ? ['count'] : currencies).map((currency, index) => ({
-      label: count ? t('payment.admin.paidOrders') : currency,
-      data: count ? props.data.map(day => day.count) : series.map(amounts => amounts[currency] || 0),
-      borderColor: colors[index % colors.length], backgroundColor: `${colors[index % colors.length]}18`,
-      fill: true, tension: 0.25, pointRadius: props.data.length > 40 ? 0 : 2, pointHoverRadius: 4, borderWidth: 2
-    }))
+    datasets: [{
+      label: count ? t('payment.admin.paidOrders') : unit,
+      data: values.map(value => value ?? 0),
+      borderColor: theme.value.line,
+      backgroundColor: theme.value.fill,
+      fill: true,
+      pointRadius: props.data.length <= 14 ? 2 : 0,
+      pointHoverRadius: 4,
+      borderWidth: 2,
+    }],
   }
 })
-const options = computed(() => ({
+
+const options = computed<ChartOptions<'line'>>(() => ({
   responsive: true, maintainAspectRatio: false,
-  interaction: { mode: 'index' as const, intersect: false },
+  interaction: { mode: 'index', intersect: false },
   scales: {
-    x: { grid: { display: false }, ticks: { maxTicksLimit: 8, color: theme.value.text } },
-    y: { beginAtZero: metric.value !== 'net', grid: { color: theme.value.grid }, ticks: { color: theme.value.text, ...(metric.value === 'count' ? { precision: 0 } : {}) } }
+    x: {
+      grid: { display: false },
+      ticks: {
+        maxTicksLimit: 8, maxRotation: 0, color: theme.value.text, font: theme.value.labelFont,
+        callback: value => props.data[Number(value)]?.date.slice(5),
+      },
+    },
+    y: {
+      beginAtZero: true, grid: { color: theme.value.grid },
+      ticks: { color: theme.value.text, font: theme.value.labelFont, ...(metric.value === 'count' ? { precision: 0 } : {}) },
+    },
   },
-  plugins: { legend: { position: 'top' as const, display: metric.value !== 'count', labels: { color: theme.value.text } } }
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      titleFont: theme.value.labelFont, bodyFont: theme.value.labelFont,
+      callbacks: {
+        label: context => {
+          const value = context.parsed.y ?? 0
+          if (metric.value === 'count' || !currency.value) {
+            return t('payment.admin.paidOrdersCount', { count: value.toLocaleString(locale.value) })
+          }
+          return new Intl.NumberFormat(locale.value, { style: 'currency', currency: currency.value }).format(value)
+        },
+      },
+    },
+  },
 }))
+
+function selectMetric(value: string | number) {
+  const option = metrics.value.find(item => item.value === value)
+  if (option) metric.value = option.value
+}
 </script>
+
 <template>
-  <div class="card min-w-0 p-4">
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('payment.admin.paymentTrend') }}</h3>
-      <div class="flex gap-1 rounded-lg bg-gray-100 p-1 dark:bg-dark-700">
-        <button v-for="item in metrics" :key="item.value" type="button" :aria-pressed="metric === item.value"
-          class="rounded-md px-2 py-1 text-xs transition-colors"
-          :class="metric === item.value ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'"
-          @click="metric = item.value">{{ item.label }}</button>
+  <AntCard size="small" class="payment-trend">
+    <div class="payment-trend-toolbar">
+      <h2>{{ t('payment.admin.paymentTrend') }}</h2>
+      <div class="payment-trend-controls">
+        <AntSegmented :value="metric" :options="metrics" :aria-label="t('payment.admin.paymentTrend')" @change="selectMetric" />
+        <AntSelect v-if="currencyOptions.length > 1" :value="currency" :options="currencyOptions"
+          class="payment-trend-currency" :aria-label="t('payment.admin.currencyLabel')" @change="chosenCurrency = String($event)" />
+        <span v-else-if="currency" class="payment-trend-single-currency">{{ currency }}</span>
       </div>
     </div>
-    <div class="h-56">
-      <div v-if="loading" class="flex h-full items-center justify-center"><LoadingSpinner size="md" /></div>
-      <Line v-else-if="chartData && chartData.datasets.length" :data="chartData" :options="options" />
-      <div v-else class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400">{{ t('payment.admin.noData') }}</div>
+    <div class="payment-trend-plot">
+      <Line v-if="chartData" :data="chartData" :options="options" :aria-label="t('payment.admin.paymentTrend')" />
+      <AntEmpty v-else :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('payment.admin.noData')" />
     </div>
-  </div>
+  </AntCard>
 </template>
+
+<style scoped>
+.payment-trend-toolbar, .payment-trend-controls { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 8px; }
+.payment-trend-toolbar { justify-content: space-between; margin-block-end: 10px; }
+.payment-trend-toolbar h2 { margin: 0; color: var(--ikun-text); font-size: var(--payment-overview-heading); line-height: 32px; }
+.payment-trend-controls .ant-segmented { max-width: 100%; }
+.payment-trend-currency { width: 78px; }
+.payment-trend-single-currency { padding-inline: 4px; color: var(--ikun-muted); }
+.payment-trend-plot { position: relative; height: 216px; min-width: 0; align-content: center; }
+.payment-trend-plot :deep(canvas) { max-width: 100%; }
+</style>

@@ -42,7 +42,7 @@ export const menuPageGroups = [
     ['/admin/redeem', '兑换码', 'Redeem codes'], ['/admin/promo-codes', '优惠码', 'Promo codes'],
     ['/admin/affiliates', '邀请返利', 'Referrals'],
     ['/admin/orders', '订单管理', 'Orders'], ['/admin/orders/dashboard', '支付概览', 'Payment overview'],
-    ['/admin/orders/plans', '套餐管理', 'Plans'], ['/admin/orders/invoices', '发票管理', 'Invoices'], ['/admin/usage', '用量记录', 'Usage'],
+    ['/admin/orders/invoices', '发票管理', 'Invoices'], ['/admin/usage', '用量记录', 'Usage'],
     ['/admin/audit-logs', '审计日志', 'Audit logs'], ['/admin/settings', '系统设置', 'System settings'],
   ]) },
 ] as const

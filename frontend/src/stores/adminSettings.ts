@@ -74,7 +74,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
 
       menuLabels.value = settings.menu_labels ?? {}
       customMenuItems.value = Array.isArray(settings.custom_menu_items) ? settings.custom_menu_items : []
-      smtpConfigured.value = typeof settings.smtp_host === 'string' && settings.smtp_host.trim().length > 0
+      smtpConfigured.value = Boolean(settings.smtp_host?.trim() && settings.smtp_from_email?.trim())
 
       paymentEnabled.value = paymentConfigResp.data?.enabled ?? false
       writeCachedBool('payment_enabled_cached', paymentEnabled.value)

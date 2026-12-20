@@ -1,106 +1,39 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-
+import { describe, expect, it, vi } from 'vitest'
 import AdminPaymentPlansView from '../AdminPaymentPlansView.vue'
+import type { SubscriptionPlan } from '@/types/payment'
 
-const { getPlans, getConfig, getGroups } = vi.hoisted(() => ({
-  getPlans: vi.fn(),
-  getConfig: vi.fn(),
-  getGroups: vi.fn(),
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key }),
 }))
 
-vi.mock('@/api/admin/payment', () => ({
-  adminPaymentAPI: {
-    getPlans,
-    getConfig,
-  },
-}))
-
-vi.mock('@/api/admin', () => ({
-  default: {
-    groups: {
-      getAll: getGroups,
-    },
-  },
-}))
-
-vi.mock('vue-i18n', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('vue-i18n')>()
-  return {
-    ...actual,
-    useI18n: () => ({
-      t: (key: string) => key,
-    }),
-  }
+const plan: SubscriptionPlan = {
+  id: 1, name: 'CNY plan', group_id: 0, description: '', price: 499, original_price: 599, currency: 'CNY',
+  validity_days: 30, validity_unit: 'day', sort_order: 0, for_sale: true, features: [],
+}
+const mountPlans = () => mount(AdminPaymentPlansView, {
+  props: { plans: [plan, { ...plan, id: 2, name: 'USD plan', currency: '', price: 10, original_price: 0 }] },
+  global: { plugins: [createPinia()], stubs: { PlanEditDialog: true } },
 })
 
-const DataTableStub = {
-  props: ['data'],
-  template: `
-    <div>
-      <div v-for="row in data" :key="row.id">
-        <slot name="cell-price" :value="row.price" :row="row" />
-      </div>
-    </div>
-  `,
-}
-
-describe('AdminPaymentPlansView', () => {
-  beforeEach(() => {
-    getGroups.mockResolvedValue([])
-    getConfig.mockResolvedValue({ data: {} })
-    getPlans.mockResolvedValue({
-      data: [
-        {
-          id: 1,
-          name: 'CNY plan',
-          group_id: 1,
-          price: 499,
-          original_price: 599,
-          currency: 'CNY',
-          validity_days: 30,
-          validity_unit: 'day',
-          sort_order: 0,
-          for_sale: true,
-          features: [],
-        },
-        {
-          id: 2,
-          name: 'Legacy plan',
-          group_id: 1,
-          price: 10,
-          original_price: 0,
-          currency: '',
-          validity_days: 30,
-          validity_unit: 'day',
-          sort_order: 0,
-          for_sale: true,
-          features: [],
-        },
-      ],
-    })
-  })
-
-  it('uses the configured currency symbol and keeps legacy prices in USD', async () => {
-    const wrapper = mount(AdminPaymentPlansView, {
-      global: {
-        plugins: [createPinia()],
-        stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
-          DataTable: DataTableStub,
-          ConfirmDialog: true,
-          GroupBadge: true,
-          Icon: true,
-          PlanEditDialog: true,
-        },
-      },
-    })
-
-    await flushPromises()
-
+describe('订阅套餐列表', () => {
+  it('显示设定的币种标注，未标注的价格保留 USD 符号', () => {
+    const wrapper = mountPlans()
     expect(wrapper.text()).toContain('¥499.00CNY')
     expect(wrapper.text()).toContain('¥599.00')
     expect(wrapper.text()).toContain('$10.00')
+    wrapper.unmount()
+  })
+
+  it('从套餐行查看订阅或发放时带上该套餐编号', async () => {
+    const wrapper = mountPlans()
+    const row = wrapper.findAll('tbody tr').find(item => item.text().includes('USD plan'))!
+    for (const [key, event] of [['viewSubscriptions', 'subscriptions'], ['grantShort', 'grant']]) {
+      await row.findAll('button').find(button => button.text() === 'admin.subscriptions.workspace.' + key)!.trigger('click')
+      expect(wrapper.emitted(event)).toEqual([[2]])
+    }
+    wrapper.unmount()
   })
 })

@@ -3,6 +3,7 @@ package workspace
 import (
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,10 +57,11 @@ const receivableAccountsSQL = `WITH debt AS (
  SUM(CASE WHEN kind IN ('credit','manual_credit') THEN amount ELSE -amount END) outstanding,
  MAX(occurred_at) FILTER (WHERE kind IN ('credit','manual_credit')) last_credit,MAX(occurred_at) FILTER(WHERE kind='payment') last_payment
  FROM admin_receivable_entries GROUP BY user_id
-), filtered AS (SELECT u.id user_id,u.email,u.username,u.deleted_at IS NOT NULL deleted,u.is_downstream,u.balance,d.credited,d.received,d.outstanding,d.last_credit,d.last_payment
- FROM debt d JOIN users u ON u.id=d.user_id
- WHERE ($1='' OR u.email ILIKE '%'||$1||'%' OR u.username ILIKE '%'||$1||'%')
- AND ($2='all' OR ($2='open' AND d.outstanding>0) OR ($2='settled' AND d.outstanding=0))) `
+), accounts AS (SELECT u.id user_id,u.email,u.username,u.deleted_at IS NOT NULL deleted,u.is_downstream,u.balance,d.credited,d.received,d.outstanding,d.last_credit,d.last_payment
+ FROM debt d JOIN users u ON u.id=d.user_id) `
+
+const receivableFilterSQL = `($1='' OR user_id=$3 OR email ILIKE '%'||$1||'%' ESCAPE '!' OR username ILIKE '%'||$1||'%' ESCAPE '!')
+ AND ($2='all' OR ($2='open' AND outstanding>0) OR ($2='settled' AND outstanding=0))`
 
 func (h *Handler) listReceivables(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -74,13 +76,20 @@ func (h *Handler) listReceivables(c *gin.Context) {
 		fail(c, badRequest("状态无效"))
 		return
 	}
+	searchID, err := strconv.ParseInt(strings.TrimPrefix(search, "#"), 10, 64)
+	if err != nil || searchID < 0 {
+		searchID = 0
+	}
+	term := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(search)
 	var total, debtors int
 	var outstanding, credited, received string
-	if err := h.db.QueryRowContext(ctx, receivableAccountsSQL+`SELECT COUNT(*),COUNT(*) FILTER(WHERE outstanding>0),COALESCE(SUM(outstanding),0)::text,COALESCE(SUM(credited),0)::text,COALESCE(SUM(received),0)::text FROM filtered`, search, state).Scan(&total, &debtors, &outstanding, &credited, &received); err != nil {
+	// 抬头指标始终是全站账面；搜索和结清状态只影响列表及分页，避免漏算已结清用户的收款。
+	if err := h.db.QueryRowContext(ctx, receivableAccountsSQL+`SELECT COUNT(*) FILTER(WHERE `+receivableFilterSQL+`),COUNT(*) FILTER(WHERE outstanding>0),COALESCE(SUM(outstanding),0)::text,COALESCE(SUM(credited),0)::text,COALESCE(SUM(received),0)::text FROM accounts`, term, state, searchID).Scan(&total, &debtors, &outstanding, &credited, &received); err != nil {
 		fail(c, err)
 		return
 	}
-	rows, err := h.db.QueryContext(ctx, receivableAccountsSQL+`SELECT user_id,email,username,deleted,is_downstream,balance::text,credited::text,received::text,outstanding::text,last_credit,last_payment FROM filtered ORDER BY outstanding DESC,user_id DESC LIMIT $3 OFFSET $4`, search, state, size, (page-1)*size)
+	// 明细金额以十进制字符串返回，排序必须仍使用原始数值列。
+	rows, err := h.db.QueryContext(ctx, receivableAccountsSQL+`SELECT user_id,email,username,deleted,is_downstream,balance::text,credited::text,received::text,outstanding::text,last_credit,last_payment FROM accounts WHERE `+receivableFilterSQL+` ORDER BY accounts.outstanding DESC,user_id DESC LIMIT $4 OFFSET $5`, term, state, searchID, size, (page-1)*size)
 	if err != nil {
 		fail(c, err)
 		return

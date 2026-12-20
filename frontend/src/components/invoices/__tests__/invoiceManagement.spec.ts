@@ -23,5 +23,5 @@ it('复制采用已审票面并将每项信息规整为一行', () => {
 })
 it('六项统计保留各币种票面金额', () => {
   const wrapper = mount(InvoiceStatsStrip,{global, props:{stats:{today:7,pending:2,payment:1,issue:1,completed:3,issued_amounts:{CNY:'500.00',USD:'1200.55'}}}})
-  expect(wrapper.findAll('.card')).toHaveLength(6);expect(wrapper.text()).toContain('CNY');expect(wrapper.text()).toContain('USD');expect(wrapper.text()).toContain('1,200.55')
+  expect(wrapper.findAll('dt')).toHaveLength(6);expect(wrapper.text()).toContain('CNY');expect(wrapper.text()).toContain('USD');expect(wrapper.text()).toContain('1,200.55')
 })

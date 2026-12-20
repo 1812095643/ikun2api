@@ -42,25 +42,30 @@ export interface InvoiceStats { today: number; pending: number; payment: number;
 export interface InvoiceTemplate {
   policy: InvoicePolicy
   enabled: boolean
+  finance_email?: string
+  default_tax_rate: string
   seller_name: string
   seller_tax_id: string
   item_name: string
   notes: string
 }
 
-export interface InvoicePreview extends Omit<InvoiceTemplate, 'enabled' | 'policy'> {
+export interface InvoicePreview extends Omit<InvoiceTemplate, 'enabled' | 'policy' | 'finance_email' | 'default_tax_rate'> {
   header: InvoiceHeader
   invoice_type: string
   currency: string
   subtotal: string
   tax: string
   total: string
+  tax_rate?: string
 }
+
+export type InvoiceReviewAmounts = Pick<InvoicePreview, 'subtotal' | 'tax' | 'total'> & { tax_rate: string }
 
 export interface InvoiceApproval {
   version: number
-  preview: InvoicePreview
-  fee: string
+  preview: Omit<InvoicePreview, 'currency' | 'subtotal' | 'tax' | 'tax_rate'> & { tax_rate: string }
+  fee?: string
   platform_pays: boolean
   note: string
 }
@@ -77,6 +82,7 @@ export interface InvoiceRequest {
   header: InvoiceHeader
   status: InvoiceStatus
   preview: InvoicePreview | null
+  review_amounts?: InvoiceReviewAmounts
   version: number
   confirmed_at: string | null
   fee: string

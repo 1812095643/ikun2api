@@ -121,6 +121,10 @@ type OrderListParams struct {
 	OrderType   string
 	PaymentType string
 	Keyword     string
+	StartDate   string
+	EndDate     string
+	Timezone    string
+	DateScope   string
 }
 
 type RefundPlan struct {
@@ -141,6 +145,7 @@ type RefundPlan struct {
 
 type RefundResult struct {
 	Success         bool    `json:"success"`
+	Pending         bool    `json:"pending,omitempty"`
 	Warning         string  `json:"warning,omitempty"`
 	RequireForce    bool    `json:"require_force,omitempty"`
 	BalanceDeducted float64 `json:"balance_deducted,omitempty"`
@@ -148,24 +153,25 @@ type RefundResult struct {
 }
 
 type DashboardStats struct {
-	TodayAmount    CurrencyAmounts          `json:"today_amount"`
-	TotalAmount    CurrencyAmounts          `json:"total_amount"`
-	TodayCount     int                      `json:"today_count"`
-	TotalCount     int                      `json:"total_count"`
-	AvgAmount      CurrencyAmounts          `json:"avg_amount"`
-	PendingOrders  int                      `json:"pending_orders"`
-	OrderCount     int                      `json:"order_count"`
-	PayingUsers    int                      `json:"paying_users"`
-	RepeatPayers   int                      `json:"repeat_payers"`
-	PaidOrderRate  float64                  `json:"paid_order_rate"`
-	RefundAmount   CurrencyAmounts          `json:"refund_amount"`
-	RefundCount    int                      `json:"refund_count"`
-	NetAmount      CurrencyAmounts          `json:"net_amount"`
-	PreviousAmount CurrencyAmounts          `json:"previous_amount"`
-	PreviousCount  int                      `json:"previous_count"`
-	OrderStatuses  []PaymentOrderStatusStat `json:"order_statuses"`
-	OrderTypes     []PaymentMethodStat      `json:"order_types"`
-	HourlySeries   []PaymentHourStat        `json:"hourly_series"`
+	TodayAmount     CurrencyAmounts          `json:"today_amount"`
+	TotalAmount     CurrencyAmounts          `json:"total_amount"`
+	TodayCount      int                      `json:"today_count"`
+	TotalCount      int                      `json:"total_count"`
+	AvgAmount       CurrencyAmounts          `json:"avg_amount"`
+	PendingOrders   int                      `json:"pending_orders"`
+	OrderCount      int                      `json:"order_count"`
+	PayingUsers     int                      `json:"paying_users"`
+	RepeatPayers    int                      `json:"repeat_payers"`
+	PaidOrderRate   float64                  `json:"paid_order_rate"`
+	RefundAmount    CurrencyAmounts          `json:"refund_amount"`
+	RefundCount     int                      `json:"refund_count"`
+	NetAmount       CurrencyAmounts          `json:"net_amount"`
+	PreviousAmount  CurrencyAmounts          `json:"previous_amount"`
+	PreviousCount   int                      `json:"previous_count"`
+	OrderStatuses   []PaymentOrderStatusStat `json:"order_statuses"`
+	AttentionOrders map[string]int           `json:"attention_orders"`
+	OrderTypes      []PaymentMethodStat      `json:"order_types"`
+	HourlySeries    []PaymentHourStat        `json:"hourly_series"`
 
 	DailySeries    []DailyStats        `json:"daily_series"`
 	PaymentMethods []PaymentMethodStat `json:"payment_methods"`

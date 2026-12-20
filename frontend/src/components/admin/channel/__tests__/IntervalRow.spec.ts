@@ -22,8 +22,10 @@ describe('pricing interval token bounds', () => {
     const wrapper = mount(IntervalRow, { props: { interval, mode: 'token' } })
     const inputs = wrapper.findAll('input[type="number"]')
     await inputs[0].setValue(value)
+    const minChange = wrapper.emitted('update')?.at(-1)?.[0] as IntervalFormEntry
+    expect(minChange).toMatchObject({ min_tokens: min })
+    await wrapper.setProps({ interval: minChange })
     await inputs[1].setValue(value)
-    expect(wrapper.emitted('update')?.[0]?.[0]).toMatchObject({ min_tokens: min })
-    expect(wrapper.emitted('update')?.[1]?.[0]).toMatchObject({ max_tokens: max })
+    expect(wrapper.emitted('update')?.at(-1)?.[0]).toMatchObject({ min_tokens: min, max_tokens: max })
   })
 })

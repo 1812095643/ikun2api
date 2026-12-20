@@ -1,8 +1,7 @@
-import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel, CreateChannelRequest, UpdateChannelRequest } from '@/api/admin/channels'
-import ChannelsView from '@/views/admin/ChannelsView.vue'
+import { mountChannelPricing as mountView, clickChannelButton as clickButton, chooseChannelTab, selectChannelGroup } from './channelPricingTestHelpers'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
 
 const { list, create, update, getGroups, showError } = vi.hoisted(() => ({
@@ -12,7 +11,7 @@ const { list, create, update, getGroups, showError } = vi.hoisted(() => ({
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     channels: { list, create, update },
-    groups: { getAll: getGroups },
+    groups: { getAllIncludingInactive: getGroups },
     settings: { getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false }) }
   }
 }))
@@ -22,46 +21,15 @@ vi.mock('@/api/admin/channels', () => ({
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn(), showError }) }))
 vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
-  useI18n: () => ({ t: (key: string) => key })
+  useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } })
 }))
 
-function mountView() {
-  return mount(ChannelsView, {
-    global: {
-      stubs: {
-        AppLayout: defineComponent({ template: '<main><slot /></main>' }),
-        TablePageLayout: defineComponent({
-          template: '<section><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
-        }),
-        BaseDialog: defineComponent({
-          props: ['show'], template: '<section v-if="show"><slot /><slot name="footer" /></section>'
-        }),
-        DataTable: defineComponent({
-          inheritAttrs: false,
-          emits: ['sort'],
-          props: ['data'],
-          template: '<div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div>'
-        }),
-        Pagination: true, ConfirmDialog: true, EmptyState: true,
-        Select: true, Icon: true, PlatformIcon: true
-      }
-    }
-  })
-}
-
 type View = ReturnType<typeof mountView>
-
-async function clickButton(wrapper: View, text: string) {
-  const button = wrapper.findAll('button').find(button => button.text() === text)
-  expect(button).toBeDefined()
-  await button!.trigger('click')
-  await flushPromises()
-}
 
 function multiplierInput(wrapper: View) {
   return wrapper.findAll('label')
     .find(label => label.text() === 'admin.channels.form.ultrafastMultiplier')!
-    .element.parentElement!.querySelector('input')!
+    .element.querySelector('input')!
 }
 
 function makeChannel(): Channel {
@@ -98,12 +66,10 @@ describe('ChannelsView Ultra Fast pricing', () => {
     await flushPromises()
     await clickButton(wrapper, 'admin.channels.createChannel')
     await wrapper.get('input[required]').setValue('Ultra Fast channel')
-    await wrapper.findAll('label').find(label => label.text() === 'admin.groups.platforms.openai')!
-      .get('input[type="checkbox"]').setValue(true)
     await clickButton(wrapper, 'admin.groups.platforms.openai')
-    await wrapper.findAll('label').find(label => label.text().includes('OpenAI group'))!
-      .get('input[type="checkbox"]').setValue(true)
-    await wrapper.findAll('button').filter(button => button.text() === '+ common.add').at(-1)!.trigger('click')
+    await chooseChannelTab(wrapper, 'admin.groups.platforms.openai')
+    await selectChannelGroup(wrapper, 22)
+    await clickButton(wrapper, 'admin.channels.workspace.addPricing')
     await flushPromises()
     const modelInput = wrapper.get('input[placeholder="admin.channels.form.modelsPlaceholder"]')
     await modelInput.setValue('gpt-6-astra')
@@ -129,7 +95,7 @@ describe('ChannelsView Ultra Fast pricing', () => {
 
     for (const [previous, next] of [['3', '1.25'], ['1.25', '']]) {
       await clickButton(wrapper, 'common.edit')
-      await clickButton(wrapper, 'admin.groups.platforms.openai')
+      await chooseChannelTab(wrapper, 'admin.groups.platforms.openai')
       expect(multiplierInput(wrapper).value).toBe(previous)
       await setMultiplier(wrapper, next)
       await wrapper.get('#channel-form').trigger('submit')
@@ -138,7 +104,7 @@ describe('ChannelsView Ultra Fast pricing', () => {
       expect(update.mock.lastCall![1].model_pricing[0].ultrafast_multiplier).toBe(next ? Number(next) : null)
     }
     await clickButton(wrapper, 'common.edit')
-    await clickButton(wrapper, 'admin.groups.platforms.openai')
+    await chooseChannelTab(wrapper, 'admin.groups.platforms.openai')
     expect(multiplierInput(wrapper).value).toBe('')
     wrapper.unmount()
   })
@@ -146,7 +112,7 @@ describe('ChannelsView Ultra Fast pricing', () => {
   it('下游生效开关关闭和开启后，刷新页面重开仍保留已保存状态', async () => {
     let wrapper = await createPricingForm()
     for (const enabled of [false, true]) {
-      await wrapper.get('[data-test="pricing-downstream-scope"]').setValue(enabled)
+      await wrapper.get('input[data-test="pricing-downstream-scope"]').setValue(enabled)
       await wrapper.get('#channel-form').trigger('submit')
       await flushPromises()
       const request = enabled ? update.mock.lastCall![1] : create.mock.lastCall![0]
@@ -157,8 +123,8 @@ describe('ChannelsView Ultra Fast pricing', () => {
       wrapper = mountView()
       await flushPromises()
       await clickButton(wrapper, 'common.edit')
-      await clickButton(wrapper, 'admin.groups.platforms.openai')
-      expect(wrapper.get<HTMLInputElement>('[data-test="pricing-downstream-scope"]').element.checked).toBe(enabled)
+      await chooseChannelTab(wrapper, 'admin.groups.platforms.openai')
+      expect(wrapper.get<HTMLInputElement>('input[data-test="pricing-downstream-scope"]').element.checked).toBe(enabled)
     }
     wrapper.unmount()
   })
@@ -177,12 +143,47 @@ describe('ChannelsView Ultra Fast pricing', () => {
     const wrapper = mountView()
     await flushPromises()
     await clickButton(wrapper, 'common.edit')
+    await chooseChannelTab(wrapper, 'admin.channels.form.basicSettings')
     await wrapper.get('input[required]').setValue('仅修改渠道名称')
     await wrapper.get('#channel-form').trigger('submit')
     await flushPromises()
     expect(showError).not.toHaveBeenCalled()
-    expect(update.mock.lastCall![1].model_pricing[0].apply_to_downstream).toBe(false)
-    expect(update.mock.lastCall![1].account_stats_pricing_rules[0].pricing[0].apply_to_downstream).toBe(false)
+    expect(update.mock.lastCall![1]).toEqual({ name: '仅修改渠道名称' })
+    expect(stored[0].model_pricing[0].apply_to_downstream).toBe(false)
+    expect(stored[0].account_stats_pricing_rules[0].pricing[0].apply_to_downstream).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('通过模型搜索进入规则，同时保留组合分组绑定', async () => {
+    getGroups.mockResolvedValue([{ id: 99, name: '混合分组', platform: 'composite', rate_multiplier: 1 }])
+    stored = [{
+      ...makeChannel(),
+      group_ids: [99],
+      model_pricing: [{
+        platform: 'openai', models: ['gpt-6-astra'], billing_mode: 'token',
+        intervals: [], time_pricing: null, input_price: null, output_price: null,
+        cache_write_price: null, cache_read_price: null, image_input_price: null,
+        image_output_price: null, per_request_price: null,
+      }],
+    }]
+    const wrapper = mountView()
+    await flushPromises()
+    const search = wrapper.get('input[placeholder="admin.channels.workspace.search"]')
+    await search.setValue('gpt-6-astra')
+    await search.trigger('keydown', { key: 'Enter', keyCode: 13 })
+    await flushPromises()
+    expect(list.mock.lastCall![2]).toMatchObject({ search: 'gpt-6-astra' })
+    await clickButton(wrapper, 'common.edit')
+    expect(wrapper.findAll('#channel-platform-tabs [role="tab"]').map(tab => tab.text())).toEqual([
+      'admin.channels.form.basicSettings', 'admin.groups.platforms.openai',
+    ])
+    expect(wrapper.get('.pricing-rule-toggle').attributes('aria-expanded')).toBe('true')
+    await setMultiplier(wrapper, '2')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(update.mock.lastCall![1]).not.toHaveProperty('group_ids')
+    expect(stored[0].group_ids).toEqual([99])
+    expect(stored[0].model_pricing[0].ultrafast_multiplier).toBe(2)
     wrapper.unmount()
   })
 
@@ -191,7 +192,7 @@ describe('ChannelsView Ultra Fast pricing', () => {
     await setMultiplier(wrapper, value)
     await wrapper.get('#channel-form').trigger('submit')
     await flushPromises()
-    expect(showError).toHaveBeenCalledWith(expect.stringContaining('admin.channels.form.multiplierPositive'))
+    expect(wrapper.get('.channel-form-error').text()).toContain('admin.channels.form.multiplierPositive')
     expect(create).not.toHaveBeenCalled()
     wrapper.unmount()
   })

@@ -1,126 +1,97 @@
 <template>
-  <section class="mt-3 border-t border-gray-200 pt-3 dark:border-dark-600">
-    <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-      <div class="min-w-0 flex-1 sm:max-w-2xl">
-        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400">
-          {{ t('admin.channels.form.timePricing') }}
-        </label>
-        <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div class="min-w-0">
-            <label class="block text-xs text-gray-400">
-              {{ t('admin.channels.form.timezone') }}
-            </label>
-            <Select
-              :model-value="modelValue.timezone"
-              :options="timezoneOptions"
-              :aria-label="t('admin.channels.form.timezone')"
-              data-testid="time-pricing-timezone"
-              searchable
-              creatable
-              class="mt-1 w-full"
-              @update:model-value="updateTimezone"
-            />
-          </div>
-          <div class="min-w-0">
-            <label class="block text-xs text-gray-400">
-              {{ t('admin.channels.form.timePricingDayScope') }}
-            </label>
-            <Select
-              :model-value="modelValue.weekdays_only"
-              :options="dayScopeOptions"
-              :aria-label="t('admin.channels.form.timePricingDayScope')"
-              data-testid="time-pricing-day-scope"
-              class="mt-1 w-full"
-              @update:model-value="updateDayScope"
-            />
-          </div>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="self-start text-xs text-primary-600 hover:text-primary-700 sm:self-end sm:pb-2"
-        data-testid="add-time-period"
-        @click="addPeriod"
-      >
-        + {{ t('admin.channels.form.addTimePeriod') }}
-      </button>
+  <section class="time-pricing">
+    <div class="time-pricing-head">
+      <span>{{ t('admin.channels.form.timePricing') }}</span>
+      <AntButton size="small" data-testid="add-time-period" @click="addPeriod">
+        <template #icon><PlusOutlined /></template>{{ t('admin.channels.form.addTimePeriod') }}
+      </AntButton>
+    </div>
+    <div v-show="modelValue.periods.length" class="time-pricing-options">
+      <label>
+        <span>{{ t('admin.channels.form.timezone') }}</span>
+        <AntSelect :value="modelValue.timezone" :options="timezoneOptions" :aria-label="t('admin.channels.form.timezone')"
+          data-testid="time-pricing-timezone" show-search option-filter-prop="label" @search="timezoneSearch = $event" @update:value="updateTimezone" />
+      </label>
+      <label>
+        <span>{{ t('admin.channels.form.timePricingDayScope') }}</span>
+        <AntSelect :value="modelValue.weekdays_only ? 'weekdays' : 'daily'" :options="dayScopeOptions" :aria-label="t('admin.channels.form.timePricingDayScope')"
+          data-testid="time-pricing-day-scope" @update:value="updateDayScope" />
+      </label>
     </div>
 
     <div v-if="modelValue.periods.length > 0" class="mt-3 space-y-3">
       <div
         v-for="(period, index) in modelValue.periods"
         :key="index"
-        class="grid grid-cols-1 gap-2 border-t border-gray-200 pt-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_2rem] sm:items-end dark:border-dark-600"
+        class="time-pricing-row"
       >
         <div class="min-w-0">
           <label :for="`${inputIdPrefix}-start-${index}`" class="block text-xs text-gray-400">
             {{ t('admin.channels.form.startTime') }}
           </label>
-          <input
+          <AntInput
             :id="`${inputIdPrefix}-start-${index}`"
             :value="period.start_time"
             type="text"
             inputmode="numeric"
-            maxlength="8"
+            :maxlength="8"
             placeholder="HH:mm:ss"
             pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}"
             autocomplete="off"
-            class="input mt-1 w-full text-sm"
-            @input="updatePeriod(index, 'start_time', normalizeClockTime(($event.target as HTMLInputElement).value))"
+            @update:value="updatePeriod(index, 'start_time', normalizeClockTime($event))"
           />
         </div>
         <div class="min-w-0">
           <label :for="`${inputIdPrefix}-end-${index}`" class="block text-xs text-gray-400">
             {{ t('admin.channels.form.endTime') }}
           </label>
-          <input
+          <AntInput
             :id="`${inputIdPrefix}-end-${index}`"
             :value="period.end_time"
             type="text"
             inputmode="numeric"
-            maxlength="8"
+            :maxlength="8"
             placeholder="HH:mm:ss"
             pattern="[0-9]{2}:[0-9]{2}:[0-9]{2}"
             autocomplete="off"
-            class="input mt-1 w-full text-sm"
-            @input="updatePeriod(index, 'end_time', normalizeClockTime(($event.target as HTMLInputElement).value))"
+            @update:value="updatePeriod(index, 'end_time', normalizeClockTime($event))"
           />
         </div>
         <div class="min-w-0">
           <label :for="`${inputIdPrefix}-multiplier-${index}`" class="block text-xs text-gray-400">
             {{ t('admin.channels.form.multiplier') }}
           </label>
-          <input
+          <AntInput
             :id="`${inputIdPrefix}-multiplier-${index}`"
             :value="period.multiplier"
             type="number"
             min="0.01"
             step="0.01"
-            class="input mt-1 w-full text-sm"
-            @input="updatePeriod(index, 'multiplier', ($event.target as HTMLInputElement).value)"
+            @update:value="updatePeriod(index, 'multiplier', $event)"
             @blur="formatMultiplier(index, ($event.target as HTMLInputElement).value)"
           />
         </div>
-        <button
-          type="button"
-          class="flex h-8 w-8 items-center justify-center rounded text-gray-400 hover:text-red-500"
+        <AntButton
+          type="text" danger
           :title="t('admin.channels.form.removeTimePeriod')"
           :aria-label="t('admin.channels.form.removeTimePeriod')"
           :data-testid="`remove-time-period-${index}`"
           @click="removePeriod(index)"
         >
-          <Icon name="trash" size="sm" />
-        </button>
+          <template #icon><DeleteOutlined /></template>
+        </AntButton>
       </div>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, getCurrentInstance } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Select from '@/components/common/Select.vue'
-import Icon from '@/components/icons/Icon.vue'
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
 import {
   COMMON_TIMEZONES,
   formatTimezoneOffset,
@@ -133,24 +104,30 @@ const { t } = useI18n()
 
 const props = defineProps<{ modelValue: TimePricingFormEntry }>()
 const emit = defineEmits<{ 'update:modelValue': [value: TimePricingFormEntry] }>()
-const inputIdPrefix = `time-pricing-${getCurrentInstance()?.uid}`
+const inputIdPrefix = `time-pricing-${useId()}`
+const timezoneSearch = ref('')
 
-const timezoneOptions = COMMON_TIMEZONES.map(value => {
-  const offset = formatTimezoneOffset(value)
-  return { value, label: offset ? `${value} (${offset})` : value }
+const timezoneOptions = computed(() => {
+  const current = props.modelValue.timezone
+  const search = timezoneSearch.value.trim()
+  const extra = search && formatTimezoneOffset(search) ? [search] : []
+  return [...new Set([...COMMON_TIMEZONES, ...(current ? [current] : []), ...extra])].map(value => {
+    const offset = formatTimezoneOffset(value)
+    return { value, label: offset ? `${value} (${offset})` : value }
+  })
 })
 
 const dayScopeOptions = computed(() => [
-  { value: false, label: t('admin.channels.form.timePricingEveryDay') },
-  { value: true, label: t('admin.channels.form.timePricingWeekdaysOnly') },
+  { value: 'daily', label: t('admin.channels.form.timePricingEveryDay') },
+  { value: 'weekdays', label: t('admin.channels.form.timePricingWeekdaysOnly') },
 ])
 
-function updateTimezone(value: string | number | boolean | null) {
-  emit('update:modelValue', { ...props.modelValue, timezone: String(value ?? '') })
+function updateTimezone(value: unknown) {
+  if (typeof value === 'string') emit('update:modelValue', { ...props.modelValue, timezone: value })
 }
 
-function updateDayScope(value: string | number | boolean | null) {
-  emit('update:modelValue', { ...props.modelValue, weekdays_only: value === true })
+function updateDayScope(value: unknown) {
+  emit('update:modelValue', { ...props.modelValue, weekdays_only: value === 'weekdays' })
 }
 
 function normalizeClockTime(value: string): string {
@@ -186,3 +163,17 @@ function removePeriod(index: number) {
   })
 }
 </script>
+
+<style scoped>
+.time-pricing { display: grid; gap: 8px; border-top: 1px solid var(--ikun-card-border); padding-top: 8px; }
+.time-pricing-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.time-pricing-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.time-pricing-options label { display: grid; gap: 4px; min-width: 0; color: var(--ikun-muted); font-size: var(--ikun-text-sm, 13px); }
+.time-pricing-options :deep(.ant-select) { min-width: 0; width: 100%; }
+.time-pricing-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 7px; align-items: end; }
+@media (max-width: 520px) {
+  .time-pricing-options { grid-template-columns: minmax(0, 1fr); }
+  .time-pricing-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .time-pricing-row > .ant-btn { justify-self: end; }
+}
+</style>

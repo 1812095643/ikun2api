@@ -1,41 +1,89 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import Select from '@/components/common/Select.vue'
-import adminAPI from '@/api/admin'
-import { adminPaymentAPI } from '@/api/admin/payment'
-import { universalSubscriptionsAPI, universalError } from '@/api/universalSubscriptions'
+import { computed, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { GiftOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import { Textarea as TextArea } from 'ant-design-vue/es/input'
+import AntSelect from 'ant-design-vue/es/select'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
+import SubscriptionUserSelect from './SubscriptionUserSelect.vue'
+import { useAppStore } from '@/stores/app'
+import { newBusinessOperationKey } from '@/utils/business'
+import { universalSubscriptionsAPI, universalError, subscriptionMoney, type UniversalSubscription } from '@/api/universalSubscriptions'
 import type { SubscriptionPlan } from '@/types/payment'
-const props = defineProps<{ show: boolean }>()
-const emit = defineEmits<{ close: []; saved: [] }>()
-const plans = ref<SubscriptionPlan[]>([])
-const users = ref<Array<{ value: number; label: string }>>([])
-const query = shallowRef(''); const userId = shallowRef<number | null>(null); const planId = shallowRef<number | null>(null)
-const notes = shallowRef(''); const error = shallowRef(''); const busy = shallowRef(false); const searching = shallowRef(false)
-let operationId = ''; let sequence = 0
-watch(() => props.show, async show => { if (!show) return; operationId = crypto.randomUUID(); userId.value = null; planId.value = null; notes.value = ''; query.value = ''; error.value = ''; try { plans.value = (await adminPaymentAPI.getPlans()).data } catch { error.value = '无法读取套餐，请稍后重试' } })
-async function search() {
- const token = ++sequence; searching.value = true
- try { const term = query.value.trim(); const data = /^\d+$/.test(term) ? { items: [await adminAPI.users.getById(Number(term))] } : await adminAPI.users.list(1, 20, { search: term }); if (token === sequence) users.value = data.items.map(x => ({ value: x.id, label: `${x.email} · ID ${x.id}` })) }
- catch { error.value = '用户查询失败' } finally { if (token === sequence) searching.value = false }
-}
+
+const props = defineProps<{ initialUserId?: number; initialPlanId?: number; plans: SubscriptionPlan[]; plansLoading?: boolean; plansError?: string }>()
+const emit = defineEmits<{ close: []; saved: [subscription: UniversalSubscription]; retryPlans: [] }>()
+const { t } = useI18n()
+const tr = (key: string) => t('admin.subscriptions.workspace.' + key)
+const app = useAppStore()
+const userId = shallowRef(props.initialUserId)
+const planId = shallowRef(props.initialPlanId)
+const notes = shallowRef('')
+const error = shallowRef('')
+const busy = shallowRef(false)
+const operationId = newBusinessOperationKey()
+const selectedPlan = computed(() => props.plans.find(plan => plan.id === planId.value))
+const options = computed(() => props.plans.map(plan => ({
+  value: plan.id,
+  label: plan.name + (plan.for_sale ? '' : ' · ' + tr('unlisted')),
+})))
+
+watch(() => props.plans, plans => {
+  if (!plans.length) return
+  if (!plans.some(plan => plan.id === planId.value)) planId.value = plans.length === 1 ? plans[0].id : undefined
+}, { immediate: true })
+
 async function save() {
- if (!userId.value || !planId.value || busy.value) return
- busy.value = true; error.value = ''
- try { await universalSubscriptionsAPI.grant({ user_id: userId.value, plan_id: planId.value, operation_id: operationId, notes: notes.value }); emit('saved'); emit('close') }
- catch (e) { error.value = universalError(e, '发放失败，请重试') } finally { busy.value = false }
+  if (!userId.value || !selectedPlan.value || busy.value || props.plansLoading || props.plansError) return
+  busy.value = true
+  error.value = ''
+  try {
+    const result = await universalSubscriptionsAPI.grant({ user_id: userId.value, plan_id: selectedPlan.value.id, operation_id: operationId, notes: notes.value.trim() })
+    app.showSuccess(t('admin.subscriptions.workspace.granted', { name: result.name }))
+    emit('saved', result)
+  } catch (err) {
+    error.value = universalError(err, tr('tryAgain'))
+  } finally {
+    busy.value = false
+  }
 }
 </script>
+
 <template>
- <BaseDialog :show="show" title="发放通用订阅" :show-close-button="!busy" @close="emit('close')">
-  <form id="universal-grant" class="space-y-4" @submit.prevent="save">
-   <div><label for="grant-user-query" class="input-label">查找用户（邮箱、用户名或 ID）</label><div class="flex gap-2"><input id="grant-user-query" v-model="query" class="input" @keydown.enter.prevent="search" /><button type="button" class="btn btn-secondary" :disabled="searching" @click="search">查找</button></div></div>
-   <Select v-model="userId" :options="users" placeholder="选择用户" searchable />
-   <div><label class="input-label">套餐档位</label><Select v-model="planId" :options="plans.map(p => ({ value: p.id, label: `${p.name} · ${p.validity_days} 天` }))" placeholder="选择套餐" /></div>
-   <div><label for="grant-notes" class="input-label">发放备注</label><textarea id="grant-notes" v-model="notes" class="input" rows="2" maxlength="4000" /></div>
-   <p class="text-xs leading-5 text-gray-500">已有订阅时，新的一期自动排到现有订阅结束后。发放会保存当前套餐规则，不充值到普通余额。</p>
-   <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-  </form>
-  <template #footer><button class="btn btn-secondary" :disabled="busy" @click="emit('close')">取消</button><button type="submit" form="universal-grant" class="btn btn-primary" :disabled="busy || !userId || !planId">{{ busy ? '发放中…' : '确认发放' }}</button></template>
- </BaseDialog>
+  <BusinessDrawer open :title="tr('grant')" :busy="busy" :width="500" @close="emit('close')">
+    <form id="universal-grant" class="subscription-form" @submit.prevent="save">
+      <label class="subscription-field" for="grant-user">
+        <span>{{ t('admin.subscriptions.columns.user') }}</span>
+        <SubscriptionUserSelect v-model:value="userId" input-id="grant-user" :disabled="busy" />
+      </label>
+      <label class="subscription-field" for="grant-plan">
+        <span>{{ tr('plan') }}</span>
+        <AntSelect id="grant-plan" v-model:value="planId" :options="options" :placeholder="tr('selectPlan')" :loading="plansLoading"
+          :disabled="busy || !!plansError" show-search option-filter-prop="label" />
+      </label>
+      <AntAlert v-if="plansError" type="error" :message="plansError" show-icon>
+        <template #action><AntButton size="small" :loading="plansLoading" @click="emit('retryPlans')">{{ t('common.refresh') }}</AntButton></template>
+      </AntAlert>
+      <AntAlert v-else-if="!plansLoading && !plans.length" type="warning" :message="tr('grantNeedsPlan')" show-icon />
+      <div v-if="selectedPlan" class="subscription-inline subscription-meta">
+        <span>{{ t('admin.subscriptions.workspace.days', { count: selectedPlan.validity_days }) }}</span>
+        <span>·</span><span>{{ tr('totalCredit') }} {{ subscriptionMoney(selectedPlan.total_credit_usd) }} USD</span>
+      </div>
+      <label class="subscription-field" for="grant-notes">
+        <span>{{ tr('grantNotes') }}</span>
+        <TextArea id="grant-notes" v-model:value="notes" :rows="2" :maxlength="4000" :disabled="busy" />
+      </label>
+      <AntAlert type="info" show-icon :message="tr('grantHint')" />
+      <AntAlert v-if="error" type="error" show-icon :message="error" />
+    </form>
+    <template #footer>
+      <AntButton :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</AntButton>
+      <AntButton type="primary" html-type="submit" form="universal-grant" :loading="busy"
+        :disabled="!userId || !selectedPlan || plansLoading || !!plansError">
+        <template #icon><GiftOutlined /></template>{{ tr('confirmGrant') }}
+      </AntButton>
+    </template>
+  </BusinessDrawer>
 </template>

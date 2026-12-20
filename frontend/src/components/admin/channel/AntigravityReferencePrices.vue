@@ -1,11 +1,12 @@
 <template>
-  <section class="mb-3 space-y-2 rounded border border-gray-200 p-3 text-xs dark:border-dark-600">
-    <button id="agy-reference-sync" type="button" class="btn btn-secondary btn-sm" :disabled="busy || !models.length" @click="sync">
-      {{ t(busy ? 'admin.channels.form.referenceLoading' : 'admin.channels.form.referenceSync') }}
-    </button>
-    <p class="text-gray-500">{{ t('admin.channels.form.referenceHint') }}</p>
-    <p v-if="!models.length" class="text-gray-500">{{ t('admin.channels.form.referenceEmpty') }}</p>
-    <p v-if="error" role="alert" class="text-red-600">{{ error }}</p>
+  <section class="reference-prices">
+    <div class="reference-action">
+      <span>{{ t(models.length ? 'admin.channels.form.referenceHint' : 'admin.channels.form.referenceEmpty') }}</span>
+      <AntButton id="agy-reference-sync" :loading="busy" :disabled="!models.length" @click="sync">
+        <template #icon><DollarOutlined /></template>{{ t('admin.channels.form.referenceSync') }}
+      </AntButton>
+    </div>
+    <AntAlert v-if="error" type="warning" show-icon :message="error" />
     <div v-if="report" aria-live="polite" class="space-y-1">
       <p>{{ t('admin.channels.form.referenceSummary', { found: report.matches.length, filled: report.filled }) }}</p>
       <p v-if="report.missing.length" class="break-words text-amber-700 dark:text-amber-400">
@@ -29,6 +30,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { DollarOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
 import channelsAPI, { type ReferencePrice, type ReferencePriceField } from '@/api/admin/channels'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { exactTokenModels, fillReferencePrices, lookupReferences, priceLabels, unknownReferenceFields } from './referencePrices'
@@ -79,3 +83,8 @@ async function sync() {
   }
 }
 </script>
+
+<style scoped>
+.reference-prices { display: grid; gap: 8px; font-size: var(--ikun-text-sm, 13px); }
+.reference-action { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; color: var(--ikun-muted); }
+</style>

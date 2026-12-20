@@ -60,7 +60,6 @@ import {
   ShareAltOutlined,
   ShopOutlined,
   TagOutlined,
-  TagsOutlined,
   TeamOutlined,
   ToolOutlined,
   UserOutlined,
@@ -368,7 +367,6 @@ const adminNavItems = computed((): NavItem[] => {
       children: [
         { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: AreaChartOutlined, featureFlag: flagAdminPayment },
         { path: '/admin/orders', label: t('nav.orderManagement'), icon: OrderedListOutlined, featureFlag: flagAdminPayment },
-        { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: TagsOutlined, featureFlag: flagAdminPayment },
         { path: '/admin/orders/invoices', label: t('invoices.adminTitle'), icon: FileTextOutlined, badge: invoiceSmtpBadge.value },
         { path: '/admin/receivables', label: t('business.ledger'), icon: AccountBookOutlined, hideInSimpleMode: true },
         { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CalendarOutlined, featureFlag: flagSubscription },

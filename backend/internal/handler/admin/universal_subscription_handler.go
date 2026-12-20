@@ -39,12 +39,24 @@ func (h *SubscriptionHandler) UniversalList(c *gin.Context) {
 		return
 	}
 	p, size := universalPage(c)
-	userID, _ := strconv.ParseInt(c.Query("user_id"), 10, 64)
-	if userID < 0 {
-		response.BadRequest(c, "用户编号无效")
+	filters := service.UniversalSubscriptionFilters{Status: c.Query("status")}
+	for key, dest := range map[string]*int64{"user_id": &filters.UserID, "plan_id": &filters.PlanID} {
+		if raw := c.Query(key); raw != "" {
+			id, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || id <= 0 {
+				response.BadRequest(c, "请检查用户或套餐编号")
+				return
+			}
+			*dest = id
+		}
+	}
+	switch filters.Status {
+	case "", "active", "scheduled", "expired", "suspended", "revoked":
+	default:
+		response.BadRequest(c, "请检查订阅状态")
 		return
 	}
-	items, total, err := h.subscriptionService.Universal().List(c.Request.Context(), userID, (p-1)*size, size)
+	items, total, err := h.subscriptionService.Universal().ListFiltered(c.Request.Context(), filters, (p-1)*size, size)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

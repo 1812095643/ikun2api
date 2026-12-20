@@ -439,7 +439,9 @@ func (h *ChannelHandler) List(c *gin.Context) {
 	status := c.Query("status")
 	search := strings.TrimSpace(c.Query("search"))
 	if len(search) > 100 {
-		search = search[:100]
+		if chars := []rune(search); len(chars) > 100 {
+			search = string(chars[:100])
+		}
 	}
 
 	channels, pag, err := h.channelService.List(c.Request.Context(), pagination.PaginationParams{

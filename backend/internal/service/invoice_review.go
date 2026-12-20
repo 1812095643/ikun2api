@@ -4,10 +4,72 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 
 	dbent "github.com/MACOS-DO/sub4api/ent"
+	"github.com/MACOS-DO/sub4api/internal/payment"
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
+	"github.com/shopspring/decimal"
 )
+
+var invoiceTaxRatePattern = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{1,2})?$`)
+
+func parseInvoiceTaxRate(value string) (decimal.Decimal, error) {
+	if invoiceTaxRatePattern.MatchString(value) {
+		rate, err := decimal.NewFromString(value)
+		if err == nil && !rate.GreaterThan(decimal.NewFromInt(100)) {
+			return rate, nil
+		}
+	}
+	return decimal.Zero, infraerrors.BadRequest("INVOICE_TAX_RATE", "请输入 0% 至 100% 的税率，最多保留两位小数")
+}
+
+func invoiceReviewAmounts(inv *InvoiceRequest, defaultRate string) (InvoiceReviewAmounts, error) {
+	rateText := defaultRate
+	if inv.Preview != nil && inv.Preview.TaxRate != "" {
+		// 已发过的预览沿用当时的税率；改申请金额只重算金额，不悄悄更改税率。
+		rateText = inv.Preview.TaxRate
+	}
+	rate, err := parseInvoiceTaxRate(rateText)
+	if err != nil {
+		return InvoiceReviewAmounts{}, err
+	}
+	minor, err := parseInvoiceMoney(inv.RequestedAmount, inv.Currency, false)
+	if err != nil {
+		return InvoiceReviewAmounts{}, err
+	}
+	precision := int32(payment.CurrencyMaxFractionDigits(inv.Currency))
+	total := decimal.NewFromInt(minor).Shift(-int32(payment.CurrencyMinorUnit(inv.Currency)))
+	// 申请金额已含税，只在拆分税额时按票面币种精度舍入，未税金额取差额。
+	tax := total.Mul(rate).DivRound(decimal.NewFromInt(100).Add(rate), precision)
+	return InvoiceReviewAmounts{
+		Subtotal: total.Sub(tax).StringFixed(precision),
+		Tax:      tax.StringFixed(precision),
+		Total:    total.StringFixed(precision),
+		TaxRate:  rate.String(),
+	}, nil
+}
+
+func (s *InvoiceService) GetAdminDetail(ctx context.Context, id int64) (*InvoiceRequest, error) {
+	inv, err := s.Get(ctx, 0, id)
+	if err != nil || !canReviewInvoice(inv, inv.Version) {
+		return inv, err
+	}
+	var defaultRate string
+	if inv.Preview == nil || inv.Preview.TaxRate == "" {
+		tpl, err := s.Template(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defaultRate = tpl.DefaultTaxRate
+	}
+	amounts, err := invoiceReviewAmounts(inv, defaultRate)
+	if err != nil {
+		return nil, err
+	}
+	inv.ReviewAmounts = &amounts
+	return inv, nil
+}
 
 func (s *InvoiceService) Review(ctx context.Context, adminID, id int64, input InvoiceApproval) (*InvoiceRequest, error) {
 	if !checkInvoiceText(&input.Note, 1000, false) {
@@ -19,7 +81,7 @@ func (s *InvoiceService) Review(ctx context.Context, adminID, id int64, input In
 		!checkInvoiceText(&p.Notes, 1000, false) {
 		return nil, infraerrors.BadRequest("INVOICE_PREVIEW", "请填写开票单位、票种与开票项目，并检查字段长度")
 	}
-	fee, err := parseInvoiceMoney(input.Fee, InvoiceFeeCurrency, true)
+	tpl, err := s.Template(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -31,23 +93,30 @@ func (s *InvoiceService) Review(ctx context.Context, adminID, id int64, input In
 		if !canReviewInvoice(inv, input.Version) {
 			return errInvoiceChanged
 		}
-		// 票面价税合计使用用户填写的金额；票面税额和用户要付的费用分别处理。
-		currency := inv.Currency
-		total, err := parseInvoiceMoney(inv.RequestedAmount, currency, false)
+		amounts, err := invoiceReviewAmounts(inv, tpl.DefaultTaxRate)
 		if err != nil {
 			return err
 		}
-		tax, err := parseInvoiceMoney(p.Tax, currency, true)
-		if err != nil {
-			return err
+		if p.TaxRate != amounts.TaxRate {
+			return errInvoiceTaxRateChanged
 		}
-		if tax > total {
-			return infraerrors.BadRequest("INVOICE_TAX", "票面税额不能超过申请金额")
+		if p.Total != amounts.Total {
+			return errInvoiceChanged
 		}
-		p.Currency = currency
-		p.Subtotal = invoiceMoneyText(total-tax, currency)
-		p.Tax = invoiceMoneyText(tax, currency)
-		p.Total = inv.RequestedAmount
+		var fee int64
+		if !input.PlatformPays {
+			feeText := amounts.Tax
+			if inv.Currency != InvoiceFeeCurrency {
+				// 只对旧外币申请保留人工确认人民币税费，不能把外币税额直接当作人民币收款。
+				feeText = input.Fee
+			}
+			fee, err = parseInvoiceMoney(feeText, InvoiceFeeCurrency, true)
+			if err != nil {
+				return err
+			}
+		}
+		p.Currency = inv.Currency
+		p.Subtotal, p.Tax, p.Total, p.TaxRate = amounts.Subtotal, amounts.Tax, amounts.Total, amounts.TaxRate
 		p.Header.Email = inv.Header.Email
 		if err := p.Header.normalize(); err != nil {
 			return err
@@ -60,12 +129,12 @@ func (s *InvoiceService) Review(ctx context.Context, adminID, id int64, input In
 fee_cents=$4,platform_pays=$5,updated_at=NOW() WHERE id=$1`, id, invoicePreview, string(raw), fee, input.PlatformPays); err != nil {
 			return err
 		}
-		return invoiceEvent(ctx, q, id, adminID, "preview", input.Note)
+		return invoiceStatusEvent(ctx, q, id, adminID, "preview", input.Note, invoicePreview)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.Get(ctx, 0, id)
+	return s.GetAdminDetail(ctx, id)
 }
 
 func canReviewInvoice(inv *InvoiceRequest, version int) bool {
@@ -87,7 +156,7 @@ func (s *InvoiceService) Reject(ctx context.Context, adminID, id int64, version 
 		if _, err := q.ExecContext(ctx, `UPDATE invoice_requests SET status=$2,updated_at=NOW() WHERE id=$1`, id, invoiceRejected); err != nil {
 			return err
 		}
-		return invoiceEvent(ctx, q, id, adminID, "rejected", note)
+		return invoiceStatusEvent(ctx, q, id, adminID, "rejected", note, invoiceRejected)
 	})
 	if err != nil {
 		return nil, err
@@ -164,7 +233,7 @@ func (s *InvoiceService) RequestRevision(ctx context.Context, userID, id int64, 
 		if _, err := q.ExecContext(ctx, `UPDATE invoice_requests SET status=$2,header=$3::jsonb,requested_minor=COALESCE($4,requested_minor),updated_at=NOW() WHERE id=$1`, id, invoiceRevision, string(raw), updatedAmount); err != nil {
 			return err
 		}
-		return invoiceEvent(ctx, q, id, userID, "revision", note)
+		return invoiceStatusEvent(ctx, q, id, userID, "revision", note, invoiceRevision)
 	})
 	if err != nil {
 		return nil, err
@@ -198,7 +267,7 @@ func (s *InvoiceService) Confirm(ctx context.Context, userID, id int64, version 
 		if _, err := q.ExecContext(ctx, `UPDATE invoice_requests SET status=$2,confirmed_at=NOW(),updated_at=NOW() WHERE id=$1`, id, next); err != nil {
 			return err
 		}
-		return invoiceEvent(ctx, q, id, userID, "confirmed", "")
+		return invoiceStatusEvent(ctx, q, id, userID, "confirmed", "", next)
 	})
 	if err != nil {
 		return nil, err

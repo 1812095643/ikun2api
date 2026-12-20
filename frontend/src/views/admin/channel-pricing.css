@@ -1,0 +1,114 @@
+.channel-pricing-page {
+  background: var(--ikun-panel);
+  box-shadow: inset 0 0 0 1px var(--ikun-card-border);
+}
+.channel-pricing-page > .ant-card-body { padding: 16px; }
+.channel-toolbar, .channel-toolbar-actions, .channel-filters, .channel-list-footer,
+.channel-section-head, .channel-section-actions, .channel-platform-tab, .channel-group-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.channel-toolbar, .channel-list-footer, .channel-section-head { justify-content: space-between; }
+.channel-toolbar { margin-bottom: 14px; flex-wrap: wrap; }
+.channel-filters { flex: 1 1 340px; }
+.channel-filters > .ant-input-affix-wrapper { flex: 1; max-width: 330px; min-width: 0; }
+.channel-filters > .ant-select { flex: 0 0 124px; }
+.channel-toolbar-actions { margin-inline-start: auto; }
+.channel-toolbar-actions .ant-btn { white-space: nowrap; }
+.channel-list-error { margin-bottom: 12px; }
+.channel-list-footer {
+  padding-block-start: 12px;
+  flex-wrap: wrap;
+  color: var(--ikun-muted);
+  font-size: var(--ikun-text-sm, 13px);
+}
+.channel-pricing-page .ant-btn:has(> :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.channel-pricing-page .ant-btn :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.channel-toolbar-actions .ant-btn { gap: 6px; }
+.channel-pricing-page .ant-btn > :is(.anticon, .ant-btn-icon, .ant-btn-loading-icon) + span { margin: 0; }
+.channel-pricing-page .ant-btn .anticon > svg { display: block; }
+.channel-pricing-page .ant-btn-text { border-color: transparent; box-shadow: none; }
+.channel-editor { display: grid; gap: 12px; }
+.channel-editor-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 140px; }
+.channel-form-error { flex-basis: 100%; overflow-wrap: anywhere; }
+.channel-editor .ant-tabs-nav { margin-block-end: 16px; }
+.channel-editor .ant-tabs-tab { padding-block: 9px; }
+.channel-platform-tab { gap: 6px; }
+.channel-basic-grid, .channel-rule-scope { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.channel-span { grid-column: 1 / -1; }
+.channel-field { display: grid; gap: 5px; align-content: start; min-width: 0; }
+.channel-field .ant-select { width: 100%; }
+.channel-editor :is(.ant-select-selection-item, .ant-input) { min-width: 0; }
+.channel-editor :is(.ant-btn-primary, .ant-btn-default) { height: auto; min-height: 32px; white-space: normal; }
+.channel-required { color: #d4383c; }
+.channel-platform-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.channel-platform-choices .ant-btn { display: inline-flex; justify-content: flex-start; align-items: center; gap: 6px; text-align: start; }
+.channel-platform-choices .ant-btn[aria-pressed='true'] {
+  color: var(--ikun-accent);
+  border-color: var(--ikun-accent);
+  background: color-mix(in srgb, var(--ikun-accent) 8%, var(--ikun-panel));
+}
+.channel-section { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--ikun-card-border); min-width: 0; }
+.channel-section h3 { margin: 0; font-size: var(--ikun-text-base, 15px); }
+.channel-section-head { flex-wrap: wrap; }
+.channel-section-actions { flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+.channel-hint, .channel-setting p, .channel-section-empty { margin: 0; color: var(--ikun-muted); font-size: var(--ikun-text-sm, 13px); overflow-wrap: anywhere; }
+.channel-section-empty { padding: 14px; background: color-mix(in srgb, var(--ikun-text) 3%, var(--ikun-panel)); border-radius: 6px; }
+.channel-count {
+  margin-inline-start: 4px;
+  color: var(--ikun-muted);
+  font-size: var(--ikun-text-caption, 12px);
+  font-variant-numeric: tabular-nums;
+}
+.channel-billing-source { max-width: 420px; width: 100%; }
+.channel-setting {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding-block: 9px;
+}
+.channel-setting > div:first-child { min-width: 0; }
+.channel-setting p { margin-top: 3px; }
+.channel-setting > :is(.ant-switch, .ant-select) { flex: none; }
+.channel-setting + .channel-setting { border-top: 1px solid var(--ikun-card-border); }
+.channel-feature-select { width: min(156px, 40%); }
+.channel-feature-notice { margin-bottom: 8px; }
+.channel-group-option { gap: 6px; white-space: normal; overflow-wrap: anywhere; }
+.channel-group-option small { color: var(--ikun-muted); margin-inline-start: auto; text-align: end; }
+.channel-model-search { width: min(100%, 340px); }
+.channel-pricing-entries, .channel-mapping-entries { display: grid; gap: 8px; min-width: 0; }
+.channel-extra-panels { margin-top: 14px; }
+.channel-extra-panels > .ant-collapse-item { border-top: 1px solid var(--ikun-card-border); }
+.channel-extra-panels > .ant-collapse-item > .ant-collapse-header { align-items: center; padding-inline: 0; }
+.channel-extra-panels > .ant-collapse-item > .ant-collapse-content > .ant-collapse-content-box { padding: 0 0 14px; }
+.channel-panel-tools { margin-block: 0 9px; }
+.channel-mapping-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+}
+.channel-account-rule { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--ikun-card-border); border-radius: 7px; }
+.channel-account-rule + .channel-account-rule { margin-top: 8px; }
+.channel-account-rule > .channel-section-head:first-child { flex-wrap: nowrap; }
+.channel-account-rule > .channel-section-head:first-child .ant-input { width: auto; flex: 1; }
+.channel-account-rule > .channel-section-head:first-child .ant-btn { flex: none; }
+@media (max-width: 700px) {
+  .channel-pricing-page > .ant-card-body { padding: 10px; }
+  .channel-filters > .ant-select { flex-basis: 108px; }
+  .channel-basic-grid, .channel-rule-scope { grid-template-columns: minmax(0, 1fr); }
+  .channel-section-actions { justify-content: flex-start; }
+  .channel-editor .ant-tabs-tab + .ant-tabs-tab { margin-inline-start: 16px; }
+}

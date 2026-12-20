@@ -79,7 +79,29 @@ func (s *PaymentService) GetDashboardAnalytics(ctx context.Context, query Paymen
 	if err != nil {
 		return nil, err
 	}
-	return buildPaymentDashboard(orders, start, end, time.Now()), nil
+	stats := buildPaymentDashboard(orders, start, end, time.Now())
+	stats.AttentionOrders, err = s.countPaymentAttentionOrders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
+func (s *PaymentService) countPaymentAttentionOrders(ctx context.Context) (map[string]int, error) {
+	var rows []PaymentOrderStatusStat
+	// 待办基于当前状态，不随报表日期变化；待支付订单无需管理员介入。
+	err := s.entClient.PaymentOrder.Query().Where(paymentorder.Or(
+		paymentorder.StatusIn(OrderStatusRefundRequested, OrderStatusRefundPending, OrderStatusRefundFailed),
+		paymentorder.And(paymentorder.StatusEQ(OrderStatusFailed), paymentorder.PaidAtNotNil()),
+	)).GroupBy(paymentorder.FieldStatus).Aggregate(dbent.Count()).Scan(ctx, &rows)
+	if err != nil {
+		return nil, err
+	}
+	counts := make(map[string]int, len(rows))
+	for _, row := range rows {
+		counts[row.Status] = row.Count
+	}
+	return counts, nil
 }
 
 func paymentDashboardDays(start, end time.Time) int {

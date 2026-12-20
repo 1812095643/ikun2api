@@ -7,7 +7,9 @@ import { apiClient } from '../client'
 import type {
   DashboardStats,
   PaymentDashboardQuery,
-  PaymentOrder,
+  PaymentOrderDateScope,
+  AdminPaymentOrder,
+  PaymentAuditLog,
   PaymentChannel,
   SubscriptionPlan,
   ProviderInstance
@@ -58,6 +60,7 @@ export interface UpdatePaymentConfigRequest {
 
 export interface RefundResult {
   success: boolean
+  pending?: boolean
   warning?: string
   require_force?: boolean
   balance_deducted?: number
@@ -99,19 +102,23 @@ export const adminPaymentAPI = {
     keyword?: string
     start_date?: string
     end_date?: string
+    timezone?: string
+    date_scope?: PaymentOrderDateScope
     order_type?: string
-  }) {
-    return apiClient.get<BasePaginationResponse<PaymentOrder>>('/admin/payment/orders', { params })
+  }, options?: { signal?: AbortSignal }) {
+    return apiClient.get<BasePaginationResponse<AdminPaymentOrder>>('/admin/payment/orders', { params, signal: options?.signal })
   },
 
   /** Get a specific order by ID */
-  getOrder(id: number) {
-    return apiClient.get<PaymentOrder>(`/admin/payment/orders/${id}`)
+  getOrder(id: number, options?: { signal?: AbortSignal }) {
+    return apiClient.get<{ order: AdminPaymentOrder; auditLogs?: PaymentAuditLog[]; audit_logs?: PaymentAuditLog[] }>(
+      `/admin/payment/orders/${id}`, { signal: options?.signal },
+    )
   },
 
   /** Cancel an order (admin) */
   cancelOrder(id: number) {
-    return apiClient.post(`/admin/payment/orders/${id}/cancel`)
+    return apiClient.post<{ message: string }>(`/admin/payment/orders/${id}/cancel`)
   },
 
   /** Retry recharge for a failed order */

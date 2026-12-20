@@ -1,30 +1,47 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
 import type { InvoiceStats } from '@/types/invoices'
+import InvoiceDisplayAmount from './InvoiceDisplayAmount.vue'
+
 const props = defineProps<{ stats?: InvoiceStats }>()
 const { t, locale } = useI18n()
-const counters = [
-  { key: 'today', icon: 'calendar', tint: 'text-sky-500' },
-  { key: 'pending', icon: 'clock', tint: 'text-amber-500' },
-  { key: 'payment', icon: 'creditCard', tint: 'text-violet-500' },
-  { key: 'issue', icon: 'document', tint: 'text-cyan-500' },
-  { key: 'completed', icon: 'checkCircle', tint: 'text-emerald-500' },
-] as const
+const counters = ['today', 'pending', 'payment', 'issue', 'completed'] as const
 const totals = computed(() => Object.entries(props.stats?.issued_amounts ?? {}).sort(([a], [b]) => a.localeCompare(b)))
-function money(value: string, currency: string) {
-  return new Intl.NumberFormat(locale.value, { style: 'currency', currency, currencyDisplay: 'code' }).format(Number(value))
-}
 </script>
+
 <template>
-  <section :aria-label="t('invoices.statistics')" class="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-    <div v-for="card in counters" :key="card.key" class="card min-w-0 px-3.5 py-3">
-      <div class="flex items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400"><span>{{ t('invoices.stat.' + card.key) }}</span><Icon :name="card.icon" size="sm" :class="card.tint" /></div>
-      <div class="mt-1.5 text-xl font-semibold leading-tight tabular-nums">{{ stats ? stats[card.key].toLocaleString(locale) : '—' }}</div>
+  <dl class="invoice-stat-strip" :aria-label="t('invoices.statistics')">
+    <div v-for="key in counters" :key="key" class="invoice-stat">
+      <dt>{{ t('invoices.stat.' + key) }}</dt>
+      <dd :class="{ 'invoice-stat-attention': stats?.[key] && (key === 'pending' || key === 'issue') }">
+        {{ stats ? stats[key].toLocaleString(locale) : '—' }}
+      </dd>
     </div>
-    <div class="card min-w-0 px-3.5 py-3"><div class="flex items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400"><span>{{ t('invoices.stat.amount') }}</span><Icon name="dollar" size="sm" class="text-emerald-500" /></div>
-      <div class="mt-1.5 space-y-1 font-semibold leading-tight tabular-nums"><div v-for="[currency, value] in totals" :key="currency" class="break-words text-sm">{{ money(value, currency) }}</div><span v-if="!totals.length" class="text-xl">{{ stats ? '0' : '—' }}</span></div>
+    <div class="invoice-stat invoice-stat-money">
+      <dt>{{ t('invoices.stat.amount') }}</dt>
+      <dd>
+        <InvoiceDisplayAmount v-for="[currency, amount] in totals" :key="currency" :amount="amount" :currency="currency" />
+        <span v-if="!totals.length">{{ stats ? '0' : '—' }}</span>
+      </dd>
     </div>
-  </section>
+  </dl>
 </template>
+
+<style scoped>
+.invoice-stat-strip {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(8.75rem, 1.55fr);
+  margin: 0; padding: 11px 6px; border-bottom: 1px solid var(--ikun-line);
+}
+.invoice-stat { min-width: 0; padding: 2px 11px; border-inline-end: 1px solid var(--ikun-line); }
+.invoice-stat:last-child { border-inline-end: 0; }
+.invoice-stat dt { color: var(--ikun-muted); font-size: var(--ikun-text-caption, 12px); line-height: 1.4; }
+.invoice-stat dd { margin: 3px 0 0; font-size: var(--ikun-nav-font-size, 15px); font-variant-numeric: tabular-nums; }
+.invoice-stat .invoice-stat-attention { color: var(--ikun-vendor-warning); }
+.invoice-stat-money dd { display: flex; flex-wrap: wrap; column-gap: 10px; }
+@media (max-width: 700px) {
+  .invoice-stat-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 10px; }
+  .invoice-stat:nth-child(3) { border-inline-end: 0; }
+  .invoice-stat { padding-inline: 8px; }
+}
+</style>

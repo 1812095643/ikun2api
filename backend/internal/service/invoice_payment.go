@@ -151,7 +151,7 @@ func (s *PaymentService) fulfillInvoiceFee(ctx context.Context, order *dbent.Pay
 		if _, err := q.ExecContext(ctx, `UPDATE invoice_requests SET status=$2,updated_at=NOW() WHERE id=$1`, inv.ID, invoiceIssue); err != nil {
 			return err
 		}
-		return invoiceEvent(ctx, q, inv.ID, 0, "paid", "")
+		return invoiceStatusEvent(ctx, q, inv.ID, 0, "paid", "", invoiceIssue)
 	})
 }
 

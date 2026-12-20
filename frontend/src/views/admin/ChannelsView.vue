@@ -1,714 +1,289 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
-      <template #filters>
-        <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-          <!-- Left: Search + Filters -->
-          <div class="flex flex-1 flex-wrap items-center gap-3">
-            <div class="relative w-full sm:w-64">
-              <Icon
-                name="search"
-                size="md"
-                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-              />
-              <input
-                v-model="searchQuery"
-                type="text"
-                :placeholder="t('admin.channels.searchChannels', 'Search channels...')"
-                class="input pl-10"
-                @input="handleSearch"
-              />
-            </div>
-
-            <Select
-              v-model="filters.status"
-              :options="statusFilterOptions"
-              :placeholder="t('admin.channels.allStatus', 'All Status')"
-              class="w-40"
-              @change="loadChannels"
-            />
-          </div>
-
-          <!-- Right: Actions -->
-          <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-3 lg:w-auto">
-            <button
-              @click="loadChannels"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh', 'Refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button @click="openCreateDialog" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-2" />
-              {{ t('admin.channels.createChannel', 'Create Channel') }}
-            </button>
-          </div>
+    <AntCard class="channel-pricing-page" :bordered="false">
+      <div class="channel-toolbar">
+        <div class="channel-filters">
+          <AntInput :value="searchQuery" allow-clear :maxlength="100" :placeholder="t('admin.channels.workspace.search')"
+            :aria-label="t('admin.channels.workspace.search')" @update:value="searchChannels" @press-enter="applyFilters">
+            <template #prefix><SearchOutlined /></template>
+          </AntInput>
+          <AntSelect v-model:value="filters.status" :options="statusFilterOptions" :aria-label="t('admin.channels.columns.status')" @change="applyFilters" />
         </div>
-      </template>
-
-      <template #table>
-        <DataTable
-          :columns="columns"
-          :data="channels"
-          :loading="loading"
-          :server-side-sort="true"
-          default-sort-key="created_at"
-          default-sort-order="desc"
-          @sort="handleSort"
-        >
-          <template #cell-name="{ value }">
-            <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
-          </template>
-
-          <template #cell-description="{ value }">
-            <span class="text-sm text-gray-600 dark:text-gray-400">{{ value || '-' }}</span>
-          </template>
-
-          <template #cell-status="{ row }">
-            <Toggle
-              :modelValue="row.status === 'active'"
-              @update:modelValue="toggleChannelStatus(row)"
-            />
-          </template>
-
-          <template #cell-group_count="{ row }">
-            <span
-              class="inline-flex items-center rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 dark:bg-dark-600 dark:text-gray-300"
-            >
-              {{ (row.group_ids || []).length }}
-              {{ t('admin.channels.groupsUnit', 'groups') }}
-            </span>
-          </template>
-
-          <template #cell-pricing_count="{ row }">
-            <span
-              class="inline-flex items-center rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 dark:bg-dark-600 dark:text-gray-300"
-            >
-              {{ (row.model_pricing || []).length }}
-              {{ t('admin.channels.pricingUnit', 'pricing rules') }}
-            </span>
-          </template>
-
-          <template #cell-created_at="{ value }">
-            <span class="text-sm text-gray-600 dark:text-gray-400">
-              {{ formatDate(value) }}
-            </span>
-          </template>
-
-          <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
-              <button
-                @click="openEditDialog(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
-              >
-                <Icon name="edit" size="sm" />
-                <span class="text-xs">{{ t('common.edit', 'Edit') }}</span>
-              </button>
-              <button
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-              >
-                <Icon name="trash" size="sm" />
-                <span class="text-xs">{{ t('common.delete', 'Delete') }}</span>
-              </button>
-            </div>
-          </template>
-
-          <template #empty>
-            <EmptyState
-              :title="t('admin.channels.noChannelsYet', 'No Channels Yet')"
-              :description="t('admin.channels.createFirstChannel', 'Create your first channel to manage model pricing')"
-              :action-text="t('admin.channels.createChannel', 'Create Channel')"
-              @action="openCreateDialog"
-            />
-          </template>
-        </DataTable>
-      </template>
-
-      <template #pagination>
-        <Pagination
-          v-if="pagination.total > 0"
-          :page="pagination.page"
-          :total="pagination.total"
-          :page-size="pagination.page_size"
-          @update:page="handlePageChange"
-          @update:pageSize="handlePageSizeChange"
-        />
-      </template>
-    </TablePageLayout>
-
-    <!-- Create/Edit Dialog -->
-    <BaseDialog
-      :show="showDialog"
-      :title="editingChannel ? t('admin.channels.editChannel', 'Edit Channel') : t('admin.channels.createChannel', 'Create Channel')"
-      width="extra-wide"
-      @close="closeDialog"
-    >
-      <div class="channel-dialog-body">
-        <!-- Tab Bar -->
-        <div id="channel-platform-tabs" :aria-label="t('admin.channels.form.platformConfig')" class="flex min-h-12 flex-shrink-0 items-stretch gap-1 overflow-x-auto border-b border-gray-200 px-1 dark:border-dark-700">
-          <!-- Basic Settings Tab -->
-          <button
-            type="button"
-            @click="activeTab = 'basic'"
-            class="inline-flex flex-shrink-0 items-center justify-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition-colors"
-            :aria-pressed="activeTab === 'basic'"
-            :class="activeTab === 'basic' ? 'border-primary-600 text-primary-600 dark:border-primary-400 dark:text-primary-400' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
-          >
-            {{ t('admin.channels.form.basicSettings') }}
-          </button>
-          <!-- Platform Tabs (only enabled) -->
-          <button
-            v-for="section in form.platforms.filter(s => s.enabled)"
-            :key="section.platform"
-            type="button"
-            @click="activeTab = section.platform"
-            class="inline-flex flex-shrink-0 items-center justify-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition-colors"
-            :aria-pressed="activeTab === section.platform"
-            :class="activeTab === section.platform ? 'border-primary-600 text-primary-600 dark:border-primary-400 dark:text-primary-400' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
-          >
-            <PlatformIcon :platform="section.platform" size="xs" :class="platformTextClass(section.platform)" />
-            <span :class="platformTextClass(section.platform)">{{ t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform)) }}</span>
-          </button>
+        <div class="channel-toolbar-actions">
+          <AntButton :loading="loading" @click="loadChannels()"><template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}</AntButton>
+          <AntButton type="primary" @click="openCreateDialog"><template #icon><PlusOutlined /></template>{{ t('admin.channels.createChannel') }}</AntButton>
         </div>
-
-        <!-- Tab Content -->
-        <form id="channel-form" @submit.prevent="handleSubmit" class="flex-1 overflow-y-auto pt-4">
-          <!-- Basic Settings Tab -->
-          <div v-show="activeTab === 'basic'" class="space-y-5">
-            <!-- Name -->
-            <div>
-              <label class="input-label">{{ t('admin.channels.form.name', 'Name') }} <span class="text-red-500">*</span></label>
-              <input
-                v-model="form.name"
-                type="text"
-                required
-                class="input"
-                :placeholder="t('admin.channels.form.namePlaceholder', 'Enter channel name')"
-              />
-            </div>
-
-            <!-- Description -->
-            <div>
-              <label class="input-label">{{ t('admin.channels.form.description', 'Description') }}</label>
-              <textarea
-                v-model="form.description"
-                rows="2"
-                class="input"
-                :placeholder="t('admin.channels.form.descriptionPlaceholder', 'Optional description')"
-              ></textarea>
-            </div>
-
-            <!-- Status (edit only) -->
-            <div v-if="editingChannel">
-              <label class="input-label">{{ t('admin.channels.form.status', 'Status') }}</label>
-              <Select v-model="form.status" :options="statusEditOptions" />
-            </div>
-
-            <!-- Model Restriction -->
-            <div>
-              <label class="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  v-model="form.restrict_models"
-                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                />
-                <span class="input-label mb-0">{{ t('admin.channels.form.restrictModels', 'Restrict Models') }}</span>
-              </label>
-              <p class="mt-1 ml-6 text-xs text-gray-400">
-                {{ t('admin.channels.form.restrictModelsHint', 'When enabled, only models in the pricing list are allowed. Others will be rejected.') }}
-              </p>
-            </div>
-
-            <!-- Expose actual response model to users -->
-            <div>
-              <label class="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  v-model="form.expose_response_model"
-                  data-testid="channel-expose-response-model"
-                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                />
-                <span class="input-label mb-0">{{ t('admin.channels.form.exposeResponseModel', 'Show Actual Model to Users') }}</span>
-              </label>
-              <p class="mt-1 ml-6 text-xs text-gray-400">
-                {{ t('admin.channels.form.exposeResponseModelHint') }}
-              </p>
-            </div>
-
-            <!-- Billing Basis -->
-            <div>
-              <label class="input-label">{{ t('admin.channels.form.billingModelSource', 'Billing Basis') }}</label>
-              <Select v-model="form.billing_model_source" :options="billingModelSourceOptions" />
-              <p class="mt-1 text-xs text-gray-400">
-                {{ t('admin.channels.form.billingModelSourceHint', 'Controls which model name is used for pricing lookup') }}
-              </p>
-            </div>
-
-            <!-- Platform Management -->
-            <div class="space-y-3">
-              <label class="input-label mb-0">{{ t('admin.channels.form.platformConfig') }}</label>
-              <div class="flex flex-wrap gap-2">
-                <label
-                  v-for="p in platformOrder"
-                  :key="p"
-                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm transition-colors"
-                  :class="activePlatforms.includes(p)
-                    ? 'bg-primary-50 border-primary-300 dark:bg-primary-900/20 dark:border-primary-700'
-                    : 'border-gray-200 hover:bg-gray-50 dark:border-dark-600 dark:hover:bg-dark-700'"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="activePlatforms.includes(p)"
-                    class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                    @change="togglePlatform(p)"
-                  />
-                  <PlatformIcon :platform="p" size="xs" :class="platformTextClass(p)" />
-                  <span :class="platformTextClass(p)">{{ t('admin.groups.platforms.' + p, catalogPlatformLabel(p)) }}</span>
-                </label>
-              </div>
-            </div>
-
-            <!-- Apply Pricing to Account Stats (toggle only in basic settings) -->
-            <div class="border-t border-gray-200 pt-4 dark:border-dark-700">
-              <div class="flex items-center justify-between">
-                <div>
-                  <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.channels.form.applyPricingToAccountStats') }}
-                  </label>
-                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                    {{ t('admin.channels.form.applyPricingToAccountStatsDesc') }}
-                  </p>
-                </div>
-                <Toggle
-                  :modelValue="form.apply_pricing_to_account_stats"
-                  @update:modelValue="form.apply_pricing_to_account_stats = $event"
-                />
-              </div>
-            </div>
-          </div>
-
-          <!-- Platform Tab Content -->
-          <div
-            v-for="(section, sIdx) in form.platforms"
-            :key="'tab-' + section.platform"
-            v-show="section.enabled && activeTab === section.platform"
-            class="space-y-4"
-          >
-            <!-- Groups -->
-            <div>
-              <label class="input-label text-xs">
-                {{ t('admin.channels.form.groups', 'Associated Groups') }} <span class="text-red-500">*</span>
-                <span v-if="section.group_ids.length > 0" class="ml-1 font-normal text-gray-400">
-                  ({{ t('admin.channels.form.selectedCount', { count: section.group_ids.length }) }})
-                </span>
-              </label>
-              <div class="max-h-40 overflow-auto rounded-lg border border-gray-200 bg-gray-50 p-2 dark:border-dark-600 dark:bg-dark-900">
-                <div v-if="groupsLoading" class="py-2 text-center text-xs text-gray-500">
-                  {{ t('common.loading', 'Loading...') }}
-                </div>
-                <div v-else-if="getGroupsForPlatform(section.platform).length === 0" class="py-2 text-center text-xs text-gray-500">
-                  {{ t('admin.channels.form.noGroupsAvailable', 'No groups available') }}
-                </div>
-                <div v-else class="flex flex-wrap gap-1">
-                  <label
-                    v-for="group in getGroupsForPlatform(section.platform)"
-                    :key="group.id"
-                    class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-gray-200 px-2 py-1 text-xs transition-colors hover:bg-gray-50 dark:border-dark-600 dark:hover:bg-dark-700"
-                    :class="[
-                      section.group_ids.includes(group.id) ? 'bg-primary-50 border-primary-300 dark:bg-primary-900/20 dark:border-primary-700' : '',
-                      isGroupInOtherChannel(group.id, section.platform) ? 'opacity-40' : ''
-                    ]"
-                  >
-                    <input
-                      type="checkbox"
-                      :checked="section.group_ids.includes(group.id)"
-                      :disabled="isGroupInOtherChannel(group.id, section.platform)"
-                      class="h-3 w-3 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                      @change="toggleGroupInSection(sIdx, group.id)"
-                    />
-                    <span :class="['font-medium', platformTextClass(group.platform)]">{{ group.name }}</span>
-                    <span
-                      :class="['rounded-full px-1 py-0 text-[10px]', platformBadgeLightClass(group.platform)]"
-                    >{{ group.rate_multiplier }}x</span>
-                    <span class="text-[10px] text-gray-400">{{ group.account_count || 0 }}</span>
-                    <span
-                      v-if="isGroupInOtherChannel(group.id, section.platform)"
-                      class="text-[10px] text-gray-400"
-                    >{{ getGroupInOtherChannelLabel(group.id) }}</span>
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <!-- Keep the saved channel setting visible even when global settings are unavailable. -->
-            <div v-if="supportsWebSearchEmulation(section.platform)" class="border-t border-gray-200 pt-3 dark:border-dark-600">
-              <div class="flex items-center justify-between gap-4">
-                <div>
-                  <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.channels.form.webSearchEmulation') }}
-                  </label>
-                  <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                    {{ t('admin.channels.form.webSearchEmulationHint') }}
-                  </p>
-                </div>
-                <Toggle v-model="section.web_search_emulation" :aria-label="t('admin.channels.form.webSearchEmulation')" :disabled="webSearchGlobalState !== 'enabled'" :class="{ 'cursor-not-allowed opacity-50': webSearchGlobalState !== 'enabled' }" />
-              </div>
-              <p v-if="webSearchGlobalState === 'loading'" role="status" class="mt-2 text-xs text-gray-500">{{ t('common.loading') }}</p>
-              <p v-else-if="webSearchGlobalState === 'disabled'" role="status" class="mt-2 text-xs text-amber-600 dark:text-amber-400">{{ t('admin.channels.form.webSearchEmulationGlobalDisabled') }}</p>
-              <div v-else-if="webSearchGlobalState === 'error'" role="alert" class="mt-2 flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400">
-                <span>{{ t('admin.channels.form.webSearchEmulationLoadError') }}</span>
-                <button type="button" class="whitespace-nowrap underline" @click="loadWebSearchGlobalState">{{ t('admin.channels.form.webSearchEmulationRetry') }}</button>
-              </div>
-            </div>
-
-            <!-- Codex Image Generation Bridge (OpenAI only) -->
-            <div v-if="section.platform === 'openai'" class="border-t border-gray-200 pt-3 dark:border-dark-600">
-              <div class="flex items-center justify-between gap-4">
-                <div>
-                  <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.channels.form.codexImageGenerationBridge') }}
-                  </label>
-                  <p class="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
-                    {{ t('admin.channels.form.codexImageGenerationBridgeHint') }}
-                  </p>
-                </div>
-                <Toggle v-model="section.codex_image_generation_bridge" />
-              </div>
-            </div>
-
-            <!-- Codex Video Read Bridge (OpenAI only) -->
-            <div v-if="section.platform === 'openai'" class="border-t border-gray-200 pt-3 dark:border-dark-600">
-              <div class="flex items-center justify-between gap-4">
-                <div class="min-w-0">
-                  <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.channels.form.codexVideoReadBridge') }}
-                  </label>
-                  <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                    {{ t('admin.channels.form.codexVideoReadBridgeHint') }}
-                  </p>
-                </div>
-                <div class="w-36 flex-shrink-0">
-                  <Select
-                    v-model="section.codex_video_read_bridge"
-                    data-testid="channel-codex-video-read-bridge-select"
-                    :options="codexVideoReadBridgeOptions"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <!-- Bedrock CC Compatibility (Anthropic only) -->
-            <div v-if="section.platform === 'anthropic'" class="border-t border-gray-200 pt-3 dark:border-dark-600">
-              <div class="flex items-center justify-between gap-4">
-                <div>
-                  <label class="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {{ t('admin.channels.form.bedrockCCCompat') }}
-                  </label>
-                  <p class="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
-                    {{ t('admin.channels.form.bedrockCCCompatHint') }}
-                  </p>
-                </div>
-                <Toggle v-model="section.bedrock_cc_compat" />
-              </div>
-            </div>
-
-            <!-- Model Mapping -->
-            <div>
-              <div class="mb-1 flex items-center justify-between">
-                <label class="input-label text-xs mb-0">{{ t('admin.channels.form.modelMapping', 'Model Mapping') }}</label>
-                <button type="button" @click="addMappingEntry(sIdx)" class="text-xs text-primary-600 hover:text-primary-700">
-                  + {{ t('common.add', 'Add') }}
-                </button>
-              </div>
-              <div
-                v-if="Object.keys(section.model_mapping).length === 0"
-                class="rounded border border-dashed border-gray-300 p-2 text-center text-xs text-gray-400 dark:border-dark-500"
-              >
-                {{ t('admin.channels.form.noMappingRules', 'No mapping rules. Click "Add" to create one.') }}
-              </div>
-              <div v-else class="space-y-1">
-                <div
-                  v-for="(_, srcModel) in section.model_mapping"
-                  :key="srcModel"
-                  class="flex items-center gap-2"
-                >
-                  <input
-                    :value="srcModel"
-                    type="text"
-                    class="input flex-1 text-xs"
-                    :class="platformTextClass(section.platform)"
-                    :placeholder="t('admin.channels.form.mappingSource', 'Source model')"
-                    @change="renameMappingKey(sIdx, srcModel, ($event.target as HTMLInputElement).value)"
-                  />
-                  <span class="text-gray-400 text-xs">→</span>
-                  <input
-                    :value="section.model_mapping[srcModel]"
-                    type="text"
-                    class="input flex-1 text-xs"
-                    :class="platformTextClass(section.platform)"
-                    :placeholder="t('admin.channels.form.mappingTarget', 'Target model')"
-                    @input="section.model_mapping[srcModel] = ($event.target as HTMLInputElement).value"
-                  />
-                  <button
-                    type="button"
-                    @click="removeMappingEntry(sIdx, srcModel)"
-                    class="rounded p-0.5 text-gray-400 hover:text-red-500"
-                  >
-                    <Icon name="trash" size="sm" />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Model Pricing -->
-            <div>
-              <div class="mb-1 flex items-center justify-between">
-                <label class="input-label text-xs mb-0">{{ t('admin.channels.form.modelPricing', 'Model Pricing') }}</label>
-                <div class="flex items-center gap-2">
-                  <button
-                    v-if="supportsPricingModelSync(section.platform)"
-                    type="button"
-                    @click="syncLatestModels(sIdx)"
-                    :disabled="!!syncingPlatform"
-                    class="text-xs text-gray-500 hover:text-primary-600 disabled:opacity-50"
-                  >
-                    {{ syncingPlatform === section.platform ? t('admin.channels.form.syncingModels') : t('admin.channels.form.syncLatestModels') }}
-                  </button>
-                  <button type="button" @click="addPricingEntry(sIdx)" class="text-xs text-primary-600 hover:text-primary-700">
-                    + {{ t('common.add', 'Add') }}
-                  </button>
-                </div>
-              </div>
-              <AntigravityReferencePrices
-                v-if="showDialog && section.platform === 'antigravity' && section.model_pricing.length"
-                :entries="section.model_pricing"
-                @update:entries="section.model_pricing = $event"
-              />
-              <div
-                v-if="section.model_pricing.length === 0"
-                class="rounded border border-dashed border-gray-300 p-2 text-center text-xs text-gray-400 dark:border-dark-500"
-              >
-                {{ t('admin.channels.form.noPricingRules', 'No pricing rules yet. Click "Add" to create one.') }}
-              </div>
-              <div v-else class="space-y-2">
-                <PricingEntryCard
-                  enable-downstream-scope
-                  enable-pricing-options
-                  v-for="(entry, idx) in section.model_pricing"
-                  :key="idx"
-                  :entry="entry"
-                  :platform="section.platform"
-                  :auto-fill-default="section.platform !== 'antigravity'"
-                  enable-time-pricing
-                  enable-tier-multipliers
-                  @update="updatePricingEntry(sIdx, idx, $event)"
-                  @remove="removePricingEntry(sIdx, idx)"
-                />
-              </div>
-            </div>
-
-            <!-- Account Stats Pricing Rules (per-platform, always visible) -->
-            <div class="mt-4 border-t border-gray-200 pt-4 dark:border-dark-700 space-y-3">
-              <div class="flex items-center justify-between">
-                <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  {{ t('admin.channels.form.accountStatsPricingRules') }}
-                </h4>
-                <button
-                  type="button"
-                  @click="addAccountStatsRule(sIdx)"
-                  class="rounded-lg border border-primary-300 px-3 py-1 text-xs font-medium text-primary-600 hover:bg-primary-50 dark:border-primary-600 dark:text-primary-400 dark:hover:bg-primary-900/20"
-                >
-                  + {{ t('admin.channels.form.addRule') }}
-                </button>
-              </div>
-
-              <!-- Filter rules for this platform's groups -->
-              <p
-                v-if="section.account_stats_pricing_rules.length === 0"
-                class="text-xs italic text-gray-400 dark:text-gray-500"
-              >
-                {{ t('admin.channels.form.noRulesConfigured') }}
-              </p>
-
-              <div
-                v-for="(rule, ruleIndex) in section.account_stats_pricing_rules"
-                :key="ruleIndex"
-                class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-600"
-              >
-                <div class="flex items-center justify-between">
-                  <input
-                    v-model="rule.name"
-                    :placeholder="t('admin.channels.form.ruleName')"
-                    class="bg-transparent text-sm font-medium text-gray-700 placeholder-gray-400 outline-none dark:text-gray-300"
-                  />
-                  <button type="button" @click="removeAccountStatsRule(sIdx, ruleIndex)" class="text-xs text-red-500 hover:text-red-700">
-                    {{ t('common.delete') }}
-                  </button>
-                </div>
-
-                <div>
-                  <label class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.ruleGroups') }}</label>
-                  <div class="mt-1 flex flex-wrap gap-1">
-                    <label
-                      v-for="gid in section.group_ids"
-                      :key="gid"
-                      class="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors"
-                      :class="rule.group_ids.includes(gid)
-                        ? 'border-primary-300 bg-primary-50 dark:border-primary-700 dark:bg-primary-900/20'
-                        : 'border-gray-200 hover:bg-gray-50 dark:border-dark-600 dark:hover:bg-dark-700'"
-                    >
-                      <input type="checkbox" :checked="rule.group_ids.includes(gid)" class="h-3 w-3 rounded border-gray-300 text-primary-600 focus:ring-primary-500" @change="rule.group_ids.includes(gid) ? rule.group_ids.splice(rule.group_ids.indexOf(gid), 1) : rule.group_ids.push(gid)" />
-                      <span :class="['font-medium', platformTextClass(section.platform)]">{{ getGroupNameById(gid) }}</span>
-                    </label>
-                  </div>
-                  <p v-if="section.group_ids.length === 0" class="mt-1 text-xs text-gray-400">
-                    {{ t('admin.channels.form.noGroupsInChannel') }}
-                  </p>
-                </div>
-
-                <div>
-                  <label class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.ruleAccounts') }}</label>
-                  <!-- Selected account chips -->
-                  <div class="mt-1 flex flex-wrap gap-1">
-                    <span
-                      v-for="accountId in rule.account_ids"
-                      :key="accountId"
-                      class="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-2 py-0.5 text-xs dark:border-primary-700 dark:bg-primary-900/20"
-                    >
-                      <span :class="['font-medium', platformTextClass(section.platform)]">{{ getRuleAccountLabel(accountId) }}</span>
-                      <button type="button" @click="removeRuleAccount(rule, accountId)" class="text-gray-400 hover:text-red-500">
-                        <Icon name="x" size="xs" />
-                      </button>
-                    </span>
-                  </div>
-                  <!-- Account search input -->
-                  <div class="relative mt-1 rule-account-search-container">
-                    <input
-                      v-model="ruleAccountSearchKeyword[`${section.platform}-${ruleIndex}`]"
-                      type="text"
-                      class="input text-sm"
-                      :placeholder="t('admin.channels.form.searchAccountPlaceholder')"
-                      @input="onRuleAccountSearchInput(section.platform, ruleIndex)"
-                      @focus="onRuleAccountSearchFocus(section.platform, ruleIndex)"
-                    />
-                    <!-- Search results dropdown -->
-                    <div
-                      v-if="showRuleAccountDropdown[`${section.platform}-${ruleIndex}`] && (ruleAccountSearchResults[`${section.platform}-${ruleIndex}`]?.length ?? 0) > 0"
-                      class="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
-                    >
-                      <button
-                        v-for="account in ruleAccountSearchResults[`${section.platform}-${ruleIndex}`]"
-                        :key="account.id"
-                        type="button"
-                        @click="selectRuleAccount(rule, account, section.platform, ruleIndex)"
-                        class="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-dark-700"
-                        :class="{ 'opacity-50': rule.account_ids.includes(account.id) }"
-                        :disabled="rule.account_ids.includes(account.id)"
-                      >
-                        <span :class="platformTextClass(account.platform)">{{ account.name }}</span>
-                        <span class="ml-2 text-xs text-gray-400">#{{ account.id }}</span>
-                      </button>
-                    </div>
-                  </div>
-                  <p class="mt-1 text-xs text-gray-400">
-                    {{ t('admin.channels.form.ruleAccountsHint') }}
-                  </p>
-                </div>
-
-                <div>
-                  <div class="mb-1 flex items-center justify-between">
-                    <label class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.ruleModelPricing') }}</label>
-                    <button type="button" @click="addRulePricingEntry(sIdx, ruleIndex)" class="text-xs text-primary-600 hover:text-primary-700">
-                      + {{ t('common.add') }}
-                    </button>
-                  </div>
-                  <div v-if="rule.pricing.length === 0" class="rounded border border-dashed border-gray-300 p-2 text-center text-xs text-gray-400 dark:border-dark-500">
-                    {{ t('admin.channels.form.noPricingRules') }}
-                  </div>
-                  <div v-else class="space-y-2">
-                    <PricingEntryCard
-                      v-for="(entry, pIdx) in rule.pricing"
-                      :key="pIdx"
-                      :entry="entry"
-                      :platform="section.platform"
-                      @update="rule.pricing.splice(pIdx, 1, $event)"
-                      @remove="removeRulePricingEntry(sIdx, ruleIndex, pIdx)"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </form>
       </div>
 
-      <template #footer>
-        <div class="flex justify-end gap-3">
-          <button @click="closeDialog" type="button" class="btn btn-secondary">
-            {{ t('common.cancel', 'Cancel') }}
-          </button>
-          <button
-            type="submit"
-            form="channel-form"
-            :disabled="submitting"
-            class="btn btn-primary"
-          >
-            {{ submitting
-              ? t('common.submitting', 'Submitting...')
-              : editingChannel
-                ? t('common.update', 'Update')
-                : t('common.create', 'Create')
-            }}
-          </button>
-        </div>
-      </template>
-    </BaseDialog>
+      <AntAlert v-if="listError" class="channel-list-error" type="error" show-icon :message="listError">
+        <template #action><AntButton size="small" @click="loadChannels()">{{ t('common.refresh') }}</AntButton></template>
+      </AntAlert>
+      <ChannelPricingTable :items="channels" :groups="groupById" :loading="loading" :busy-ids="busyIds"
+        :sort-by="sortState.sort_by" :sort-order="sortState.sort_order"
+        @edit="openEditDialog" @status="toggleChannelStatus" @remove="confirmDelete" @sort="handleSort">
+        <template #empty>
+          <AntEmpty v-if="!loading && !listError" :description="t(filtering ? 'admin.channels.workspace.noMatches' : 'admin.channels.noChannelsYet')">
+            <AntButton v-if="filtering" @click="clearFilters">{{ t('admin.channels.workspace.resetFilters') }}</AntButton>
+            <AntButton v-else type="primary" @click="openCreateDialog">{{ t('admin.channels.createChannel') }}</AntButton>
+          </AntEmpty>
+          <span v-else aria-hidden="true">—</span>
+        </template>
+      </ChannelPricingTable>
+      <footer v-if="pagination.total > 0" class="channel-list-footer">
+        <span>{{ t('admin.channels.workspace.results', { count: pagination.total }) }}</span>
+        <AntPagination :current="pagination.page" :total="pagination.total" :page-size="pagination.page_size" :disabled="loading"
+          :page-size-options="pageSizeOptions" show-size-changer size="small" @change="handlePageChange" />
+      </footer>
+    </AntCard>
 
-    <!-- Delete Confirmation -->
-    <ConfirmDialog
-      :show="showDeleteDialog"
-      :title="t('admin.channels.deleteChannel', 'Delete Channel')"
-      :message="deleteConfirmMessage"
-      :confirm-text="t('common.delete', 'Delete')"
-      :cancel-text="t('common.cancel', 'Cancel')"
-      :danger="true"
-      @confirm="confirmDelete"
-      @cancel="showDeleteDialog = false"
-    />
+    <BusinessDrawer :open="showDialog" :title="editorTitle" :busy="submitting" :width="1020" @close="closeDialog">
+      <div v-if="editorLoading" class="channel-editor-loading" role="status"><AntSpin />{{ t('common.loading') }}</div>
+      <AntAlert v-else-if="editorLoadError" show-icon type="error" :message="editorLoadError">
+        <template #action><AntButton size="small" @click="prepareEditor()">{{ t('admin.channels.workspace.retry') }}</AntButton></template>
+      </AntAlert>
+      <form v-else-if="showDialog" id="channel-form" class="channel-editor" novalidate @submit.prevent="handleSubmit">
+        <AntTabs id="channel-platform-tabs" v-model:active-key="activeTab" :animated="false" :aria-label="t('admin.channels.form.platformConfig')">
+          <AntTabs.TabPane key="basic" :tab="t('admin.channels.form.basicSettings')">
+            <div class="channel-basic-grid">
+              <label class="channel-field">
+                <span>{{ t('admin.channels.form.name') }} <span class="channel-required">*</span></span>
+                <AntInput v-model:value="form.name" required :maxlength="100" :placeholder="t('admin.channels.form.namePlaceholder')" />
+              </label>
+              <label v-if="editingChannel" class="channel-field">
+                <span>{{ t('admin.channels.form.status') }}</span>
+                <AntSelect v-model:value="form.status" :options="statusEditOptions" :aria-label="t('admin.channels.form.status')" />
+              </label>
+              <label class="channel-field channel-span">
+                <span>{{ t('admin.channels.form.description') }}</span>
+                <AntTextarea v-model:value="form.description" :rows="2" :placeholder="t('admin.channels.form.descriptionPlaceholder')" />
+              </label>
+            </div>
+
+            <section class="channel-section">
+              <h3>{{ t('admin.channels.form.platformConfig') }}</h3>
+              <div class="channel-platform-choices">
+                <AntButton v-for="platform in availablePlatforms" :key="platform" :type="activePlatforms.includes(platform) ? 'primary' : 'default'"
+                  :aria-pressed="activePlatforms.includes(platform)" @click="togglePlatform(platform)">
+                  <template #icon><PlatformBrandIcon :platform="platform" :size="21" /></template>{{ platformLabel(platform) }}
+                </AntButton>
+              </div>
+              <label v-if="compositeGroupOptions.length" class="channel-field">
+                <span>{{ t('admin.channels.workspace.compositeGroups') }}</span>
+                <AntSelect v-model:value="form.composite_group_ids" mode="multiple" show-search option-filter-prop="searchText"
+                  :options="compositeGroupOptions" :placeholder="t('admin.channels.form.searchGroups')" :aria-label="t('admin.channels.workspace.compositeGroups')">
+                  <template #option="{ label, detail, platform }">
+                    <span class="channel-group-option"><PlatformBrandIcon :platform="platform" :size="17" /><span>{{ label }}</span><small>{{ detail }}</small></span>
+                  </template>
+                </AntSelect>
+              </label>
+              <p v-if="activePlatforms.length" class="channel-hint">{{ t('admin.channels.workspace.platformNext') }}</p>
+            </section>
+
+            <section class="channel-section">
+              <label class="channel-field channel-billing-source">
+                <span>{{ t('admin.channels.form.billingModelSource') }}</span>
+                <AntSelect v-model:value="form.billing_model_source" :options="billingModelSourceOptions" :aria-label="t('admin.channels.form.billingModelSource')" />
+              </label>
+              <div class="channel-setting">
+                <div><label for="channel-restrict-models">{{ t('admin.channels.form.restrictModels') }}</label><p>{{ t('admin.channels.form.restrictModelsHint') }}</p></div>
+                <AntSwitch id="channel-restrict-models" v-model:checked="form.restrict_models" :aria-label="t('admin.channels.form.restrictModels')" />
+              </div>
+              <div class="channel-setting">
+                <div><label for="channel-expose-response">{{ t('admin.channels.form.exposeResponseModel') }}</label><p>{{ t('admin.channels.form.exposeResponseModelHint') }}</p></div>
+                <AntSwitch id="channel-expose-response" v-model:checked="form.expose_response_model" data-testid="channel-expose-response-model" :aria-label="t('admin.channels.form.exposeResponseModel')" />
+              </div>
+              <div class="channel-setting">
+                <div><label for="channel-account-pricing">{{ t('admin.channels.form.applyPricingToAccountStats') }}</label><p>{{ t('admin.channels.form.applyPricingToAccountStatsDesc') }}</p></div>
+                <AntSwitch id="channel-account-pricing" v-model:checked="form.apply_pricing_to_account_stats" :aria-label="t('admin.channels.form.applyPricingToAccountStats')" />
+              </div>
+            </section>
+          </AntTabs.TabPane>
+
+          <AntTabs.TabPane v-for="section in enabledSections" :key="section.platform">
+            <template #tab><span class="channel-platform-tab"><PlatformBrandIcon :platform="section.platform" :size="20" />{{ platformLabel(section.platform) }}</span></template>
+            <div class="channel-platform-editor">
+              <label class="channel-field">
+                <span>{{ t('admin.channels.form.groups') }} <span v-if="!hasCompositeCoverage(section)" class="channel-required">*</span></span>
+                <AntSelect v-model:value="section.group_ids" mode="multiple" show-search option-filter-prop="searchText"
+                  :options="groupOptions(section)" :placeholder="t('admin.channels.form.searchGroups')" :not-found-content="t('admin.channels.form.noGroupsAvailable')"
+                  :aria-label="t('admin.channels.form.groups')">
+                  <template #option="{ label, detail, platform }">
+                    <span class="channel-group-option"><PlatformBrandIcon v-if="platform" :platform="platform" :size="17" /><span>{{ label }}</span><small v-if="detail">{{ detail }}</small></span>
+                  </template>
+                </AntSelect>
+                <small v-if="hasCompositeCoverage(section)" class="channel-hint">{{ t('admin.channels.workspace.compositeCoverage', { count: form.composite_group_ids.length }) }}</small>
+              </label>
+
+              <section class="channel-section">
+                <div class="channel-section-head">
+                  <h3>{{ t('admin.channels.form.modelPricing') }} <span v-if="section.model_pricing.length" class="channel-count">{{ section.model_pricing.length }}</span></h3>
+                  <div class="channel-section-actions">
+                    <AntButton v-if="supportsPricingModelSync(section.platform)" :loading="syncingPlatform === section.platform" :disabled="!!syncingPlatform"
+                      @click="syncLatestModels(section)">
+                      <template #icon><SyncOutlined /></template>{{ t('admin.channels.form.syncLatestModels') }}
+                    </AntButton>
+                    <AntButton type="primary" @click="addPricingEntry(section)">
+                      <template #icon><PlusOutlined /></template>{{ t('admin.channels.workspace.addPricing') }}
+                    </AntButton>
+                  </div>
+                </div>
+                <AntInput v-if="section.model_pricing.length > 1 || pricingQuery[section.platform]" v-model:value="pricingQuery[section.platform]"
+                  class="channel-model-search" allow-clear :placeholder="t('admin.channels.workspace.searchRules')" :aria-label="t('admin.channels.workspace.searchRules')">
+                  <template #prefix><SearchOutlined /></template>
+                </AntInput>
+                <AntigravityReferencePrices v-if="section.platform === 'antigravity' && section.model_pricing.length"
+                  :entries="section.model_pricing" @update:entries="applyReferencePrices(section, $event)" />
+                <p v-if="!section.model_pricing.length" class="channel-section-empty">{{ t(form.restrict_models ? 'admin.channels.workspace.restrictedPricingHint' : 'admin.channels.workspace.defaultPricingHint') }}</p>
+                <p v-else-if="!visiblePricing(section).length" class="channel-section-empty">{{ t('admin.channels.workspace.noRuleMatches') }}</p>
+                <div v-else class="channel-pricing-entries">
+                  <PricingEntryCard v-for="entry in visiblePricing(section)" :key="entry.draftKey" :entry="entry" :platform="section.platform"
+                    :data-draft-key="entry.draftKey" :reveal="revealedEntry === entry.draftKey" :auto-fill-default="section.platform !== 'antigravity'"
+                    enable-downstream-scope enable-pricing-options enable-time-pricing enable-tier-multipliers
+                    @update="updatePricingEntry(section.model_pricing, entry.draftKey, $event)" @remove="removePricingEntry(section.model_pricing, entry.draftKey)" />
+                </div>
+              </section>
+
+              <AntCollapse v-model:active-key="openPanels[section.platform]" ghost class="channel-extra-panels">
+                <AntCollapse.Panel key="mapping" :header="sectionHeading('admin.channels.form.modelMapping', section.model_mapping.length)">
+                  <div class="channel-section-head channel-panel-tools">
+                    <p class="channel-hint">{{ t('admin.channels.form.modelMappingHint') }}</p>
+                    <AntButton @click="addMappingEntry(section)"><template #icon><PlusOutlined /></template>{{ t('admin.channels.workspace.addMapping') }}</AntButton>
+                  </div>
+                  <div v-if="section.model_mapping.length" class="channel-mapping-entries">
+                    <div v-for="mapping in section.model_mapping" :key="mapping.draftKey" :data-draft-key="mapping.draftKey" class="channel-mapping-row">
+                      <AntInput v-model:value="mapping.source" :placeholder="t('admin.channels.form.mappingSource')" :aria-label="t('admin.channels.form.mappingSource')" />
+                      <ArrowRightOutlined aria-hidden="true" />
+                      <AntInput v-model:value="mapping.target" :placeholder="t('admin.channels.form.mappingTarget')" :aria-label="t('admin.channels.form.mappingTarget')" />
+                      <AntButton danger type="text" :aria-label="t('common.remove')" @click="section.model_mapping = section.model_mapping.filter(row => row.draftKey !== mapping.draftKey)">
+                        <template #icon><DeleteOutlined /></template>
+                      </AntButton>
+                    </div>
+                  </div>
+                </AntCollapse.Panel>
+
+                <AntCollapse.Panel key="rules" :header="sectionHeading('admin.channels.form.accountStatsPricingRules', section.account_stats_pricing_rules.length)">
+                  <div class="channel-section-head channel-panel-tools">
+                    <p class="channel-hint">{{ t('admin.channels.workspace.accountRulesHint') }}</p>
+                    <AntButton @click="addAccountStatsRule(section)"><template #icon><PlusOutlined /></template>{{ t('admin.channels.form.addRule') }}</AntButton>
+                  </div>
+                  <div v-for="rule in section.account_stats_pricing_rules" :key="rule.draftKey" :data-draft-key="rule.draftKey" class="channel-account-rule">
+                    <div class="channel-section-head">
+                      <AntInput v-model:value="rule.name" :placeholder="t('admin.channels.form.ruleName')" :aria-label="t('admin.channels.form.ruleName')" />
+                      <AntButton danger type="text" @click="removeAccountStatsRule(section, rule)">
+                        <template #icon><DeleteOutlined /></template>{{ t('common.delete') }}
+                      </AntButton>
+                    </div>
+                    <div class="channel-rule-scope">
+                      <label class="channel-field">
+                        <span>{{ t('admin.channels.form.ruleGroups') }}</span>
+                        <AntSelect v-model:value="rule.group_ids" mode="multiple" show-search option-filter-prop="label"
+                          :options="ruleGroupOptions(section, rule)" :placeholder="t('admin.channels.form.searchGroups')" :aria-label="t('admin.channels.form.ruleGroups')" />
+                      </label>
+                      <label class="channel-field">
+                        <span>{{ t('admin.channels.form.ruleAccounts') }}</span>
+                        <AntSelect v-model:value="rule.account_ids" mode="multiple" show-search :filter-option="false"
+                          :options="ruleAccountOptions(section, rule)" :placeholder="t('admin.channels.form.searchAccountPlaceholder')" :aria-label="t('admin.channels.form.ruleAccounts')"
+                          :loading="accountSearchLoading[ruleSearchKey(section, rule)]" @dropdown-visible-change="$event && openAccountSearch(section, rule)" @search="searchRuleAccounts(section, rule, $event)">
+                          <template #notFoundContent>
+                            <AntSpin v-if="accountSearchLoading[ruleSearchKey(section, rule)]" size="small" />
+                            <span v-else-if="accountSearchErrors[ruleSearchKey(section, rule)]">{{ t('admin.channels.workspace.accountSearchError') }}</span>
+                            <span v-else>{{ t('common.noOptionsFound') }}</span>
+                          </template>
+                        </AntSelect>
+                        <small class="channel-hint">{{ t('admin.channels.form.ruleAccountsHint') }}</small>
+                      </label>
+                    </div>
+                    <div class="channel-section-head">
+                      <span>{{ t('admin.channels.form.ruleModelPricing') }}</span>
+                      <AntButton @click="addRulePricingEntry(section, rule)"><template #icon><PlusOutlined /></template>{{ t('admin.channels.workspace.addPricing') }}</AntButton>
+                    </div>
+                    <PricingEntryCard v-for="entry in rule.pricing" :key="entry.draftKey" :entry="entry" :platform="section.platform"
+                      :data-draft-key="entry.draftKey" :reveal="revealedEntry === entry.draftKey"
+                      @update="updatePricingEntry(rule.pricing, entry.draftKey, $event)" @remove="removePricingEntry(rule.pricing, entry.draftKey)" />
+                  </div>
+                </AntCollapse.Panel>
+
+                <AntCollapse.Panel v-if="supportsWebSearchEmulation(section.platform) || section.platform === 'openai' || section.platform === 'anthropic'"
+                  key="advanced" :header="t('admin.channels.workspace.platformFeatures')">
+                  <div v-if="supportsWebSearchEmulation(section.platform)" class="channel-setting">
+                    <div><span>{{ t('admin.channels.form.webSearchEmulation') }}</span><p>{{ t('admin.channels.form.webSearchEmulationHint') }}</p></div>
+                    <AntSwitch v-model:checked="section.web_search_emulation" :aria-label="t('admin.channels.form.webSearchEmulation')" :disabled="webSearchGlobalState !== 'enabled'" />
+                  </div>
+                  <div v-if="supportsWebSearchEmulation(section.platform) && webSearchGlobalState !== 'enabled'" class="channel-feature-notice">
+                    <AntSpin v-if="webSearchGlobalState === 'loading'" size="small" />
+                    <AntAlert v-else-if="webSearchGlobalState === 'disabled'" type="info" show-icon :message="t('admin.channels.form.webSearchEmulationGlobalDisabled')" />
+                    <AntAlert v-else type="warning" show-icon :message="t('admin.channels.form.webSearchEmulationLoadError')">
+                      <template #action><AntButton size="small" @click="loadWebSearchGlobalState">{{ t('admin.channels.form.webSearchEmulationRetry') }}</AntButton></template>
+                    </AntAlert>
+                  </div>
+                  <template v-if="section.platform === 'openai'">
+                    <div class="channel-setting">
+                      <div><span>{{ t('admin.channels.form.codexImageGenerationBridge') }}</span><p>{{ t('admin.channels.form.codexImageGenerationBridgeHint') }}</p></div>
+                      <AntSwitch v-model:checked="section.codex_image_generation_bridge" :aria-label="t('admin.channels.form.codexImageGenerationBridge')" />
+                    </div>
+                    <div class="channel-setting">
+                      <div><span>{{ t('admin.channels.form.codexVideoReadBridge') }}</span><p>{{ t('admin.channels.form.codexVideoReadBridgeHint') }}</p></div>
+                      <AntSelect v-model:value="section.codex_video_read_bridge" data-testid="channel-codex-video-read-bridge-select"
+                        :options="codexVideoReadBridgeOptions" :aria-label="t('admin.channels.form.codexVideoReadBridge')" class="channel-feature-select" />
+                    </div>
+                  </template>
+                  <div v-if="section.platform === 'anthropic'" class="channel-setting">
+                    <div><span>{{ t('admin.channels.form.bedrockCCCompat') }}</span><p>{{ t('admin.channels.form.bedrockCCCompatHint') }}</p></div>
+                    <AntSwitch v-model:checked="section.bedrock_cc_compat" :aria-label="t('admin.channels.form.bedrockCCCompat')" />
+                  </div>
+                </AntCollapse.Panel>
+              </AntCollapse>
+            </div>
+          </AntTabs.TabPane>
+        </AntTabs>
+      </form>
+      <template #footer>
+        <AntAlert v-if="formError" class="channel-form-error" type="error" show-icon :message="formError" />
+        <AntButton :disabled="submitting" @click="closeDialog">{{ t('common.cancel') }}</AntButton>
+        <AntButton form="channel-form" html-type="submit" type="primary" :disabled="editorLoading || !!editorLoadError || !!syncingPlatform" :loading="submitting">
+          <template #icon><CheckOutlined /></template>{{ t(editingChannel ? 'common.save' : 'common.create') }}
+        </AntButton>
+      </template>
+    </BusinessDrawer>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ArrowRightOutlined, CheckOutlined, DeleteOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntCard from 'ant-design-vue/es/card'
+import AntCollapse from 'ant-design-vue/es/collapse'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntInput from 'ant-design-vue/es/input'
+import AntTextarea from 'ant-design-vue/es/input/TextArea'
+import AntPagination from 'ant-design-vue/es/pagination'
+import AntSelect from 'ant-design-vue/es/select'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntSwitch from 'ant-design-vue/es/switch'
+import AntTabs from 'ant-design-vue/es/tabs'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { adminAPI } from '@/api/admin'
 import type { Channel, ChannelModelPricing, CreateChannelRequest, UpdateChannelRequest, AccountStatsPricingRule } from '@/api/admin/channels'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
-import { apiIntervalsToForm, apiTimePricingToForm, createDefaultTimePricingForm, findModelConflict, formIntervalsToAPI, formReasoningEffortMultipliersToAPI, formTimePricingToAPI, isValidPositiveMultiplier, mTokToPerToken, perTokenToMTok, validateIntervals, validateReasoningEffortMultipliers, validateTimePricing } from '@/components/admin/channel/types'
+import { apiIntervalsToForm, apiTimePricingToForm, createDefaultTimePricingForm, findModelConflict, formIntervalsToAPI, formReasoningEffortMultipliersToAPI, formTimePricingToAPI, isValidPositiveMultiplier, mTokToPerToken, perTokenToMTok, uncoveredPricingModels, validateIntervals, validateReasoningEffortMultipliers, validateTimePricing } from '@/components/admin/channel/types'
 import type { AdminGroup, GroupPlatform } from '@/types'
-import type { Column } from '@/components/common/types'
-import { platformTextClass, platformBadgeLightClass, platformLabel as catalogPlatformLabel } from '@/utils/platformColors'
+import { platformLabel as catalogPlatformLabel } from '@/utils/platformColors'
 import { supportsWebSearchEmulation } from '@/utils/webSearchEmulation'
 import { listPlatformIds, supportsPricingModelSync } from '@/constants/platformCatalog'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import Pagination from '@/components/common/Pagination.vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
-import Select from '@/components/common/Select.vue'
-import Icon from '@/components/icons/Icon.vue'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
-import Toggle from '@/components/common/Toggle.vue'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
+import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
+import ChannelPricingTable, { type ChannelSortKey } from '@/components/admin/channel/ChannelPricingTable.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
 import AntigravityReferencePrices from '@/components/admin/channel/AntigravityReferencePrices.vue'
-import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { getPersistedPageSize, setPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useKeyedDebouncedSearch } from '@/composables/useKeyedDebouncedSearch'
+import { getConfiguredTablePageSizeOptions } from '@/utils/tablePreferences'
+import './channel-pricing.css'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -730,11 +305,14 @@ async function loadWebSearchGlobalState() {
 }
 
 // ── Form-level pricing rule type (per-platform) ──
+type DraftPricingEntry = PricingFormEntry & { draftKey: number; platform?: string }
+interface DraftMapping { draftKey: number; source: string; target: string }
 interface FormPricingRule {
+  draftKey: number
   name: string
   group_ids: number[]
   account_ids: number[]
-  pricing: PricingFormEntry[]
+  pricing: DraftPricingEntry[]
 }
 
 // ── Platform Section type ──
@@ -743,27 +321,15 @@ type CodexVideoReadBridgeChannelMode = 'inherit' | 'enabled' | 'disabled'
 interface PlatformSection {
   platform: GroupPlatform
   enabled: boolean
-  collapsed: boolean
   group_ids: number[]
-  model_mapping: Record<string, string>
-  model_pricing: PricingFormEntry[]
+  model_mapping: DraftMapping[]
+  model_pricing: DraftPricingEntry[]
   web_search_emulation: boolean
   codex_image_generation_bridge: boolean
   codex_video_read_bridge: CodexVideoReadBridgeChannelMode
   bedrock_cc_compat: boolean
   account_stats_pricing_rules: FormPricingRule[]
 }
-
-// ── Table columns ──
-const columns = computed<Column[]>(() => [
-  { key: 'name', label: t('admin.channels.columns.name', 'Name'), sortable: true },
-  { key: 'description', label: t('admin.channels.columns.description', 'Description'), sortable: false },
-  { key: 'status', label: t('admin.channels.columns.status', 'Status'), sortable: true },
-  { key: 'group_count', label: t('admin.channels.columns.groups', 'Groups'), sortable: false },
-  { key: 'pricing_count', label: t('admin.channels.columns.pricing', 'Pricing'), sortable: false },
-  { key: 'created_at', label: t('admin.channels.columns.createdAt', 'Created'), sortable: true },
-  { key: 'actions', label: t('admin.channels.columns.actions', 'Actions'), sortable: false }
-])
 
 const statusFilterOptions = computed(() => [
   { value: '', label: t('admin.channels.allStatus', 'All Status') },
@@ -792,29 +358,44 @@ const codexVideoReadBridgeOptions = computed(() => [
 // ── State ──
 const channels = ref<Channel[]>([])
 const loading = ref(false)
+const listError = ref('')
 const searchQuery = ref('')
 const filters = reactive({ status: '' })
+const filtering = computed(() => !!(searchQuery.value.trim() || filters.status))
+const busyIds = reactive(new Set<number>())
 const pagination = reactive({
   page: 1,
   page_size: getPersistedPageSize(),
   total: 0
 })
 const sortState = reactive({
-  sort_by: 'created_at',
+  sort_by: 'created_at' as ChannelSortKey,
   sort_order: 'desc' as 'asc' | 'desc'
 })
+const pageSizeOptions = computed(() => [...new Set([...getConfiguredTablePageSizeOptions(), pagination.page_size])].sort((a, b) => a - b).map(String))
 
 // Dialog state
 const showDialog = ref(false)
 const editingChannel = ref<Channel | null>(null)
 const submitting = ref(false)
-const showDeleteDialog = ref(false)
-const deletingChannel = ref<Channel | null>(null)
+const editorLoading = ref(false)
+const editorLoadError = ref('')
+const formError = ref('')
 const activeTab = ref<string>('basic')
+const openPanels = ref<Record<string, string[]>>({})
+const pricingQuery = ref<Record<string, string>>({})
+const revealedEntry = ref<number>()
+const editorTitle = computed(() => editingChannel.value
+  ? `${t('admin.channels.editChannel')} · ${editingChannel.value.name}` : t('admin.channels.createChannel'))
+let editorSession = 0
+let requestedPlatform: string | undefined
+let draftSequence = 0
+const nextDraftKey = () => ++draftSequence
 
 // Groups
 const allGroups = ref<AdminGroup[]>([])
-const groupsLoading = ref(false)
+const groupById = computed(() => new Map(allGroups.value.map(group => [group.id, group])))
+let groupsRequest: Promise<void> | undefined
 
 // All channels for group-conflict detection (independent of current page)
 const allChannelsForConflict = ref<Channel[]>([])
@@ -828,6 +409,8 @@ const form = reactive({
   expose_response_model: false,
   billing_model_source: 'channel_mapped' as string,
   platforms: [] as PlatformSection[],
+  composite_group_ids: [] as number[],
+  unresolved_group_ids: [] as number[],
   apply_pricing_to_account_stats: false,
 })
 
@@ -839,22 +422,21 @@ const platformOrder = computed<GroupPlatform[]>(() => listPlatformIds())
 // Composite pricing/mapping may target every concrete schedulable provider.
 const compositePlatforms = platformOrder
 
-// ── Helpers ──
-function formatDate(value: string): string {
-  if (!value) return '-'
-  return new Date(value).toLocaleDateString()
+function platformLabel(platform: string): string {
+  return t(`admin.groups.platforms.${platform}`, catalogPlatformLabel(platform))
 }
 
 // ── Platform section helpers ──
-const activePlatforms = computed(() => form.platforms.filter(s => s.enabled).map(s => s.platform))
+const availablePlatforms = computed(() => [...new Set([...platformOrder.value, ...form.platforms.map(section => section.platform)])])
+const enabledSections = computed(() => form.platforms.filter(section => section.enabled))
+const activePlatforms = computed(() => enabledSections.value.map(section => section.platform))
 
 function addPlatformSection(platform: GroupPlatform) {
   form.platforms.push({
     platform,
     enabled: true,
-    collapsed: false,
     group_ids: [],
-    model_mapping: {},
+    model_mapping: [],
     model_pricing: [],
     web_search_emulation: false,
     codex_image_generation_bridge: false,
@@ -876,12 +458,6 @@ function togglePlatform(platform: GroupPlatform) {
   }
 }
 
-function getGroupsForPlatform(platform: GroupPlatform): AdminGroup[] {
-  return allGroups.value.filter(
-    g => g.platform === platform || (g.platform === 'composite' && compositePlatforms.value.includes(platform))
-  )
-}
-
 // ── Group helpers ──
 const groupToChannelMap = computed(() => {
   const map = new Map<number, Channel>()
@@ -894,347 +470,249 @@ const groupToChannelMap = computed(() => {
   return map
 })
 
-function isGroupInOtherChannel(groupId: number, _platform: string): boolean {
-  return groupToChannelMap.value.has(groupId)
-}
-
-function getGroupChannelName(groupId: number): string {
-  return groupToChannelMap.value.get(groupId)?.name || ''
-}
-
-function getGroupInOtherChannelLabel(groupId: number): string {
-  const name = getGroupChannelName(groupId)
-  return t('admin.channels.form.inOtherChannel', { name }, `In "${name}"`)
-}
-
-const deleteConfirmMessage = computed(() => {
-  const name = deletingChannel.value?.name || ''
-  return t(
-    'admin.channels.deleteConfirm',
-    { name },
-    `Are you sure you want to delete channel "${name}"? This action cannot be undone.`
-  )
-})
-
-function toggleGroupInSection(sectionIdx: number, groupId: number) {
-  const section = form.platforms[sectionIdx]
-  const idx = section.group_ids.indexOf(groupId)
-  if (idx >= 0) {
-    section.group_ids.splice(idx, 1)
-  } else {
-    section.group_ids.push(groupId)
-  }
-}
-
-// ── Pricing helpers ──
-function addPricingEntry(sectionIdx: number) {
-  form.platforms[sectionIdx].model_pricing.push({
-    models: [],
-    billing_mode: 'token',
-    input_price: null,
-    output_price: null,
-    cache_write_price: null,
-    cache_write_1h_price: null,
-    cache_write_12h_price: null,
-    cache_read_price: null,
-    fast_multiplier: null,
-    flex_multiplier: null,
-    ultrafast_multiplier: null,
-    reasoning_effort_multipliers: null,
-    image_input_price: null,
-    image_output_price: null,
-    per_request_price: null,
-    intervals: [],
-    time_pricing: createDefaultTimePricingForm()
+function optionsForGroups(platform: GroupPlatform, selected: number[]) {
+  return allGroups.value.filter(group => group.platform === platform).map(group => {
+    const other = groupToChannelMap.value.get(group.id)
+    const inactive = group.status !== undefined && group.status !== 'active'
+    return {
+      value: group.id, label: group.name, platform: group.platform,
+      detail: other ? t('admin.channels.form.inOtherChannel', { name: other.name })
+        : inactive ? t('admin.channels.statusDisabled') : `${group.rate_multiplier}×`,
+      searchText: `${group.name} #${group.id}`,
+      disabled: !selected.includes(group.id) && (!!other || inactive),
+    }
   })
+}
+const compositeGroupOptions = computed(() => optionsForGroups('composite', form.composite_group_ids))
+
+function groupOptions(section: PlatformSection) {
+  return optionsForGroups(section.platform, section.group_ids)
+}
+
+function hasCompositeCoverage(section: PlatformSection) {
+  return form.composite_group_ids.length > 0 && compositePlatforms.value.includes(section.platform)
+}
+
+function ruleGroupOptions(section: PlatformSection, rule: FormPricingRule) {
+  const compositeIds = hasCompositeCoverage(section) ? form.composite_group_ids : []
+  return [...new Set([...section.group_ids, ...compositeIds, ...rule.group_ids])].map(id => ({
+    value: id, label: groupById.value.get(id)?.name ?? `#${id}`,
+  }))
+}
+
+function sectionHeading(key: string, count: number) {
+  return count ? `${t(key)} · ${count}` : t(key)
+}
+
+// 草稿键不随删除或筛选改变，避免异步参考价写到另一条规则。
+function newPricingEntry(models: string[] = []): DraftPricingEntry {
+  return {
+    draftKey: nextDraftKey(), models, billing_mode: 'token',
+    input_price: null, output_price: null, cache_write_price: null, cache_read_price: null,
+    image_input_price: null, image_output_price: null, per_request_price: null,
+    intervals: [], time_pricing: createDefaultTimePricingForm(),
+  }
 }
 
 const syncingPlatform = ref<string | null>(null)
 
-async function syncLatestModels(sectionIdx: number) {
-  const section = form.platforms[sectionIdx]
-  if (!section || syncingPlatform.value || !supportsPricingModelSync(section.platform)) return
-  const platform = section.platform
-  syncingPlatform.value = platform
+function pricingMatches(entry: Pick<PricingFormEntry, 'models'>, query: string) {
+  return entry.models.some(model => model.toLowerCase().includes(query))
+}
+
+function visiblePricing(section: PlatformSection) {
+  const query = (pricingQuery.value[section.platform] ?? '').trim().toLowerCase()
+  return query ? section.model_pricing.filter(entry => pricingMatches(entry, query)) : section.model_pricing
+}
+
+function addPricingEntry(section: PlatformSection) {
+  const entry = newPricingEntry()
+  section.model_pricing.push(entry)
+  revealSection(section, undefined, entry.draftKey, true)
+}
+
+async function syncLatestModels(section: PlatformSection) {
+  if (syncingPlatform.value || !supportsPricingModelSync(section.platform)) return
+  const session = editorSession
+  syncingPlatform.value = section.platform
   try {
-    const result = await adminAPI.channels.syncPricingModels(platform)
-    // Collect all model names already present in this platform's pricing entries
-    const existingModels = new Set<string>()
-    for (const entry of section.model_pricing) {
-      for (const m of entry.models) existingModels.add(m)
-    }
-    const newModels = result.models.filter(m => !existingModels.has(m))
-    if (newModels.length === 0) {
+    const result = await adminAPI.channels.syncPricingModels(section.platform)
+    if (session !== editorSession) return
+    const newModels = uncoveredPricingModels(section.model_pricing.flatMap(entry => entry.models), result.models)
+    if (!newModels.length) {
       appStore.showSuccess(t('admin.channels.form.syncModelsAlreadyUpToDate'))
       return
     }
-    // Add new models as a single new pricing entry (user fills in prices)
-    section.model_pricing.push({
-      models: newModels,
-      billing_mode: 'token',
-      input_price: null,
-      output_price: null,
-      cache_write_price: null,
-      cache_write_1h_price: null,
-      cache_write_12h_price: null,
-      cache_read_price: null,
-      fast_multiplier: null,
-      flex_multiplier: null,
-      ultrafast_multiplier: null,
-      reasoning_effort_multipliers: null,
-      image_input_price: null,
-      image_output_price: null,
-      per_request_price: null,
-      intervals: [],
-      time_pricing: createDefaultTimePricingForm()
-    })
+    const entry = newPricingEntry(newModels)
+    section.model_pricing.push(entry)
+    revealSection(section, undefined, entry.draftKey, true)
     appStore.showSuccess(t('admin.channels.form.syncModelsSuccess', { count: newModels.length }))
   } catch (error) {
-    appStore.showError(extractApiErrorMessage(error, t('admin.channels.form.syncModelsError')))
+    if (session === editorSession) appStore.showError(extractApiErrorMessage(error, t('admin.channels.form.syncModelsError')))
   } finally {
-    syncingPlatform.value = null
+    if (session === editorSession) syncingPlatform.value = null
   }
 }
 
-function updatePricingEntry(sectionIdx: number, idx: number, updated: PricingFormEntry) {
-  form.platforms[sectionIdx].model_pricing.splice(idx, 1, updated)
+function updatePricingEntry(entries: DraftPricingEntry[], key: number, updated: PricingFormEntry) {
+  const index = entries.findIndex(entry => entry.draftKey === key)
+  if (index !== -1) entries.splice(index, 1, { ...updated, draftKey: key, platform: entries[index].platform })
 }
 
-function removePricingEntry(sectionIdx: number, idx: number) {
-  form.platforms[sectionIdx].model_pricing.splice(idx, 1)
+function removePricingEntry(entries: DraftPricingEntry[], key: number) {
+  const index = entries.findIndex(entry => entry.draftKey === key)
+  if (index !== -1) entries.splice(index, 1)
 }
 
-// ── Model Mapping helpers ──
-function addMappingEntry(sectionIdx: number) {
-  const mapping = form.platforms[sectionIdx].model_mapping
-  let key = ''
-  let i = 1
-  while (key === '' || key in mapping) {
-    key = `model-${i}`
-    i++
-  }
-  mapping[key] = ''
-}
-
-function removeMappingEntry(sectionIdx: number, key: string) {
-  delete form.platforms[sectionIdx].model_mapping[key]
-}
-
-function renameMappingKey(sectionIdx: number, oldKey: string, newKey: string) {
-  newKey = newKey.trim()
-  if (!newKey || newKey === oldKey) return
-  const mapping = form.platforms[sectionIdx].model_mapping
-  if (newKey in mapping) return
-  const value = mapping[oldKey]
-  delete mapping[oldKey]
-  mapping[newKey] = value
-}
-
-// ── Account Stats Pricing helpers ──
-function addAccountStatsRule(sectionIdx: number) {
-  form.platforms[sectionIdx].account_stats_pricing_rules.push({
-    name: '',
-    group_ids: [],
-    account_ids: [],
-    pricing: []
+function applyReferencePrices(section: PlatformSection, updated: PricingFormEntry[]) {
+  const used = new Set<number>()
+  section.model_pricing = updated.map(entry => {
+    const previous = (entry as Partial<DraftPricingEntry>).draftKey
+    const draftKey = previous !== undefined && !used.has(previous) ? previous : nextDraftKey()
+    used.add(draftKey)
+    return { ...entry, draftKey }
   })
 }
 
-function addRulePricingEntry(sectionIdx: number, ruleIndex: number) {
-  form.platforms[sectionIdx].account_stats_pricing_rules[ruleIndex].pricing.push({
-    models: [],
-    billing_mode: 'token',
-    input_price: null,
-    output_price: null,
-    cache_write_price: null,
-    cache_write_1h_price: null,
-    cache_write_12h_price: null,
-    cache_read_price: null,
-    image_input_price: null,
-    image_output_price: null,
-    per_request_price: null,
-    intervals: [],
-    time_pricing: createDefaultTimePricingForm()
-  })
+function addMappingEntry(section: PlatformSection) {
+  const draftKey = nextDraftKey()
+  section.model_mapping.push({ draftKey, source: '', target: '' })
+  revealSection(section, 'mapping', draftKey, true)
 }
 
-function removeAccountStatsRule(sectionIdx: number, ruleIndex: number) {
-  form.platforms[sectionIdx].account_stats_pricing_rules.splice(ruleIndex, 1)
-  // Clear all search state since indices shift after removal
-  ruleAccountSearchRunner.clearAll()
-  clearAllRuleAccountSearchState()
+function addAccountStatsRule(section: PlatformSection) {
+  section.account_stats_pricing_rules.push({ draftKey: nextDraftKey(), name: '', group_ids: [], account_ids: [], pricing: [] })
 }
 
-function removeRulePricingEntry(sectionIdx: number, ruleIndex: number, pricingIndex: number) {
-  form.platforms[sectionIdx].account_stats_pricing_rules[ruleIndex].pricing.splice(pricingIndex, 1)
+function addRulePricingEntry(section: PlatformSection, rule: FormPricingRule) {
+  const entry = newPricingEntry()
+  rule.pricing.push(entry)
+  revealSection(section, 'rules', entry.draftKey, true)
 }
 
-function getGroupNameById(groupId: number): string {
-  const group = allGroups.value.find(g => g.id === groupId)
-  return group ? group.name : `#${groupId}`
+function removeAccountStatsRule(section: PlatformSection, rule: FormPricingRule) {
+  const key = ruleSearchKey(section, rule)
+  ruleAccountSearchRunner.clearKey(key)
+  delete accountSearchResults.value[key]
+  delete accountSearchErrors.value[key]
+  delete accountSearchLoading.value[key]
+  section.account_stats_pricing_rules = section.account_stats_pricing_rules.filter(row => row.draftKey !== rule.draftKey)
 }
 
-// ── Account search for pricing rules ──
-interface SimpleAccount { id: number; name: string; platform: string }
+interface SimpleAccount { id: number; name: string }
+type RulePanel = 'mapping' | 'rules'
 
-const ruleAccountSearchKeyword = ref<Record<string, string>>({})
-const ruleAccountSearchResults = ref<Record<string, SimpleAccount[]>>({})
-const showRuleAccountDropdown = ref<Record<string, boolean>>({})
-// Cache: account ID → name, populated when search results are selected
-const ruleAccountNameCache = ref<Record<number, string>>({})
+const accountSearchResults = ref<Record<string, SimpleAccount[]>>({})
+const accountSearchLoading = ref<Record<string, boolean>>({})
+const accountSearchErrors = ref<Record<string, boolean>>({})
+const accountNames = ref<Record<number, string>>({})
 
 const ruleAccountSearchRunner = useKeyedDebouncedSearch<SimpleAccount[]>({
-  delay: 300,
-  search: async (keyword, { key, signal }) => {
-    const platform = key.split('-')[0]
-    const res = await adminAPI.accounts.list(1, 20, { platform, search: keyword }, { signal })
-    return res.items.map(a => ({ id: a.id, name: a.name, platform: a.platform }))
+  delay: 250,
+  search: async (search, { key, signal }) => {
+    const [platform] = key.split(':')
+    const result = await adminAPI.accounts.list(1, 20, { platform, search: search.trim() }, { signal })
+    return (result.items ?? []).map(({ id, name }) => ({ id, name }))
   },
-  onSuccess: (key, result) => { ruleAccountSearchResults.value[key] = result },
-  onError: (key) => { ruleAccountSearchResults.value[key] = [] },
+  onSuccess: (key, results) => {
+    accountSearchResults.value[key] = results
+    accountSearchLoading.value[key] = false
+    for (const { id, name } of results) accountNames.value[id] = name
+  },
+  onError: key => {
+    accountSearchErrors.value[key] = true
+    accountSearchLoading.value[key] = false
+  },
 })
 
-function onRuleAccountSearchInput(platform: string, ruleIndex: number) {
-  const key = `${platform}-${ruleIndex}`
-  showRuleAccountDropdown.value[key] = true
-  ruleAccountSearchRunner.trigger(key, ruleAccountSearchKeyword.value[key] || '')
+function ruleSearchKey(section: PlatformSection, rule: FormPricingRule) {
+  return `${section.platform}:${rule.draftKey}`
 }
 
-function onRuleAccountSearchFocus(platform: string, ruleIndex: number) {
-  const key = `${platform}-${ruleIndex}`
-  showRuleAccountDropdown.value[key] = true
-  if (!ruleAccountSearchResults.value[key]?.length) {
-    ruleAccountSearchRunner.trigger(key, ruleAccountSearchKeyword.value[key] || '')
+function searchRuleAccounts(section: PlatformSection, rule: FormPricingRule, search: string) {
+  const key = ruleSearchKey(section, rule)
+  accountSearchResults.value[key] = []
+  accountSearchErrors.value[key] = false
+  accountSearchLoading.value[key] = true
+  ruleAccountSearchRunner.trigger(key, search)
+}
+
+function openAccountSearch(section: PlatformSection, rule: FormPricingRule) {
+  const key = ruleSearchKey(section, rule)
+  if (!accountSearchLoading.value[key]) searchRuleAccounts(section, rule, '')
+}
+
+function ruleAccountOptions(section: PlatformSection, rule: FormPricingRule) {
+  const results = accountSearchResults.value[ruleSearchKey(section, rule)] ?? []
+  return [...new Set([...rule.account_ids, ...results.map(account => account.id)])].map(id => ({
+    value: id, label: accountNames.value[id] ? `${accountNames.value[id]} · #${id}` : `#${id}`,
+  }))
+}
+
+function revealSection(section: PlatformSection, panel?: RulePanel, key?: number, focus = false) {
+  activeTab.value = section.platform
+  if (key !== undefined && panel === undefined) pricingQuery.value[section.platform] = ''
+  if (panel) openPanels.value[section.platform] = [...new Set([...(openPanels.value[section.platform] ?? []), panel])]
+  revealedEntry.value = key
+  if (key !== undefined) void nextTick(() => {
+    const target = document.querySelector<HTMLElement>(`#channel-form [data-draft-key="${key}"]`)
+    target?.scrollIntoView?.({ block: 'nearest' })
+    if (focus) target?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+  })
+}
+
+function pricingToAPI(entry: DraftPricingEntry, platform: string, channelPricing: boolean): ChannelModelPricing {
+  return {
+    platform: entry.platform ?? platform,
+    models: entry.models,
+    billing_mode: entry.billing_mode,
+    pricing_options: entry.pricing_options,
+    apply_to_downstream: entry.apply_to_downstream !== false,
+    input_price: mTokToPerToken(entry.input_price),
+    output_price: mTokToPerToken(entry.output_price),
+    cache_write_price: mTokToPerToken(entry.cache_write_price),
+    cache_write_1h_price: mTokToPerToken(entry.cache_write_1h_price),
+    cache_write_12h_price: mTokToPerToken(entry.cache_write_12h_price),
+    cache_read_price: mTokToPerToken(entry.cache_read_price),
+    image_input_price: mTokToPerToken(entry.image_input_price),
+    image_output_price: mTokToPerToken(entry.image_output_price),
+    per_request_price: optionalNumber(entry.per_request_price),
+    reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(entry.reasoning_effort_multipliers),
+    intervals: formIntervalsToAPI(entry.intervals),
+    time_pricing: channelPricing ? formTimePricingToAPI(entry.time_pricing) : null,
+    ...(channelPricing ? {
+      fast_multiplier: optionalNumber(entry.fast_multiplier), flex_multiplier: optionalNumber(entry.flex_multiplier),
+      ultrafast_multiplier: optionalNumber(entry.ultrafast_multiplier),
+    } : {}),
   }
 }
 
-function selectRuleAccount(
-  rule: { account_ids: number[] },
-  account: SimpleAccount,
-  platform: string,
-  ruleIndex: number,
-) {
-  if (!rule.account_ids.includes(account.id)) {
-    rule.account_ids.push(account.id)
-    ruleAccountNameCache.value[account.id] = account.name
-  }
-  const key = `${platform}-${ruleIndex}`
-  ruleAccountSearchKeyword.value[key] = ''
-  showRuleAccountDropdown.value[key] = false
-}
-
-function removeRuleAccount(rule: { account_ids: number[] }, accountId: number) {
-  const idx = rule.account_ids.indexOf(accountId)
-  if (idx !== -1) rule.account_ids.splice(idx, 1)
-}
-
-function getRuleAccountLabel(accountId: number): string {
-  const name = ruleAccountNameCache.value[accountId]
-  return name ? `${name} #${accountId}` : `#${accountId}`
-}
-
-function handleRuleAccountClickOutside(event: MouseEvent) {
-  const target = event.target as HTMLElement
-  if (!target.closest('.rule-account-search-container')) {
-    Object.keys(showRuleAccountDropdown.value).forEach(key => {
-      showRuleAccountDropdown.value[key] = false
-    })
-  }
-}
-
-function clearAllRuleAccountSearchState() {
-  ruleAccountSearchKeyword.value = {}
-  ruleAccountSearchResults.value = {}
-  showRuleAccountDropdown.value = {}
+function optionalNumber(value: string | number | null | undefined) {
+  return value == null || value === '' ? null : Number(value)
 }
 
 function accountStatsRulesToAPI(): AccountStatsPricingRule[] {
-  const rules: AccountStatsPricingRule[] = []
-  for (const section of form.platforms) {
-    if (!section.enabled) continue
-    for (const rule of section.account_stats_pricing_rules) {
-      rules.push({
-        name: rule.name,
-        group_ids: rule.group_ids,
-        account_ids: rule.account_ids,
-        pricing: rule.pricing
-          .filter(p => p.models.length > 0)
-          .map(p => ({
-            platform: section.platform,
-            models: p.models,
-            billing_mode: p.billing_mode,
-            pricing_options: p.pricing_options,
-            apply_to_downstream: p.apply_to_downstream !== false,
-            input_price: mTokToPerToken(p.input_price),
-            output_price: mTokToPerToken(p.output_price),
-            cache_write_price: mTokToPerToken(p.cache_write_price),
-            cache_write_1h_price: mTokToPerToken(p.cache_write_1h_price),
-            cache_write_12h_price: mTokToPerToken(p.cache_write_12h_price),
-            cache_read_price: mTokToPerToken(p.cache_read_price),
-            reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(p.reasoning_effort_multipliers),
-            image_input_price: mTokToPerToken(p.image_input_price),
-            image_output_price: mTokToPerToken(p.image_output_price),
-            per_request_price: p.per_request_price != null && p.per_request_price !== '' ? Number(p.per_request_price) : null,
-            intervals: formIntervalsToAPI(p.intervals || []),
-            time_pricing: null
-          }))
-      })
-    }
-  }
-  return rules
+  return enabledSections.value.flatMap(section => section.account_stats_pricing_rules.map(rule => ({ section, rule })))
+    .sort((a, b) => a.rule.draftKey - b.rule.draftKey)
+    .map(({ section, rule }) => ({
+      name: rule.name, group_ids: rule.group_ids, account_ids: rule.account_ids,
+      pricing: rule.pricing.map(entry => pricingToAPI(entry, section.platform, false)),
+    }))
 }
 
-// ── Form ↔ API conversion ──
-function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[], model_mapping: Record<string, Record<string, string>>, features_config: Record<string, unknown> } {
-  const group_ids: number[] = []
-  const model_pricing: ChannelModelPricing[] = []
-  const model_mapping: Record<string, Record<string, string>> = {}
-  // Preserve existing features_config fields not managed by the form
-  const featuresConfig: Record<string, unknown> = editingChannel.value?.features_config
-    ? { ...editingChannel.value.features_config }
-    : {}
+function formToAPI() {
+  const groupIds = new Set([...form.unresolved_group_ids, ...form.composite_group_ids])
+  const modelPricing: ChannelModelPricing[] = []
+  const modelMapping: Record<string, Record<string, string>> = Object.create(null)
+  const featuresConfig: Record<string, unknown> = { ...editingChannel.value?.features_config }
 
-  for (const section of form.platforms) {
-    if (!section.enabled) continue
-    group_ids.push(...section.group_ids)
-
-    // Model mapping per platform
-    if (Object.keys(section.model_mapping).length > 0) {
-      model_mapping[section.platform] = { ...section.model_mapping }
-    }
-
-    // Model pricing with platform tag
-    for (const entry of section.model_pricing) {
-      if (entry.models.length === 0) continue
-      model_pricing.push({
-        platform: section.platform,
-        models: entry.models,
-        billing_mode: entry.billing_mode,
-        pricing_options: entry.pricing_options,
-        apply_to_downstream: entry.apply_to_downstream !== false,
-        input_price: mTokToPerToken(entry.input_price),
-        output_price: mTokToPerToken(entry.output_price),
-        cache_write_price: mTokToPerToken(entry.cache_write_price),
-        cache_write_1h_price: mTokToPerToken(entry.cache_write_1h_price),
-        cache_write_12h_price: mTokToPerToken(entry.cache_write_12h_price),
-        cache_read_price: mTokToPerToken(entry.cache_read_price),
-        fast_multiplier: entry.fast_multiplier != null && entry.fast_multiplier !== '' ? Number(entry.fast_multiplier) : null,
-        flex_multiplier: entry.flex_multiplier != null && entry.flex_multiplier !== '' ? Number(entry.flex_multiplier) : null,
-        ultrafast_multiplier: entry.ultrafast_multiplier != null && entry.ultrafast_multiplier !== '' ? Number(entry.ultrafast_multiplier) : null,
-        reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(entry.reasoning_effort_multipliers),
-        image_input_price: mTokToPerToken(entry.image_input_price),
-        image_output_price: mTokToPerToken(entry.image_output_price),
-        per_request_price: entry.per_request_price != null && entry.per_request_price !== '' ? Number(entry.per_request_price) : null,
-        intervals: formIntervalsToAPI(entry.intervals || []),
-        time_pricing: formTimePricingToAPI(entry.time_pricing)
-      })
-    }
+  for (const section of enabledSections.value) {
+    section.group_ids.forEach(id => groupIds.add(id))
+    const mappings = section.model_mapping.filter(row => row.source.trim() || row.target.trim())
+    if (mappings.length) modelMapping[section.platform] = Object.fromEntries(mappings.map(row => [row.source.trim(), row.target.trim()]))
+    modelPricing.push(...section.model_pricing.map(entry => pricingToAPI(entry, section.platform, true)))
   }
-  const uniqueGroupIds = Array.from(new Set(group_ids))
 
-  // Collect per-platform web_search_emulation for supported routes.
-  // Always write the key so that disabling in the UI correctly sets platform to false,
-  // rather than leaving a stale true value from the cloned features_config.
   const wsEmulation: Record<string, boolean> = {}
   for (const section of form.platforms) {
     if (supportsWebSearchEmulation(section.platform)) {
@@ -1247,162 +725,132 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
     delete featuresConfig.web_search_emulation
   }
 
-  const codexImageGenerationBridge: Record<string, boolean> = {}
-  for (const section of form.platforms) {
-    if (!section.enabled) continue
-    if (section.platform === 'openai') {
-      codexImageGenerationBridge[section.platform] = !!section.codex_image_generation_bridge
-    }
-  }
-  if (Object.keys(codexImageGenerationBridge).length > 0) {
-    featuresConfig.codex_image_generation_bridge = codexImageGenerationBridge
-  } else {
-    delete featuresConfig.codex_image_generation_bridge
-  }
+  const openai = enabledSections.value.find(section => section.platform === 'openai')
+  if (openai) featuresConfig.codex_image_generation_bridge = { openai: openai.codex_image_generation_bridge }
+  else delete featuresConfig.codex_image_generation_bridge
+  if (openai && openai.codex_video_read_bridge !== 'inherit') {
+    featuresConfig.codex_video_read_bridge = { openai: openai.codex_video_read_bridge === 'enabled' }
+  } else delete featuresConfig.codex_video_read_bridge
+  featuresConfig.bedrock_cc_compat = enabledSections.value.some(section => section.platform === 'anthropic' && section.bedrock_cc_compat)
+  featuresConfig.expose_response_model = form.expose_response_model
 
-  const codexVideoReadBridge: Record<string, boolean> = {}
-  for (const section of form.platforms) {
-    if (!section.enabled) continue
-    if (section.platform === 'openai' && section.codex_video_read_bridge !== 'inherit') {
-      codexVideoReadBridge[section.platform] = section.codex_video_read_bridge === 'enabled'
-    }
+  return {
+    name: form.name.trim(),
+    description: form.description.trim(),
+    group_ids: [...groupIds],
+    model_pricing: modelPricing,
+    model_mapping: modelMapping,
+    billing_model_source: form.billing_model_source,
+    restrict_models: form.restrict_models,
+    features_config: featuresConfig,
+    apply_pricing_to_account_stats: form.apply_pricing_to_account_stats,
+    account_stats_pricing_rules: accountStatsRulesToAPI(),
   }
-  if (Object.keys(codexVideoReadBridge).length > 0) {
-    featuresConfig.codex_video_read_bridge = codexVideoReadBridge
-  } else {
-    delete featuresConfig.codex_video_read_bridge
+}
+
+function pricingToDraft(p: ChannelModelPricing): DraftPricingEntry {
+  return {
+    draftKey: nextDraftKey(),
+    platform: p.platform || 'anthropic',
+    models: [...(p.models ?? [])],
+    billing_mode: p.billing_mode || 'token',
+    pricing_options: p.pricing_options,
+    apply_to_downstream: p.apply_to_downstream !== false,
+    input_price: perTokenToMTok(p.input_price),
+    output_price: perTokenToMTok(p.output_price),
+    cache_write_price: perTokenToMTok(p.cache_write_price),
+    cache_write_1h_price: perTokenToMTok(p.cache_write_1h_price),
+    cache_write_12h_price: perTokenToMTok(p.cache_write_12h_price),
+    cache_read_price: perTokenToMTok(p.cache_read_price),
+    fast_multiplier: p.fast_multiplier,
+    flex_multiplier: p.flex_multiplier,
+    ultrafast_multiplier: p.ultrafast_multiplier,
+    reasoning_effort_multipliers: p.reasoning_effort_multipliers ? { ...p.reasoning_effort_multipliers } : null,
+    image_input_price: perTokenToMTok(p.image_input_price),
+    image_output_price: perTokenToMTok(p.image_output_price),
+    per_request_price: p.per_request_price,
+    intervals: apiIntervalsToForm(p.intervals ?? []),
+    time_pricing: apiTimePricingToForm(p.time_pricing),
   }
-
-  // The backend reads a channel-level boolean; send false explicitly to clear it on update.
-  featuresConfig.bedrock_cc_compat = form.platforms.some(
-    section => section.enabled && section.platform === 'anthropic' && section.bedrock_cc_compat
-  )
-  // Channel-level boolean: lets users see the actual response model in usage records.
-  featuresConfig.expose_response_model = !!form.expose_response_model
-
-  return { group_ids: uniqueGroupIds, model_pricing, model_mapping, features_config: featuresConfig }
 }
 
 function apiToForm(channel: Channel): PlatformSection[] {
-  // Build a map: groupID → platform
-  const groupPlatformMap = new Map<number, GroupPlatform>()
-  for (const g of allGroups.value) {
-    groupPlatformMap.set(g.id, g.platform)
-  }
+  const platforms = new Set<string>()
+  const groupIds = channel.group_ids ?? []
+  const pricing = channel.model_pricing ?? []
+  const mappings = channel.model_mapping ?? {}
+  const rules = channel.account_stats_pricing_rules ?? []
+  const cfg = channel.features_config
+  const searchConfig = cfg?.web_search_emulation as Record<string, boolean> | undefined
+  const imageConfig = cfg?.codex_image_generation_bridge as Record<string, boolean> | undefined
+  const videoConfig = cfg?.codex_video_read_bridge
+  const videoOverride = typeof videoConfig === 'boolean' ? videoConfig
+    : (videoConfig as Record<string, boolean> | undefined)?.openai
 
-  // Determine which platforms are active (from groups + pricing + mapping)
-  const activePlatforms = new Set<GroupPlatform>()
-  for (const gid of channel.group_ids || []) {
-    const p = groupPlatformMap.get(gid)
-    if (p === 'composite') {
-      compositePlatforms.value.forEach(platform => activePlatforms.add(platform))
-    } else if (p) {
-      activePlatforms.add(p)
-    }
-  }
-  for (const p of channel.model_pricing || []) {
-    if (p.platform) activePlatforms.add(p.platform as GroupPlatform)
-  }
-  for (const p of Object.keys(channel.model_mapping || {})) {
-    if (platformOrder.value.includes(p as GroupPlatform)) activePlatforms.add(p as GroupPlatform)
-  }
+  const rulePlatforms = rules.map(rule => rule.pricing.find(entry => entry.platform)?.platform
+    || rule.group_ids.map(id => groupById.value.get(id)?.platform).find(platform => platform && platform !== 'composite')
+    || 'anthropic')
 
-  // Build sections in platform order
-  const sections: PlatformSection[] = []
-  for (const platform of platformOrder.value) {
-    if (!activePlatforms.has(platform)) continue
+  for (const id of groupIds) {
+    const platform = groupById.value.get(id)?.platform
+    if (platform && platform !== 'composite') platforms.add(platform)
+  }
+  for (const entry of pricing) platforms.add(entry.platform || 'anthropic')
+  Object.keys(mappings).forEach(platform => platforms.add(platform))
+  rulePlatforms.forEach(platform => platforms.add(platform))
+  for (const [platform, enabled] of Object.entries(searchConfig ?? {})) {
+    if (enabled && supportsWebSearchEmulation(platform)) platforms.add(platform)
+  }
+  if (imageConfig?.openai || videoOverride !== undefined) platforms.add('openai')
+  if (cfg?.bedrock_cc_compat === true) platforms.add('anthropic')
 
-    const groupIds = (channel.group_ids || []).filter(gid => {
-      const groupPlatform = groupPlatformMap.get(gid)
-      return groupPlatform === platform ||
-        (groupPlatform === 'composite' && compositePlatforms.value.includes(platform))
+  const order = [...platformOrder.value.filter(platform => platforms.delete(platform)), ...platforms]
+  const sections = order.map((platform): PlatformSection => ({
+    platform, enabled: true,
+    group_ids: groupIds.filter(id => groupById.value.get(id)?.platform === platform),
+    model_mapping: Object.entries(mappings[platform] ?? {}).map(([source, target]) => ({ draftKey: nextDraftKey(), source, target })),
+    model_pricing: pricing.filter(entry => (entry.platform || 'anthropic') === platform).map(pricingToDraft),
+    web_search_emulation: searchConfig?.[platform] === true,
+    codex_image_generation_bridge: imageConfig?.[platform] === true,
+    codex_video_read_bridge: platform === 'openai' && typeof videoOverride === 'boolean' ? (videoOverride ? 'enabled' : 'disabled') : 'inherit',
+    bedrock_cc_compat: platform === 'anthropic' && cfg?.bedrock_cc_compat === true,
+    account_stats_pricing_rules: [],
+  }))
+  // 账号统计规则的匹配优先级以保存顺序为准，不能因平台换页而重排。
+  rules.forEach((rule, index) => {
+    sections.find(section => section.platform === rulePlatforms[index])?.account_stats_pricing_rules.push({
+      draftKey: nextDraftKey(),
+      name: rule.name ?? '',
+      group_ids: [...(rule.group_ids ?? [])],
+      account_ids: [...(rule.account_ids ?? [])],
+      pricing: rule.pricing.map(pricingToDraft),
     })
-    const mapping = (channel.model_mapping || {})[platform] || {}
-    const pricing = (channel.model_pricing || [])
-      .filter(p => (p.platform || 'anthropic') === platform)
-      .map(p => ({
-        models: p.models || [],
-        billing_mode: p.billing_mode,
-        pricing_options: p.pricing_options,
-        // 回填已保存的下游范围，避免关闭状态被表单默认值覆盖。
-        apply_to_downstream: p.apply_to_downstream !== false,
-        input_price: perTokenToMTok(p.input_price),
-        output_price: perTokenToMTok(p.output_price),
-        cache_write_price: perTokenToMTok(p.cache_write_price),
-        cache_write_1h_price: perTokenToMTok(p.cache_write_1h_price),
-        cache_write_12h_price: perTokenToMTok(p.cache_write_12h_price),
-        cache_read_price: perTokenToMTok(p.cache_read_price),
-        fast_multiplier: p.fast_multiplier,
-        flex_multiplier: p.flex_multiplier,
-        ultrafast_multiplier: p.ultrafast_multiplier,
-        reasoning_effort_multipliers: p.reasoning_effort_multipliers ? { ...p.reasoning_effort_multipliers } : null,
-        image_input_price: perTokenToMTok(p.image_input_price),
-        image_output_price: perTokenToMTok(p.image_output_price),
-        per_request_price: p.per_request_price,
-        intervals: apiIntervalsToForm(p.intervals || []),
-        time_pricing: apiTimePricingToForm(p.time_pricing)
-      } as PricingFormEntry))
-
-    // Read web_search_emulation from features_config
-    const fc = channel.features_config
-    const wsEmulation = fc?.web_search_emulation as Record<string, boolean> | undefined
-    const webSearchEnabled = wsEmulation?.[platform] === true
-    const codexImageGenerationBridge = fc?.codex_image_generation_bridge as Record<string, boolean> | undefined
-    const codexImageGenerationBridgeEnabled = codexImageGenerationBridge?.[platform] === true
-    const rawCodexVideoReadBridge = fc?.codex_video_read_bridge
-    let codexVideoReadBridgeMode: CodexVideoReadBridgeChannelMode = 'inherit'
-    if (typeof rawCodexVideoReadBridge === 'boolean') {
-      codexVideoReadBridgeMode = rawCodexVideoReadBridge ? 'enabled' : 'disabled'
-    } else if (rawCodexVideoReadBridge && typeof rawCodexVideoReadBridge === 'object') {
-      const platformValue = (rawCodexVideoReadBridge as Record<string, unknown>)[platform]
-      if (platformValue === true) {
-        codexVideoReadBridgeMode = 'enabled'
-      } else if (platformValue === false) {
-        codexVideoReadBridgeMode = 'disabled'
-      }
-    }
-    const bedrockCCCompatEnabled = fc?.bedrock_cc_compat === true
-
-    sections.push({
-      platform,
-      enabled: true,
-      collapsed: false,
-      group_ids: groupIds,
-      model_mapping: { ...mapping },
-      model_pricing: pricing,
-      web_search_emulation: webSearchEnabled,
-      codex_image_generation_bridge: codexImageGenerationBridgeEnabled,
-      codex_video_read_bridge: codexVideoReadBridgeMode,
-      bedrock_cc_compat: bedrockCCCompatEnabled,
-      account_stats_pricing_rules: [],
-    })
-  }
-
+  })
   return sections
 }
 
-// ── Load data ──
 async function loadChannels() {
-  if (abortController) abortController.abort()
+  abortController?.abort()
   const ctrl = new AbortController()
   abortController = ctrl
   loading.value = true
-
+  listError.value = ''
   try {
-    const response = await adminAPI.channels.list(pagination.page, pagination.page_size, {
+    const result = await adminAPI.channels.list(pagination.page, pagination.page_size, {
       status: filters.status || undefined,
-      search: searchQuery.value || undefined,
-      sort_by: sortState.sort_by,
-      sort_order: sortState.sort_order
+      search: searchQuery.value.trim() || undefined,
+      ...sortState,
     }, { signal: ctrl.signal })
-
     if (ctrl.signal.aborted || abortController !== ctrl) return
-    channels.value = response.items || []
-    pagination.total = response.total
+    pagination.total = result.total
+    const lastPage = Math.max(1, Math.ceil(result.total / pagination.page_size))
+    if (pagination.page > lastPage) {
+      pagination.page = lastPage
+      await loadChannels()
+    } else channels.value = result.items ?? []
   } catch (error: unknown) {
-    const e = error as { name?: string; code?: string }
-    if (e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
-    appStore.showError(extractApiErrorMessage(error, t('admin.channels.loadError', 'Failed to load channels')))
+    if (ctrl.signal.aborted || abortController !== ctrl) return
+    listError.value = extractApiErrorMessage(error, t('admin.channels.loadError'))
   } finally {
     if (abortController === ctrl) {
       loading.value = false
@@ -1411,416 +859,332 @@ async function loadChannels() {
   }
 }
 
-async function loadGroups() {
-  groupsLoading.value = true
-  try {
-    allGroups.value = await adminAPI.groups.getAll()
-  } catch (error) {
-    console.error('Error loading groups:', error)
-  } finally {
-    groupsLoading.value = false
+function loadGroups() {
+  if (!groupsRequest) {
+    groupsRequest = adminAPI.groups.getAllIncludingInactive().then(result => {
+      allGroups.value = result ?? []
+    }).finally(() => { groupsRequest = undefined })
   }
+  return groupsRequest
 }
 
-async function loadAllChannelsForConflict() {
+async function loadAllChannelsForConflict(session: number) {
+  const pageSize = 1000
   try {
-    const response = await adminAPI.channels.list(1, 1000)
-    allChannelsForConflict.value = response.items || []
-  } catch (error) {
-    // Fallback to current page data
-    allChannelsForConflict.value = channels.value
+    const first = await adminAPI.channels.list(1, pageSize)
+    if (session !== editorSession) return
+    allChannelsForConflict.value = first.items ?? []
+    for (let page = 2; (page - 1) * pageSize < first.total; page++) {
+      const result = await adminAPI.channels.list(page, pageSize)
+      if (session !== editorSession) return
+      allChannelsForConflict.value = [...allChannelsForConflict.value, ...(result.items ?? [])]
+    }
+  } catch {
+    // 已保存的数据仍保留；如有冲突，保存时由服务端复核。
   }
 }
 
 let searchTimeout: ReturnType<typeof setTimeout>
-function handleSearch() {
+function searchChannels(value: string) {
+  searchQuery.value = value
   clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    pagination.page = 1
-    loadChannels()
-  }, 300)
+  searchTimeout = setTimeout(applyFilters, 260)
 }
 
-function handlePageChange(page: number) {
-  pagination.page = page
-  loadChannels()
-}
-
-function handlePageSizeChange(pageSize: number) {
-  pagination.page_size = pageSize
+function applyFilters() {
+  clearTimeout(searchTimeout)
   pagination.page = 1
-  loadChannels()
+  void loadChannels()
 }
 
-function handleSort(key: string, order: 'asc' | 'desc') {
+function clearFilters() {
+  searchQuery.value = ''
+  filters.status = ''
+  applyFilters()
+}
+
+function handlePageChange(page: number, size: number) {
+  clearTimeout(searchTimeout)
+  const resized = size !== pagination.page_size
+  if (resized) {
+    pagination.page_size = size
+    setPersistedPageSize(size)
+  }
+  pagination.page = resized ? 1 : page
+  void loadChannels()
+}
+
+function handleSort(key: ChannelSortKey, order: 'asc' | 'desc') {
+  if (sortState.sort_by === key && sortState.sort_order === order) return
   sortState.sort_by = key
   sortState.sort_order = order
-  pagination.page = 1
-  loadChannels()
+  applyFilters()
 }
 
-// ── Dialog ──
+let baseline: (ReturnType<typeof formToAPI> & { status: string }) | undefined
+let savedUnboundPlatforms = new Set<string>()
+
 function resetForm() {
-  form.name = ''
-  form.description = ''
-  form.status = 'active'
-  form.restrict_models = false
-  form.expose_response_model = false
-  form.billing_model_source = 'channel_mapped'
-  form.platforms = []
-  form.apply_pricing_to_account_stats = false
+  Object.assign(form, {
+    name: '', description: '', status: 'active', restrict_models: false, expose_response_model: false,
+    billing_model_source: 'channel_mapped', platforms: [], composite_group_ids: [], unresolved_group_ids: [], apply_pricing_to_account_stats: false,
+  })
   activeTab.value = 'basic'
+  openPanels.value = {}
+  pricingQuery.value = {}
+  revealedEntry.value = undefined
+  formError.value = ''
+  editorLoadError.value = ''
+  syncingPlatform.value = null
+  baseline = undefined
+  savedUnboundPlatforms = new Set()
   ruleAccountSearchRunner.clearAll()
-  clearAllRuleAccountSearchState()
-  ruleAccountNameCache.value = {}
+  accountSearchResults.value = {}
+  accountSearchLoading.value = {}
+  accountSearchErrors.value = {}
+  accountNames.value = {}
 }
 
-async function openCreateDialog() {
-  void loadWebSearchGlobalState()
-  editingChannel.value = null
+function openCreateDialog() {
+  openEditor(null)
+}
+
+function openEditDialog(channel: Channel, platform?: string) {
+  if (!busyIds.has(channel.id)) openEditor(channel, platform)
+}
+
+function openEditor(channel: Channel | null, platform?: string) {
+  if (showDialog.value || submitting.value) return
+  ++editorSession
   resetForm()
-  await Promise.all([loadGroups(), loadAllChannelsForConflict()])
-  showDialog.value = true
-}
-
-async function openEditDialog(channel: Channel) {
-  void loadWebSearchGlobalState()
   editingChannel.value = channel
-  form.name = channel.name
-  form.description = channel.description || ''
-  form.status = channel.status
-  form.restrict_models = channel.restrict_models || false
-  form.expose_response_model = channel.features_config?.expose_response_model === true
-  form.billing_model_source = channel.billing_model_source || 'channel_mapped'
-  form.apply_pricing_to_account_stats = channel.apply_pricing_to_account_stats || false
-  // Must load groups first so apiToForm can map groupID → platform
-  await Promise.all([loadGroups(), loadAllChannelsForConflict()])
-  form.platforms = apiToForm(channel)
-
-  // Distribute channel-level rules into per-platform sections
-  distributeRulesToPlatforms(channel.account_stats_pricing_rules || [])
-
-  // Populate ruleAccountNameCache for existing rule accounts
-  await populateRuleAccountNameCache()
-
+  requestedPlatform = platform
+  allChannelsForConflict.value = channels.value
   showDialog.value = true
+  void prepareEditor()
+  void loadAllChannelsForConflict(editorSession)
+  void loadWebSearchGlobalState()
 }
 
-/** Distribute flat channel-level rules into the matching platform section based on group_ids */
-function distributeRulesToPlatforms(apiRules: AccountStatsPricingRule[]) {
-  // Build groupID → platform lookup
-  const groupPlatformMap = new Map<number, GroupPlatform>()
-  for (const g of allGroups.value) {
-    groupPlatformMap.set(g.id, g.platform)
-  }
+async function prepareEditor() {
+  if (editorLoading.value || !showDialog.value) return
+  const session = editorSession
+  editorLoading.value = true
+  editorLoadError.value = ''
+  try {
+    await loadGroups()
+    if (session !== editorSession) return
+    const channel = editingChannel.value
+    if (!channel) return
+    form.name = channel.name
+    form.description = channel.description ?? ''
+    form.status = channel.status
+    form.restrict_models = channel.restrict_models
+    form.expose_response_model = channel.features_config?.expose_response_model === true
+    form.billing_model_source = channel.billing_model_source || 'channel_mapped'
+    form.apply_pricing_to_account_stats = channel.apply_pricing_to_account_stats
+    form.composite_group_ids = (channel.group_ids ?? []).filter(id => groupById.value.get(id)?.platform === 'composite')
+    form.platforms = apiToForm(channel)
+    form.unresolved_group_ids = (channel.group_ids ?? []).filter(id => !groupById.value.has(id))
+    savedUnboundPlatforms = new Set(form.platforms.filter(section => !section.group_ids.length && !hasCompositeCoverage(section)).map(section => section.platform))
+    baseline = { ...formToAPI(), status: form.status }
 
-  for (const apiRule of apiRules) {
-    // Infer platform from group_ids
-    const platforms = new Set<GroupPlatform>()
-    for (const gid of apiRule.group_ids || []) {
-      const p = groupPlatformMap.get(gid)
-      if (p && p !== 'composite') platforms.add(p)
+    const query = searchQuery.value.trim().toLowerCase()
+    const matching = query ? form.platforms.find(section => section.model_pricing.some(entry => pricingMatches(entry, query))
+      || section.model_mapping.some(row => row.source.toLowerCase().includes(query) || row.target.toLowerCase().includes(query))) : undefined
+    const section = form.platforms.find(row => row.platform === requestedPlatform) ?? matching
+      ?? form.platforms.find(row => row.model_pricing.length > 0) ?? form.platforms[0]
+    if (section) {
+      activeTab.value = section.platform
+      const matches = query ? section.model_pricing.filter(entry => pricingMatches(entry, query)) : []
+      if (matches.length) {
+        pricingQuery.value[section.platform] = searchQuery.value.trim()
+        if (matches.length === 1) revealedEntry.value = matches[0].draftKey
+      } else if (matching === section) openPanels.value[section.platform] = ['mapping']
     }
-    // If pricing has a platform field, use that as fallback
-    if (platforms.size === 0 && apiRule.pricing?.length > 0) {
-      const p = apiRule.pricing[0].platform as GroupPlatform | undefined
-      if (p) platforms.add(p)
-    }
-    const targetPlatform = platforms.size >= 1 ? [...platforms][0] : null
-    if (!targetPlatform) continue
-
-    const section = form.platforms.find(s => s.platform === targetPlatform)
-    if (!section) continue
-
-    const formRule: FormPricingRule = {
-      name: apiRule.name || '',
-      group_ids: [...(apiRule.group_ids || [])],
-      account_ids: [...(apiRule.account_ids || [])],
-      pricing: (apiRule.pricing || []).map(p => ({
-        models: [...(p.models || [])],
-        billing_mode: p.billing_mode,
-        pricing_options: p.pricing_options,
-        apply_to_downstream: p.apply_to_downstream !== false,
-        input_price: perTokenToMTok(p.input_price),
-        output_price: perTokenToMTok(p.output_price),
-        cache_write_price: perTokenToMTok(p.cache_write_price),
-        cache_write_1h_price: perTokenToMTok(p.cache_write_1h_price),
-        cache_write_12h_price: perTokenToMTok(p.cache_write_12h_price),
-        cache_read_price: perTokenToMTok(p.cache_read_price),
-        reasoning_effort_multipliers: p.reasoning_effort_multipliers ? { ...p.reasoning_effort_multipliers } : null,
-        image_input_price: perTokenToMTok(p.image_input_price),
-        image_output_price: perTokenToMTok(p.image_output_price),
-        per_request_price: p.per_request_price,
-        intervals: apiIntervalsToForm(p.intervals || []),
-        time_pricing: createDefaultTimePricingForm()
-      } as PricingFormEntry))
-    }
-    section.account_stats_pricing_rules.push(formRule)
+    void populateRuleAccountNames(session)
+  } catch (error: unknown) {
+    if (session === editorSession) editorLoadError.value = extractApiErrorMessage(error, t('admin.channels.workspace.groupsLoadError'))
+  } finally {
+    if (session === editorSession) editorLoading.value = false
   }
 }
 
-/** Populate ruleAccountNameCache by fetching account details for all account_ids in rules */
-async function populateRuleAccountNameCache() {
-  const allAccountIds = new Set<number>()
-  for (const section of form.platforms) {
-    for (const rule of section.account_stats_pricing_rules) {
-      for (const id of rule.account_ids) {
-        allAccountIds.add(id)
-      }
+async function populateRuleAccountNames(session: number) {
+  const ids = new Set(form.platforms.flatMap(section => section.account_stats_pricing_rules.flatMap(rule => rule.account_ids)))
+  for (const id of ids) {
+    if (session !== editorSession) return
+    try {
+      const account = await adminAPI.accounts.getById(id)
+      if (session === editorSession) accountNames.value[id] = account.name
+    } catch {
+      // 不可用的账号仍以原 ID 显示。
     }
-  }
-  if (allAccountIds.size === 0) return
-
-  // Fetch account details in parallel (batch of individual getById calls)
-  const ids = [...allAccountIds]
-  const results = await Promise.allSettled(
-    ids.map(id => adminAPI.accounts.getById(id))
-  )
-  for (let i = 0; i < ids.length; i++) {
-    const result = results[i]
-    if (result.status === 'fulfilled') {
-      ruleAccountNameCache.value[ids[i]] = result.value.name
-    }
-    // If rejected, the cache won't have the name, so it'll show "#ID" which is acceptable
   }
 }
 
 function closeDialog() {
+  if (submitting.value) return
+  ++editorSession
+  ++webSearchGlobalRequest
   showDialog.value = false
+  editorLoading.value = false
   editingChannel.value = null
   resetForm()
 }
 
-async function handleSubmit() {
-  if (submitting.value) return
+function validateDraft() {
   if (!form.name.trim()) {
-    appStore.showError(t('admin.channels.nameRequired', 'Please enter a channel name'))
-    return
+    activeTab.value = 'basic'
+    void nextTick(() => document.querySelector<HTMLInputElement>('#channel-form input[required]')?.focus())
+    return t('admin.channels.nameRequired')
   }
-
-  // Check for pricing entries with empty models (would be silently skipped)
-  for (const section of form.platforms.filter(s => s.enabled)) {
-    if (section.group_ids.length === 0) {
-      const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
-      appStore.showError(t('admin.channels.noGroupsSelected', { platform: platformLabel }))
-      activeTab.value = section.platform
-      return
+  for (const section of enabledSections.value) {
+    const platform = platformLabel(section.platform)
+    if (!section.group_ids.length && !hasCompositeCoverage(section) && !savedUnboundPlatforms.has(section.platform)) {
+      revealSection(section)
+      return t('admin.channels.noGroupsSelected', { platform })
     }
-    for (const entry of section.model_pricing) {
-      if (entry.models.length === 0) {
-        const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
-        appStore.showError(t('admin.channels.emptyModelsInPricing', { platform: platformLabel }))
-        activeTab.value = section.platform
-        return
+    const mappings = section.model_mapping.filter(row => row.source.trim() || row.target.trim())
+    const incomplete = mappings.find(row => !row.source.trim() || !row.target.trim())
+    if (incomplete) {
+      revealSection(section, 'mapping', incomplete.draftKey, true)
+      return t('admin.channels.workspace.mappingRequired')
+    }
+    const mappingConflict = findModelConflict(mappings.map(row => row.source.trim()))
+    if (mappingConflict) {
+      revealSection(section, 'mapping', mappings.find(row => row.source.trim() === mappingConflict[1])?.draftKey)
+      return t('admin.channels.mappingConflict', { model1: mappingConflict[0], model2: mappingConflict[1] })
+    }
+    const pricingError = validatePricing(section, section.model_pricing)
+    if (pricingError) return pricingError
+    for (const rule of section.account_stats_pricing_rules) {
+      if ((!rule.group_ids.length && !rule.account_ids.length) || !rule.pricing.length) {
+        revealSection(section, 'rules', rule.draftKey)
+        return t(rule.pricing.length ? 'admin.channels.workspace.ruleScopeRequired' : 'admin.channels.workspace.rulePricingRequired')
       }
+      const ruleError = validatePricing(section, rule.pricing, 'rules')
+      if (ruleError) return ruleError
     }
   }
+  return ''
+}
 
-  // Check model pattern conflicts per platform (duplicate / wildcard overlap)
-  for (const section of form.platforms.filter(s => s.enabled)) {
-    // Collect all pricing models for this platform
-    const allModels: string[] = []
-    for (const entry of section.model_pricing) {
-      allModels.push(...entry.models)
-    }
-    const pricingConflict = findModelConflict(allModels)
-    if (pricingConflict) {
-      appStore.showError(
-        t('admin.channels.modelConflict',
-          { model1: pricingConflict[0], model2: pricingConflict[1] })
-      )
-      activeTab.value = section.platform
-      return
-    }
-    // Check model mapping source pattern conflicts
-    const mappingKeys = Object.keys(section.model_mapping)
-    if (mappingKeys.length > 0) {
-      const mappingConflict = findModelConflict(mappingKeys)
-      if (mappingConflict) {
-        appStore.showError(
-          t('admin.channels.mappingConflict',
-            { model1: mappingConflict[0], model2: mappingConflict[1] })
-        )
-        activeTab.value = section.platform
-        return
-      }
+function validatePricing(section: PlatformSection, entries: DraftPricingEntry[], panel?: RulePanel) {
+  const platform = platformLabel(section.platform)
+  const byPlatform = new Map<string, string[]>()
+  for (const entry of entries) {
+    const key = entry.platform ?? section.platform
+    byPlatform.set(key, [...(byPlatform.get(key) ?? []), ...entry.models])
+  }
+  const conflict = [...byPlatform.values()].map(models => findModelConflict(models, true)).find(Boolean)
+  if (conflict) {
+    revealSection(section, panel, entries.find(entry => entry.models.includes(conflict[1]))?.draftKey)
+    return t('admin.channels.modelConflict', { model1: conflict[0], model2: conflict[1] })
+  }
+  for (const entry of entries) {
+    const entryError = pricingEntryError(entry, !panel)
+    if (!entry.models.length || entryError) {
+      revealSection(section, panel, entry.draftKey)
+      return entryError && entry.models.length
+        ? `${platform} · ${entry.models[0]}：${entryError}`
+        : t('admin.channels.emptyModelsInPricing', { platform })
     }
   }
+  return ''
+}
 
-  // 校验 per_request/image 模式必须有价格 (只校验启用的平台)
-  for (const section of form.platforms.filter(s => s.enabled)) {
-    for (const entry of section.model_pricing) {
-      if (entry.models.length === 0) continue
-      if ((entry.billing_mode === 'per_request' || entry.billing_mode === 'image') &&
-          (entry.per_request_price == null || entry.per_request_price === '') &&
-          (!entry.intervals || entry.intervals.length === 0)) {
-        appStore.showError(t('admin.channels.form.perRequestPriceRequired'))
-        return
-      }
-    }
+function pricingEntryError(entry: PricingFormEntry, channelPricing: boolean): string | null {
+  const prices = [entry.input_price, entry.output_price, entry.cache_write_price, entry.cache_write_1h_price, entry.cache_write_12h_price,
+    entry.cache_read_price, entry.image_input_price, entry.image_output_price, entry.per_request_price]
+  if (prices.some(value => value != null && value !== '' && (!Number.isFinite(Number(value)) || Number(value) < 0))) {
+    return t('admin.channels.workspace.invalidPrice')
   }
-
-  // 思考等级倍率同时适用于渠道计价和独立的账号统计计价规则。
-  for (const section of form.platforms.filter(s => s.enabled)) {
-    const entries = [
-      ...section.model_pricing,
-      ...section.account_stats_pricing_rules.flatMap(rule => rule.pricing),
-    ]
-    for (const entry of entries) {
-      const error = validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t)
-      if (!error) continue
-      const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
-      const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
-      appStore.showError(`${platformLabel} - ${modelLabel}: ${error}`)
-      activeTab.value = section.platform
-      return
-    }
+  if (entry.billing_mode !== 'token' && optionalNumber(entry.per_request_price) == null && !entry.intervals.length) {
+    return t('admin.channels.form.perRequestPriceRequired')
   }
-
-  // 校验区间合法性（范围、重叠等）
-  for (const section of form.platforms.filter(s => s.enabled)) {
-    for (const entry of section.model_pricing) {
-      if (!isValidPositiveMultiplier(entry.fast_multiplier) ||
-          !isValidPositiveMultiplier(entry.flex_multiplier) ||
-          !isValidPositiveMultiplier(entry.ultrafast_multiplier)) {
-        const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
-        const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
-        appStore.showError(`${platformLabel} - ${modelLabel}: ${t('admin.channels.form.multiplierPositive')}`)
-        activeTab.value = section.platform
-        return
-      }
-      if (!entry.intervals || entry.intervals.length === 0) continue
-      const intervalErr = validateIntervals(entry.intervals, entry.billing_mode, t)
-      if (intervalErr) {
-        const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
-        const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
-        appStore.showError(`${platformLabel} - ${modelLabel}: ${intervalErr}`)
-        activeTab.value = section.platform
-        return
-      }
-    }
+  if (channelPricing && [entry.fast_multiplier, entry.flex_multiplier, entry.ultrafast_multiplier].some(value => !isValidPositiveMultiplier(value))) {
+    return t('admin.channels.form.multiplierPositive')
   }
+  return validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t)
+    || validateIntervals(entry.intervals, entry.billing_mode, t)
+    || (channelPricing ? validateTimePricing(entry.time_pricing, t) : null)
+}
 
-  // 校验时间段定价，并切换到对应平台便于修正
-  for (const section of form.platforms.filter(s => s.enabled)) {
-    for (const entry of section.model_pricing) {
-      const timePricingError = validateTimePricing(entry.time_pricing, t)
-      if (timePricingError) {
-        const platformLabel = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
-        const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
-        appStore.showError(`${platformLabel} - ${modelLabel}: ${timePricingError}`)
-        activeTab.value = section.platform
-        return
-      }
-    }
-  }
+async function handleSubmit() {
+  if (submitting.value || editorLoading.value || editorLoadError.value || syncingPlatform.value) return
+  formError.value = validateDraft()
+  if (formError.value) return
 
-  const { group_ids, model_pricing, model_mapping, features_config } = formToAPI()
-
+  const data = formToAPI()
+  let success = false
   submitting.value = true
   try {
     if (editingChannel.value) {
-      const req: UpdateChannelRequest = {
-        name: form.name.trim(),
-        description: form.description.trim() || undefined,
-        status: form.status,
-        group_ids,
-        model_pricing,
-        model_mapping: Object.keys(model_mapping).length > 0 ? model_mapping : {},
-        billing_model_source: form.billing_model_source,
-        restrict_models: form.restrict_models,
-        features_config,
-        apply_pricing_to_account_stats: form.apply_pricing_to_account_stats,
-        account_stats_pricing_rules: accountStatsRulesToAPI()
+      const candidate = { ...data, status: form.status }
+      const keys = Object.keys(candidate) as Array<keyof typeof candidate>
+      // 仅发送改动的部分。改名称或状态时不重写线上价格或统计规则。
+      const changed = keys.filter(key => JSON.stringify(candidate[key]) !== JSON.stringify(baseline?.[key]))
+      if (changed.length) {
+        const request = Object.fromEntries(changed.map(key => [key, candidate[key]])) as UpdateChannelRequest
+        await adminAPI.channels.update(editingChannel.value.id, request)
+        appStore.showSuccess(t('admin.channels.updateSuccess'))
       }
-      await adminAPI.channels.update(editingChannel.value.id, req)
-      appStore.showSuccess(t('admin.channels.updateSuccess', 'Channel updated'))
     } else {
-      const req: CreateChannelRequest = {
-        name: form.name.trim(),
-        description: form.description.trim() || undefined,
-        group_ids,
-        model_pricing,
-        model_mapping: Object.keys(model_mapping).length > 0 ? model_mapping : {},
-        billing_model_source: form.billing_model_source,
-        restrict_models: form.restrict_models,
-        features_config,
-        apply_pricing_to_account_stats: form.apply_pricing_to_account_stats,
-        account_stats_pricing_rules: accountStatsRulesToAPI()
-      }
-      await adminAPI.channels.create(req)
-      appStore.showSuccess(t('admin.channels.createSuccess', 'Channel created'))
+      await adminAPI.channels.create(data satisfies CreateChannelRequest)
+      appStore.showSuccess(t('admin.channels.createSuccess'))
     }
-    closeDialog()
-    loadChannels()
+    success = true
   } catch (error: unknown) {
-    appStore.showError(extractApiErrorMessage(error, editingChannel.value
-      ? t('admin.channels.updateError', 'Failed to update channel')
-      : t('admin.channels.createError', 'Failed to create channel')))
+    formError.value = extractApiErrorMessage(error, t(editingChannel.value ? 'admin.channels.updateError' : 'admin.channels.createError'))
   } finally {
     submitting.value = false
   }
+  if (success) {
+    closeDialog()
+    void loadChannels()
+  }
 }
 
-// ── Toggle status ──
 async function toggleChannelStatus(channel: Channel) {
-  const newStatus = channel.status === 'active' ? 'disabled' : 'active'
+  if (busyIds.has(channel.id)) return
+  const status = channel.status === 'active' ? 'disabled' : 'active'
+  busyIds.add(channel.id)
   try {
-    await adminAPI.channels.update(channel.id, { status: newStatus })
-    if (filters.status && filters.status !== newStatus) {
-      // Item no longer matches the active filter — reload list
-      await loadChannels()
-    } else {
-      channel.status = newStatus
-    }
-  } catch (error) {
-    appStore.showError(t('admin.channels.updateError', 'Failed to update channel'))
-    console.error('Error toggling channel status:', error)
-  }
-}
-
-// ── Delete ──
-function handleDelete(channel: Channel) {
-  deletingChannel.value = channel
-  showDeleteDialog.value = true
-}
-
-async function confirmDelete() {
-  if (!deletingChannel.value) return
-
-  try {
-    await adminAPI.channels.remove(deletingChannel.value.id)
-    appStore.showSuccess(t('admin.channels.deleteSuccess', 'Channel deleted'))
-    showDeleteDialog.value = false
-    deletingChannel.value = null
-    loadChannels()
+    await adminAPI.channels.update(channel.id, { status })
+    channel.status = status
+    appStore.showSuccess(t('admin.channels.updateSuccess'))
+    await loadChannels()
   } catch (error: unknown) {
-    appStore.showError(extractApiErrorMessage(error, t('admin.channels.deleteError', 'Failed to delete channel')))
+    appStore.showError(extractApiErrorMessage(error, t('admin.channels.updateError')))
+  } finally {
+    busyIds.delete(channel.id)
   }
 }
 
-// ── Lifecycle ──
+async function confirmDelete(channel: Channel) {
+  if (busyIds.has(channel.id)) return
+  busyIds.add(channel.id)
+  try {
+    await adminAPI.channels.remove(channel.id)
+    appStore.showSuccess(t('admin.channels.deleteSuccess'))
+    await loadChannels()
+  } catch (error: unknown) {
+    appStore.showError(extractApiErrorMessage(error, t('admin.channels.deleteError')))
+  } finally {
+    busyIds.delete(channel.id)
+  }
+}
+
 onMounted(() => {
-  loadChannels()
-  loadGroups()
-  loadWebSearchGlobalState()
-  document.addEventListener('click', handleRuleAccountClickOutside)
+  void loadChannels()
+  void loadGroups().catch(() => undefined)
 })
 
 onUnmounted(() => {
   clearTimeout(searchTimeout)
   abortController?.abort()
-  document.removeEventListener('click', handleRuleAccountClickOutside)
-  ruleAccountSearchRunner.clearAll()
-  clearAllRuleAccountSearchState()
+  ++editorSession
+  ++webSearchGlobalRequest
 })
 </script>
-
-<style scoped>
-.channel-dialog-body {
-  display: flex;
-  flex-direction: column;
-  height: 70vh;
-  min-height: 400px;
-}
-</style>

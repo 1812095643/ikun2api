@@ -18,12 +18,13 @@ type InvoiceService struct {
 	db           *dbent.Client
 	settings     *SettingService
 	email        invoiceMailer
+	users        UserRepository
 	billingCache *BillingCacheService
 	authCache    APIKeyAuthCacheInvalidator
 }
 
-func NewInvoiceService(db *dbent.Client, settings *SettingService, email *EmailService, billingCache *BillingCacheService, authCache APIKeyAuthCacheInvalidator) *InvoiceService {
-	return &InvoiceService{db: db, settings: settings, email: email, billingCache: billingCache, authCache: authCache}
+func NewInvoiceService(db *dbent.Client, settings *SettingService, email *EmailService, billingCache *BillingCacheService, authCache APIKeyAuthCacheInvalidator, users UserRepository) *InvoiceService {
+	return &InvoiceService{db: db, settings: settings, email: email, billingCache: billingCache, authCache: authCache, users: users}
 }
 
 func (s *InvoiceService) Template(ctx context.Context) (InvoiceTemplate, error) {
@@ -39,6 +40,9 @@ func (s *InvoiceService) Template(ctx context.Context) (InvoiceTemplate, error) 
 	}
 	if tpl.Policy == nil {
 		tpl.Policy = defaultInvoicePolicy()
+	}
+	if tpl.DefaultTaxRate == "" {
+		tpl.DefaultTaxRate = defaultInvoiceTaxRate
 	}
 	tpl.Enabled = values[SettingInvoiceEnabled] == "true"
 	return tpl, nil
@@ -64,13 +68,31 @@ func (s *InvoiceService) SaveTemplate(ctx context.Context, tpl InvoiceTemplate) 
 		!checkInvoiceText(&tpl.Notes, 1000, false) {
 		return infraerrors.BadRequest("INVOICE_TEMPLATE", "请填写开票单位及默认开票项目，并检查字段长度")
 	}
-	if tpl.Policy == nil {
+	if tpl.FinanceEmail = strings.TrimSpace(tpl.FinanceEmail); tpl.FinanceEmail != "" {
+		address, err := normalizeInvoiceEmail(tpl.FinanceEmail)
+		if err != nil {
+			return infraerrors.BadRequest("INVOICE_FINANCE_EMAIL", "请填写一个有效的财务通知邮箱")
+		}
+		tpl.FinanceEmail = address
+	}
+	tpl.DefaultTaxRate = strings.TrimSpace(tpl.DefaultTaxRate)
+	if tpl.Policy == nil || tpl.DefaultTaxRate == "" {
 		current, err := s.Template(ctx)
 		if err != nil {
 			return err
 		}
-		tpl.Policy = current.Policy
+		if tpl.Policy == nil {
+			tpl.Policy = current.Policy
+		}
+		if tpl.DefaultTaxRate == "" {
+			tpl.DefaultTaxRate = current.DefaultTaxRate
+		}
 	}
+	taxRate, err := parseInvoiceTaxRate(tpl.DefaultTaxRate)
+	if err != nil {
+		return err
+	}
+	tpl.DefaultTaxRate = taxRate.String()
 	if tpl.Policy.BalancePayEnabled {
 		rate, err := parseInvoiceBalanceRate(tpl.Policy.BalanceCNYPerUSD)
 		if err != nil {
@@ -237,7 +259,7 @@ VALUES ($1,$2,$3::jsonb,$4,$5) RETURNING id`, []any{userID, orderID, string(raw)
 		if err := writeInvoiceParts(ctx, q, id, parts); err != nil {
 			return err
 		}
-		return invoiceEvent(ctx, q, id, userID, "submitted", "")
+		return invoiceStatusEvent(ctx, q, id, userID, "submitted", "", invoicePending)
 	})
 	if err != nil {
 		return nil, err

@@ -1,30 +1,43 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntEmpty from 'ant-design-vue/es/empty'
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip } from '@/utils/siteChart'
 import { Bar } from 'vue-chartjs'
+import type { ChartOptions } from 'chart.js'
 import { usePaymentChartTheme } from './usePaymentChartTheme'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip)
-const props = defineProps<{ data: { hour: number; count: number }[] }>()
+const props = defineProps<{ data: { hour: number; count: number }[]; timezone: string }>()
 const { t } = useI18n()
 const theme = usePaymentChartTheme()
 const chartData = computed(() => ({
-  labels: props.data.map(item => `${String(item.hour).padStart(2, '0')}:00`),
-  datasets: [{ label: t('payment.admin.paidOrders'), data: props.data.map(item => item.count), backgroundColor: 'rgba(20,184,166,0.75)', borderRadius: 3, maxBarThickness: 16 }]
+  labels: props.data.map(item => String(item.hour).padStart(2, '0') + ':00'),
+  datasets: [{ label: t('payment.admin.paidOrders'), data: props.data.map(item => item.count),
+    backgroundColor: theme.value.line, borderRadius: 3, maxBarThickness: 20 }],
 }))
-const options = computed(() => ({
+const options = computed<ChartOptions<'bar'>>(() => ({
   responsive: true, maintainAspectRatio: false,
-  scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 6, color: theme.value.text } }, y: { beginAtZero: true, grid: {color:theme.value.grid}, ticks: { precision: 0, color:theme.value.text } } },
-  plugins: { legend: { display: false } }
+  scales: {
+    x: { grid: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0, color: theme.value.text, font: theme.value.labelFont } },
+    y: { beginAtZero: true, grid: { color: theme.value.grid }, ticks: { precision: 0, color: theme.value.text, font: theme.value.labelFont } },
+  },
+  plugins: { legend: { display: false }, tooltip: { titleFont: theme.value.labelFont, bodyFont: theme.value.labelFont } },
 }))
 </script>
+
 <template>
-  <div class="card min-w-0 p-4">
-    <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">{{ t('payment.admin.hourlyPayments') }}</h3>
-    <div class="h-56">
-      <Bar v-if="data.some(item => item.count > 0)" :data="chartData" :options="options" />
-      <div v-else class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400">{{ t('payment.admin.noData') }}</div>
+  <div class="payment-hourly">
+    <div v-if="data.some(item => item.count > 0)">
+      <p class="payment-hourly-timezone">{{ t('payment.admin.timezoneLabel', { timezone }) }}</p>
+      <div class="payment-hourly-plot"><Bar :data="chartData" :options="options" :aria-label="t('payment.admin.hourlyPayments')" /></div>
     </div>
+    <AntEmpty v-else :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('payment.admin.noData')" />
   </div>
 </template>
+
+<style scoped>
+.payment-hourly { padding: 4px; }
+.payment-hourly-timezone { text-align: end; color: var(--ikun-muted); font-size: var(--ikun-text-caption); }
+.payment-hourly-plot { position: relative; height: 202px; }
+</style>

@@ -122,7 +122,7 @@ func (s *InvoiceService) PayBalance(ctx context.Context, userID, id int64, input
 		if _, err := q.ExecContext(ctx, `UPDATE invoice_requests SET status=$2,updated_at=NOW() WHERE id=$1`, id, invoiceIssue); err != nil {
 			return err
 		}
-		if err := invoiceEvent(ctx, q, id, userID, "paid_balance", ""); err != nil {
+		if err := invoiceStatusEvent(ctx, q, id, userID, "paid_balance", "", invoiceIssue); err != nil {
 			return err
 		}
 		charged = true
