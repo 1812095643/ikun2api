@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -18,6 +17,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/shopspring/decimal"
 
 	"github.com/MACOS-DO/sub4api/internal/payment"
 )
@@ -29,7 +30,6 @@ const (
 	easypayHTTPTimeout     = 10 * time.Second
 	maxEasypayResponseSize = 1 << 20 // 1MB
 	maxEasypayErrorSummary = 512
-	easypayAmountTolerance = 0.005
 	tradeStatusSuccess     = "TRADE_SUCCESS"
 	signTypeMD5            = "MD5"
 	paymentModePopup       = "popup"
@@ -318,19 +318,26 @@ func (e *EasyPay) QueryOrder(ctx context.Context, tradeNo string) (*payment.Quer
 	}
 	amount, _ := strconv.ParseFloat(result.money, 64)
 	return &payment.QueryOrderResponse{
-		TradeNo:  responseTradeNo,
-		Status:   result.status,
-		Amount:   amount,
-		Metadata: e.MerchantIdentityMetadata(),
+		TradeNo:      responseTradeNo,
+		ClosedUnpaid: result.closedUnpaid,
+		Status:       result.status,
+		Amount:       amount,
+		Metadata:     e.MerchantIdentityMetadata(),
 	}, nil
 }
 
 // easyPayQueryResult is the normalized api.php?act=order answer. tradeNo is
 // the upstream trade number exactly as returned (empty when absent).
 type easyPayQueryResult struct {
-	status  string
-	money   string
-	tradeNo string
+	unpaid        bool
+	closedUnpaid  bool
+	outTradeNo    string
+	refundAmount  string
+	refundStatus  string
+	refundAttempt string
+	status        string
+	money         string
+	tradeNo       string
 }
 
 func (e *EasyPay) queryOrder(ctx context.Context, outTradeNo string) (*easyPayQueryResult, error) {
@@ -358,11 +365,16 @@ func (e *EasyPay) queryOrder(ctx context.Context, outTradeNo string) (*easyPayQu
 	// Scalars are decoded leniently: PHP deployments commonly serialize
 	// integer columns as strings ("status":"1").
 	type easyPayQueryData struct {
-		TradeStatus *string         `json:"trade_status"`
-		Status      json.RawMessage `json:"status"`
-		Money       json.RawMessage `json:"money"`
-		TradeNo     json.RawMessage `json:"trade_no"`
-		OutTradeNo  json.RawMessage `json:"out_trade_no"`
+		PID           json.RawMessage `json:"pid"`
+		RefundMoney   json.RawMessage `json:"refund_money"`
+		RefundAmount  json.RawMessage `json:"refund_amount"`
+		RefundStatus  json.RawMessage `json:"refund_status"`
+		RefundAttempt json.RawMessage `json:"out_refund_no"`
+		TradeStatus   *string         `json:"trade_status"`
+		Status        json.RawMessage `json:"status"`
+		Money         json.RawMessage `json:"money"`
+		TradeNo       json.RawMessage `json:"trade_no"`
+		OutTradeNo    json.RawMessage `json:"out_trade_no"`
 	}
 	var resp struct {
 		easyPayQueryData
@@ -384,10 +396,31 @@ func (e *EasyPay) queryOrder(ctx context.Context, outTradeNo string) (*easyPayQu
 	}
 	// When the upstream echoes the order identity it must be this order; some
 	// implementations silently ignore unknown lookup parameters.
-	if echoed := easyPayJSONScalar(pickEasyPayJSON(resp.OutTradeNo, resp.Data.OutTradeNo)); echoed != "" && echoed != strings.TrimSpace(outTradeNo) {
-		return nil, fmt.Errorf("easypay query out_trade_no mismatch: expected %s, got %s", strings.TrimSpace(outTradeNo), echoed)
+	pick := func(a, b json.RawMessage) string { return easyPayJSONScalar(pickEasyPayJSON(a, b)) }
+	for _, v := range []easyPayQueryData{resp.easyPayQueryData, resp.Data} {
+		if id := easyPayJSONScalar(v.OutTradeNo); id != "" && id != strings.TrimSpace(outTradeNo) {
+			return nil, fmt.Errorf("easypay query out_trade_no mismatch")
+		}
+		if pid := easyPayJSONScalar(v.PID); pid != "" && pid != e.config["pid"] {
+			return nil, fmt.Errorf("easypay query pid mismatch")
+		}
 	}
-
+	echoed := pick(resp.OutTradeNo, resp.Data.OutTradeNo)
+	tradeStatus := resp.TradeStatus
+	if tradeStatus == nil {
+		tradeStatus = resp.Data.TradeStatus
+	}
+	refundStatus := pick(resp.RefundStatus, resp.Data.RefundStatus)
+	refundAmount := pick(resp.RefundMoney, resp.Data.RefundMoney)
+	if refundAmount == "" {
+		refundAmount = pick(resp.RefundAmount, resp.Data.RefundAmount)
+	}
+	// Numeric status 0 alone only means unpaid. TRADE_CLOSED can also
+	// denote a refunded trade, so require an explicit unpaid result.
+	unpaid := resp.Code != nil && echoed != "" && (tradeStatus == nil || *tradeStatus == "TRADE_CLOSED" || *tradeStatus == "WAITING" || *tradeStatus == "WAIT_BUYER_PAY") &&
+		pick(resp.Status, resp.Data.Status) == "0" && refundStatus == "" && refundAmount == "" &&
+		(resp.Data.TradeStatus == nil || *resp.Data.TradeStatus == *tradeStatus) &&
+		(len(resp.Data.Status) == 0 || easyPayJSONScalar(resp.Data.Status) == "0")
 	status := payment.ProviderStatusPending
 	if resp.TradeStatus != nil {
 		if *resp.TradeStatus == tradeStatusSuccess {
@@ -404,9 +437,11 @@ func (e *EasyPay) queryOrder(ctx context.Context, outTradeNo string) (*easyPayQu
 	}
 
 	return &easyPayQueryResult{
-		status:  status,
-		money:   easyPayJSONScalar(pickEasyPayJSON(resp.Money, resp.Data.Money)),
-		tradeNo: easyPayJSONScalar(pickEasyPayJSON(resp.TradeNo, resp.Data.TradeNo)),
+		unpaid: unpaid, closedUnpaid: unpaid && tradeStatus != nil && *tradeStatus == "TRADE_CLOSED", outTradeNo: echoed, refundStatus: refundStatus, refundAmount: refundAmount,
+		refundAttempt: pick(resp.RefundAttempt, resp.Data.RefundAttempt),
+		status:        status,
+		money:         easyPayJSONScalar(pickEasyPayJSON(resp.Money, resp.Data.Money)),
+		tradeNo:       easyPayJSONScalar(pickEasyPayJSON(resp.TradeNo, resp.Data.TradeNo)),
 	}, nil
 }
 
@@ -426,7 +461,7 @@ func (e *EasyPay) ConfirmNotification(ctx context.Context, n *payment.PaymentNot
 		return fmt.Errorf("easypay confirm: upstream reports order %s as not paid", n.OrderID)
 	}
 	queriedAmount, err := strconv.ParseFloat(result.money, 64)
-	if err != nil || math.Abs(queriedAmount-n.Amount) > easypayAmountTolerance {
+	if err != nil || queriedAmount <= 0 || queriedAmount != n.Amount {
 		return fmt.Errorf("easypay confirm: amount mismatch: notified %v, upstream %q", n.Amount, result.money)
 	}
 	if result.tradeNo != "" {
@@ -509,6 +544,34 @@ func (e *EasyPay) VerifyNotification(_ context.Context, rawBody string, _ map[st
 	}, nil
 }
 
+// Only a gateway echoing the exact merchant refund reference, original
+// order, trade number and amount can settle a first-recharge refund.
+// Other variants remain pending for an audited manual reconciliation.
+func (e *EasyPay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
+	pending := &payment.RefundResponse{Status: payment.ProviderStatusPending}
+	if req.OrderID == "" || req.TradeNo == "" || req.AttemptID == "" || !req.RequireExactAmount {
+		return pending, nil
+	}
+	result, err := e.queryOrder(ctx, req.OrderID)
+	if err != nil {
+		return nil, err
+	}
+	if result.outTradeNo != req.OrderID || result.tradeNo != req.TradeNo || result.refundAttempt != req.AttemptID {
+		return pending, nil
+	}
+	amount, err := decimal.NewFromString(result.refundAmount)
+	expected, parseErr := decimal.NewFromString(req.Amount)
+	if err != nil || parseErr != nil || !amount.IsPositive() || !amount.Equal(expected) {
+		return pending, nil
+	}
+	switch result.refundStatus {
+	case "REFUND_SUCCESS", "SUCCESS", "REFUNDED":
+		return &payment.RefundResponse{Status: payment.ProviderStatusSuccess, RefundID: req.AttemptID}, nil
+	default:
+		return pending, nil
+	}
+}
+
 func (e *EasyPay) Refund(ctx context.Context, req payment.RefundRequest) (*payment.RefundResponse, error) {
 	// Compatible gateways disagree on refund codes. Keep the existing default
 	// unless this instance explicitly selects a zero-success refund protocol.
@@ -548,6 +611,15 @@ type easyPayRefundAttempt struct {
 func (e *EasyPay) refundAttempts(req payment.RefundRequest) []easyPayRefundAttempt {
 	base := map[string]string{
 		"pid": e.config["pid"], "key": e.config["pkey"], "money": req.Amount,
+	}
+	if req.AttemptID != "" {
+		if strings.TrimSpace(req.OrderID) == "" || strings.TrimSpace(req.TradeNo) == "" {
+			return nil
+		}
+		base["out_refund_no"] = req.AttemptID
+		base["out_trade_no"] = req.OrderID
+		base["trade_no"] = req.TradeNo
+		return []easyPayRefundAttempt{{params: base, refundID: req.AttemptID}}
 	}
 	var attempts []easyPayRefundAttempt
 	if orderID := strings.TrimSpace(req.OrderID); orderID != "" {
@@ -734,4 +806,47 @@ var easyPayNotifyAllowedParams = map[string]bool{
 	"param":        true,
 	"sign":         true,
 	"sign_type":    true,
+}
+
+// VerifyReview checks for conflicting upstream evidence. A pending response
+// never authorizes a transition by itself. An administrator must also verify
+// finality on the merchant console and record the reference in the audit log.
+func (e *EasyPay) VerifyReview(ctx context.Context, orderID, trade, amount, attempt, decision string) error {
+	r, err := e.queryOrder(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	mismatch := errors.New("easypay review: inconclusive or conflicting order")
+	if r.outTradeNo != orderID || (r.tradeNo != "" && trade != "" && r.tradeNo != trade) {
+		return mismatch
+	}
+	if decision == "closed_unpaid" {
+		if !r.unpaid {
+			return mismatch
+		}
+		return nil
+	}
+	if trade == "" || r.tradeNo != trade || (r.refundAttempt != "" && r.refundAttempt != attempt) {
+		return mismatch
+	}
+	if r.refundAmount != "" {
+		got, err := decimal.NewFromString(r.refundAmount)
+		want, e := decimal.NewFromString(amount)
+		if err != nil || e != nil || (decision == "refunded" && !got.Equal(want)) || (decision == "refund_failed" && !got.IsZero()) {
+			return mismatch
+		}
+	}
+	switch decision {
+	case "refunded":
+		if r.refundStatus != "" && r.refundStatus != "SUCCESS" && r.refundStatus != "REFUNDED" && r.refundStatus != "REFUND_SUCCESS" {
+			return mismatch
+		}
+	case "refund_failed":
+		if r.status != payment.ProviderStatusPaid || (r.refundStatus != "" && r.refundStatus != "FAILED") {
+			return mismatch
+		}
+	default:
+		return mismatch
+	}
+	return nil
 }

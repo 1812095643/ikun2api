@@ -25,7 +25,7 @@ const detail = shallowRef<UserAffiliateDetail | null>(null)
 
 const rebateRate = computed(() => new Intl.NumberFormat(locale.value, {
   maximumFractionDigits: 2,
-}).format(detail.value?.effective_rebate_rate_percent ?? 0))
+}).format(detail.value?.recharge_rates?.first_rebate_percent ?? detail.value?.first_recharge_offer?.first_rebate_percent ?? detail.value?.effective_rebate_rate_percent ?? 0))
 
 async function loadAffiliateDetail(): Promise<void> {
   loading.value = true
@@ -74,7 +74,7 @@ onMounted(loadAffiliateDetail)
         <AffiliateOverview :detail="detail" :rebate-rate="rebateRate" :transferring="transferring"
           :refreshing="loading" @transfer="transferQuota" />
         <AffiliateSharePanel :code="detail.aff_code" :rebate-rate="rebateRate" :has-frozen-quota="detail.aff_frozen_quota > 0"
-          :offer="detail.first_recharge_offer" :rebate-after-first="detail.first_recharge_rebate_after_first" />
+          :offer="detail.first_recharge_offer" :rates="detail.recharge_rates" />
         <AffiliateInvitees :invitees="detail.invitees" :refreshing="loading" :transferring="transferring"
           @refresh="refreshAffiliate" />
       </template>

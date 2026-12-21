@@ -77,7 +77,7 @@ async function render() {
     }) : t('affiliate.poster.invitation'), 206, 552)
     ctx.fillStyle = '#4b5e52'
     ctx.font = '400 24px "PingFang SC", "Microsoft YaHei", sans-serif'
-    if (props.offer) centered(ctx, t('affiliate.firstRecharge.cap', { amount: businessMoney(props.offer.max_discount_usd) }), 263, 552)
+    if (props.offer) centered(ctx, (props.offer.max_discount_usd > 0 ? t('affiliate.firstRecharge.cap', { amount: businessMoney(props.offer.max_discount_usd) }) : t('affiliate.firstRecharge.uncapped')), 263, 552)
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(qrCanvas, 158, 317, 324, 324)
     ctx.fillStyle = '#183b33'

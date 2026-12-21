@@ -324,36 +324,43 @@ func TestAffiliateRepository_AdminRebateRate(t *testing.T) {
 
 	// Set exclusive rate for u1
 	rate := 42.5
-	require.NoError(t, repo.SetUserRebateRate(txCtx, u1.ID, &rate))
+	require.NoError(t, repo.ChangeAffiliateSettings(txCtx, []int64{u1.ID}, service.AffiliateSettingsChange{AffiliateOverrides: service.AffiliateOverrides{First: &rate}}))
 
 	got, err := repo.EnsureUserAffiliate(txCtx, u1.ID)
 	require.NoError(t, err)
-	require.NotNil(t, got.AffRebateRatePercent)
-	require.InDelta(t, 42.5, *got.AffRebateRatePercent, 1e-9)
+	require.NotNil(t, got.First)
+	require.InDelta(t, 42.5, *got.First, 1e-9)
 
 	// Clear exclusive rate
-	require.NoError(t, repo.SetUserRebateRate(txCtx, u1.ID, nil))
+	require.NoError(t, repo.ChangeAffiliateSettings(txCtx, []int64{u1.ID}, service.AffiliateSettingsChange{ClearFirst: true}))
 	cleared, err := repo.EnsureUserAffiliate(txCtx, u1.ID)
 	require.NoError(t, err)
-	require.Nil(t, cleared.AffRebateRatePercent)
+	require.Nil(t, cleared.First)
 
+	zero := 0.0
+	require.NoError(t, repo.ChangeAffiliateSettings(txCtx, []int64{u1.ID}, service.AffiliateSettingsChange{AffiliateOverrides: service.AffiliateOverrides{Repeat: &zero}}))
 	// Batch set both users
 	batchRate := 15.0
-	require.NoError(t, repo.BatchSetUserRebateRate(txCtx, []int64{u1.ID, u2.ID}, &batchRate))
+	require.NoError(t, repo.ChangeAffiliateSettings(txCtx, []int64{u1.ID, u2.ID}, service.AffiliateSettingsChange{AffiliateOverrides: service.AffiliateOverrides{First: &batchRate}}))
 
 	for _, uid := range []int64{u1.ID, u2.ID} {
 		v, err := repo.EnsureUserAffiliate(txCtx, uid)
 		require.NoError(t, err)
-		require.NotNil(t, v.AffRebateRatePercent)
-		require.InDelta(t, 15.0, *v.AffRebateRatePercent, 1e-9)
+		require.NotNil(t, v.First)
+		require.InDelta(t, 15.0, *v.First, 1e-9)
 	}
 
 	// Batch clear
-	require.NoError(t, repo.BatchSetUserRebateRate(txCtx, []int64{u1.ID, u2.ID}, nil))
+	require.NoError(t, repo.ChangeAffiliateSettings(txCtx, []int64{u1.ID, u2.ID}, service.AffiliateSettingsChange{ClearFirst: true}))
 	for _, uid := range []int64{u1.ID, u2.ID} {
 		v, err := repo.EnsureUserAffiliate(txCtx, uid)
 		require.NoError(t, err)
-		require.Nil(t, v.AffRebateRatePercent)
+		require.Nil(t, v.First)
+		if uid == u1.ID {
+			require.Equal(t, &zero, v.Repeat)
+		} else {
+			require.Nil(t, v.Repeat)
+		}
 	}
 }
 
@@ -391,7 +398,7 @@ func TestAffiliateRepository_ListUsersWithCustomSettings(t *testing.T) {
 		Role:         service.RoleUser, Status: service.StatusActive,
 	})
 	r := 33.3
-	require.NoError(t, repo.SetUserRebateRate(txCtx, uRate.ID, &r))
+	require.NoError(t, repo.ChangeAffiliateSettings(txCtx, []int64{uRate.ID}, service.AffiliateSettingsChange{AffiliateOverrides: service.AffiliateOverrides{First: &r}}))
 
 	entries, total, err := repo.ListUsersWithCustomSettings(txCtx, service.AffiliateAdminFilter{
 		Page: 1, PageSize: 100,
@@ -410,13 +417,13 @@ func TestAffiliateRepository_ListUsersWithCustomSettings(t *testing.T) {
 	codeEntry, ok := byUserID[uCode.ID]
 	require.True(t, ok, "custom-code user missing from list")
 	require.True(t, codeEntry.AffCodeCustom)
-	require.Nil(t, codeEntry.AffRebateRatePercent)
+	require.Nil(t, codeEntry.First)
 
 	rateEntry, ok := byUserID[uRate.ID]
 	require.True(t, ok, "custom-rate user missing from list")
 	require.False(t, rateEntry.AffCodeCustom)
-	require.NotNil(t, rateEntry.AffRebateRatePercent)
-	require.InDelta(t, 33.3, *rateEntry.AffRebateRatePercent, 1e-9)
+	require.NotNil(t, rateEntry.First)
+	require.InDelta(t, 33.3, *rateEntry.First, 1e-9)
 
 	require.GreaterOrEqual(t, total, int64(2), "total must include at least our 2 custom rows")
 }

@@ -105,7 +105,7 @@ import { DEFAULT_SITE_NAME } from '@/utils/branding'
 import { computed, ref, reactive, onMounted, onUnmounted, watch, toRef } from 'vue'
 import { watchDebounced } from '@vueuse/core'
 import { businessMoney } from '@/utils/business'
-import type { FirstRechargeOffer } from '@/types/payment'
+import type { FirstRechargeDiscount } from '@/types/payment'
 import { useLoginAgreement } from '@/components/auth/useLoginAgreement'
 import { isValidEmail, usePasswordPair } from '@/components/auth/authFields'
 import { rememberLoginMethod } from '@/components/auth/loginMethod'
@@ -273,12 +273,12 @@ const showOAuthLogin = computed(
 const registrationActionDisabled = computed(() => isLoading.value || !settingsLoaded.value)
 const { matches, validatePasswords, validateConfirmation } = usePasswordPair(toRef(formData, 'password'), confirmPassword, errors)
 const codesOpen = ref(false)
-const firstRechargeOffer = ref<FirstRechargeOffer | null>(null)
+const firstRechargeOffer = ref<FirstRechargeDiscount | null>(null)
 const firstRechargeHint = computed(() => {
   const offer = firstRechargeOffer.value
   if (!offer || !affiliateEnabled.value) return ''
   return t('affiliate.firstRecharge.headline', { rate: offer.pay_percent / 10, saving: 100 - offer.pay_percent }) +
-    ' · ' + t('affiliate.firstRecharge.cap', { amount: businessMoney(offer.max_discount_usd) })
+    ' · ' + (offer.max_discount_usd > 0 ? t('affiliate.firstRecharge.cap', { amount: businessMoney(offer.max_discount_usd) }) : t('affiliate.firstRecharge.uncapped'))
 })
 watch(() => formData.aff_code, () => { firstRechargeOffer.value = null }, { flush: 'sync' })
 watchDebounced([affiliateEnabled, () => formData.aff_code], async ([enabled, raw], _, onCleanup) => {

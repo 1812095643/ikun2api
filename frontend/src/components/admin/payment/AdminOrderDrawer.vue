@@ -11,6 +11,7 @@ import { usersAPI } from '@/api/admin/users'
 import { useAppStore } from '@/stores/app'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import type { AdminPaymentOrder, PaymentAuditLog } from '@/types/payment'
+import EasyPayReview from './EasyPayReview.vue'
 import AdminOrderDetail from './AdminOrderDetail.vue'
 import AdminRefundDialog from './AdminRefundDialog.vue'
 import { orderAction, orderActionKey, type OrderAction, type OrderDrawerRequest } from './adminOrderPresentation'
@@ -196,6 +197,9 @@ function close() {
               </AntButton>
             </template>
           </AdminOrderDetail>
+          <EasyPayReview v-if="!mode && ready && !busy && order.first_recharge && order.provider_key === 'easypay' &&
+            (order.status === 'PENDING' || order.status === 'REFUND_PENDING')" :key="order.id + order.status"
+            :order="order" :logs="logs" @updated="emit('updated'); request && loadOrder(request)" />
         </template>
       </div>
       <div v-else-if="loading" class="order-drawer-loading" />

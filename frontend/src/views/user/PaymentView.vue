@@ -67,7 +67,7 @@
                 <h2>{{ t('payment.tabTopUp') }}</h2>
                 <AntAlert v-if="firstRecharge" class="first-recharge-notice" type="info" show-icon
                   :message="t('affiliate.firstRecharge.headline', { rate: firstRecharge.pay_percent / 10, saving: 100 - firstRecharge.pay_percent })"
-                  :description="t('affiliate.firstRecharge.cap', { amount: formatPaymentAmount(firstRecharge.max_discount_usd, 'USD', localeCode) })" />
+                  :description="(firstRecharge.max_discount_usd > 0 ? t('affiliate.firstRecharge.cap', { amount: formatPaymentAmount(firstRecharge.max_discount_usd, 'USD', localeCode) }) : t('affiliate.firstRecharge.uncapped'))" />
                 <div v-if="firstRecharge?.pending_order_id" class="first-recharge-pending">
                   <p>{{ t('affiliate.firstRecharge.pending') }}</p>
                   <RouterLink :to="{ path: '/payment/result', query: { order_id: firstRecharge.pending_order_id } }">{{ t('affiliate.firstRecharge.viewOrder') }}</RouterLink>

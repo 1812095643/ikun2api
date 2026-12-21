@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -17,7 +18,7 @@ import (
 var errFirstRechargeQuoteChanged = infraerrors.Conflict("FIRST_RECHARGE_QUOTE_CHANGED", "首充报价已变动，请重新核对支付金额。")
 
 type FirstRechargeCheckout struct {
-	AffiliateFirstRechargeOffer
+	FirstRechargeDiscount
 	PendingOrderID int64 `json:"pending_order_id,omitempty"`
 }
 
@@ -42,32 +43,77 @@ type FirstRechargeQuote struct {
 	Currency       string  `json:"currency"`
 	CurrencyDigits int     `json:"-"`
 	inviterID      int64
+	rebatePercent  float64
+	bonusAmount    float64
 }
 
 func (q *FirstRechargeQuote) snapshot() map[string]any {
+	base := decimal.NewFromFloat(q.CreditedAmount).Sub(decimal.NewFromFloat(q.bonusAmount))
 	return map[string]any{
-		"original_amount": q.OriginalAmount,
-		"discount_amount": q.DiscountAmount,
-		"discount_usd":    q.DiscountUSD,
-		"currency":        q.Currency,
-		"currency_digits": float64(q.CurrencyDigits),
-		"inviter_id":      strconv.FormatInt(q.inviterID, 10),
+		"original_amount":      q.OriginalAmount,
+		"first_rebate_percent": q.rebatePercent,
+		"reward_usd":           base.Mul(decimal.NewFromFloat(q.rebatePercent)).Shift(-2).Round(8).InexactFloat64(),
+		"discount_amount":      q.DiscountAmount,
+		"discount_usd":         q.DiscountUSD,
+		"currency":             q.Currency,
+		"currency_digits":      float64(q.CurrencyDigits),
+		"inviter_id":           strconv.FormatInt(q.inviterID, 10),
 	}
 }
 
 func (s *PaymentService) firstRechargeGrant(ctx context.Context, userID int64) (*AffiliateFirstRechargeGrant, error) {
-	if repo := s.affiliateService.firstRechargeRepo(); repo != nil {
-		return repo.GetFirstRecharge(ctx, userID)
+	repo := s.affiliateService.firstRechargeRepo()
+	if repo == nil {
+		return nil, nil
 	}
-	return nil, nil
+	saved, err := repo.GetFirstRecharge(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	// A pending order holds the only reservation across policy changes.
+	if saved != nil && saved.OrderID > 0 && saved.RedeemedAt == nil {
+		return saved, nil
+	}
+	cfg, err := s.affiliateService.GetFirstRechargeCampaign(ctx)
+	if err != nil || !cfg.Enabled {
+		return nil, err
+	}
+	enabled, err := s.affiliateService.settingService.settingRepo.GetValue(ctx, SettingKeyAffiliateEnabled)
+	if errors.Is(err, ErrSettingNotFound) {
+		return nil, nil
+	}
+	if err != nil || enabled != "true" {
+		return nil, err
+	}
+	h, err := repo.RechargeHistory(ctx, userID)
+	if err != nil || h.InviterID <= 0 {
+		return nil, err
+	}
+	g := &AffiliateFirstRechargeGrant{
+		AffiliateFirstRechargeOffer: h.AffiliateOverrides.apply(cfg.offerForInviter(h.InviterID)), InviterID: h.InviterID,
+		PaidBefore: h.Paid || (saved != nil && saved.RedeemedAt != nil),
+	}
+	g.RebateAfterFirst = g.RepeatRebatePercent > 0
+	if !g.PaidBefore {
+		g.OrderID = h.PendingID
+	}
+	return g, nil
+}
+
+func (g *AffiliateFirstRechargeGrant) firstPayment() bool {
+	return g != nil && !g.PaidBefore && g.RedeemedAt == nil
+}
+
+func (g *AffiliateFirstRechargeGrant) hasDiscount() bool {
+	return g.firstPayment() && g.PayPercent > 0 && g.PayPercent < 100
 }
 
 func (s *PaymentService) GetFirstRechargeCheckout(ctx context.Context, userID int64) (*FirstRechargeCheckout, error) {
 	grant, err := s.firstRechargeGrant(ctx, userID)
-	if err != nil || grant == nil || grant.RedeemedAt != nil {
+	if err != nil || !grant.hasDiscount() {
 		return nil, err
 	}
-	return &FirstRechargeCheckout{AffiliateFirstRechargeOffer: grant.AffiliateFirstRechargeOffer, PendingOrderID: grant.OrderID}, nil
+	return &FirstRechargeCheckout{FirstRechargeDiscount: grant.discount(), PendingOrderID: grant.OrderID}, nil
 }
 
 func firstRechargePending(orderID int64) error {
@@ -80,7 +126,7 @@ func (s *PaymentService) QuoteFirstRecharge(ctx context.Context, userID int64, a
 	if err != nil {
 		return nil, err
 	}
-	if grant == nil || grant.RedeemedAt != nil {
+	if !grant.hasDiscount() {
 		return nil, errFirstRechargeQuoteChanged
 	}
 	if grant.OrderID > 0 {
@@ -126,11 +172,12 @@ func calculateFirstRechargeQuote(grant *AffiliateFirstRechargeGrant, amount, mul
 	}
 	mult := decimal.NewFromFloat(normalizeBalanceRechargeMultiplier(multiplier))
 	base := decimal.NewFromFloat(amount)
-	// 活动封顶以余额币种计。支付币种先向下取到最小单位，再把同一份让利折算为返利额度。
-	factor := decimal.New(1, int32(digits))
-	capMinor, _ := decimal.NewFromFloat(grant.MaxDiscountUSD).Mul(factor).QuoRem(mult, 0)
-	discount := decimal.Min(base.Mul(decimal.NewFromInt(int64(100-grant.PayPercent))).Shift(-2),
-		capMinor.Shift(-int32(digits))).Truncate(int32(digits))
+	// 先按支付币种精度向下取整。0 表示不限优惠金额，代理返利另按基础到账额度计算。
+	discount := base.Mul(decimal.NewFromInt(int64(100 - grant.PayPercent))).Shift(-2).Truncate(int32(digits))
+	if grant.MaxDiscountUSD > 0 {
+		capMinor, _ := decimal.NewFromFloat(grant.MaxDiscountUSD).Shift(int32(digits)).QuoRem(mult, 0)
+		discount = decimal.Min(discount, capMinor.Shift(-int32(digits)))
+	}
 	discountUSD := discount.Mul(mult).Truncate(2)
 	payBase := base.Sub(discount)
 	if !discountUSD.IsPositive() || !payBase.IsPositive() {
@@ -144,17 +191,19 @@ func calculateFirstRechargeQuote(grant *AffiliateFirstRechargeGrant, amount, mul
 		OriginalAmount: amount, PayBase: payBase.InexactFloat64(), PayAmount: pay,
 		CreditedAmount: calculateCreditedBalance(amount, multiplier),
 		DiscountAmount: discount.InexactFloat64(), DiscountUSD: discountUSD.InexactFloat64(),
-		Currency: currency, CurrencyDigits: digits, inviterID: grant.InviterID,
+		Currency: currency, CurrencyDigits: digits, inviterID: grant.InviterID, rebatePercent: grant.FirstRebatePercent,
 	}, nil
 }
 
 func firstRechargeProviderSupported(inst *dbent.PaymentProviderInstance) bool {
-	if inst == nil || !inst.Enabled || !inst.RefundEnabled {
+	if inst == nil || !inst.Enabled {
 		return false
 	}
 	switch inst.ProviderKey {
-	case payment.TypeWxpay, payment.TypeAlipay, payment.TypeStripe:
+	case payment.TypeEasyPay:
 		return true
+	case payment.TypeWxpay, payment.TypeAlipay, payment.TypeStripe:
+		return inst.RefundEnabled
 	default:
 		return false
 	}
@@ -193,6 +242,14 @@ func firstRechargeInviter(o *dbent.PaymentOrder) int64 {
 }
 
 func firstRechargeReward(o *dbent.PaymentOrder) float64 {
+	if _, newRule := o.FirstRechargeSnapshot["first_rebate_percent"]; newRule {
+		reward, ok := o.FirstRechargeSnapshot["reward_usd"].(float64)
+		if !ok || reward < 0 || reward > o.Amount {
+			return -1
+		}
+		return reward
+	}
+	// Legacy orders used the actual discount as their reward.
 	value, _ := o.FirstRechargeSnapshot["discount_usd"].(float64)
 	return value
 }
@@ -200,8 +257,11 @@ func firstRechargeReward(o *dbent.PaymentOrder) float64 {
 func (s *PaymentService) accruePaymentAffiliateRebate(ctx context.Context, o *dbent.PaymentOrder, baseAmount float64) (float64, error) {
 	if firstRechargeOrder(o) {
 		amount, inviterID := firstRechargeReward(o), firstRechargeInviter(o)
-		if amount <= 0 || inviterID <= 0 || inviterID == o.UserID {
+		if amount < 0 || inviterID <= 0 || inviterID == o.UserID {
 			return 0, fmt.Errorf("invalid first recharge reward snapshot for order %d", o.ID)
+		}
+		if amount == 0 {
+			return 0, nil
 		}
 		freeze := max(affiliateFirstRechargeFreezeHours, s.affiliateService.settingService.GetAffiliateRebateFreezeHours(ctx))
 		applied, err := s.affiliateService.repo.AccrueQuota(ctx, inviterID, o.UserID, amount, freeze, &o.ID)
@@ -211,15 +271,37 @@ func (s *PaymentService) accruePaymentAffiliateRebate(ctx context.Context, o *db
 		return amount, nil
 	}
 	if o.OrderType == payment.OrderTypeBalance {
+		if raw, ok := o.ProviderSnapshot[repeatRebateKey]; ok {
+			g, err := repeatRebateSnapshot(raw, o.UserID)
+			if err != nil {
+				return 0, err
+			}
+			return s.affiliateService.accrueInviteRebate(ctx, o.UserID, baseAmount, &o.ID, g)
+		}
+		// An unpaid legacy order keeps its original price. Its fulfillment must
+		// not restore the legacy percentage for an existing referral.
 		grant, err := s.firstRechargeGrant(ctx, o.UserID)
 		if err != nil {
 			return 0, err
 		}
-		if grant != nil && grant.RedeemedAt != nil && !grant.RebateAfterFirst {
-			return 0, nil
+		if grant != nil {
+			return s.affiliateService.accrueInviteRebate(ctx, o.UserID, baseAmount, &o.ID, grant)
 		}
 	}
 	return s.affiliateService.AccrueInviteRebateForOrder(ctx, o.UserID, baseAmount, &o.ID)
+}
+
+const repeatRebateKey = "affiliate_repeat"
+
+func repeatRebateSnapshot(raw any, userID int64) (*AffiliateFirstRechargeGrant, error) {
+	m, _ := raw.(map[string]any)
+	str, _ := m["inviter_id"].(string)
+	inviterID, err := strconv.ParseInt(str, 10, 64)
+	rate, ok := m["rate"].(float64)
+	if err != nil || inviterID <= 0 || inviterID == userID || !ok || !rechargeBonusValueValid(rate, 100) {
+		return nil, fmt.Errorf("invalid repeat recharge snapshot")
+	}
+	return &AffiliateFirstRechargeGrant{InviterID: inviterID, PaidBefore: true, AffiliateFirstRechargeOffer: AffiliateFirstRechargeOffer{RepeatRebatePercent: rate}}, nil
 }
 
 func firstRechargeAmountEqual(expected, actual float64, currency string) bool {
@@ -230,6 +312,10 @@ func firstRechargeAmountEqual(expected, actual float64, currency string) bool {
 
 // 成功收款和消耗优惠是同一事务；关单和释放优惠也必须同时提交。
 func (s *PaymentService) changeFirstRechargeOrder(ctx context.Context, o *dbent.PaymentOrder, next string, tradeNo string, paid float64) (int, error) {
+	return s.changeReviewedFirstRecharge(ctx, o, next, tradeNo, paid, nil)
+}
+
+func (s *PaymentService) changeReviewedFirstRecharge(ctx context.Context, o *dbent.PaymentOrder, next, tradeNo string, paid float64, review *EasyPayReview) (int, error) {
 	repo := s.affiliateService.firstRechargeRepo()
 	if repo == nil {
 		return 0, fmt.Errorf("first recharge repository unavailable")
@@ -259,6 +345,9 @@ func (s *PaymentService) changeFirstRechargeOrder(ctx context.Context, o *dbent.
 	}
 	if !applied {
 		return 0, fmt.Errorf("first recharge reservation does not match order %d", o.ID)
+	}
+	if err := review.record(txCtx, tx.Client(), o.ID); err != nil {
+		return 0, err
 	}
 	return n, tx.Commit()
 }

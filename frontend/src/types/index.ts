@@ -159,6 +159,7 @@ export interface AffiliateInvitee {
 }
 
 export interface UserAffiliateDetail {
+  recharge_rates?: import('./payment').RechargeRates
   first_recharge_offer?: import('./payment').FirstRechargeOffer
   first_recharge_rebate_after_first?: boolean
   user_id: number

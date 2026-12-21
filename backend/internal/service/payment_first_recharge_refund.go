@@ -111,6 +111,9 @@ func (s *PaymentService) finalizeFirstRechargeRefundFailure(ctx context.Context,
 	if archived != 1 {
 		return nil, infraerrors.Conflict("FIRST_RECHARGE_REFUND_AUDIT", "未找到首充退款记录，请联系管理员核对。")
 	}
+	if err := p.review.record(txCtx, tx.Client(), p.OrderID); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -124,6 +127,13 @@ func (s *PaymentService) reverseFirstRechargeOnRefund(ctx context.Context, p *Re
 		return infraerrors.ServiceUnavailable("FIRST_RECHARGE_UNAVAILABLE", "暂不能处理首充返利冲回，请稍后重试。")
 	}
 	// 用充值到账的退款比例冲回原返利，不用当前活动或代理的比例。
-	amount := firstRechargeRefundPortion(firstRechargeReward(p.Order), p.Order.Amount, p.RefundAmount, 8)
+	reward := firstRechargeReward(p.Order)
+	if reward < 0 {
+		return infraerrors.BadRequest("INVALID_RECHARGE_REWARD", "首充返利快照异常，请人工核对。")
+	}
+	if reward == 0 {
+		return nil
+	}
+	amount := firstRechargeRefundPortion(reward, p.Order.Amount, p.RefundAmount, 8)
 	return repo.ReverseFirstRechargeRebate(ctx, p.OrderID, amount)
 }

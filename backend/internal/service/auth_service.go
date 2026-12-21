@@ -1382,7 +1382,7 @@ func (s *AuthService) createUserAndClaimInvitation(ctx context.Context, user *Us
 	return nil
 }
 
-func (s *AuthService) PreviewAffiliateFirstRecharge(ctx context.Context, code string) (*AffiliateFirstRechargeOffer, error) {
+func (s *AuthService) PreviewAffiliateFirstRecharge(ctx context.Context, code string) (*FirstRechargeDiscount, error) {
 	return s.affiliateService.PreviewFirstRechargeCode(ctx, code)
 }
 

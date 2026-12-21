@@ -18,8 +18,10 @@ const (
 )
 
 type AffiliateFirstRechargeOffer struct {
-	PayPercent     int     `json:"pay_percent"`
-	MaxDiscountUSD float64 `json:"max_discount_usd"`
+	FirstRebatePercent  float64 `json:"first_rebate_percent"`
+	RepeatRebatePercent float64 `json:"repeat_rebate_percent"`
+	PayPercent          int     `json:"pay_percent"`
+	MaxDiscountUSD      float64 `json:"max_discount_usd"`
 }
 
 type AffiliateFirstRechargeCampaign struct {
@@ -36,6 +38,33 @@ type AffiliateFirstRechargeGrant struct {
 	RebateAfterFirst bool
 	OrderID          int64
 	RedeemedAt       *time.Time
+	PaidBefore       bool
+}
+
+// Only the admin endpoint resolves the saved IDs to account labels.
+type AffiliateInviterLabel struct {
+	ID       int64  `json:"id"`
+	Email    string `json:"email"`
+	Username string `json:"username"`
+}
+
+type AdminFirstRechargeCampaign struct {
+	AffiliateFirstRechargeCampaign
+	InviterUsers []AffiliateInviterLabel `json:"inviter_users,omitempty"`
+}
+
+func (s *AffiliateService) AdminGetFirstRechargeCampaign(ctx context.Context) (AdminFirstRechargeCampaign, error) {
+	cfg, err := s.GetFirstRechargeCampaign(ctx)
+	result := AdminFirstRechargeCampaign{AffiliateFirstRechargeCampaign: cfg}
+	if err != nil || len(cfg.InviterIDs) == 0 {
+		return result, err
+	}
+	repo := s.firstRechargeRepo()
+	if repo == nil {
+		return result, fmt.Errorf("first recharge repository unavailable")
+	}
+	result.InviterUsers, err = repo.FirstRechargeInviterLabels(ctx, cfg.InviterIDs)
+	return result, err
 }
 
 type AffiliateFirstRechargeStats struct {
@@ -47,7 +76,19 @@ type AffiliateFirstRechargeStats struct {
 	RebateUSD     float64            `json:"rebate_usd"`
 }
 
+// RechargeHistory is read from the existing binding and payment history, including
+// accounts which predate the campaign. Payout history is deliberately not consulted.
+type RechargeHistory struct {
+	AffiliateOverrides
+	InviterID int64
+	Paid      bool
+	PendingID int64
+}
+
 type affiliateFirstRechargeRepository interface {
+	FirstRechargeInviterLabels(ctx context.Context, ids []int64) ([]AffiliateInviterLabel, error)
+	RechargeHistory(ctx context.Context, userID int64) (RechargeHistory, error)
+	PrepareFirstRecharge(ctx context.Context, userID int64, grant AffiliateFirstRechargeGrant) (bool, error)
 	BindInviterWithFirstRecharge(ctx context.Context, userID int64, grant AffiliateFirstRechargeGrant) (bool, error)
 	CanPromoteFirstRecharge(ctx context.Context, inviterID int64) (bool, error)
 	GetFirstRecharge(ctx context.Context, userID int64) (*AffiliateFirstRechargeGrant, error)
@@ -69,8 +110,8 @@ func (s *AffiliateService) firstRechargeRepo() affiliateFirstRechargeRepository 
 
 func (s *AffiliateService) GetFirstRechargeCampaign(ctx context.Context) (AffiliateFirstRechargeCampaign, error) {
 	cfg := AffiliateFirstRechargeCampaign{
-		AffiliateFirstRechargeOffer: AffiliateFirstRechargeOffer{PayPercent: 90, MaxDiscountUSD: 10},
-		RebateAfterFirst:            true,
+		AffiliateFirstRechargeOffer: AffiliateFirstRechargeOffer{PayPercent: 90, FirstRebatePercent: 10},
+		AllInviters:                 true,
 		InviterIDs:                  []int64{},
 	}
 	if s == nil || s.settingService == nil || s.settingService.settingRepo == nil {
@@ -83,9 +124,26 @@ func (s *AffiliateService) GetFirstRechargeCampaign(ctx context.Context) (Affili
 	if err != nil {
 		return cfg, err
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil || fields == nil {
+		return cfg, fmt.Errorf("invalid stored recharge policy")
+	}
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 		return cfg, fmt.Errorf("decode first recharge campaign: %w", err)
 	}
+	first, hasFirst := fields["first_rebate_percent"]
+	repeat, hasRepeat := fields["repeat_rebate_percent"]
+	if hasFirst != hasRepeat || string(first) == "null" || string(repeat) == "null" {
+		return cfg, fmt.Errorf("incomplete recharge rates")
+	}
+	if string(fields["all_inviters"]) == "null" || (len(cfg.InviterIDs) > 0 && fields["all_inviters"] == nil) {
+		return cfg, fmt.Errorf("invalid stored inviter scope")
+	}
+	if cfg.InviterIDs == nil {
+		cfg.InviterIDs = []int64{}
+	}
+	// Old campaign flags never opt an agent into repeat rebates.
+	cfg.RebateAfterFirst = cfg.RepeatRebatePercent > 0
 	if !validFirstRechargeCampaign(cfg) {
 		return cfg, fmt.Errorf("invalid stored first recharge campaign")
 	}
@@ -93,8 +151,11 @@ func (s *AffiliateService) GetFirstRechargeCampaign(ctx context.Context) (Affili
 }
 
 func validFirstRechargeCampaign(cfg AffiliateFirstRechargeCampaign) bool {
-	if cfg.PayPercent <= 0 || cfg.PayPercent >= 100 || cfg.MaxDiscountUSD <= 0 ||
-		!rechargeBonusValueValid(cfg.MaxDiscountUSD, 100000) || len(cfg.InviterIDs) > 100 {
+	if cfg.PayPercent <= 0 || cfg.PayPercent >= 100 || !rechargeBonusValueValid(cfg.FirstRebatePercent, 100) || !rechargeBonusValueValid(cfg.RepeatRebatePercent, 100) ||
+		!rechargeBonusValueValid(cfg.MaxDiscountUSD, 100000) {
+		return false
+	}
+	if len(cfg.InviterIDs) > 100 {
 		return false
 	}
 	for _, id := range cfg.InviterIDs {
@@ -105,9 +166,24 @@ func validFirstRechargeCampaign(cfg AffiliateFirstRechargeCampaign) bool {
 	return !cfg.Enabled || cfg.AllInviters || len(cfg.InviterIDs) > 0
 }
 
+// Scope controls the invitee's discount only. Both commission rates apply to every referral.
+func (cfg AffiliateFirstRechargeCampaign) includesInviter(id int64) bool {
+	return cfg.Enabled && id > 0 && (cfg.AllInviters || slices.Contains(cfg.InviterIDs, id))
+}
+
+// A full-price registration still counts toward first-payment conversion.
+// Re-evaluate at checkout, then persist this price until the reservation closes.
+func (cfg AffiliateFirstRechargeCampaign) offerForInviter(id int64) AffiliateFirstRechargeOffer {
+	offer := cfg.AffiliateFirstRechargeOffer
+	if !cfg.includesInviter(id) {
+		offer.PayPercent, offer.MaxDiscountUSD = 100, 0
+	}
+	return offer
+}
+
 func (s *AffiliateService) UpdateFirstRechargeCampaign(ctx context.Context, cfg AffiliateFirstRechargeCampaign) error {
 	if !validFirstRechargeCampaign(cfg) {
-		return infraerrors.BadRequest("FIRST_RECHARGE_SETTINGS_INVALID", "请填写 1–99% 的实付比例、有效的优惠上限，并选择适用的推广人。")
+		return infraerrors.BadRequest("FIRST_RECHARGE_SETTINGS_INVALID", "请核对首充实付比例、首充和续充返利比例及适用范围。")
 	}
 	if cfg.Enabled && !s.IsEnabled(ctx) {
 		return infraerrors.BadRequest("FIRST_RECHARGE_AFFILIATE_DISABLED", "请先在站点设置中启用邀请返利。")
@@ -122,14 +198,13 @@ func (s *AffiliateService) UpdateFirstRechargeCampaign(ctx context.Context, cfg 
 			return err
 		}
 		if !available {
-			return infraerrors.BadRequest("FIRST_RECHARGE_CHANNEL_REQUIRED", "请先启用可退款的官方微信支付、支付宝或 Stripe 渠道，再开启首充活动。")
+			return infraerrors.BadRequest("FIRST_RECHARGE_CHANNEL_REQUIRED", "请先启用易支付或支持退款的微信支付、支付宝、Stripe 渠道。")
 		}
 	}
+	cfg.RebateAfterFirst = cfg.RepeatRebatePercent > 0
+	cfg.InviterIDs = append([]int64{}, cfg.InviterIDs...)
 	slices.Sort(cfg.InviterIDs)
 	cfg.InviterIDs = slices.Compact(cfg.InviterIDs)
-	if cfg.InviterIDs == nil {
-		cfg.InviterIDs = []int64{}
-	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		return err
@@ -138,24 +213,27 @@ func (s *AffiliateService) UpdateFirstRechargeCampaign(ctx context.Context, cfg 
 }
 
 func (s *AffiliateService) firstRechargeCampaignForInviter(ctx context.Context, inviterID int64) (*AffiliateFirstRechargeCampaign, error) {
-	repo := s.firstRechargeRepo()
-	if repo == nil {
-		return nil, nil
-	}
 	cfg, err := s.GetFirstRechargeCampaign(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !cfg.Enabled || (!cfg.AllInviters && !slices.Contains(cfg.InviterIDs, inviterID)) {
+	repo := s.firstRechargeRepo()
+	if repo == nil || !cfg.Enabled {
 		return nil, nil
 	}
 	allowed, err := repo.CanPromoteFirstRecharge(ctx, inviterID)
 	if err != nil || !allowed {
 		return nil, err
 	}
-	available, err := s.hasFirstRechargeChannel(ctx)
-	if err != nil || !available {
-		return nil, err
+	cfg.AffiliateFirstRechargeOffer = cfg.offerForInviter(inviterID)
+	if cfg.PayPercent < 100 {
+		available, err := s.hasFirstRechargeChannel(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !available {
+			cfg.PayPercent, cfg.MaxDiscountUSD = 100, 0
+		}
 	}
 	return &cfg, nil
 }
@@ -180,7 +258,18 @@ func (s *AffiliateService) hasFirstRechargeChannel(ctx context.Context) (bool, e
 	return false, nil
 }
 
-func (s *AffiliateService) PreviewFirstRechargeCode(ctx context.Context, rawCode string) (*AffiliateFirstRechargeOffer, error) {
+// The public invitation preview and the invitee checkout expose the
+// discount only. Private commission terms belong to the inviter.
+type FirstRechargeDiscount struct {
+	PayPercent     int     `json:"pay_percent"`
+	MaxDiscountUSD float64 `json:"max_discount_usd"`
+}
+
+func (o AffiliateFirstRechargeOffer) discount() FirstRechargeDiscount {
+	return FirstRechargeDiscount{PayPercent: o.PayPercent, MaxDiscountUSD: o.MaxDiscountUSD}
+}
+
+func (s *AffiliateService) PreviewFirstRechargeCode(ctx context.Context, rawCode string) (*FirstRechargeDiscount, error) {
 	code := strings.ToUpper(strings.TrimSpace(rawCode))
 	if !isValidAffiliateCodeFormat(code) || !s.IsEnabled(ctx) || s.firstRechargeRepo() == nil {
 		return nil, nil
@@ -193,10 +282,11 @@ func (s *AffiliateService) PreviewFirstRechargeCode(ctx context.Context, rawCode
 		return nil, err
 	}
 	cfg, err := s.firstRechargeCampaignForInviter(ctx, inviter.UserID)
-	if err != nil || cfg == nil {
+	if err != nil || cfg == nil || cfg.PayPercent == 100 {
 		return nil, err
 	}
-	return &cfg.AffiliateFirstRechargeOffer, nil
+	discount := cfg.discount()
+	return &discount, nil
 }
 
 func (s *AffiliateService) GetFirstRechargeStats(ctx context.Context, filter AffiliateRecordFilter) (AffiliateFirstRechargeStats, error) {

@@ -17,7 +17,7 @@ const emit = defineEmits<{ transfer: [] }>()
 const { t, locale } = useI18n()
 
 const metrics = computed(() => [
-  { key: 'rate', icon: PercentageOutlined, label: t('affiliate.stats.rebateRate'), value: props.rebateRate, unit: '%' },
+  { key: 'rate', icon: PercentageOutlined, label: t(props.detail.recharge_rates || props.detail.first_recharge_offer ? 'affiliate.firstRecharge.firstRate' : 'affiliate.stats.rebateRate'), value: props.rebateRate, unit: '%' },
   { key: 'invited', icon: TeamOutlined, label: t('affiliate.stats.invitedUsers'), value: props.detail.aff_count.toLocaleString(locale.value) },
   { key: 'available', icon: WalletOutlined, label: t('affiliate.stats.availableQuota'), parts: formatCurrencyParts(props.detail.aff_quota) },
   { key: 'total', icon: LineChartOutlined, label: t('affiliate.stats.totalQuota'), parts: formatCurrencyParts(props.detail.aff_history_quota) },

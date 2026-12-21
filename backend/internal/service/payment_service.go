@@ -71,6 +71,7 @@ func generateRandomString(n int) string {
 type CreateOrderRequest struct {
 	FirstRechargeExpected *FirstRechargeExpectation
 	firstRechargeQuote    *FirstRechargeQuote
+	rechargeGrant         *AffiliateFirstRechargeGrant
 	UserID                int64
 	Amount                float64
 	PaymentType           string
@@ -131,6 +132,7 @@ type OrderListParams struct {
 
 type RefundPlan struct {
 	firstRechargeAttempt string
+	review               *EasyPayReview
 	OrderID              int64
 	Order                *dbent.PaymentOrder
 	RefundAmount         float64

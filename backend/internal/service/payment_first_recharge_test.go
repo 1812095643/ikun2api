@@ -1,6 +1,9 @@
 package service
 
 import (
+	"context"
+	dbent "github.com/MACOS-DO/sub4api/ent"
+	"github.com/MACOS-DO/sub4api/internal/payment"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -45,4 +48,59 @@ func TestFirstRechargeRefundUsesOriginalOrderAndPreservesRoundedCash(t *testing.
 	require.Equal(t, 4.0, firstRechargeRefundPortion(10, 100, 40, 8))
 	require.Equal(t, 91.34, firstRechargeRefundPortion(91.35, 100, 99.99, 2))
 	require.Equal(t, 91.35, firstRechargeRefundPortion(91.35, 100, 100, 2))
+}
+
+func TestFirstRechargeIndependentRates(t *testing.T) {
+	g := &AffiliateFirstRechargeGrant{InviterID: 9, AffiliateFirstRechargeOffer: AffiliateFirstRechargeOffer{PayPercent: 90, FirstRebatePercent: 10}}
+	require.True(t, firstRechargeProviderSupported(&dbent.PaymentProviderInstance{ProviderKey: payment.TypeEasyPay, Enabled: true}))
+	require.False(t, firstRechargeProviderSupported(&dbent.PaymentProviderInstance{ProviderKey: payment.TypeEasyPay}))
+	for _, tc := range []struct{ base, cap, rate, pay, reward float64 }{
+		{100, 0, 10, 90.54, 10}, {200, 0, 10, 181.08, 20}, {100, 2, 5, 98.59, 5}, {100, 0, 0, 90.54, 0},
+	} {
+		g.MaxDiscountUSD, g.FirstRebatePercent = tc.cap, tc.rate
+		q, err := calculateFirstRechargeQuote(g, tc.base, 1, 0.6, "CNY")
+		require.NoError(t, err)
+		require.Equal(t, tc.pay, q.PayAmount)
+		require.Equal(t, tc.base, q.CreditedAmount)
+		o := &dbent.PaymentOrder{UserID: 42, Amount: q.CreditedAmount, FirstRechargeSnapshot: q.snapshot()}
+		require.Equal(t, tc.reward, firstRechargeReward(o))
+		require.Equal(t, tc.reward*0.5, firstRechargeRefundPortion(firstRechargeReward(o), o.Amount, o.Amount/2, 8))
+	}
+	svc := &PaymentService{}
+	o := &dbent.PaymentOrder{UserID: 42, Amount: 100, OrderType: payment.OrderTypeBalance, ProviderSnapshot: map[string]any{repeatRebateKey: map[string]any{"inviter_id": "9", "rate": float64(0)}}}
+	reward, err := svc.accruePaymentAffiliateRebate(context.Background(), o, 100)
+	require.NoError(t, err)
+	require.Zero(t, reward)
+	o.ProviderSnapshot[repeatRebateKey] = map[string]any{"inviter_id": "9"}
+	_, err = svc.accruePaymentAffiliateRebate(context.Background(), o, 100)
+	require.Error(t, err)
+}
+
+func TestFirstRechargeWithoutDiscountExcludesOrdinaryBonus(t *testing.T) {
+	q := FirstRechargeQuote{OriginalAmount: 100, CreditedAmount: 120, bonusAmount: 20, rebatePercent: 10, inviterID: 5}
+	order := &dbent.PaymentOrder{Amount: 120, FirstRechargeSnapshot: q.snapshot()}
+	require.Equal(t, 10.0, firstRechargeReward(order))
+	require.Equal(t, 0.0, order.FirstRechargeSnapshot["discount_usd"])
+}
+
+func TestFirstRechargeInviterScope(t *testing.T) {
+	cfg := AffiliateFirstRechargeCampaign{Enabled: true, AffiliateFirstRechargeOffer: AffiliateFirstRechargeOffer{PayPercent: 90}}
+	require.False(t, validFirstRechargeCampaign(cfg))
+	cfg.InviterIDs = []int64{11, 22}
+	require.True(t, validFirstRechargeCampaign(cfg))
+	require.True(t, cfg.includesInviter(22))
+	require.False(t, cfg.includesInviter(33))
+	cfg.AllInviters = true
+	require.True(t, validFirstRechargeCampaign(cfg))
+	require.True(t, cfg.includesInviter(33))
+	require.False(t, cfg.includesInviter(0))
+	cfg.Enabled = false
+	require.False(t, cfg.includesInviter(22))
+	cfg.InviterIDs = []int64{0}
+	require.False(t, validFirstRechargeCampaign(cfg))
+	cfg.InviterIDs = nil
+	for i := 1; i <= 101; i++ {
+		cfg.InviterIDs = append(cfg.InviterIDs, int64(i))
+		require.Equal(t, i <= 100, validFirstRechargeCampaign(cfg))
+	}
 }

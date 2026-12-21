@@ -19,7 +19,10 @@ const error = shallowRef<'noProfile' | 'loadRetry'>()
 const data = shallowRef<AffiliateUserOverview>()
 const metrics = computed(() => data.value ? [
   { key: 'affCode', value: data.value.aff_code || '—' },
-  { key: 'rebateRate', value: data.value.rebate_rate_percent.toLocaleString(locale.value, { maximumFractionDigits: 2 }) + '%' },
+  ...(data.value.recharge_offer ? [
+    { key: 'firstRate', value: data.value.recharge_offer.first_rebate_percent + '%' },
+    { key: 'repeatRate', value: data.value.recharge_offer.repeat_rebate_percent + '%' },
+  ] : [{ key: 'rebateRate', value: data.value.rebate_rate_percent.toLocaleString(locale.value, { maximumFractionDigits: 2 }) + '%' }]),
   { key: 'invitedCount', value: data.value.invited_count.toLocaleString(locale.value) },
   { key: 'rebatedInviteeCount', value: data.value.rebated_invitee_count.toLocaleString(locale.value) },
   { key: 'availableQuota', value: businessMoney(data.value.available_quota) },
