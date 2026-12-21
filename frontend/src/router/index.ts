@@ -231,6 +231,16 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: true, title: 'Team Management', titleKey: 'admin.teams.title' }
   },
   {
+    path: '/setup-assistant',
+    name: 'SetupAssistant',
+    component: () => import('@/views/user/SetupAssistantView.vue'),
+    meta: { requiresAuth: true, title: 'Setup assistant', titleKey: 'assistant.title' }
+  },
+  {
+    path: '/teacher-setup/start.html',
+    redirect: to => ({ name: 'SetupAssistant', query: { from: 'skill', client: to.query.client === 'magpie' ? 'magpie' : 'ccswitch' } })
+  },
+  {
     path: '/keys',
     name: 'Keys',
     component: () => import('@/views/user/KeysView.vue'),

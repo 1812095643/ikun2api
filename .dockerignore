@@ -37,6 +37,9 @@ frontend/node_modules/
 node_modules/
 **/node_modules/
 frontend/public/image-studio/
+frontend/public/teacher-setup/
+!backend/internal/setupassistant/templates/**/*.md
+!backend/internal/setupassistant/templates/SKILL.md
 
 # Go build cache (will be built in container)
 backend/vendor/

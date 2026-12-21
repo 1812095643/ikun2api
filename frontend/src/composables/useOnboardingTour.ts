@@ -32,7 +32,8 @@ export function useOnboardingTour(options: OnboardingOptions) {
   const step = computed(() => steps.value[stepIndex.value])
   const targetAction = computed(() => !dockOutlet.value && highlight.value?.matches('[data-tour="keys-create-btn"], [data-tour="keys-connect-button"]') === true)
   const active = computed(() => welcomeOpen.value || Boolean(step.value) || moving.value)
-  const canStart = computed(() => options.available() && (auth.isAdmin || (auth.user?.role === 'user' && !app.backendModeEnabled)))
+  const canStart = computed(() => options.available() && !store.assistantOpen && route.path !== '/setup-assistant' &&
+    (auth.isAdmin || (auth.user?.role === 'user' && !app.backendModeEnabled)))
   const observedPage = computed(() => step.value ? document.body : null)
   let autoTimer: ReturnType<typeof setTimeout> | undefined
   let seenKey = ''

@@ -158,11 +158,13 @@ export interface CcSwitchImportDeeplinkInput {
   clientType: CcSwitchClientType
   apiFormat: CcSwitchApiFormat
   providerName: string
+  providerId?: string
   apiKey: string
   model?: string
   haikuModel?: string
   sonnetModel?: string
   opusModel?: string
+  codexNativeImages?: boolean
   usageEnabled?: boolean
   usageScript?: string
   usageAutoInterval?: number
@@ -214,10 +216,12 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
     }
   }
   if (app === 'codex') {
+    const provider = input.providerId ?? 'ikun'
+    if (!/^[a-z0-9_-]+$/i.test(provider)) throw new Error('invalidName')
     const config = [
-      'model_provider = "ikun"', `model = ${JSON.stringify(model)}`, 'disable_response_storage = true', 'web_search = "live"', '',
-      '[model_providers.ikun]', `name = ${JSON.stringify(name)}`, `base_url = ${JSON.stringify(endpoint)}`,
-      'wire_api = "responses"', ...(input.clientType === 'codex-http' || input.clientType === 'codex-websocket' ? ['supports_websockets = ' + String(input.clientType === 'codex-websocket')] : []), buildCodexApiKeyAuthConfig(input.apiKey),
+      `model_provider = "${provider}"`, `model = ${JSON.stringify(model)}`, 'disable_response_storage = true', 'web_search = "live"', '',
+      `[model_providers.${provider}]`, `name = ${JSON.stringify(name)}`, `base_url = ${JSON.stringify(endpoint)}`,
+      'wire_api = "responses"', ...(input.clientType === 'codex-http' || input.clientType === 'codex-websocket' ? ['supports_websockets = ' + String(input.clientType === 'codex-websocket')] : []), buildCodexApiKeyAuthConfig(input.apiKey, input.codexNativeImages),
       ...(input.apiFormat === 'openai_responses' ? [`model_catalog_url = ${JSON.stringify(root + '/v1/models')}`] : [])
     ].join('\n')
     entries.push(['configFormat', 'toml'], ['config', encodeCcSwitchBase64(config)])

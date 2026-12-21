@@ -78,6 +78,7 @@ export function buildMagpieImportLinks(input: {
   group: MagpieGroup | null
   format: MagpieFormatSelection
   providerName: string
+  providerId?: string
   apiKey: string
   keyId: number
   models?: string[]
@@ -95,7 +96,7 @@ export function buildMagpieImportLinks(input: {
   // 用独立的供应商 ID 区分站点、密钥及接口范围，避免导入到厂商预设或覆盖其他配置。
   const siteId = gatewayRoot.replace(/^https?:\/\//, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+$/, '')
   const protocol = endpoints.length === 1 ? endpoints[0].field : 'all'
-  const params = new URLSearchParams({ id: ['ikun', siteId, input.keyId, protocol].join('-'), name })
+  const params = new URLSearchParams({ id: [input.providerId ?? 'ikun', siteId, input.keyId, protocol].join('-'), name })
   for (const { field, url } of endpoints) params.set(field, url)
   if (models.length) params.set('models', models.join(','))
   if (gatewayRoot.startsWith('https://')) {

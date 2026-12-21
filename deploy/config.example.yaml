@@ -1455,3 +1455,13 @@ image_storage:
   presign_expiry_hours: 24
   # 当上游返回的是图片 url 时，下载该图片再转存的字节上限（默认 32MB）
   max_download_bytes: 33554432
+
+# Optional Codex setup. Use this installation’s group IDs and supported models.
+# Zero preferred_group_id disables the optional priority group. Leave all blank/zero to disable.
+setup_assistant:
+  general_group_id: 0
+  preferred_group_id: 0
+  image_group_id: 0
+  image_rate: 0.0
+  image_model: ""
+  text_model: ""
