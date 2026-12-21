@@ -1,3 +1,4 @@
+import assistant from './assistant'
 import teams from './teams'
 import invoices from './invoices'
 import operations from './operations'
@@ -15,6 +16,7 @@ import misc from './misc'
 import sharedAdmin from './sharedAdmin'
 
 export default {
+  assistant,
   ...operations,
   openaiServiceTiers,
   business,

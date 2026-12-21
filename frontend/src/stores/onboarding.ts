@@ -17,6 +17,7 @@ export const useOnboardingStore = defineStore('onboarding', () => {
   const isCurrentStepCallback = shallowRef<IsCurrentStepCallback | null>(null)
   const keyDrawerCloseCallback = shallowRef<((drawer: KeyDrawer) => void) | null>(null)
   const userPreview = shallowRef(false)
+  const assistantOpen = shallowRef(false)
 
   function setKeyDrawerCloseCallback(callback: ((drawer: KeyDrawer) => void) | null): void {
     keyDrawerCloseCallback.value = callback
@@ -75,6 +76,7 @@ export const useOnboardingStore = defineStore('onboarding', () => {
 
   return {
     userPreview,
+    assistantOpen,
     setUserPreview,
     setKeyDrawerCloseCallback,
     closeKeyDrawer,

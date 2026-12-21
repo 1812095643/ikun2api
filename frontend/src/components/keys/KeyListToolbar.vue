@@ -91,6 +91,7 @@ watchDebounced(search, () => emit('search'), { debounce: 300 })
             <span class="keys-columns-label">{{ t('keys.columnSettings') }}</span>
           </AntButton>
         </AntPopover>
+        <slot name="assistant" />
         <AntButton type="primary" data-tour="keys-create-btn" @click="emit('create')">
           <template #icon><PlusOutlined aria-hidden="true" /></template>
           {{ t('keys.createKey') }}

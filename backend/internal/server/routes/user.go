@@ -27,6 +27,8 @@ func RegisterUserRoutes(
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	authenticated.GET("/vendor-status", panelRateLimiter.Heavy(), officialVendorStatusHandler.Get)
 	if h.Setting != nil {
+		authenticated.GET("/setup-assistant", h.Setting.SetupAssistant)
+		authenticated.GET("/setup-assistant/:file", h.Setting.SetupAssistant)
 		authenticated.GET("/support-contacts", panelRateLimiter.Heavy(), h.Setting.GetSupportContacts)
 	}
 	{

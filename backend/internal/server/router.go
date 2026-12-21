@@ -55,6 +55,14 @@ func SetupRouter(
 		cachedFrameOrigins.Store(&origins)
 	}
 	refreshFrameOrigins() // 启动时初始化
+	// Generate deployment-specific files before serving the first client.
+	if settingService != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), frameSrcRefreshTimeout)
+		if _, err := settingService.SetupAssistant(ctx); err != nil {
+			log.Printf("[SetupAssistant] Initial configuration unavailable: %v", err)
+		}
+		cancel()
+	}
 
 	// 应用中间件
 	r.Use(drain.TrackWebSocketSessions())

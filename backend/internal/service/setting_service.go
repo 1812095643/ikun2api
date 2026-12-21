@@ -11,6 +11,7 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/config"
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
 	"github.com/MACOS-DO/sub4api/internal/pkg/xai"
+	"github.com/MACOS-DO/sub4api/internal/setupassistant"
 	"golang.org/x/sync/singleflight"
 	"sync"
 )
@@ -117,6 +118,7 @@ type WebSearchManagerBuilder func(cfg *WebSearchEmulationConfig, proxyURLs map[i
 
 // SettingService 系统设置服务
 type SettingService struct {
+	setupBundle                        atomic.Pointer[setupassistant.Bundle]
 	claudeWeb                          *ClaudeWebService
 	stopClaudeWebAccounts              func(context.Context) error
 	openAIRequestTimezoneCache         atomic.Pointer[cachedOpenAIRequestTimezoneSettings]

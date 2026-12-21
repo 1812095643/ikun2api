@@ -41,6 +41,7 @@ describe('用户端首次接入引导', () => {
       },
     })
     router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/setup-assistant', component: { render: () => h('main') }, meta: { requiresAuth: true } },
       { path: '/dashboard', component: { render: () => h('main') }, meta: { requiresAuth: true } },
       { path: '/model-square', component: ModelPage, meta: { requiresAuth: true } },
       { path: '/keys', component: KeysPage, meta: { requiresAuth: true } },
@@ -79,6 +80,21 @@ describe('用户端首次接入引导', () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
     document.body.innerHTML = ''
+  })
+
+  it('接入助手全页和侧栏均暂停新手弹窗，退出后恢复', async () => {
+    await mountTour()
+    await router.push('/setup-assistant')
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(tour.welcomeOpen.value).toBe(false)
+    await router.push('/keys')
+    useOnboardingStore().assistantOpen = true
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(tour.welcomeOpen.value).toBe(false)
+    useOnboardingStore().assistantOpen = false
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(tour.welcomeOpen.value).toBe(true)
   })
 
   it('首次只打开欢迎面板，跳过后按账号记住选择，并允许从菜单重播', async () => {
