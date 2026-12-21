@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, reactive, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { getKeyAgentGuides } from '@/data/keyAgentGuides'
 import { getKeyManualClients } from '@/utils/keyManualClients'
@@ -8,6 +8,8 @@ import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { EditOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
+import AntDrawer from 'ant-design-vue/es/drawer'
+import SetupButton from '@/setupAssistant/SetupButton.vue'
 import AntModal from 'ant-design-vue/es/modal'
 import AntPagination from 'ant-design-vue/es/pagination'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -47,6 +49,11 @@ const showGroupCatalog = shallowRef(!!returnGroup)
 const showBulkEdit = shallowRef(false)
 const editorOpen = shallowRef(false)
 const editingKey = shallowRef<ApiKey | null>(null)
+const AssistantFlow = defineAsyncComponent(() => import('@/setupAssistant/AssistantFlow.vue'))
+function closeAssistant() {
+  onboardingStore.assistantOpen = false
+  void load()
+}
 const accessKey = shallowRef<ApiKey | null>(null)
 const copiedKeyId = shallowRef<number | null>(null)
 const busyIds = reactive(new Set<number>())
@@ -240,6 +247,7 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   disposed = true
+  onboardingStore.assistantOpen = false
   clearTimeout(copyTimer)
   onboardingStore.setKeyDrawerCloseCallback(null)
 })
@@ -262,7 +270,11 @@ onUnmounted(() => {
           :hidden-columns="hiddenColumns" :loading="loading"
           @search="filterChanged" @change-group="changeGroup" @change-status="changeStatus"
           @view-groups="openGroupCatalog" @refresh="load" @toggle-column="toggleColumn" @create="createKey"
-        />
+        >
+          <template #assistant>
+            <SetupButton v-if="publicSettings && !publicSettings.hide_ccs_import_button" @open="onboardingStore.assistantOpen = true" />
+          </template>
+        </KeyListToolbar>
         <div v-if="selectedIds.length" class="keys-bulk-bar">
           <span>{{ t('keys.bulkEdit.selectedCount', { count: selectedIds.length }) }}</span>
           <AntButton size="small" type="primary" :disabled="loading" data-test="bulk-edit-keys" @click="showBulkEdit = true">
@@ -290,6 +302,10 @@ onUnmounted(() => {
       </section>
     </div>
 
+    <AntDrawer v-if="onboardingStore.assistantOpen" open :title="t('assistant.title')" root-class-name="keys-drawer"
+      width="min(100%, 650px)" :body-style="{ padding: 0 }" @close="closeAssistant">
+      <AssistantFlow @close="closeAssistant" />
+    </AntDrawer>
     <KeyEditorDrawer v-if="editorOpen" :open="editorOpen" :api-key="editingKey"
       :guided="tourOpenedEditor" :initial-group-id="initialGroup"
       :initial-name="(!filtered && !loading && !failed && paging.total === 0) ? t('keys.firstKeyName') : (setup ? setupTarget : undefined)"

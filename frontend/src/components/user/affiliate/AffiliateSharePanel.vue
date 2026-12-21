@@ -9,10 +9,11 @@ import { Compact as AntSpaceCompact } from 'ant-design-vue/es/space'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore } from '@/stores/app'
 import AffiliatePosterDrawer from './AffiliatePosterDrawer.vue'
-import type { FirstRechargeOffer } from '@/types/payment'
+import type { FirstRechargeOffer, RechargeRates } from '@/types/payment'
 import { businessMoney } from '@/utils/business'
 
-const props = defineProps<{ code: string; rebateRate: string; hasFrozenQuota: boolean; offer?: FirstRechargeOffer; rebateAfterFirst?: boolean }>()
+const props = defineProps<{ code: string; rebateRate: string; hasFrozenQuota: boolean; offer?: FirstRechargeOffer; rates?: RechargeRates }>()
+const rewards = computed(() => props.rates ?? props.offer)
 const { t } = useI18n()
 const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
@@ -31,7 +32,7 @@ const inviteLink = computed(() => {
 
 const offerText = computed(() => props.offer ? t('affiliate.firstRecharge.headline', {
   rate: props.offer.pay_percent / 10, saving: 100 - props.offer.pay_percent,
-}) + ' · ' + t('affiliate.firstRecharge.cap', { amount: businessMoney(props.offer.max_discount_usd) }) : '')
+}) + ' · ' + (props.offer.max_discount_usd > 0 ? t('affiliate.firstRecharge.cap', { amount: businessMoney(props.offer.max_discount_usd) }) : t('affiliate.firstRecharge.uncapped')) : '')
 
 const promotionText = computed(() => {
   if (!inviteLink.value) return ''
@@ -106,10 +107,16 @@ async function copyShare(action: 'link' | 'code' | 'promo') {
         <h3>{{ t('affiliate.tips.title') }}</h3>
         <ol role="list">
           <li><LinkOutlined aria-hidden="true" /><span>{{ t('affiliate.tips.line1') }}</span></li>
-          <li v-if="offer"><GiftOutlined aria-hidden="true" /><span><strong>{{ offerText }}</strong> · {{ t('affiliate.firstRecharge.inviterReward') }}</span></li>
-          <li v-if="!offer || rebateAfterFirst">
+          <li v-if="rewards"><GiftOutlined aria-hidden="true" /><span>
+            <template v-if="offer"><strong>{{ offerText }}</strong> · </template>
+            {{ t('affiliate.firstRecharge.inviterReward', { rate: rewards.first_rebate_percent }) }}
+          </span></li>
+          <li v-if="rewards"><GiftOutlined aria-hidden="true" /><span>{{ rewards.repeat_rebate_percent > 0
+            ? t('affiliate.firstRecharge.followup', { rate: rewards.repeat_rebate_percent })
+            : t('affiliate.firstRecharge.noFollowup') }}</span></li>
+          <li v-else>
             <GiftOutlined aria-hidden="true" />
-            <i18n-t :keypath="offer ? 'affiliate.firstRecharge.followup' : 'affiliate.tips.line2'" tag="span" scope="global">
+            <i18n-t keypath="affiliate.tips.line2" tag="span" scope="global">
               <template #rate><strong>{{ rebateRate }}%</strong></template>
             </i18n-t>
           </li>

@@ -69,6 +69,7 @@ const DefaultUpstreamResponseReadMaxBytes int64 = 128 * 1024 * 1024
 const DefaultModelsListReadMaxBytes int64 = 8 * 1024 * 1024
 
 type Config struct {
+	SetupAssistant          SetupAssistantConfig          `mapstructure:"setup_assistant"`
 	Server                  ServerConfig                  `mapstructure:"server"`
 	Log                     LogConfig                     `mapstructure:"log"`
 	CORS                    CORSConfig                    `mapstructure:"cors"`
@@ -2235,6 +2236,12 @@ func setDefaults() {
 	viper.SetDefault("server.mode", "release")
 	viper.SetDefault("server.enable_server_timing", false)
 	viper.SetDefault("server.frontend_url", "")
+	viper.SetDefault("setup_assistant.general_group_id", 0)
+	viper.SetDefault("setup_assistant.preferred_group_id", 0)
+	viper.SetDefault("setup_assistant.image_group_id", 0)
+	viper.SetDefault("setup_assistant.image_rate", 0.0)
+	viper.SetDefault("setup_assistant.image_model", "")
+	viper.SetDefault("setup_assistant.text_model", "")
 	viper.SetDefault("server.read_header_timeout", 10) // 10秒读取请求头
 	viper.SetDefault("server.max_header_bytes", 64*1024)
 	viper.SetDefault("server.idle_timeout", 120) // 120秒空闲超时

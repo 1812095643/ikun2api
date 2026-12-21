@@ -6,6 +6,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { usageAPI, type UserDashboardStats as UserStatsType } from '@/api/usage'
+import SetupButton from '@/setupAssistant/SetupButton.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import CheckinUser from '@/components/checkin/CheckinUser.vue'
@@ -110,7 +111,10 @@ onMounted(async () => {
   <AppLayout>
     <div class="dash-page dash-page--personal">
       <section class="dash-section" aria-labelledby="personal-overview-heading">
-        <div class="dash-section-head"><h2 id="personal-overview-heading">{{ t('dashboard.accountOverview') }}</h2></div>
+        <div class="dash-section-head">
+          <h2 id="personal-overview-heading">{{ t('dashboard.accountOverview') }}</h2>
+          <SetupButton v-if="menuVisible('/keys')" @open="$router.push({ name: 'SetupAssistant' })" />
+        </div>
         <UserDashboardStats v-if="stats" :stats="stats" :balance="authStore.user?.balance || 0" :is-simple="authStore.isSimpleMode" />
         <div v-else class="dash-panel dash-empty" :aria-busy="loading">
           <LoadingSpinner v-if="loading" />

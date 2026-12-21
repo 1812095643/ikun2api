@@ -27,8 +27,7 @@ SELECT ua.user_id,
        COALESCE(u.email, ''),
        COALESCE(u.username, ''),
        ua.aff_code,
-       COALESCE(ua.aff_rebate_rate_percent, 0)::double precision,
-       (ua.aff_rebate_rate_percent IS NOT NULL) AS has_custom_rate,
+       ua.aff_first_rebate_percent, ua.aff_repeat_rebate_percent,
        ua.aff_count,
        COALESCE(rebated.rebated_invitee_count, 0),
        (ua.aff_quota + COALESCE(matured.matured_frozen_quota, 0))::double precision,
@@ -872,25 +871,18 @@ func (r *affiliateRepository) GetAffiliateUserOverview(ctx context.Context, user
 	}
 
 	var overview service.AffiliateUserOverview
-	var customRate float64
-	var hasCustomRate bool
 	if err := rows.Scan(
 		&overview.UserID,
 		&overview.Email,
 		&overview.Username,
 		&overview.AffCode,
-		&customRate,
-		&hasCustomRate,
+		&overview.Overrides.First, &overview.Overrides.Repeat,
 		&overview.InvitedCount,
 		&overview.RebatedInviteeCount,
 		&overview.AvailableQuota,
 		&overview.HistoryQuota,
 	); err != nil {
 		return nil, err
-	}
-	if hasCustomRate {
-		overview.RebateRatePercent = customRate
-		overview.RebateRateCustom = true
 	}
 	return &overview, rows.Err()
 }
@@ -1014,7 +1006,7 @@ func queryAffiliateByUserID(ctx context.Context, client affiliateQueryExecer, us
 SELECT user_id,
        aff_code,
        aff_code_custom,
-       aff_rebate_rate_percent,
+       aff_first_rebate_percent, aff_repeat_rebate_percent,
        inviter_id,
        aff_count,
        aff_quota::double precision,
@@ -1037,12 +1029,12 @@ WHERE user_id = $1`, userID)
 
 	var out service.AffiliateSummary
 	var inviterID sql.NullInt64
-	var rebateRate sql.NullFloat64
+
 	if err := rows.Scan(
 		&out.UserID,
 		&out.AffCode,
 		&out.AffCodeCustom,
-		&rebateRate,
+		&out.First, &out.Repeat,
 		&inviterID,
 		&out.AffCount,
 		&out.AffQuota,
@@ -1056,10 +1048,6 @@ WHERE user_id = $1`, userID)
 	if inviterID.Valid {
 		out.InviterID = &inviterID.Int64
 	}
-	if rebateRate.Valid {
-		v := rebateRate.Float64
-		out.AffRebateRatePercent = &v
-	}
 	return &out, nil
 }
 
@@ -1068,7 +1056,7 @@ func queryAffiliateByCode(ctx context.Context, client affiliateQueryExecer, code
 SELECT user_id,
        aff_code,
        aff_code_custom,
-       aff_rebate_rate_percent,
+       aff_first_rebate_percent, aff_repeat_rebate_percent,
        inviter_id,
        aff_count,
        aff_quota::double precision,
@@ -1093,12 +1081,12 @@ LIMIT 1`, strings.ToUpper(strings.TrimSpace(code)))
 
 	var out service.AffiliateSummary
 	var inviterID sql.NullInt64
-	var rebateRate sql.NullFloat64
+
 	if err := rows.Scan(
 		&out.UserID,
 		&out.AffCode,
 		&out.AffCodeCustom,
-		&rebateRate,
+		&out.First, &out.Repeat,
 		&inviterID,
 		&out.AffCount,
 		&out.AffQuota,
@@ -1111,10 +1099,6 @@ LIMIT 1`, strings.ToUpper(strings.TrimSpace(code)))
 	}
 	if inviterID.Valid {
 		out.InviterID = &inviterID.Int64
-	}
-	if rebateRate.Valid {
-		v := rebateRate.Float64
-		out.AffRebateRatePercent = &v
 	}
 	return &out, nil
 }
@@ -1292,54 +1276,38 @@ WHERE user_id = $2`, candidate, userID)
 	return newCode, nil
 }
 
-// SetUserRebateRate 设置或清除用户专属返利比例。ratePercent==nil 表示清除（沿用全局）。
-func (r *affiliateRepository) SetUserRebateRate(ctx context.Context, userID int64, ratePercent *float64) error {
-	if userID <= 0 {
-		return service.ErrUserNotFound
-	}
-	return r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
-		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, userID); err != nil {
-			return err
-		}
-		// nullableArg lets us use a single UPDATE for both "set value" and
-		// "clear" cases — database/sql converts nil interface{} to SQL NULL.
-		res, err := txClient.ExecContext(txCtx, `
-UPDATE user_affiliates
-SET aff_rebate_rate_percent = $1,
-    updated_at = NOW()
-WHERE user_id = $2`, nullableArg(ratePercent), userID)
-		if err != nil {
-			return fmt.Errorf("set aff_rebate_rate_percent: %w", err)
-		}
-		affected, _ := res.RowsAffected()
-		if affected == 0 {
-			return service.ErrUserNotFound
-		}
-		return nil
-	})
-}
-
-// BatchSetUserRebateRate 批量为多个用户设置专属比例（nil 清除）。
-func (r *affiliateRepository) BatchSetUserRebateRate(ctx context.Context, userIDs []int64, ratePercent *float64) error {
-	if len(userIDs) == 0 {
-		return nil
-	}
-	return r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
-		for _, uid := range userIDs {
-			if uid <= 0 {
-				continue
-			}
-			if _, err := ensureUserAffiliateWithClient(txCtx, txClient, uid); err != nil {
+func (r *affiliateRepository) ChangeAffiliateSettings(ctx context.Context, ids []int64, change service.AffiliateSettingsChange) error {
+	return r.withTx(ctx, func(txCtx context.Context, client *dbent.Client) error {
+		for _, id := range ids {
+			if _, err := ensureUserAffiliateWithClient(txCtx, client, id); err != nil {
 				return err
 			}
 		}
-		_, err := txClient.ExecContext(txCtx, `
+		if change.Code != nil {
+			if err := r.UpdateUserAffCode(txCtx, ids[0], *change.Code); err != nil {
+				return err
+			}
+		}
+		if change.ResetCode {
+			if _, err := r.ResetUserAffCode(txCtx, ids[0]); err != nil {
+				return err
+			}
+		}
+		res, err := client.ExecContext(txCtx, `
 UPDATE user_affiliates
-SET aff_rebate_rate_percent = $1,
-    updated_at = NOW()
-WHERE user_id = ANY($2)`, nullableArg(ratePercent), pq.Array(userIDs))
+SET aff_first_rebate_percent=CASE WHEN $1 THEN $2::numeric ELSE aff_first_rebate_percent END,
+    aff_repeat_rebate_percent=CASE WHEN $3 THEN $4::numeric ELSE aff_repeat_rebate_percent END,
+    updated_at=NOW()
+WHERE user_id=ANY($5)`, change.ClearFirst || change.First != nil, nullableArg(change.First), change.ClearRepeat || change.Repeat != nil, nullableArg(change.Repeat), pq.Array(ids))
 		if err != nil {
-			return fmt.Errorf("batch set aff_rebate_rate_percent: %w", err)
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != int64(len(ids)) {
+			return service.ErrUserNotFound
 		}
 		return nil
 	})
@@ -1381,7 +1349,7 @@ func (r *affiliateRepository) ListUsersWithCustomSettings(ctx context.Context, f
 	const baseFrom = `
 FROM user_affiliates ua
 JOIN users u ON u.id = ua.user_id
-WHERE (ua.aff_code_custom = true OR ua.aff_rebate_rate_percent IS NOT NULL)
+WHERE (ua.aff_code_custom = true OR ua.aff_first_rebate_percent IS NOT NULL OR ua.aff_repeat_rebate_percent IS NOT NULL)
   AND (u.email ILIKE $1 OR u.username ILIKE $1)`
 
 	client := clientFromContext(ctx, r.client)
@@ -1397,7 +1365,7 @@ SELECT ua.user_id,
        COALESCE(u.username, ''),
        ua.aff_code,
        ua.aff_code_custom,
-       ua.aff_rebate_rate_percent,
+       ua.aff_first_rebate_percent, ua.aff_repeat_rebate_percent,
        ua.aff_count` + baseFrom + `
 ORDER BY ua.updated_at DESC
 LIMIT $2 OFFSET $3`
@@ -1411,14 +1379,10 @@ LIMIT $2 OFFSET $3`
 	entries := make([]service.AffiliateAdminEntry, 0)
 	for rows.Next() {
 		var e service.AffiliateAdminEntry
-		var rebate sql.NullFloat64
+
 		if err := rows.Scan(&e.UserID, &e.Email, &e.Username, &e.AffCode,
-			&e.AffCodeCustom, &rebate, &e.AffCount); err != nil {
+			&e.AffCodeCustom, &e.First, &e.Repeat, &e.AffCount); err != nil {
 			return nil, 0, err
-		}
-		if rebate.Valid {
-			v := rebate.Float64
-			e.AffRebateRatePercent = &v
 		}
 		entries = append(entries, e)
 	}

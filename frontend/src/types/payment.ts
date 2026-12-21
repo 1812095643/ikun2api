@@ -69,7 +69,7 @@ export interface MethodLimitsResponse {
 
 /** Response from /payment/checkout-info API — single call for the payment page */
 export interface CheckoutInfoResponse {
-  first_recharge?: FirstRechargeOffer & { pending_order_id?: number }
+  first_recharge?: FirstRechargeDiscount & { pending_order_id?: number }
   subscription_purchase_disabled?: boolean
   methods: Record<string, MethodLimit>
   global_min: number
@@ -96,10 +96,17 @@ export interface CheckoutInfoResponse {
   alipay_mobile_precreate_deep_link?: boolean
 }
 
-export interface FirstRechargeOffer {
+export interface FirstRechargeDiscount {
   pay_percent: number
   max_discount_usd: number
 }
+
+export interface RechargeRates {
+  first_rebate_percent: number
+  repeat_rebate_percent: number
+}
+
+export type FirstRechargeOffer = FirstRechargeDiscount & RechargeRates
 
 export interface FirstRechargeExpectation {
   currency: string
@@ -144,6 +151,7 @@ export interface PaymentOrder {
 }
 
 export interface AdminPaymentOrder extends Omit<PaymentOrder, 'order_type' | 'refund_requested_by'> {
+  provider_key?: string
   order_type: OrderType | ''
   user_email?: string
   user_name?: string

@@ -13,7 +13,8 @@ export interface AffiliateAdminEntry {
   username: string
   aff_code: string
   aff_code_custom: boolean
-  aff_rebate_rate_percent?: number | null
+  aff_first_rebate_percent?: number | null
+  aff_repeat_rebate_percent?: number | null
   aff_count: number
 }
 
@@ -115,7 +116,12 @@ export interface FirstRechargeCampaign {
   max_discount_usd: number
   all_inviters: boolean
   inviter_ids: number[]
-  rebate_after_first: boolean
+  first_rebate_percent: number
+  repeat_rebate_percent: number
+}
+
+export interface FirstRechargeCampaignDetails extends FirstRechargeCampaign {
+  inviter_users?: SimpleUser[]
 }
 
 export interface AffiliatePolicy {
@@ -172,24 +178,26 @@ export interface AffiliateUserOverview {
   username: string
   aff_code: string
   rebate_rate_percent: number
+  recharge_offer?: import('@/types/payment').FirstRechargeOffer
   invited_count: number
   rebated_invitee_count: number
   available_quota: number
   history_quota: number
 }
 
-export interface UpdateAffiliateUserRequest {
-  aff_code?: string
-  aff_rebate_rate_percent?: number | null
-  /** Set true to explicitly clear the per-user rate (sets it to NULL). */
-  clear_rebate_rate?: boolean
+export interface AffiliateRateUpdate {
+  aff_first_rebate_percent?: number
+  aff_repeat_rebate_percent?: number
+  clear_first?: boolean
+  clear_repeat?: boolean
 }
 
-export interface BatchSetRateRequest {
+export interface UpdateAffiliateUserRequest extends AffiliateRateUpdate {
+  aff_code?: string
+}
+
+export interface BatchSetRateRequest extends AffiliateRateUpdate {
   user_ids: number[]
-  aff_rebate_rate_percent?: number | null
-  /** Set true to clear rates instead of setting. */
-  clear?: boolean
 }
 
 export interface SimpleUser {
@@ -305,8 +313,8 @@ export async function getRecordsSummary(params: AffiliateRecordsScope, signal?: 
   return data
 }
 
-export async function getFirstRechargeCampaign(signal?: AbortSignal): Promise<FirstRechargeCampaign> {
-  const { data } = await apiClient.get<FirstRechargeCampaign>('/admin/affiliates/first-recharge', { signal })
+export async function getFirstRechargeCampaign(signal?: AbortSignal): Promise<FirstRechargeCampaignDetails> {
+  const { data } = await apiClient.get<FirstRechargeCampaignDetails>('/admin/affiliates/first-recharge', { signal })
   return data
 }
 
