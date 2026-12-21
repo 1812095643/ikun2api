@@ -6,11 +6,31 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 
 	dbent "github.com/MACOS-DO/sub4api/ent"
 	"github.com/MACOS-DO/sub4api/internal/service"
 )
+
+func (r *affiliateRepository) FirstRechargeInviterLabels(ctx context.Context, ids []int64) ([]service.AffiliateInviterLabel, error) {
+	rows, err := clientFromContext(ctx, r.client).QueryContext(ctx, `
+SELECT id, COALESCE(email,''), COALESCE(username,'') FROM users
+WHERE id = ANY($1) AND deleted_at IS NULL ORDER BY id`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var labels []service.AffiliateInviterLabel
+	for rows.Next() {
+		var label service.AffiliateInviterLabel
+		if err := rows.Scan(&label.ID, &label.Email, &label.Username); err != nil {
+			return nil, err
+		}
+		labels = append(labels, label)
+	}
+	return labels, rows.Err()
+}
 
 func (r *affiliateRepository) CanPromoteFirstRecharge(ctx context.Context, inviterID int64) (bool, error) {
 	var active bool

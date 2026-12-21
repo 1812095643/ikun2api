@@ -22,6 +22,7 @@ func TestEasyPayQueryOrderStatusMapping(t *testing.T) {
 		wantAmount  float64
 		wantErr     bool
 	}{
+		{name: "foreign merchant", body: `{"code":1,"pid":"1002","status":1,"money":"12.34"}`, wantErr: true},
 		{
 			name:        "top level trade success is paid",
 			body:        `{"code":1,"trade_status":"TRADE_SUCCESS","status":0,"money":"12.34","trade_no":"gateway-123"}`,
@@ -81,7 +82,7 @@ func TestEasyPayQueryOrderStatusMapping(t *testing.T) {
 		},
 		{
 			name:    "foreign order echo is rejected",
-			body:    `{"code":1,"pid":"pid-1","out_trade_no":"order-999","trade_status":"TRADE_SUCCESS","money":"12.34"}`,
+			body:    `{"code":1,"pid":"1001","out_trade_no":"order-999","trade_status":"TRADE_SUCCESS","money":"12.34"}`,
 			wantErr: true,
 		},
 		{
@@ -119,7 +120,7 @@ func TestEasyPayQueryOrderStatusMapping(t *testing.T) {
 		},
 		{
 			name:        "matching identity echo with numeric fields is paid",
-			body:        `{"code":"1","pid":"pid-1","out_trade_no":"order-123","trade_status":"TRADE_SUCCESS","money":12.34,"trade_no":2026101600001}`,
+			body:        `{"code":"1","pid":"1001","out_trade_no":"order-123","trade_status":"TRADE_SUCCESS","money":12.34,"trade_no":2026101600001}`,
 			wantStatus:  payment.ProviderStatusPaid,
 			wantTradeNo: "2026101600001",
 			wantAmount:  12.34,
@@ -165,6 +166,7 @@ func TestEasyPayQueryOrderStatusMapping(t *testing.T) {
 			defer server.Close()
 
 			provider := newTestEasyPay(t, server.URL)
+			provider.config["pid"] = "1001"
 			resp, err := provider.QueryOrder(context.Background(), orderID)
 			if tt.wantErr {
 				if err == nil {
@@ -186,7 +188,7 @@ func TestEasyPayQueryOrderStatusMapping(t *testing.T) {
 			}
 			for key, want := range map[string]string{
 				"act":          "order",
-				"pid":          "pid-1",
+				"pid":          "1001",
 				"key":          "pkey-1",
 				"out_trade_no": orderID,
 			} {

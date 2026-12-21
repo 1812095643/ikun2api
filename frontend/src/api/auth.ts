@@ -508,7 +508,7 @@ export async function validatePromoCode(code: string): Promise<ValidatePromoCode
 }
 
 export async function previewFirstRecharge(code: string, signal?: AbortSignal) {
-  const { data } = await apiClient.post<{ offer: import('@/types/payment').FirstRechargeOffer | null }>(
+  const { data } = await apiClient.post<{ offer: import('@/types/payment').FirstRechargeDiscount | null }>(
     '/auth/preview-first-recharge', { code }, { signal },
   )
   return data.offer

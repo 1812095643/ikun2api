@@ -465,7 +465,7 @@ func (h *AuthHandler) PreviewFirstRecharge(c *gin.Context) {
 		Code string `json:"code" binding:"required,max=32"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.BadRequest(c, "请检查推广码后重试。")
+		response.BadRequest(c, "请检查邀请码后重试。")
 		return
 	}
 	offer, err := h.authService.PreviewAffiliateFirstRecharge(c.Request.Context(), req.Code)

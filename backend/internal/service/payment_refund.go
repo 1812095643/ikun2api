@@ -246,7 +246,7 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	ga := calculateGatewayRefundAmount(o.Amount, o.PayAmount, amt, orderCurrency)
 	if firstRechargeOrder(o) {
 		if !deduct || force {
-			return nil, nil, infraerrors.BadRequest("FIRST_RECHARGE_REFUND_DEDUCT_REQUIRED", "首充优惠单退款必须扣回对应的到账额度，不支持免扣或强制退款。")
+			return nil, nil, infraerrors.BadRequest("FIRST_RECHARGE_REFUND_DEDUCT_REQUIRED", "首充订单退款必须扣回对应的到账额度，不支持免扣或强制退款。")
 		}
 		if amt > o.Amount || !rechargeBonusValueValid(amt, o.Amount) || strings.TrimSpace(o.PaymentTradeNo) == "" {
 			return nil, nil, infraerrors.BadRequest("FIRST_RECHARGE_REFUND_AMOUNT", "请核对实际支付单号，退款金额须在到账金额内且最多两位小数。")
@@ -588,6 +588,9 @@ func (s *PaymentService) finalizePendingRefundSuccess(ctx context.Context, p *Re
 	}
 	result, err := s.markRefundOkTx(txCtx, tx.Client(), p)
 	if err != nil {
+		return nil, err
+	}
+	if err = p.review.record(txCtx, tx.Client(), p.OrderID); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {

@@ -132,6 +132,16 @@ export const adminPaymentAPI = {
   },
 
   /** Query and finalize a pending refund */
+  reviewEasyPay(id: number, data: {
+    decision: 'closed_unpaid' | 'refunded' | 'refund_failed'
+    order_no: string
+    evidence: string
+    attempt_id: string
+    amount: number
+  }) {
+    return apiClient.post(`/admin/payment/orders/${id}/easypay-review`, data)
+  },
+
   queryRefund(id: number) {
     return apiClient.post<RefundResult>(`/admin/payment/orders/${id}/refund/query`)
   },

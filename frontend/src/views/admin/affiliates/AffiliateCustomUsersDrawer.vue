@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { watchDebounced } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import AntAlert from 'ant-design-vue/es/alert'
@@ -34,14 +34,40 @@ const userId = ref<number>()
 const editingName = ref('')
 const inviteCode = ref('')
 const previousInviteCode = ref('')
-const rebateRate = ref<number | null>(null)
+const stages = ['first', 'repeat'] as const
+const rates = reactive<{ first: number | null; repeat: number | null }>({ first: null, repeat: null })
+const previous = { first: null, repeat: null } as typeof rates
+const batchMode = reactive({ first: 'keep', repeat: 'keep' })
+const rateOptions = computed(() => ['keep', 'system', 'custom'].map(value => ({
+  value, label: t('admin.affiliates.policy.' + value),
+})))
+function stageLabel(stage: string) {
+  return t('admin.affiliates.campaign.' + stage + 'Rebate')
+}
+const rateUpdate = computed(() => {
+  const update: import('@/api/admin/affiliates').AffiliateRateUpdate = {}
+  for (const stage of stages) {
+    const value = rates[stage]
+    if (editor.value === 'batch') {
+      if (batchMode[stage] === 'keep') continue
+      if (batchMode[stage] === 'system') {
+        update[`clear_${stage}`] = true
+        continue
+      }
+    } else if (editor.value === 'edit' && previous[stage] === value) continue
+    else if (editor.value === 'add' && value == null) continue
+    if (value == null) update[`clear_${stage}`] = true
+    else update[`aff_${stage}_rebate_percent`] = value
+  }
+  return update
+})
 const lookupQuery = ref('')
 const lookupLoading = ref(false)
 const users = ref<SimpleUser[]>([])
 const columns = computed(() => [
   { key: 'email', dataIndex: 'email', title: tr('col.email') },
   { key: 'code', dataIndex: 'aff_code', title: tr('col.code') },
-  { key: 'rate', title: tr('col.rate'), width: 105 },
+  ...stages.map(stage => ({ key: stage, title: stageLabel(stage), width: 108 })),
   { key: 'actions', title: tr('col.actions'), width: 138 },
 ])
 const matched = computed(() => users.value.map(user => ({ value: user.id, label: user.email || user.username || '#' + user.id })))
@@ -51,10 +77,16 @@ const rowSelection = computed(() => ({
 }))
 const validCode = computed(() => !inviteCode.value.trim() || /^[a-z0-9_-]{4,32}$/i.test(inviteCode.value.trim()))
 const canSave = computed(() => {
-  if (!validCode.value || (rebateRate.value != null && !(rebateRate.value >= 0 && rebateRate.value <= 100))) return false
-  if (editor.value === 'batch') return selected.value.length > 0
-  if (editor.value === 'add') return !!userId.value && (!!inviteCode.value.trim() || rebateRate.value !== null)
-  return editor.value === 'edit' && !!userId.value
+  if (!validCode.value) return false
+  for (const stage of stages) {
+    if (editor.value === 'batch' && batchMode[stage] !== 'custom') continue
+    const rate = rates[stage]
+    if (editor.value === 'batch' && rate == null) return false
+    if (rate != null && (!Number.isFinite(rate) || rate < 0 || rate > 100)) return false
+  }
+  const changed = Object.keys(rateUpdate.value).length > 0
+  if (editor.value === 'batch') return selected.value.length > 0 && changed
+  return !!userId.value && (changed || (!!inviteCode.value.trim() && inviteCode.value.trim().toUpperCase() !== previousInviteCode.value))
 })
 
 watchDebounced([search, page, revision], async ([query, current], _, onCleanup) => {
@@ -100,7 +132,10 @@ function openEditor(mode: 'add' | 'edit' | 'batch', row?: AffiliateAdminEntry) {
   editingName.value = row ? (row.email || row.username || '#' + row.user_id) : ''
   inviteCode.value = row?.aff_code || ''
   previousInviteCode.value = inviteCode.value
-  rebateRate.value = row?.aff_rebate_rate_percent ?? null
+  for (const stage of stages) {
+    previous[stage] = rates[stage] = row?.[`aff_${stage}_rebate_percent`] ?? null
+    batchMode[stage] = 'keep'
+  }
   lookupQuery.value = ''
 }
 
@@ -112,15 +147,13 @@ async function save() {
     if (editor.value === 'batch') {
       await api.batchSetRate({
         user_ids: [...selected.value],
-        aff_rebate_rate_percent: rebateRate.value,
-        clear: rebateRate.value == null,
+        ...rateUpdate.value,
       })
     } else if (userId.value) {
       const code = inviteCode.value.trim()
       await api.updateUserSettings(userId.value, {
         aff_code: code && code.toUpperCase() !== previousInviteCode.value ? code : undefined,
-        aff_rebate_rate_percent: rebateRate.value,
-        clear_rebate_rate: rebateRate.value == null,
+        ...rateUpdate.value,
       })
     }
     app.showSuccess(t('common.saved'))
@@ -152,7 +185,7 @@ async function reset(row: AffiliateAdminEntry) {
 </script>
 
 <template>
-  <BusinessDrawer open :title="t('admin.affiliates.policy.customUsers')" :width="690" :busy="saving" @close="emit('close')">
+  <BusinessDrawer open :title="t('admin.affiliates.policy.customUsers')" :width="800" :busy="saving" @close="emit('close')">
     <form v-if="editor" id="affiliate-custom-promoter-form" class="custom-promoter-editor" @submit.prevent="save">
       <strong v-if="editor === 'batch'">{{ tr('batchButton', { count: selected.length }) }}</strong>
       <strong v-if="editor === 'edit'">{{ editingName }}</strong>
@@ -166,12 +199,14 @@ async function reset(row: AffiliateAdminEntry) {
         <AntInput id="custom-promoter-code" v-model:value="inviteCode" :maxlength="32" :status="!validCode ? 'error' : undefined" />
         <small>{{ t('admin.affiliates.policy.codeFormat') }}</small>
       </div>
-      <div class="custom-promoter-field">
-        <label for="custom-promoter-rate">{{ tr('col.rate') }}</label>
-        <AntInputNumber id="custom-promoter-rate" :value="rebateRate ?? undefined" :min="0" :max="100"
-          addon-after="%" :placeholder="tr('useGlobal')" @update:value="rebateRate = typeof $event === 'number' ? $event : null" />
-        <small>{{ t('admin.affiliates.policy.rateHint') }}</small>
+      <div v-for="stage in stages" :key="stage" class="custom-promoter-field">
+        <label :for="'custom-promoter-' + stage">{{ stageLabel(stage) }}</label>
+        <AntSelect v-if="editor === 'batch'" v-model:value="batchMode[stage]" :options="rateOptions" :aria-label="stageLabel(stage)" />
+        <AntInputNumber v-if="editor !== 'batch' || batchMode[stage] === 'custom'" :id="'custom-promoter-' + stage"
+          :value="rates[stage] ?? undefined" :min="0" :max="100" :precision="2" addon-after="%"
+          :placeholder="tr('useGlobal')" @update:value="rates[stage] = typeof $event === 'number' ? $event : null" />
       </div>
+      <small>{{ t('admin.affiliates.policy.rateHint') }}</small>
     </form>
     <template v-else>
       <div class="custom-promoter-toolbar">
@@ -180,10 +215,12 @@ async function reset(row: AffiliateAdminEntry) {
         <AntButton v-else type="primary" @click="openEditor('add')">{{ tr('addButton') }}</AntButton>
       </div>
       <AntTable row-key="user_id" size="small" :data-source="rows" :columns="columns" :pagination="false"
-        :row-selection="rowSelection" :loading="loading" :scroll="{ x: 520 }">
+        :row-selection="rowSelection" :loading="loading" :scroll="{ x: 695 }">
         <template #emptyText>{{ tr('empty') }}</template>
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'rate'">{{ record.aff_rebate_rate_percent == null ? tr('useGlobal') : record.aff_rebate_rate_percent + '%' }}</template>
+          <template v-if="column.key === 'first' || column.key === 'repeat'">
+            {{ record['aff_' + column.key + '_rebate_percent'] == null ? tr('useGlobal') : record['aff_' + column.key + '_rebate_percent'] + '%' }}
+          </template>
           <template v-else-if="column.key === 'actions'">
             <AntButton type="link" size="small" :disabled="saving" @click="openEditor('edit', record as AffiliateAdminEntry)">{{ t('common.edit') }}</AntButton>
             <AntPopconfirm :title="t('admin.affiliates.policy.reset', { user: record.email || '#' + record.user_id })"

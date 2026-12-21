@@ -166,12 +166,8 @@ func (r *paymentFulfillmentAffiliateRepoStub) ResetUserAffCode(context.Context, 
 	panic("unexpected ResetUserAffCode call")
 }
 
-func (r *paymentFulfillmentAffiliateRepoStub) SetUserRebateRate(context.Context, int64, *float64) error {
-	panic("unexpected SetUserRebateRate call")
-}
-
-func (r *paymentFulfillmentAffiliateRepoStub) BatchSetUserRebateRate(context.Context, []int64, *float64) error {
-	panic("unexpected BatchSetUserRebateRate call")
+func (r *paymentFulfillmentAffiliateRepoStub) ChangeAffiliateSettings(context.Context, []int64, AffiliateSettingsChange) error {
+	panic("unexpected ChangeAffiliateSettings")
 }
 
 func (r *paymentFulfillmentAffiliateRepoStub) ListUsersWithCustomSettings(context.Context, AffiliateAdminFilter) ([]AffiliateAdminEntry, int64, error) {

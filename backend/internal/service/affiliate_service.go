@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -63,17 +64,17 @@ func isValidAffiliateCodeFormat(code string) bool {
 }
 
 type AffiliateSummary struct {
-	UserID               int64     `json:"user_id"`
-	AffCode              string    `json:"aff_code"`
-	AffCodeCustom        bool      `json:"aff_code_custom"`
-	AffRebateRatePercent *float64  `json:"aff_rebate_rate_percent,omitempty"`
-	InviterID            *int64    `json:"inviter_id,omitempty"`
-	AffCount             int       `json:"aff_count"`
-	AffQuota             float64   `json:"aff_quota"`
-	AffFrozenQuota       float64   `json:"aff_frozen_quota"`
-	AffHistoryQuota      float64   `json:"aff_history_quota"`
-	CreatedAt            time.Time `json:"created_at"`
-	UpdatedAt            time.Time `json:"updated_at"`
+	UserID        int64  `json:"user_id"`
+	AffCode       string `json:"aff_code"`
+	AffCodeCustom bool   `json:"aff_code_custom"`
+	AffiliateOverrides
+	InviterID       *int64    `json:"inviter_id,omitempty"`
+	AffCount        int       `json:"aff_count"`
+	AffQuota        float64   `json:"aff_quota"`
+	AffFrozenQuota  float64   `json:"aff_frozen_quota"`
+	AffHistoryQuota float64   `json:"aff_history_quota"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type AffiliateInvitee struct {
@@ -85,17 +86,21 @@ type AffiliateInvitee struct {
 	FirstRechargeState string     `json:"first_recharge_state,omitempty"`
 }
 
+type AffiliateRechargeRates struct {
+	FirstRebatePercent  float64 `json:"first_rebate_percent"`
+	RepeatRebatePercent float64 `json:"repeat_rebate_percent"`
+}
+
 type AffiliateDetail struct {
-	UserID          int64   `json:"user_id"`
-	AffCode         string  `json:"aff_code"`
-	InviterID       *int64  `json:"inviter_id,omitempty"`
-	AffCount        int     `json:"aff_count"`
-	AffQuota        float64 `json:"aff_quota"`
-	AffFrozenQuota  float64 `json:"aff_frozen_quota"`
-	AffHistoryQuota float64 `json:"aff_history_quota"`
-	// EffectiveRebateRatePercent 是当前用户作为邀请人时实际生效的返利比例：
-	// 优先用户自己的专属比例（aff_rebate_rate_percent），否则回退到全局比例。
-	// 用于在用户的 /affiliate 页面直观展示「分享后能拿到多少」。
+	RechargeRates   *AffiliateRechargeRates `json:"recharge_rates,omitempty"`
+	UserID          int64                   `json:"user_id"`
+	AffCode         string                  `json:"aff_code"`
+	InviterID       *int64                  `json:"inviter_id,omitempty"`
+	AffCount        int                     `json:"aff_count"`
+	AffQuota        float64                 `json:"aff_quota"`
+	AffFrozenQuota  float64                 `json:"aff_frozen_quota"`
+	AffHistoryQuota float64                 `json:"aff_history_quota"`
+	// EffectiveRebateRatePercent 为首充有效比例，未启用时显示常规比例。
 	EffectiveRebateRatePercent    float64                      `json:"effective_rebate_rate_percent"`
 	Invitees                      []AffiliateInvitee           `json:"invitees"`
 	FirstRechargeOffer            *AffiliateFirstRechargeOffer `json:"first_recharge_offer,omitempty"`
@@ -116,8 +121,7 @@ type AffiliateRepository interface {
 	// 管理端：用户级专属配置
 	UpdateUserAffCode(ctx context.Context, userID int64, newCode string) error
 	ResetUserAffCode(ctx context.Context, userID int64) (string, error)
-	SetUserRebateRate(ctx context.Context, userID int64, ratePercent *float64) error
-	BatchSetUserRebateRate(ctx context.Context, userIDs []int64, ratePercent *float64) error
+	ChangeAffiliateSettings(ctx context.Context, ids []int64, change AffiliateSettingsChange) error
 	ListUsersWithCustomSettings(ctx context.Context, filter AffiliateAdminFilter) ([]AffiliateAdminEntry, int64, error)
 	ListAffiliateInviteRecords(ctx context.Context, filter AffiliateRecordFilter) ([]AffiliateInviteRecord, int64, error)
 	ListAffiliateRebateRecords(ctx context.Context, filter AffiliateRecordFilter) ([]AffiliateRebateRecord, int64, error)
@@ -135,13 +139,13 @@ type AffiliateAdminFilter struct {
 
 // AffiliateAdminEntry 专属用户列表条目
 type AffiliateAdminEntry struct {
-	UserID               int64    `json:"user_id"`
-	Email                string   `json:"email"`
-	Username             string   `json:"username"`
-	AffCode              string   `json:"aff_code"`
-	AffCodeCustom        bool     `json:"aff_code_custom"`
-	AffRebateRatePercent *float64 `json:"aff_rebate_rate_percent,omitempty"`
-	AffCount             int      `json:"aff_count"`
+	UserID        int64  `json:"user_id"`
+	Email         string `json:"email"`
+	Username      string `json:"username"`
+	AffCode       string `json:"aff_code"`
+	AffCodeCustom bool   `json:"aff_code_custom"`
+	AffiliateOverrides
+	AffCount int `json:"aff_count"`
 }
 
 type AffiliateRecordFilter struct {
@@ -235,16 +239,17 @@ type AffiliateWithdrawResult struct {
 }
 
 type AffiliateUserOverview struct {
-	UserID              int64   `json:"user_id"`
-	Email               string  `json:"email"`
-	Username            string  `json:"username"`
-	AffCode             string  `json:"aff_code"`
-	RebateRatePercent   float64 `json:"rebate_rate_percent"`
-	RebateRateCustom    bool    `json:"-"`
-	InvitedCount        int     `json:"invited_count"`
-	RebatedInviteeCount int     `json:"rebated_invitee_count"`
-	AvailableQuota      float64 `json:"available_quota"`
-	HistoryQuota        float64 `json:"history_quota"`
+	UserID              int64                        `json:"user_id"`
+	Email               string                       `json:"email"`
+	Username            string                       `json:"username"`
+	AffCode             string                       `json:"aff_code"`
+	RebateRatePercent   float64                      `json:"rebate_rate_percent"`
+	Overrides           AffiliateOverrides           `json:"-"`
+	RechargeOffer       *AffiliateFirstRechargeOffer `json:"recharge_offer,omitempty"`
+	InvitedCount        int                          `json:"invited_count"`
+	RebatedInviteeCount int                          `json:"rebated_invitee_count"`
+	AvailableQuota      float64                      `json:"available_quota"`
+	HistoryQuota        float64                      `json:"history_quota"`
 }
 
 type AffiliateService struct {
@@ -297,12 +302,24 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 	if err != nil {
 		return nil, err
 	}
+	effective := s.globalRebateRatePercent(ctx)
 	var offer *AffiliateFirstRechargeOffer
+	var rechargeRates *AffiliateRechargeRates
 	var rebateAfterFirst *bool
 	if repo := s.firstRechargeRepo(); repo != nil && s.IsEnabled(ctx) {
-		if campaign, err := s.firstRechargeCampaignForInviter(ctx, userID); err == nil && campaign != nil {
-			offer = &campaign.AffiliateFirstRechargeOffer
-			rebateAfterFirst = &campaign.RebateAfterFirst
+		campaign, err := s.firstRechargeCampaignForInviter(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if campaign != nil {
+			rates := summary.AffiliateOverrides.apply(campaign.AffiliateFirstRechargeOffer)
+			rechargeRates = &AffiliateRechargeRates{FirstRebatePercent: rates.FirstRebatePercent, RepeatRebatePercent: rates.RepeatRebatePercent}
+			if rates.PayPercent < 100 {
+				offer = &rates
+			}
+			effective = rates.FirstRebatePercent
+			repeat := rates.RepeatRebatePercent > 0
+			rebateAfterFirst = &repeat
 		}
 		if len(invitees) > 0 {
 			states, err := repo.ListFirstRechargeInviteeStates(ctx, userID)
@@ -322,9 +339,10 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 		AffQuota:                      summary.AffQuota,
 		AffFrozenQuota:                summary.AffFrozenQuota,
 		AffHistoryQuota:               summary.AffHistoryQuota,
-		EffectiveRebateRatePercent:    s.resolveRebateRatePercent(ctx, summary),
+		EffectiveRebateRatePercent:    effective,
 		Invitees:                      invitees,
 		FirstRechargeOffer:            offer,
+		RechargeRates:                 rechargeRates,
 		FirstRechargeRebateAfterFirst: rebateAfterFirst,
 	}, nil
 }
@@ -392,6 +410,13 @@ func (s *AffiliateService) AccrueInviteRebate(ctx context.Context, inviteeUserID
 }
 
 func (s *AffiliateService) AccrueInviteRebateForOrder(ctx context.Context, inviteeUserID int64, baseRechargeAmount float64, sourceOrderID *int64) (float64, error) {
+	return s.accrueInviteRebate(ctx, inviteeUserID, baseRechargeAmount, sourceOrderID, nil)
+}
+
+func (s *AffiliateService) accrueInviteRebate(ctx context.Context, inviteeUserID int64, baseRechargeAmount float64, sourceOrderID *int64, repeat *AffiliateFirstRechargeGrant) (float64, error) {
+	if repeat != nil && repeat.RepeatRebatePercent == 0 {
+		return 0, nil
+	}
 	if s == nil || s.repo == nil {
 		return 0, nil
 	}
@@ -411,10 +436,14 @@ func (s *AffiliateService) AccrueInviteRebateForOrder(ctx context.Context, invit
 		return 0, nil
 	}
 
-	// 加载邀请人 profile，优先使用专属比例（覆盖全局）
-	inviterSummary, err := s.repo.EnsureUserAffiliate(ctx, *inviteeSummary.InviterID)
-	if err != nil {
-		return 0, err
+	var rebateRatePercent float64
+	if repeat != nil {
+		if repeat.InviterID != *inviteeSummary.InviterID {
+			return 0, fmt.Errorf("repeat recharge inviter changed")
+		}
+		rebateRatePercent = repeat.RepeatRebatePercent
+	} else {
+		rebateRatePercent = s.globalRebateRatePercent(ctx)
 	}
 	// 有效期检查：超过返利有效期后不再产生返利
 	if s.settingService != nil {
@@ -425,7 +454,6 @@ func (s *AffiliateService) AccrueInviteRebateForOrder(ctx context.Context, invit
 		}
 	}
 
-	rebateRatePercent := s.resolveRebateRatePercent(ctx, inviterSummary)
 	rebate := roundTo(baseRechargeAmount*(rebateRatePercent/100), 8)
 	if rebate <= 0 {
 		return 0, nil
@@ -460,19 +488,6 @@ func (s *AffiliateService) AccrueInviteRebateForOrder(ctx context.Context, invit
 		return 0, nil
 	}
 	return rebate, nil
-}
-
-// resolveRebateRatePercent returns the inviter's exclusive rate when set,
-// otherwise the global setting value (clamped to [Min, Max]).
-func (s *AffiliateService) resolveRebateRatePercent(ctx context.Context, inviter *AffiliateSummary) float64 {
-	if inviter != nil && inviter.AffRebateRatePercent != nil {
-		v := *inviter.AffRebateRatePercent
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return s.globalRebateRatePercent(ctx)
-		}
-		return clampAffiliateRebateRate(v)
-	}
-	return s.globalRebateRatePercent(ctx)
 }
 
 // globalRebateRatePercent reads the system-wide rebate rate via SettingService,
@@ -578,7 +593,7 @@ func validateExclusiveRate(ratePercent *float64) error {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return infraerrors.BadRequest("INVALID_RATE", "invalid rebate rate")
 	}
-	if v < AffiliateRebateRateMin || v > AffiliateRebateRateMax {
+	if !rechargeBonusValueValid(v, AffiliateRebateRateMax) {
 		return infraerrors.BadRequest("INVALID_RATE", "rebate rate out of range")
 	}
 	return nil
@@ -602,37 +617,6 @@ func (s *AffiliateService) AdminResetUserAffCode(ctx context.Context, userID int
 		return "", infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "affiliate service unavailable")
 	}
 	return s.repo.ResetUserAffCode(ctx, userID)
-}
-
-// AdminSetUserRebateRate 设置/清除用户专属返利比例。ratePercent==nil 表示清除。
-func (s *AffiliateService) AdminSetUserRebateRate(ctx context.Context, userID int64, ratePercent *float64) error {
-	if s == nil || s.repo == nil {
-		return infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "affiliate service unavailable")
-	}
-	if err := validateExclusiveRate(ratePercent); err != nil {
-		return err
-	}
-	return s.repo.SetUserRebateRate(ctx, userID, ratePercent)
-}
-
-// AdminBatchSetUserRebateRate 批量设置/清除用户专属返利比例。
-func (s *AffiliateService) AdminBatchSetUserRebateRate(ctx context.Context, userIDs []int64, ratePercent *float64) error {
-	if s == nil || s.repo == nil {
-		return infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "affiliate service unavailable")
-	}
-	if err := validateExclusiveRate(ratePercent); err != nil {
-		return err
-	}
-	cleaned := make([]int64, 0, len(userIDs))
-	for _, uid := range userIDs {
-		if uid > 0 {
-			cleaned = append(cleaned, uid)
-		}
-	}
-	if len(cleaned) == 0 {
-		return nil
-	}
-	return s.repo.BatchSetUserRebateRate(ctx, cleaned, ratePercent)
 }
 
 // AdminWithdrawQuota 登记一笔已在站外打款的线下提现：从用户可提取返利额度
@@ -721,10 +705,18 @@ func (s *AffiliateService) AdminGetUserOverview(ctx context.Context, userID int6
 		return nil, err
 	}
 	if overview != nil {
-		if !overview.RebateRateCustom {
-			overview.RebateRatePercent = s.globalRebateRatePercent(ctx)
+		overview.RebateRatePercent = s.globalRebateRatePercent(ctx)
+		if s.IsEnabled(ctx) {
+			cfg, err := s.GetFirstRechargeCampaign(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if cfg.Enabled {
+				offer := overview.Overrides.apply(cfg.AffiliateFirstRechargeOffer)
+				overview.RechargeOffer = &offer
+				overview.RebateRatePercent = offer.FirstRebatePercent
+			}
 		}
-		overview.RebateRatePercent = clampAffiliateRebateRate(overview.RebateRatePercent)
 	}
 	return overview, nil
 }

@@ -67,6 +67,25 @@ describe('AffiliateView', () => {
     })
   })
 
+  it('shows both commissions outside the discount scope without advertising a discount', async () => {
+    getAffiliateDetail.mockResolvedValueOnce({
+      user_id: 1, aff_code: affiliateCode, aff_count: 0, aff_quota: 0, aff_history_quota: 0, aff_frozen_quota: 0,
+      effective_rebate_rate_percent: 20, invitees: [],
+      recharge_rates: { first_rebate_percent: 16, repeat_rebate_percent: 3 },
+    })
+    const wrapper = mount(AffiliateView, {
+      global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, 'i18n-t': true } },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('affiliate.firstRecharge.firstRate')
+    expect(wrapper.text()).toContain('affiliate.firstRecharge.inviterReward {"rate":16}')
+    expect(wrapper.text()).toContain('affiliate.firstRecharge.followup {"rate":3}')
+    expect(wrapper.text()).not.toContain('affiliate.firstRecharge.headline')
+    await wrapper.get('[data-test="affiliate-copy-promo"]').trigger('click')
+    expect(copyToClipboard.mock.calls[0][0]).not.toContain('affiliate.firstRecharge')
+    wrapper.unmount()
+  })
+
   it('copies the complete code, link and ready-to-share invitation', async () => {
     const wrapper = mount(AffiliateView, {
       global: {

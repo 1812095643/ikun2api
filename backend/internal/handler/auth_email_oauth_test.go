@@ -482,12 +482,8 @@ func (r *oauthEmailAffiliateRepoStub) ResetUserAffCode(context.Context, int64) (
 	panic("unexpected ResetUserAffCode call")
 }
 
-func (r *oauthEmailAffiliateRepoStub) SetUserRebateRate(context.Context, int64, *float64) error {
-	panic("unexpected SetUserRebateRate call")
-}
-
-func (r *oauthEmailAffiliateRepoStub) BatchSetUserRebateRate(context.Context, []int64, *float64) error {
-	panic("unexpected BatchSetUserRebateRate call")
+func (r *oauthEmailAffiliateRepoStub) ChangeAffiliateSettings(context.Context, []int64, service.AffiliateSettingsChange) error {
+	panic("unexpected ChangeAffiliateSettings")
 }
 
 func (r *oauthEmailAffiliateRepoStub) ListUsersWithCustomSettings(context.Context, service.AffiliateAdminFilter) ([]service.AffiliateAdminEntry, int64, error) {

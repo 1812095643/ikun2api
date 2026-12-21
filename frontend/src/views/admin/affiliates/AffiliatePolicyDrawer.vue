@@ -81,6 +81,7 @@ void load()
             :disabled="saving" @update:value="draft && (draft[field.key] = typeof $event === 'number' ? $event : null)" />
         </label>
       </div>
+      <small>{{ tr('rebateRateHint') }}</small>
       <small>{{ t('admin.affiliates.policy.zero') }}</small>
       <div class="affiliate-policy-toggle">
         <label for="policy-admin-recharge">{{ tr('adminRechargeRebate') }}</label>

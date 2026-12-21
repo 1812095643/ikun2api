@@ -11,46 +11,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestResolveRebateRatePercent_PerUserOverride verifies that per-inviter
-// AffRebateRatePercent overrides the global rate, that NULL falls back to the
-// global rate, and that out-of-range exclusive rates are clamped silently.
-//
-// SettingService is left nil here so globalRebateRatePercent returns the
-// documented default (AffiliateRebateRateDefault = 20%) — this exercises the
-// fallback path without spinning up a settings stub.
-func TestResolveRebateRatePercent_PerUserOverride(t *testing.T) {
-	t.Parallel()
-	svc := &AffiliateService{}
-
-	// nil exclusive rate → falls back to global default (20%)
-	require.InDelta(t, AffiliateRebateRateDefault,
-		svc.resolveRebateRatePercent(context.Background(), &AffiliateSummary{}), 1e-9)
-
-	// exclusive rate set → overrides global
-	rate := 50.0
-	require.InDelta(t, 50.0,
-		svc.resolveRebateRatePercent(context.Background(), &AffiliateSummary{AffRebateRatePercent: &rate}), 1e-9)
-
-	// exclusive rate 0 → returns 0 (no rebate, intentional)
-	zero := 0.0
-	require.InDelta(t, 0.0,
-		svc.resolveRebateRatePercent(context.Background(), &AffiliateSummary{AffRebateRatePercent: &zero}), 1e-9)
-
-	// exclusive rate above max → clamped to Max
-	tooHigh := 250.0
-	require.InDelta(t, AffiliateRebateRateMax,
-		svc.resolveRebateRatePercent(context.Background(), &AffiliateSummary{AffRebateRatePercent: &tooHigh}), 1e-9)
-
-	// exclusive rate below min → clamped to Min
-	tooLow := -5.0
-	require.InDelta(t, AffiliateRebateRateMin,
-		svc.resolveRebateRatePercent(context.Background(), &AffiliateSummary{AffRebateRatePercent: &tooLow}), 1e-9)
+func TestAffiliateExclusiveStageRates(t *testing.T) {
+	base := AffiliateFirstRechargeOffer{PayPercent: 90, FirstRebatePercent: 10, RepeatRebatePercent: 5}
+	first, repeat, zero := 17.5, 3.0, 0.0
+	for _, tc := range []struct {
+		r    AffiliateOverrides
+		a, b float64
+	}{
+		{AffiliateOverrides{}, 10, 5}, {AffiliateOverrides{First: &first}, 17.5, 5}, {AffiliateOverrides{Repeat: &repeat}, 10, 3},
+		{AffiliateOverrides{First: &zero, Repeat: &repeat}, 0, 3}, {AffiliateOverrides{First: &first, Repeat: &zero}, 17.5, 0},
+	} {
+		got := tc.r.apply(base)
+		require.Equal(t, tc.a, got.FirstRebatePercent)
+		require.Equal(t, tc.b, got.RepeatRebatePercent)
+		require.Equal(t, 90, got.PayPercent)
+	}
 }
 
-// TestIsEnabled_NilSettingServiceReturnsDefault verifies that IsEnabled
-// safely handles a nil settingService dependency by returning the default
-// (off). This protects callers from nil-pointer crashes in misconfigured
-// environments.
 func TestIsEnabled_NilSettingServiceReturnsDefault(t *testing.T) {
 	t.Parallel()
 	svc := &AffiliateService{}
@@ -70,7 +47,7 @@ func TestValidateExclusiveRate_BoundaryAndInvalid(t *testing.T) {
 		require.NoError(t, validateExclusiveRate(&v), "value %v should be valid", v)
 	}
 
-	for _, v := range []float64{-0.01, 100.01, -100, 200} {
+	for _, v := range []float64{-0.01, 100.01, -100, 200, 5.001} {
 		v := v
 		require.Error(t, validateExclusiveRate(&v), "value %v should be rejected", v)
 	}

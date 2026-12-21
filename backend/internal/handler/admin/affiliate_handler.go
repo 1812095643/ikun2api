@@ -48,109 +48,52 @@ func (h *AffiliateHandler) ListUsers(c *gin.Context) {
 
 // UpdateUserSettings updates a user's affiliate settings.
 // PUT /api/v1/admin/affiliates/users/:user_id
-//
-// Both fields are optional and applied independently.
 type UpdateAffiliateUserRequest struct {
-	AffCode              *string  `json:"aff_code"`
-	AffRebateRatePercent *float64 `json:"aff_rebate_rate_percent"`
-	// ClearRebateRate explicitly clears the per-user rate (sets it to NULL).
-	// Used to disambiguate from "field not provided".
-	ClearRebateRate bool `json:"clear_rebate_rate"`
+	service.AffiliateSettingsChange
+	AffCode *string `json:"aff_code"`
 }
 
 func (h *AffiliateHandler) UpdateUserSettings(c *gin.Context) {
-	userID, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
-	if err != nil || userID <= 0 {
-		response.BadRequest(c, "Invalid user_id")
+	id, ok := parseIDParam(c, "user_id")
+	if !ok {
 		return
 	}
-
 	var req UpdateAffiliateUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.BadRequest(c, "Invalid request: "+err.Error())
+		response.BadRequest(c, "Invalid affiliate settings")
 		return
 	}
-
-	if req.AffCode != nil {
-		if err := h.affiliateService.AdminUpdateUserAffCode(c.Request.Context(), userID, *req.AffCode); err != nil {
-			response.ErrorFrom(c, err)
-			return
-		}
+	req.Code = req.AffCode
+	if err := h.affiliateService.AdminChangeAffiliateSettings(c.Request.Context(), []int64{id}, req.AffiliateSettingsChange); err != nil {
+		response.ErrorFrom(c, err)
+		return
 	}
-
-	if req.ClearRebateRate {
-		if err := h.affiliateService.AdminSetUserRebateRate(c.Request.Context(), userID, nil); err != nil {
-			response.ErrorFrom(c, err)
-			return
-		}
-	} else if req.AffRebateRatePercent != nil {
-		if err := h.affiliateService.AdminSetUserRebateRate(c.Request.Context(), userID, req.AffRebateRatePercent); err != nil {
-			response.ErrorFrom(c, err)
-			return
-		}
-	}
-
-	response.Success(c, gin.H{"user_id": userID})
+	response.Success(c, gin.H{"user_id": id})
 }
-
-// ClearUserSettings removes ALL of a user's custom affiliate settings — clears
-// the exclusive rebate rate AND regenerates the invite code as a new system
-// random one. Conceptually this "removes the user from the custom list".
-//
-// Both writes happen in this handler; failure of one leaves the other applied,
-// but the operation is idempotent so the admin can re-run it safely.
-// DELETE /api/v1/admin/affiliates/users/:user_id
 func (h *AffiliateHandler) ClearUserSettings(c *gin.Context) {
-	userID, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
-	if err != nil || userID <= 0 {
-		response.BadRequest(c, "Invalid user_id")
+	id, ok := parseIDParam(c, "user_id")
+	if !ok {
 		return
 	}
-	if err := h.affiliateService.AdminSetUserRebateRate(c.Request.Context(), userID, nil); err != nil {
+	if err := h.affiliateService.AdminChangeAffiliateSettings(c.Request.Context(), []int64{id}, service.AffiliateSettingsChange{ClearFirst: true, ClearRepeat: true, ResetCode: true}); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
-	if _, err := h.affiliateService.AdminResetUserAffCode(c.Request.Context(), userID); err != nil {
-		response.ErrorFrom(c, err)
-		return
-	}
-	response.Success(c, gin.H{"user_id": userID})
+	response.Success(c, gin.H{"user_id": id})
 }
 
-// BatchSetRate applies the same rebate rate (or clears it) to multiple users.
-//
-// Protocol: pass `clear: true` to clear rates (aff_rebate_rate_percent is
-// ignored). Otherwise aff_rebate_rate_percent is required and applied to
-// every user_id. The explicit `clear` flag exists because Go's JSON unmarshal
-// can't distinguish a missing field from `null`, and a silent clear from a
-// frontend that forgot to include the rate would be a footgun.
-//
-// POST /api/v1/admin/affiliates/users/batch-rate
 type BatchSetRateRequest struct {
-	UserIDs              []int64  `json:"user_ids" binding:"required"`
-	AffRebateRatePercent *float64 `json:"aff_rebate_rate_percent"`
-	Clear                bool     `json:"clear"`
+	service.AffiliateSettingsChange
+	UserIDs []int64 `json:"user_ids" binding:"required,min=1"`
 }
 
 func (h *AffiliateHandler) BatchSetRate(c *gin.Context) {
 	var req BatchSetRateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.BadRequest(c, "Invalid request: "+err.Error())
+		response.BadRequest(c, "Invalid affiliate settings")
 		return
 	}
-	if len(req.UserIDs) == 0 {
-		response.BadRequest(c, "user_ids cannot be empty")
-		return
-	}
-	if !req.Clear && req.AffRebateRatePercent == nil {
-		response.BadRequest(c, "aff_rebate_rate_percent is required unless clear=true")
-		return
-	}
-	rate := req.AffRebateRatePercent
-	if req.Clear {
-		rate = nil
-	}
-	if err := h.affiliateService.AdminBatchSetUserRebateRate(c.Request.Context(), req.UserIDs, rate); err != nil {
+	if err := h.affiliateService.AdminChangeAffiliateSettings(c.Request.Context(), req.UserIDs, req.AffiliateSettingsChange); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
@@ -299,7 +242,7 @@ func (h *AffiliateHandler) GetTrends(c *gin.Context) {
 }
 
 func (h *AffiliateHandler) GetFirstRechargeCampaign(c *gin.Context) {
-	cfg, err := h.affiliateService.GetFirstRechargeCampaign(c.Request.Context())
+	cfg, err := h.affiliateService.AdminGetFirstRechargeCampaign(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -342,20 +285,21 @@ func (h *AffiliateHandler) UpdatePolicy(c *gin.Context) {
 
 func (h *AffiliateHandler) UpdateFirstRechargeCampaign(c *gin.Context) {
 	var req struct {
-		Enabled          *bool    `json:"enabled" binding:"required"`
-		PayPercent       *int     `json:"pay_percent" binding:"required"`
-		MaxDiscountUSD   *float64 `json:"max_discount_usd" binding:"required"`
-		AllInviters      *bool    `json:"all_inviters" binding:"required"`
-		InviterIDs       []int64  `json:"inviter_ids" binding:"max=100"`
-		RebateAfterFirst *bool    `json:"rebate_after_first" binding:"required"`
+		Enabled        *bool    `json:"enabled" binding:"required"`
+		PayPercent     *int     `json:"pay_percent" binding:"required"`
+		MaxDiscountUSD *float64 `json:"max_discount_usd" binding:"required"`
+		AllInviters    *bool    `json:"all_inviters" binding:"required"`
+		InviterIDs     []int64  `json:"inviter_ids" binding:"max=100"`
+		FirstRebate    *float64 `json:"first_rebate_percent" binding:"required"`
+		RepeatRebate   *float64 `json:"repeat_rebate_percent" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "请检查首充活动设置后再保存。")
 		return
 	}
 	cfg := service.AffiliateFirstRechargeCampaign{
-		AffiliateFirstRechargeOffer: service.AffiliateFirstRechargeOffer{PayPercent: *req.PayPercent, MaxDiscountUSD: *req.MaxDiscountUSD},
-		Enabled:                     *req.Enabled, AllInviters: *req.AllInviters, InviterIDs: req.InviterIDs, RebateAfterFirst: *req.RebateAfterFirst,
+		AffiliateFirstRechargeOffer: service.AffiliateFirstRechargeOffer{PayPercent: *req.PayPercent, MaxDiscountUSD: *req.MaxDiscountUSD, FirstRebatePercent: *req.FirstRebate, RepeatRebatePercent: *req.RepeatRebate},
+		Enabled:                     *req.Enabled, AllInviters: *req.AllInviters, InviterIDs: req.InviterIDs, RebateAfterFirst: *req.RepeatRebate > 0,
 	}
 	ctx := c.Request.Context()
 	if err := h.affiliateService.UpdateFirstRechargeCampaign(ctx, cfg); err != nil {
