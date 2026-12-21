@@ -1,6 +1,12 @@
 <script setup lang="ts">
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntInput from 'ant-design-vue/es/input'
+import AntTextarea from 'ant-design-vue/es/input/TextArea'
 import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import SettingsSectionCard from '@/views/admin/settings/SettingsSectionCard.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { getSupportContacts, updateSupportContacts, type SupportContact } from '@/api/supportContacts'
 import { useAppStore } from '@/stores/app'
@@ -69,43 +75,46 @@ onScopeDispose(() => controller.abort())
 </script>
 
 <template>
-  <section class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-600" aria-labelledby="support-settings-title">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h3 id="support-settings-title" class="text-sm font-semibold text-gray-900 dark:text-dark-100">{{ t('supportContacts.settingsTitle') }}</h3>
-        <p class="mt-1 text-xs text-gray-500 dark:text-dark-300">{{ t('supportContacts.settingsHint') }}</p>
-      </div>
-      <button v-if="loaded" type="button" class="btn btn-secondary btn-sm" :disabled="saving || contacts.length >= 10" @click="addContact">
-        <Icon name="plus" size="sm" />{{ t('supportContacts.addChannel') }}
-      </button>
-    </div>
-    <p v-if="loading" role="status" class="py-2 text-sm text-gray-500 dark:text-dark-300">{{ t('common.loading') }}</p>
+  <SettingsSectionCard :title="t('supportContacts.settingsTitle')" :description="t('supportContacts.settingsHint')">
+    <template v-if="loaded" #actions>
+      <AntButton size="small" class="settings-icon-button" :disabled="saving || contacts.length >= 10" @click="addContact">
+        <template #icon><Icon name="plus" size="sm" /></template>{{ t('supportContacts.addChannel') }}
+      </AntButton>
+    </template>
+    <AntSpin v-if="loading" size="small" :tip="t('common.loading')" />
     <fieldset v-for="(contact, index) in contacts" :key="contact.id" :disabled="saving"
-      class="min-w-0 space-y-3 border-t border-gray-100 pt-3 dark:border-dark-700">
+      class="settings-subpanel mb-3 space-y-3">
       <div class="flex items-start gap-2">
         <label class="min-w-0 flex-1 text-xs font-medium text-gray-600 dark:text-dark-300">
           {{ t('supportContacts.channelName') }}
-          <input v-model="contact.name" :placeholder="t('supportContacts.channelPlaceholder')" class="input mt-1" maxlength="40" type="text" />
+          <AntInput v-model:value="contact.name" :placeholder="t('supportContacts.channelPlaceholder')" class="mt-1" :maxlength="40" type="text" />
         </label>
-        <button type="button" class="btn btn-ghost p-2 text-gray-500 hover:text-red-600" :disabled="uploading > 0"
-          :aria-label="t('supportContacts.removeChannel', { number: index + 1 })" @click="contacts.splice(index, 1)"><Icon name="trash" size="sm" /></button>
+        <AntButton
+          type="text"
+          size="small"
+          danger
+          class="settings-icon-button"
+          :disabled="uploading > 0"
+          :aria-label="t('supportContacts.removeChannel', { number: index + 1 })"
+          @click="contacts.splice(index, 1)"
+        ><template #icon><Icon name="trash" size="sm" /></template></AntButton>
       </div>
       <label class="block text-xs font-medium text-gray-600 dark:text-dark-300">
         {{ t('supportContacts.contactText') }}
-        <textarea v-model="contact.text" :placeholder="t('supportContacts.textPlaceholder')" class="input mt-1" rows="2" maxlength="500" />
+        <AntTextarea v-model:value="contact.text" :placeholder="t('supportContacts.textPlaceholder')" class="mt-1" :rows="2" :maxlength="500" />
       </label>
       <div class="grid gap-4 sm:grid-cols-2">
         <SupportQRCodesEditor v-model="contact.support_qrs" :label="t('supportContacts.support_qrs')" @busy="uploading += $event ? 1 : -1" />
         <SupportQRCodesEditor v-model="contact.group_qrs" :label="t('supportContacts.group_qrs')" @busy="uploading += $event ? 1 : -1" />
       </div>
     </fieldset>
-    <p v-if="error" class="text-sm text-red-600 dark:text-red-400" role="alert">{{ error }}</p>
-    <div v-if="loaded" class="flex flex-wrap items-center justify-between gap-3">
-      <p class="text-xs text-gray-500 dark:text-dark-300">{{ t('supportContacts.uploadHint') }}</p>
-      <button type="button" class="btn btn-primary btn-sm" :disabled="!changed || saving || uploading > 0" @click="save">
-        {{ saving ? t('common.saving') : t('supportContacts.save') }}
-      </button>
-    </div>
-    <button v-else-if="!loading" type="button" class="btn btn-secondary btn-sm" @click="load">{{ t('common.refresh') }}</button>
-  </section>
+    <AntAlert v-if="error" class="mt-3" type="error" show-icon :message="error" />
+    <p v-if="loaded" class="settings-hint">{{ t('supportContacts.uploadHint') }}</p>
+    <template v-if="loaded || (!loading && error)" #footer>
+      <AntButton v-if="loaded" type="primary" :loading="saving" :disabled="!changed || uploading > 0" @click="save">
+        {{ t('supportContacts.save') }}
+      </AntButton>
+      <AntButton v-else @click="load">{{ t('common.refresh') }}</AntButton>
+    </template>
+  </SettingsSectionCard>
 </template>

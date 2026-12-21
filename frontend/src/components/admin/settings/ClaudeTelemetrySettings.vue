@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntSwitch from 'ant-design-vue/es/switch'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Toggle from '@/components/common/Toggle.vue'
+import SettingsSectionCard from '@/views/admin/settings/SettingsSectionCard.vue'
 import { getClaudeTelemetrySettings, updateClaudeTelemetrySettings } from '@/api/admin/claudeTelemetry'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
@@ -55,35 +60,31 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="card" aria-labelledby="claude-telemetry-title" data-testid="claude-telemetry-settings">
-    <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <h2 id="claude-telemetry-title" class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('admin.settings.telemetry.title') }}</h2>
-      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.settings.telemetry.description') }}</p>
-    </div>
-    <div class="space-y-5 p-6">
-      <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-gray-400">{{ t('common.loading') }}</p>
+  <SettingsSectionCard :title="t('admin.settings.telemetry.title')" :description="t('admin.settings.telemetry.description')" data-testid="claude-telemetry-settings">
+    <div class="space-y-4">
+      <AntSpin v-if="loading" :tip="t('common.loading')" size="small" />
       <fieldset :disabled="!loaded || saving" class="space-y-5">
         <div class="flex items-center justify-between gap-4">
           <div>
             <label id="claude-telemetry-enabled" class="font-medium text-gray-900 dark:text-white">{{ t('admin.settings.telemetry.enabled') }}</label>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.settings.telemetry.privacyHint') }}</p>
           </div>
-          <Toggle v-model="form.enabled" aria-labelledby="claude-telemetry-enabled" />
+          <AntSwitch v-model:checked="form.enabled" :disabled="!loaded || saving" aria-labelledby="claude-telemetry-enabled" />
         </div>
         <div class="grid gap-4 sm:grid-cols-3">
           <label v-for="field in fields" :key="field.key" class="block text-sm font-medium text-gray-700 dark:text-gray-300">
             {{ field.label }}
-            <input v-model.number="form[field.key]" :data-testid="field.key" type="number" :min="field.min" :max="field.max" step="1" class="input mt-2 w-full" />
+            <AntInput v-model:value.number="form[field.key]" :data-testid="field.key" type="number" :min="field.min" :max="field.max" step="1" class="mt-2 w-full" />
             <span class="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">{{ field.min }}–{{ field.max }}</span>
           </label>
         </div>
       </fieldset>
-      <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
+      <AntAlert v-if="error" type="error" show-icon :message="error" />
       <p v-if="notice" role="status" class="text-sm text-gray-600 dark:text-gray-300">{{ notice }}</p>
-      <div class="flex justify-end gap-3 border-t border-gray-100 pt-4 dark:border-dark-700">
-        <button v-if="!loaded && !loading" type="button" class="btn btn-secondary btn-sm" @click="load">{{ t('admin.settings.telemetry.retry') }}</button>
-        <button type="button" class="btn btn-primary btn-sm" :disabled="!loaded || loading || saving" data-testid="save-telemetry" @click="save">{{ saving ? t('common.saving') : t('admin.settings.telemetry.save') }}</button>
       </div>
-    </div>
-  </section>
+    <template #footer>
+        <AntButton v-if="!loaded && !loading" data-testid="retry-telemetry" @click="load">{{ t('admin.settings.telemetry.retry') }}</AntButton>
+        <AntButton type="primary" :loading="saving" :disabled="!loaded || loading" data-testid="save-telemetry" @click="save">{{ saving ? t('common.saving') : t('admin.settings.telemetry.save') }}</AntButton>
+    </template>
+  </SettingsSectionCard>
 </template>

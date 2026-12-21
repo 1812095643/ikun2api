@@ -161,10 +161,12 @@ var modelTraceDiagnosticReferenceClass = map[string]string{
 // ModelTraceDiagnosticModels 返回降智检测的可选模型：库内 GPT 类加上已上线
 // 但缺少指纹类的模型。打票仍只用库内类——票据要靠指纹验真，缺类会验不过。
 func ModelTraceDiagnosticModels() ([]string, error) {
-	models, err := ModelTraceGPTModels()
-	if err != nil {
-		return nil, err
-	}
+	info, err := ModelTraceDiagnosticInfo()
+	return info.DiagnosticModels, err
+}
+
+func modelTraceDiagnosticChoices(models []string) []string {
+	choices := append([]string(nil), models...)
 	known := make(map[string]bool, len(models))
 	for _, model := range models {
 		known[model] = true
@@ -174,9 +176,9 @@ func ModelTraceDiagnosticModels() ([]string, error) {
 			continue
 		}
 		known[extra] = true
-		models = append(models, extra)
+		choices = append(choices, extra)
 	}
-	return models, nil
+	return choices
 }
 
 func codexTicketEligibleModel(model string) bool {
@@ -382,11 +384,7 @@ func ModelTracePredictCommitted(text string, expectedCount int) (ModelTracePredi
 	}
 	bank := snapshot.bank
 	numbers := modelTraceParseNumbers(text)
-	minimum := 80
-	if expectedCount > 0 {
-		minimum = max(minimum, int(math.Ceil(float64(expectedCount)*0.55)))
-	}
-	if len(numbers) < minimum {
+	if !modelTraceHasEnoughNumbers(len(numbers), expectedCount) {
 		return ModelTracePrediction{ParsedCount: len(numbers)}, snapshot.commit, errors.New("insufficient_numbers")
 	}
 	scores := modelTraceScores(numbers, bank)
@@ -406,6 +404,14 @@ func ModelTracePredictCommitted(text string, expectedCount int) (ModelTracePredi
 		}
 	}
 	return ModelTracePrediction{Model: bank.Models[winner].ID, Probability: weights[winner] / total, ParsedCount: len(numbers)}, snapshot.commit, nil
+}
+
+func modelTraceHasEnoughNumbers(count, expectedCount int) bool {
+	minimum := 80
+	if expectedCount > 0 {
+		minimum = max(minimum, int(math.Ceil(float64(expectedCount)*0.55)))
+	}
+	return count >= minimum
 }
 
 func currentModelTraceBank() (*modelTraceVersion, error) {

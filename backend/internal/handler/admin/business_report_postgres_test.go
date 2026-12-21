@@ -50,8 +50,10 @@ func newBusinessReportFixture(t *testing.T) *sql.DB {
 	_, err = db.Exec(`
 		CREATE TABLE accounts(id bigint PRIMARY KEY, name text, platform text, type text, credentials jsonb,
 			extra jsonb, parent_account_id bigint, status text DEFAULT 'active', deleted_at timestamptz);
+		CREATE TABLE users(id bigint PRIMARY KEY, email text NOT NULL, username text NOT NULL DEFAULT '', deleted_at timestamptz);
 		CREATE TABLE api_keys(id bigint PRIMARY KEY, user_id bigint, team_id bigint, name text,
-			status text DEFAULT 'active', created_at timestamptz DEFAULT NOW()-INTERVAL '4 days', deleted_at timestamptz);
+			key text DEFAULT 'fixture-secret-not-for-display', status text DEFAULT 'active',
+			created_at timestamptz DEFAULT NOW()-INTERVAL '4 days', deleted_at timestamptz);
 		CREATE TABLE proxies(id bigint PRIMARY KEY, name text, deleted_at timestamptz);
 		CREATE TABLE usage_logs(created_at timestamptz, user_id bigint, api_key_id bigint, account_id bigint,
 			actual_cost numeric, total_cost numeric, account_stats_cost numeric, account_rate_multiplier numeric);
@@ -62,7 +64,11 @@ func newBusinessReportFixture(t *testing.T) *sql.DB {
 			(4,'缺少邮箱','openai','oauth','{}','{}',NULL),
 			(5,'OAuth B','openai','oauth','{"email":"b@example.test"}','{}',NULL),
 			(6,'影子账号','openai','oauth','{}','{}',1);
-		INSERT INTO api_keys(id,user_id,team_id,name) VALUES (10,9,NULL,'业务 Key'),(11,9,NULL,'自用 Key'),(12,10,NULL,'他人 Key'),(13,9,1,'团队 Key');
+		INSERT INTO users(id,email,username,deleted_at) VALUES
+			(9,'admin@example.test','admin',NULL),(10,'member@example.test','member-fixture',NULL),(11,'deleted@example.test','',NOW());
+		INSERT INTO api_keys(id,user_id,team_id,name) VALUES
+			(10,9,NULL,'业务 Key'),(11,9,NULL,'自用 Key'),(12,10,NULL,'private-demo'),(13,9,1,'团队 Key'),
+			(14,10,NULL,'public-demo'),(15,11,NULL,'已删除用户 Key');
 		INSERT INTO proxies(id,name) VALUES (20,'本地测试代理');
 	`)
 	require.NoError(t, err)
@@ -92,6 +98,7 @@ func TestBusinessReportPostgres(t *testing.T) {
 	router.POST("/costs", h.CreateOperatingExpense)
 	router.POST("/costs/:id/void", h.VoidCost)
 	router.GET("/costs/:id/history", h.CostHistory)
+	router.GET("/keys", h.SelfUseKeys)
 	router.PUT("/keys", h.UpdateSelfUseKeys)
 	request := func(method, path, body string, restricted bool) *httptest.ResponseRecorder {
 		t.Helper()
@@ -140,11 +147,41 @@ func TestBusinessReportPostgres(t *testing.T) {
 	expense := request("POST", "/costs", `{"amount":"4","currency":"CREDIT","category":"tax","occurred_at":"`+day+`","description":"测试税费"}`, false)
 	var tax businessCostRecord
 	readData(expense, &tax)
-	require.Equal(t, 403, request("PUT", "/keys", `{"key_ids":[11,12],"self_use":true}`, false).Code)
-	require.Equal(t, 403, request("PUT", "/keys", `{"key_ids":[13],"self_use":true}`, false).Code)
+	var keyPage struct {
+		Items []businessSelfUseKey
+		Total int
+	}
+	keys := request("GET", "/keys?search=MEMBER%40EXAMPLE.TEST&page_size=1&page=2", "", false)
+	readData(keys, &keyPage)
+	require.Equal(t, 2, keyPage.Total)
+	require.Len(t, keyPage.Items, 1)
+	require.Equal(t, int64(12), keyPage.Items[0].ID)
+	require.Equal(t, "member@example.test", keyPage.Items[0].OwnerEmail)
+	require.NotContains(t, keys.Body.String(), "fixture-secret-not-for-display")
+	readData(request("GET", "/keys?search=member-fixture", "", false), &keyPage)
+	require.Equal(t, 2, keyPage.Total)
+	readData(request("GET", "/keys?search=private-demo", "", false), &keyPage)
+	require.Equal(t, 1, keyPage.Total)
+	require.Equal(t, 403, request("PUT", "/keys", `{"key_ids":[11,12,13],"self_use":true}`, false).Code)
+	require.Equal(t, 403, request("PUT", "/keys", `{"key_ids":[15],"self_use":true}`, false).Code)
+	require.Equal(t, 403, request("GET", "/keys", "", true).Code)
+	require.Equal(t, 403, request("PUT", "/keys", `{"key_ids":[12],"self_use":true}`, true).Code)
 	require.Equal(t, 403, request("GET", "/overview", "", true).Code)
+	readData(request("GET", "/keys?state=self_use", "", false), &keyPage)
+	require.Zero(t, keyPage.Total)
 	keyDate := time.Now().UTC().AddDate(0, 0, -1).Format(businessDateLayout)
-	require.Equal(t, 200, request("PUT", "/keys", `{"key_ids":[11],"self_use":true,"effective_at":"`+keyDate+`","timezone":"UTC"}`, false).Code)
+	var keyUpdate struct{ Updated int }
+	readData(request("PUT", "/keys", `{"key_ids":[11,12],"self_use":true,"effective_at":"`+keyDate+`","timezone":"UTC"}`, false), &keyUpdate)
+	require.Equal(t, 2, keyUpdate.Updated)
+	readData(request("PUT", "/keys", `{"key_ids":[12],"self_use":true}`, false), &keyUpdate)
+	require.Zero(t, keyUpdate.Updated)
+	readData(request("GET", "/keys?state=self_use&search=member-fixture", "", false), &keyPage)
+	require.Equal(t, 1, keyPage.Total)
+	require.Equal(t, int64(12), keyPage.Items[0].ID)
+	var owner, actor int64
+	require.NoError(t, db.QueryRow(`SELECT owner_user_id, changed_by FROM business_self_use_api_keys WHERE api_key_id=12`).Scan(&owner, &actor))
+	require.Equal(t, int64(10), owner)
+	require.Equal(t, int64(9), actor)
 
 	_, err = db.Exec(`
 		INSERT INTO usage_logs VALUES
@@ -152,13 +189,22 @@ func TestBusinessReportPostgres(t *testing.T) {
 			(NOW()-INTERVAL '5 minutes',9,10,2,3,2,NULL,10),
 			(NOW()-INTERVAL '5 minutes',9,10,6,2,2,NULL,10),
 			(NOW()-INTERVAL '5 minutes',9,10,3,5,8,2,0.5),
-			(NOW()-INTERVAL '5 minutes',9,11,3,100,14,NULL,0.25);
+			(NOW()-INTERVAL '5 minutes',9,11,3,100,14,NULL,0.25),
+			(NOW()-INTERVAL '5 minutes',10,12,3,21,4,NULL,0.5),
+			(NOW()-INTERVAL '5 minutes',10,14,3,6,2,NULL,1);
 		UPDATE accounts SET credentials='{"email":"new@example.test"}' WHERE id=1;
 		INSERT INTO usage_logs VALUES (clock_timestamp(),9,10,1,7,4,NULL,1.5);
 		UPDATE accounts SET deleted_at=NOW() WHERE id IN (1,2,5);
 		UPDATE proxies SET deleted_at=NOW() WHERE id=20;
 		UPDATE api_keys SET deleted_at=NOW() WHERE id=11;
 	`)
+	require.NoError(t, err)
+	readData(request("PUT", "/keys", `{"key_ids":[12],"self_use":false}`, false), &keyUpdate)
+	require.Equal(t, 1, keyUpdate.Updated)
+	readData(request("GET", "/keys?state=revenue&search=private-demo", "", false), &keyPage)
+	require.Equal(t, 1, keyPage.Total)
+	require.False(t, keyPage.Items[0].SelfUse)
+	_, err = db.Exec(`INSERT INTO usage_logs VALUES (clock_timestamp(),10,12,3,9,2,NULL,1)`)
 	require.NoError(t, err)
 	var totals map[string]float64
 	raw := request("GET", "/overview?timezone=Asia%2FSingapore", "", false)
@@ -170,8 +216,8 @@ func TestBusinessReportPostgres(t *testing.T) {
 		require.NoError(t, json.Unmarshal(report[key], &value))
 		totals[key] = value
 	}
-	require.Equal(t, map[string]float64{"revenue": 29, "usage_cost": 10.5, "account_purchase_cost": 5.000001,
-		"proxy_purchase_cost": 6, "operating_cost": 4, "total_cost": 25.500001, "profit": 3.499999, "self_use_cost": 3.5}, totals)
+	require.Equal(t, map[string]float64{"revenue": 44, "usage_cost": 16.5, "account_purchase_cost": 5.000001,
+		"proxy_purchase_cost": 6, "operating_cost": 4, "total_cost": 31.500001, "profit": 12.499999, "self_use_cost": 5.5}, totals)
 	var listed struct {
 		Items   []struct{ Email, Status string }
 		NoEmail int `json:"no_email"`

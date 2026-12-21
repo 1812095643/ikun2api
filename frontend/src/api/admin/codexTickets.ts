@@ -57,6 +57,7 @@ export interface TicketDiagnostic {
   probability?: number
   parsed_number_count?: number
   http_status?: number
+  fingerprint_commit?: string
 }
 
 const base = (id: number) => `/admin/accounts/${id}`
@@ -68,6 +69,26 @@ export async function fingerprint(): Promise<{ commit: string; models: string[] 
 
 export async function refreshFingerprint(): Promise<{ commit: string; models: string[] }> {
   const { data } = await apiClient.post('/admin/accounts/codex-ticket-fingerprint/refresh')
+  return data
+}
+
+export interface DiagnosticFingerprint {
+  commit: string
+  models: string[]
+  diagnostic_models: string[]
+  source: 'bundled' | 'cached' | 'synced'
+  last_checked_at?: string
+  last_updated_at?: string
+  check_failed: boolean
+}
+
+export async function diagnosticFingerprint(): Promise<DiagnosticFingerprint> {
+  const { data } = await apiClient.get('/admin/accounts/codex-diagnostic-fingerprint')
+  return data
+}
+
+export async function refreshDiagnosticFingerprint(): Promise<DiagnosticFingerprint> {
+  const { data } = await apiClient.post('/admin/accounts/codex-diagnostic-fingerprint/refresh', undefined, { timeout: 55_000 })
   return data
 }
 

@@ -22,7 +22,7 @@ import BusinessReportTrend from '@/components/admin/finance/BusinessReportTrend.
 import UsageDateRange from '@/components/usage/UsageDateRange.vue'
 import {
   businessReportAPI, type BusinessAccountCostRow, type BusinessCostEntry, type BusinessCostInput, type BusinessCostRevision,
-  type BusinessCurrency, type BusinessReportOverview, type SelfUseAPIKey,
+  type BusinessCurrency, type BusinessReportOverview, type SelfUseAPIKey, type SelfUseKeyState,
 } from '@/api/admin/businessReport'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -67,6 +67,7 @@ const costRows = shallowRef<BusinessCostEntry[]>([])
 const keyRows = shallowRef<SelfUseAPIKey[]>([])
 const selectedEmails = ref<string[]>([])
 const selectedKeys = ref<number[]>([])
+const keyState = ref<SelfUseKeyState>('')
 const accountState = ref('')
 const includeVoided = ref(false)
 const search = ref('')
@@ -82,6 +83,7 @@ let controller: AbortController | undefined
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
 async function refresh() {
+  clearTimeout(searchTimer)
   controller?.abort()
   const current = new AbortController()
   controller = current
@@ -108,8 +110,17 @@ async function refresh() {
         total.value = data.total
       }
     } else {
-      const data = await businessReportAPI.getSelfUseKeys(current.signal)
-      if (!current.signal.aborted) keyRows.value = data
+      const data = await businessReportAPI.getSelfUseKeys({ ...query, state: keyState.value }, current.signal)
+      if (!current.signal.aborted) {
+        const lastPage = Math.max(1, Math.ceil(data.total / pageSize))
+        if (query.page > lastPage) {
+          page.value = lastPage
+          void refresh()
+          return
+        }
+        keyRows.value = data.items
+        total.value = data.total
+      }
     }
   } catch (cause) {
     if (!current.signal.aborted) error.value = extractApiErrorMessage(cause, labels('loadFailed'))
@@ -142,12 +153,26 @@ function changeSearch(value: string) {
   search.value = value
   page.value = 1
   selectedEmails.value = []
+  selectedKeys.value = []
+  if (activeTab.value === 'self-use') {
+    controller?.abort()
+    loading.value = true
+    error.value = ''
+  }
   clearTimeout(searchTimer)
   searchTimer = setTimeout(() => { void refresh() }, 220)
+}
+function changeKeyState(value: unknown) {
+  if (value !== '' && value !== 'self_use' && value !== 'revenue') return
+  keyState.value = value
+  page.value = 1
+  selectedKeys.value = []
+  void refresh()
 }
 function changePage(value: TablePaginationConfig) {
   page.value = value.current ?? 1
   selectedEmails.value = []
+  selectedKeys.value = []
   void refresh()
 }
 
@@ -186,11 +211,20 @@ const costColumns = computed<TableColumnsType<BusinessCostEntry>>(() => [
   { title: labels('accounts.actions'), key: 'actions', width: 125 },
 ])
 const keyColumns = computed<TableColumnsType<SelfUseAPIKey>>(() => [
-  { title: labels('selfUse.keyName'), dataIndex: 'name' },
-  { title: labels('selfUse.status'), key: 'status', width: 135 },
-  { title: labels('selfUse.effectiveAt'), key: 'effective_at', width: 180 },
-  { title: labels('accounts.actions'), key: 'actions', width: 125 },
+  { title: labels('selfUse.keyName'), key: 'name', width: '24%' },
+  { title: labels('selfUse.owner'), key: 'owner' },
+  { title: labels('selfUse.status'), key: 'status', width: 120 },
+  { title: labels('selfUse.effectiveAt'), key: 'effective_at', width: 160 },
+  { title: labels('accounts.actions'), key: 'actions', width: 124 },
 ])
+const keyStateOptions = computed<{ value: SelfUseKeyState; label: string }[]>(() => [
+  { value: '', label: labels('selfUse.all') },
+  { value: 'self_use', label: labels('selfUse.enabled') },
+  { value: 'revenue', label: labels('selfUse.disabled') },
+])
+const selectedKeyRows = computed(() => keyRows.value.filter(key => selectedKeys.value.includes(key.id)))
+const selectedIncomeKeys = computed(() => selectedKeyRows.value.filter(key => !key.self_use).map(key => key.id))
+const selectedSelfUseKeys = computed(() => selectedKeyRows.value.filter(key => key.self_use).map(key => key.id))
 const pagination = computed(() => ({ current: page.value, pageSize, total: total.value, showSizeChanger: false,
   showTotal: (count: number) => labels('count', { count }) }))
 const accountSelection = computed(() => ({
@@ -201,6 +235,7 @@ const accountSelection = computed(() => ({
 const keySelection = computed(() => ({
   selectedRowKeys: selectedKeys.value,
   onChange: (keys: (string | number)[]) => { selectedKeys.value = keys.map(Number) },
+  getCheckboxProps: () => ({ disabled: loading.value || saving.value || Boolean(error.value) }),
 }))
 
 type EditorMode = 'account' | 'expense' | 'ip' | 'void'
@@ -310,13 +345,13 @@ async function saveEditor() {
 }
 
 async function setSelfUse(ids: number[], selfUse: boolean) {
-  if (!ids.length || saving.value) return
+  if (!ids.length || saving.value || loading.value || error.value) return
   saving.value = true
   try {
     await businessReportAPI.updateSelfUseKeys({ key_ids: ids, self_use: selfUse, effective_at: effectiveAt.value, timezone })
     selectedKeys.value = []
     app.showSuccess(labels('selfUse.updated'))
-    await refresh()
+    if (activeTab.value === 'self-use') await refresh()
   } catch (cause) {
     app.showError(extractApiErrorMessage(cause, labels('unknownError')))
   } finally {
@@ -452,23 +487,46 @@ async function setSelfUse(ids: number[], selfUse: boolean) {
             </section>
 
             <section v-else class="report-content">
-              <div class="report-toolbar">
-                <label for="business-effective-day">{{ labels('selfUse.effectiveAt') }}</label>
-                <AntDatePicker id="business-effective-day" v-model:value="effectiveAt" value-format="YYYY-MM-DD" :allow-clear="false" />
-                <span class="report-hint">{{ labels('selfUse.hint') }}</span>
-                <template v-if="selectedKeys.length">
-                  <AntButton type="primary" :loading="saving" @click="setSelfUse(selectedKeys, true)">{{ labels('markSelfUse') }}（{{ selectedKeys.length }}）</AntButton>
-                  <AntButton :disabled="saving" @click="setSelfUse(selectedKeys, false)">{{ labels('unmarkSelfUse') }}</AntButton>
-                </template>
+              <div class="report-toolbar report-key-toolbar">
+                <AntInput :value="search" allow-clear :maxlength="320" :placeholder="labels('selfUse.search')"
+                  :aria-label="labels('selfUse.search')" @update:value="changeSearch" @press-enter="refresh">
+                  <template #prefix><SearchOutlined /></template>
+                </AntInput>
+                <AntSelect class="report-key-filter" :value="keyState" :options="keyStateOptions"
+                  :aria-label="labels('selfUse.status')" @update:value="changeKeyState" />
+                <div class="report-toolbar-end report-key-effective">
+                  <label for="business-effective-day">{{ labels('selfUse.effectiveAt') }}</label>
+                  <AntDatePicker id="business-effective-day" v-model:value="effectiveAt" value-format="YYYY-MM-DD"
+                    :allow-clear="false" :disabled="saving" :disabled-date="date => date.isAfter(dayjs(), 'day')" />
+                </div>
               </div>
-              <AntTable :columns="keyColumns" :data-source="keyRows" :row-selection="keySelection" :loading="loading"
-                :pagination="keyRows.length > 20 ? { pageSize } : false" :scroll="{ x: 580 }" row-key="id">
+              <div class="report-key-context">
+                <p class="report-hint">{{ labels('selfUse.hint') }}</p>
+                <div v-if="selectedKeys.length" class="report-key-batch">
+                  <AntButton v-if="selectedIncomeKeys.length" type="primary" size="small" :loading="saving" :disabled="loading || Boolean(error)"
+                    @click="setSelfUse(selectedIncomeKeys, true)">{{ labels('markSelfUse') }}（{{ selectedIncomeKeys.length }}）</AntButton>
+                  <AntButton v-if="selectedSelfUseKeys.length" size="small" :loading="saving" :disabled="loading || Boolean(error)"
+                    @click="setSelfUse(selectedSelfUseKeys, false)">{{ labels('unmarkSelfUse') }}（{{ selectedSelfUseKeys.length }}）</AntButton>
+                </div>
+              </div>
+
+              <AntTable size="middle" table-layout="fixed" :columns="keyColumns" :data-source="keyRows" :row-selection="keySelection" :loading="loading"
+                :locale="{ emptyText: labels('selfUse.noKeys') }" :pagination="total > pageSize ? pagination : false"
+                :scroll="{ x: 735 }" row-key="id" @change="changePage">
                 <template #bodyCell="{ column, record }">
-                  <AntTag v-if="column.key === 'status'" :color="record.self_use ? 'processing' : 'default'">
+                  <div v-if="column.key === 'name'" class="report-key-name">
+                    <span class="report-key-value" :title="record.name">{{ record.name }}</span><small>#{{ record.id }}</small>
+                  </div>
+                  <div v-else-if="column.key === 'owner'" class="report-identity">
+                    <span class="report-key-value" :title="record.owner_email">{{ record.owner_email || '#' + record.owner_user_id }}</span>
+                    <small v-if="record.owner_username" class="report-key-value" :title="record.owner_username">{{ record.owner_username }}</small>
+                  </div>
+                  <AntTag v-else-if="column.key === 'status'" :color="record.self_use ? 'processing' : 'default'">
                     {{ labels(record.self_use ? 'selfUse.enabled' : 'selfUse.disabled') }}
                   </AntTag>
                   <template v-else-if="column.key === 'effective_at'">{{ record.effective_at ? dayjs(record.effective_at).format('YYYY-MM-DD HH:mm') : '—' }}</template>
-                  <AntButton v-else-if="column.key === 'actions'" type="link" size="small" :disabled="saving" @click="setSelfUse([record.id], !record.self_use)">
+                  <AntButton v-else-if="column.key === 'actions'" class="report-key-action" type="text" size="small"
+                    :disabled="loading || saving || Boolean(error)" @click="setSelfUse([record.id], !record.self_use)">
                     {{ labels(record.self_use ? 'unmarkSelfUse' : 'markSelfUse') }}
                   </AntButton>
                 </template>
@@ -547,6 +605,17 @@ async function setSelfUse(ids: number[], selfUse: boolean) {
 .report-toolbar > .ant-input-affix-wrapper { width: min(100%, 270px); }
 .report-toolbar-end { margin-inline-start: auto; }
 .report-hint, .report-totals small, .report-identity small, .report-history small { color: var(--ikun-muted); font-size: var(--ikun-text-xs, 13px); }
+.report-key-toolbar > .ant-input-affix-wrapper { width: min(100%, 310px); }
+.report-key-filter { min-width: 126px; }
+.report-key-effective, .report-key-context, .report-key-batch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.report-key-effective .ant-picker { width: 145px; }
+.report-key-context { justify-content: space-between; }
+.report-key-context p { margin: 0; }
+.report-key-name { display: flex; align-items: baseline; gap: 7px; }
+.report-key-name small { flex-shrink: 0; color: var(--ikun-muted); font-size: 12px; }
+.report-key-value { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.report-key-action.ant-btn { border-color: transparent; box-shadow: none; }
+.report-key-action.ant-btn:not(:disabled) { color: var(--ikun-accent); }
 .report-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
 .report-totals > div { display: grid; gap: 5px; padding: 3px 12px; }
 .report-totals > div + div { border-inline-start: 1px solid var(--ikun-line); }

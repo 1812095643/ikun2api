@@ -1104,6 +1104,7 @@ export type OpsErrorListQueryParams = {
   model?: string
 
   phase?: string
+  account_upstream_only?: boolean
   // 分类(用户侧粗分类码,如 auth/rate_limit/upstream),后端反查为 phase/type ANY 条件
   category?: string
   error_owner?: string

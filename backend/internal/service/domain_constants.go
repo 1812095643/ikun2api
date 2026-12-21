@@ -746,6 +746,9 @@ const (
 	// {"enabled","interval_minutes","block_minutes","models"}。默认关闭。
 	SettingKeyCodexAutoDegradationCheck = "codex_auto_degradation_check"
 
+	// SettingKeyModelTraceDiagnosticBank 保存后台下载并验证的指纹资产，不属于管理员表单。
+	SettingKeyModelTraceDiagnosticBank = "codex_modeltrace_diagnostic_bank_v2"
+
 	// 余额不足提醒
 	SettingKeyBalanceLowNotifyEnabled     = "balance_low_notify_enabled"      // 全局开关
 	SettingKeyBalanceLowNotifyThreshold   = "balance_low_notify_threshold"    // 默认阈值（USD）

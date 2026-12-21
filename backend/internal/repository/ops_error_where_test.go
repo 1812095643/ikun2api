@@ -151,3 +151,21 @@ func TestBuildOpsErrorLogsWhere_UserOwnershipIsDirectOnly(t *testing.T) {
 		t.Fatalf("user ownership must not depend on deleted-key attribution: %s", where)
 	}
 }
+
+func TestBuildOpsErrorLogsWhere_AccountUpstreamMatchesTodayCount(t *testing.T) {
+	accountID := int64(17)
+	where, args := buildOpsErrorLogsWhere(&service.OpsErrorLogFilter{
+		AccountID: &accountID, AccountUpstreamOnly: true, View: "all",
+	})
+	if !strings.Contains(where, accountUpstreamErrorPredicate) ||
+		!strings.Contains(where, "e.account_id = $1") || strings.Contains(where, "status_code") {
+		t.Fatalf("账号下钻应包含已恢复的上游错误，并与今日计数使用同一条件: %s", where)
+	}
+	if len(args) != 1 || args[0] != accountID {
+		t.Fatalf("账号下钻必须限定账号 ID: %v", args)
+	}
+	where, _ = buildOpsErrorLogsWhere(&service.OpsErrorLogFilter{AccountUpstreamOnly: true})
+	if !strings.Contains(where, "COALESCE(e.status_code, 0) >= 400") {
+		t.Fatalf("没有账号时不应解除普通错误列表的状态码限制: %s", where)
+	}
+}

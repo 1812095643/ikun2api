@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const openAIAccountTestImagePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jEn8AAAAASUVORK5CYII="
+
 func TestAccountTestService_OpenAIImageOAuthHandlesOutputItemDoneFallback(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
@@ -65,7 +67,7 @@ func TestAccountTestService_OpenAIImageAPIKeyUsesConfiguredV1BaseURL(t *testing.
 			Header: http.Header{
 				"Content-Type": []string{"application/json"},
 			},
-			Body: io.NopCloser(strings.NewReader(`{"data":[{"b64_json":"aGVsbG8=","revised_prompt":"draw a cat"}]}`)),
+			Body: io.NopCloser(strings.NewReader(`{"data":[{"b64_json":"` + openAIAccountTestImagePNG + `","revised_prompt":"draw a cat"}]}`)),
 		},
 	}
 	svc := &AccountTestService{
@@ -94,7 +96,7 @@ func TestAccountTestService_OpenAIImageAPIKeyUsesConfiguredV1BaseURL(t *testing.
 	require.Equal(t, "https://image-upstream.example/v1/images/generations", upstream.lastReq.URL.String())
 	require.Equal(t, "Bearer test-api-key", upstream.lastReq.Header.Get("Authorization"))
 	require.JSONEq(t, `{"model":"gpt-image-2.5-flare-zj","prompt":"draw a cat","n":1,"size":"3840x2160","quality":"medium"}`, string(upstream.lastBody))
-	require.Contains(t, rec.Body.String(), "data:image/png;base64,aGVsbG8=")
+	require.Contains(t, rec.Body.String(), "data:image/png;base64,"+openAIAccountTestImagePNG)
 	require.Contains(t, rec.Body.String(), "\"success\":true")
 }
 
@@ -118,7 +120,7 @@ func TestAccountTestService_OpenAIImageAPIKeyOmitsUnsupportedResponseFormat(t *t
 				resp: &http.Response{
 					StatusCode: http.StatusOK,
 					Header:     http.Header{"Content-Type": []string{"application/json"}},
-					Body:       io.NopCloser(strings.NewReader(`{"data":[{"b64_json":"aGVsbG8="}]}`)),
+					Body:       io.NopCloser(strings.NewReader(`{"data":[{"b64_json":"` + openAIAccountTestImagePNG + `"}]}`)),
 				},
 			}
 			svc := &AccountTestService{httpUpstream: upstream, cfg: &config.Config{}}
@@ -141,8 +143,65 @@ func TestAccountTestService_OpenAIImageAPIKeyOmitsUnsupportedResponseFormat(t *t
 			require.Equal(t, "medium", payload["quality"])
 			// GPT Image models always return base64 images and reject this legacy parameter.
 			require.NotContains(t, payload, "response_format")
-			require.Contains(t, rec.Body.String(), "data:image/png;base64,aGVsbG8=")
+			require.Contains(t, rec.Body.String(), "data:image/png;base64,"+openAIAccountTestImagePNG)
 			require.Contains(t, rec.Body.String(), `"success":true`)
+		})
+	}
+}
+
+func TestAccountTestService_OpenAIImageAPIKeyRequiresPreviewableOutput(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const signedURL = "https://images.example.test/generated%2Fcat.png?signature=example%2Bvalue&expires=20261221"
+	const dataURL = "data:image/png;base64," + openAIAccountTestImagePNG
+	for _, tt := range []struct {
+		name string
+		data []map[string]string
+		want string
+	}{
+		{name: "signed URL only", data: []map[string]string{{"url": signedURL}}, want: signedURL},
+		{name: "inline URL", data: []map[string]string{{"url": dataURL}}, want: dataURL},
+		{name: "prefer original image bytes", data: []map[string]string{{"b64_json": openAIAccountTestImagePNG, "url": signedURL}}, want: dataURL},
+		{name: "invalid inline falls back to URL", data: []map[string]string{{"b64_json": "aGVsbG8=", "url": signedURL}}, want: signedURL},
+		{name: "empty output", data: []map[string]string{{"revised_prompt": "a cat"}}},
+		{name: "unsupported links", data: []map[string]string{{"url": "data:text/html;base64,QUJD"}, {"url": "https://127.0.0.1/image.png"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body, err := json.Marshal(map[string]any{"data": tt.data})
+			require.NoError(t, err)
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(string(body))),
+			}}
+			svc := &AccountTestService{httpUpstream: upstream, cfg: &config.Config{}}
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/admin/accounts/1/test", nil)
+			account := &Account{
+				ID: 54, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+				Credentials: map[string]any{"api_key": "test-api-key", "base_url": "https://api.example.test/v1"},
+			}
+			err = svc.testOpenAIImageAPIKey(c, c.Request.Context(), account, "gpt-image-2.6-flare", "draw a cat")
+			var events []TestEvent
+			for _, line := range strings.Split(rec.Body.String(), "\n") {
+				if payload, ok := strings.CutPrefix(line, "data: "); ok {
+					var event TestEvent
+					require.NoError(t, json.Unmarshal([]byte(payload), &event))
+					events = append(events, event)
+				}
+			}
+			if tt.want == "" {
+				require.Error(t, err)
+				require.Len(t, events, 2)
+				require.Equal(t, "error", events[1].Type)
+				require.Equal(t, "image_no_output", events[1].Code)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, events, 3)
+			require.Equal(t, "image", events[1].Type)
+			require.Equal(t, tt.want, events[1].ImageURL)
+			require.Equal(t, "test_complete", events[2].Type)
+			require.True(t, events[2].Success)
 		})
 	}
 }

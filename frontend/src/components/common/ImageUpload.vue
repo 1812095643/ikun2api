@@ -3,7 +3,7 @@
     <!-- Preview Box -->
     <div class="flex-shrink-0">
       <div
-        class="flex items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 dark:border-dark-600 dark:bg-dark-800"
+        class="image-upload-preview flex items-center justify-center overflow-hidden rounded-lg border border-dashed"
         :class="[previewSizeClass, { 'border-solid': !!modelValue }]"
       >
         <!-- SVG mode: render inline -->
@@ -40,27 +40,15 @@
     </div>
 
     <!-- Controls -->
-    <div class="flex-1 space-y-2">
-      <div class="flex items-center gap-2">
-        <label class="btn btn-secondary btn-sm cursor-pointer">
-          <input
-            type="file"
-            :accept="acceptTypes"
-            class="hidden"
-            @change="handleUpload"
-          />
-          <Icon name="upload" size="sm" class="mr-1.5" :stroke-width="2" />
-          {{ resolvedUploadLabel }}
-        </label>
-        <button
-          v-if="modelValue"
-          type="button"
-          class="btn btn-secondary btn-sm text-red-600 hover:text-red-700 dark:text-red-400"
-          @click="removeImage"
-        >
-          <Icon name="trash" size="sm" class="mr-1.5" :stroke-width="2" />
-          {{ resolvedRemoveLabel }}
-        </button>
+    <div class="min-w-0 flex-1 space-y-2">
+      <div class="settings-control-row">
+        <input ref="fileInput" type="file" :accept="acceptTypes" class="hidden" @change="handleUpload" />
+        <AntButton size="small" class="settings-icon-button" @click="fileInput?.click()">
+          <template #icon><Icon name="upload" size="sm" /></template>{{ resolvedUploadLabel }}
+        </AntButton>
+        <AntButton v-if="modelValue" type="text" danger size="small" class="settings-icon-button" @click="removeImage">
+          <template #icon><Icon name="trash" size="sm" /></template>{{ resolvedRemoveLabel }}
+        </AntButton>
       </div>
       <p v-if="hint" class="text-xs text-gray-500 dark:text-gray-400">{{ hint }}</p>
       <p v-if="error" class="text-xs text-red-500">{{ error }}</p>
@@ -71,6 +59,7 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntButton from 'ant-design-vue/es/button'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
 
@@ -98,6 +87,7 @@ const emit = defineEmits<{
 }>()
 
 const error = ref('')
+const fileInput = ref<HTMLInputElement>()
 let reader: FileReader | null = null
 
 onBeforeUnmount(() => reader?.abort())

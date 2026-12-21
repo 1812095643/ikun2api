@@ -44,6 +44,7 @@ export default {
       },
       workspace: {
         search: 'Find a setting',
+        searchHint: 'Search labels, descriptions, or pinyin',
         noResults: 'No settings match your search',
         inCategory: 'Settings in this category',
         retry: 'Reload',
@@ -65,6 +66,20 @@ export default {
         paymentProviders: 'Payment providers',
         rechargeBonus: 'Recharge offers',
         notificationRules: 'Notification rules',
+      },
+      modelTrace: {
+        title: 'ModelTrace Fingerprints',
+        description: 'Checks the open-source bank at startup and hourly. Sync updates fingerprints and model choices without running probes or changing selections.',
+        updateNow: 'Sync now',
+        synced: 'Using synchronized version',
+        cached: 'Using cached version',
+        bundled: 'Using built-in version',
+        kept: 'Sync incomplete; keeping current version',
+        version: '{version} · {count} GPT fingerprints',
+        checked: 'Last checked {time}',
+        updated: 'Version updated {time}',
+        unavailable: 'Cannot read sync status right now. Please try again.',
+        removed: 'No longer in the bank',
       },
       menuTree: {
       user: "User sidebar",

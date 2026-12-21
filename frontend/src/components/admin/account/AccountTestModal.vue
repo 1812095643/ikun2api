@@ -129,22 +129,26 @@
             <CopyOutlined /> {{ t('admin.accounts.copyOutput') }}
           </AntButton>
         </header>
-        <AntAlert v-if="errorMessage" type="error" show-icon :message="errorMessage" />
+        <AntAlert v-if="errorMessage && !emptyImageResult" type="error" show-icon :message="errorMessage" />
+        <section v-if="generatedImages.length || emptyImageResult" class="test-images" aria-labelledby="test-image-heading">
+          <h3 id="test-image-heading">{{ t('admin.accounts.testImageResult') }}</h3>
+          <div v-if="generatedImages.length" class="test-image-grid">
+            <div v-for="(image, index) in generatedImages" :key="index" class="test-image-item">
+              <AntImage v-if="!image.failed" :src="image.url" :alt="t('admin.accounts.imagePreviewAlt', { index: index + 1 })"
+                :preview="{ onVisibleChange: (open: boolean) => previewOpen = open }" @error="image.failed = true" />
+              <AntAlert v-else type="warning" show-icon :message="t('admin.accounts.testImageLoadFailed')" />
+            </div>
+          </div>
+          <div v-else-if="status === 'connecting'" class="test-image-pending">
+            <AntSpin size="small" />{{ t('admin.accounts.testImageWaiting') }}
+          </div>
+          <AntAlert v-else type="warning" show-icon :message="errorMessage" />
+        </section>
         <div v-if="status !== 'idle' && (outputLines.length || streamingContent)" ref="terminalRef" class="test-log" role="log">
           <div v-for="(line, index) in outputLines" :key="index" :class="line.class">{{ line.text }}</div>
           <div v-if="streamingContent" class="text-green-300">{{ streamingContent }}</div>
         </div>
       </section>
-
-      <div v-if="generatedImages.length > 0" class="space-y-2">
-        <div class="text-xs font-medium text-gray-600 dark:text-gray-300">
-          {{ t('admin.accounts.imagePreview') }}
-        </div>
-        <div class="flex flex-wrap justify-center gap-3">
-          <AntImage v-for="(image, index) in generatedImages" :key="`${image.url}-${index}`" :src="image.url"
-            :alt="t('admin.accounts.imagePreviewAlt', { index: index + 1 })" :preview="{ onVisibleChange: (open: boolean) => previewOpen = open }" />
-        </div>
-      </div>
 
       <div v-if="generatedAudios.length > 0" class="space-y-2">
         <div class="text-xs font-medium text-gray-600 dark:text-gray-300">
@@ -199,6 +203,7 @@ import { Textarea as AntTextarea } from 'ant-design-vue/es/input'
 import AntBadge from 'ant-design-vue/es/badge'
 import AntAlert from 'ant-design-vue/es/alert'
 import AntImage from 'ant-design-vue/es/image'
+import AntSpin from 'ant-design-vue/es/spin'
 import AntTag from 'ant-design-vue/es/tag'
 import { CopyOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
@@ -223,6 +228,11 @@ interface OutputLine {
 interface PreviewMedia {
   url: string
   mimeType?: string
+}
+
+interface PreviewImage {
+  url: string
+  failed?: boolean
 }
 
 const props = defineProps<{
@@ -254,14 +264,17 @@ const testPrompt = computed({
 })
 const loadingModels = ref(false)
 let abortController: AbortController | null = null
-const generatedImages = ref<PreviewMedia[]>([])
+const generatedImages = ref<PreviewImage[]>([])
 const generatedAudios = ref<PreviewMedia[]>([])
 const generatedVideos = ref<PreviewMedia[]>([])
 const previewOpen = ref(false)
 const modelLoadFailed = ref(false)
 const isRunning = computed(() => status.value === 'connecting')
-const resultStatus = computed(() => ({ idle: 'default', connecting: 'processing', success: 'success', error: 'error' } as const)[status.value])
-const resultLabel = computed(() => ({
+const imagePreviewUnavailable = computed(() => status.value === 'success' && generatedImages.value.length > 0 && generatedImages.value.every(image => image.failed))
+const resultStatus = computed(() => imagePreviewUnavailable.value ? 'warning' : ({
+  idle: 'default', connecting: 'processing', success: 'success', error: 'error'
+} as const)[status.value])
+const resultLabel = computed(() => imagePreviewUnavailable.value ? 'admin.accounts.testImagePreviewUnavailable' : ({
   idle: 'admin.accounts.testWaiting', connecting: 'admin.accounts.connectingToApi',
   success: 'admin.accounts.testCompleted', error: 'admin.accounts.testFailed'
 })[status.value])
@@ -368,6 +381,7 @@ const supportsGrokVideoTest = computed(
 const supportsImageTest = computed(
   () => supportsGeminiImageTest.value || supportsOpenAIImageTest.value || supportsGrokImageTest.value
 )
+const emptyImageResult = computed(() => supportsImageTest.value && status.value !== 'idle' && generatedImages.value.length === 0)
 
 // Model select only when the mode needs a model.
 const showModelSelect = computed(() => {
@@ -902,10 +916,7 @@ const handleEvent = (event: {
 
     case 'image':
       if (event.image_url) {
-        generatedImages.value.push({
-          url: event.image_url,
-          mimeType: event.mime_type
-        })
+        generatedImages.value.push({ url: event.image_url })
         addLine(t('admin.accounts.imageReceived', { count: generatedImages.value.length }), 'text-purple-300')
       }
       break
@@ -948,7 +959,10 @@ const handleEvent = (event: {
         addLine(streamingContent.value, 'text-green-300')
         streamingContent.value = ''
       }
-      if (event.success) {
+      if (event.success && supportsImageTest.value && generatedImages.value.length === 0) {
+        status.value = 'error'
+        errorMessage.value = t('admin.accounts.testImageNoOutput')
+      } else if (event.success) {
         status.value = 'success'
         if (props.account?.platform === 'openai_bps') addLine(t('admin.accounts.bps.testSucceeded'), 'text-green-400')
       } else {
@@ -963,7 +977,7 @@ const handleEvent = (event: {
         if (code) addLine(`${t('admin.accounts.bps.errorCode')}: ${code}`, 'text-red-400')
       }
       status.value = 'error'
-      errorMessage.value = event.error || t('common.unknownError')
+      errorMessage.value = event.code === 'image_no_output' ? t('admin.accounts.testImageNoOutput') : event.error || t('common.unknownError')
       if (streamingContent.value) {
         addLine(streamingContent.value, 'text-green-300')
         streamingContent.value = ''
@@ -989,5 +1003,13 @@ const copyOutput = () => {
 .test-result header { justify-content: space-between; min-height: 24px; flex-wrap: wrap; }
 .test-log { max-height: 44dvh; overflow: auto; padding: 14px 16px; border-radius: 8px; background: #101722; font: 13px/1.7 ui-monospace, monospace; white-space: pre-wrap; }
 .test-result :deep(.ant-alert-message) { overflow-wrap: anywhere; }
-.test-panel :deep(.ant-image-img) { max-height: 340px; object-fit: contain; border-radius: 6px; }
+.test-images { display: grid; gap: 8px; min-width: 0; }
+.test-images h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ikun-text); }
+.test-image-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.test-image-grid, .test-image-pending { padding: 10px; border: 1px solid var(--ikun-line); border-radius: 8px; background: var(--ikun-panel); }
+.test-image-item { min-width: 0; max-width: 100%; }
+.test-image-item :deep(.ant-image) { display: block; max-width: 100%; overflow: hidden; border-radius: 6px; }
+.test-image-item :deep(.ant-image-img) { display: block; width: auto; max-width: 100%; max-height: 340px; object-fit: contain; }
+.test-image-pending { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 72px; color: var(--ikun-muted); }
+.test-images :deep(.ant-alert-message) { overflow-wrap: anywhere; }
 </style>

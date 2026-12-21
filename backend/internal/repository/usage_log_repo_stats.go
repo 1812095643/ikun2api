@@ -389,7 +389,7 @@ func (r *usageLogRepository) GetAccountWindowStatsBatch(ctx context.Context, acc
 
 // accountUpstreamErrorPredicate 与运维看板的上游错误口径一致（不区分 429/529）。
 // ops_error_logs 每个请求一行，account_id 为最终（或最后失败的）账号，故障转移中间尝试不单独计入。
-const accountUpstreamErrorPredicate = `error_owner = 'provider' AND NOT is_business_limited`
+const accountUpstreamErrorPredicate = `e.error_owner = 'provider' AND NOT e.is_business_limited`
 
 // GetAccountUpstreamErrorCountsBatch 批量统计多个账号自 startTime 起的上游错误次数。
 // 未命中的账号返回 0。
@@ -400,11 +400,11 @@ func (r *usageLogRepository) GetAccountUpstreamErrorCountsBatch(ctx context.Cont
 	}
 
 	query := `
-		SELECT account_id, COUNT(*)
-		FROM ops_error_logs
-		WHERE account_id = ANY($1) AND created_at >= $2
+		SELECT e.account_id, COUNT(*)
+		FROM ops_error_logs e
+		WHERE e.account_id = ANY($1) AND e.created_at >= $2
 			AND ` + accountUpstreamErrorPredicate + `
-		GROUP BY account_id
+		GROUP BY e.account_id
 	`
 	rows, err := r.sql.QueryContext(ctx, query, pq.Array(accountIDs), startTime)
 	if err != nil {
@@ -435,9 +435,9 @@ func (r *usageLogRepository) GetAccountUpstreamErrorCountsBatch(ctx context.Cont
 // 日期分组口径与 GetAccountUsageStats 保持一致。
 func (r *usageLogRepository) GetAccountDailyUpstreamErrorCounts(ctx context.Context, accountID int64, startTime, endTime time.Time) (map[string]int64, error) {
 	query := `
-		SELECT TO_CHAR(created_at, 'YYYY-MM-DD') as date, COUNT(*)
-		FROM ops_error_logs
-		WHERE account_id = $1 AND created_at >= $2 AND created_at < $3
+		SELECT TO_CHAR(e.created_at, 'YYYY-MM-DD') as date, COUNT(*)
+		FROM ops_error_logs e
+		WHERE e.account_id = $1 AND e.created_at >= $2 AND e.created_at < $3
 			AND ` + accountUpstreamErrorPredicate + `
 		GROUP BY date
 	`

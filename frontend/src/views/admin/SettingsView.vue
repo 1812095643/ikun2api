@@ -2,7 +2,7 @@
   <AppLayout>
     <div class="settings-workspace" :style="settingsToolbarHeight ? { '--settings-toolbar-height': settingsToolbarHeight + 'px' } : undefined">
       <div v-if="loading" class="settings-workspace-loading"><AntSpin :tip="t('common.loading')" /></div>
-      <form v-else id="system-settings-form" novalidate @submit.prevent="saveSettings">
+      <form v-else id="system-settings-form" novalidate @submit.prevent="activeTab !== 'backup' && saveSettings()">
         <div ref="settingsToolbar" class="settings-workspace-toolbar">
           <nav class="settings-workspace-tabs" role="tablist" :aria-label="t('admin.settings.title')">
             <AntButton v-for="tab in settingsTabs" :id="`settings-tab-${tab.key}`" :key="tab.key" type="text" role="tab"
@@ -12,16 +12,7 @@
             </AntButton>
           </nav>
           <div class="settings-workspace-actions">
-            <label for="settings-search-input" class="sr-only">{{ t('admin.settings.workspace.search') }}</label>
-            <AntSelect id="settings-search-input" class="settings-search" :value="[]" :search-value="settingsSearch" show-search
-              :filter-option="false" :options="searchOptions" :placeholder="t('admin.settings.workspace.search')"
-              :aria-label="t('admin.settings.workspace.search')" :not-found-content="t('admin.settings.workspace.noResults')"
-              @search="settingsSearch = $event" @change="jumpToSettingsSection">
-              <template #suffixIcon><SearchOutlined aria-hidden="true" /></template>
-              <template #option="option">
-                <div class="settings-search-result"><span>{{ option.label }}</span><small>{{ option.category }}</small></div>
-              </template>
-            </AntSelect>
+            <SettingsSearch :get-documents="getSettingsSearchDocuments" @select="jumpToSettingsResult" />
             <AntButton v-if="activeTab !== 'backup'" type="primary" html-type="submit" :loading="saving" :disabled="loadFailed">
               <template #icon><SaveOutlined aria-hidden="true" /></template>{{ t('admin.settings.saveSettings') }}
             </AntButton>
@@ -32,13 +23,13 @@
           <template #action><AntButton size="small" @click="loadSettings">{{ t('admin.settings.workspace.retry') }}</AntButton></template>
         </AntAlert>
 
-        <div v-show="activeTab !== 'backup'" class="settings-workspace-grid">
+        <div class="settings-workspace-grid">
           <nav class="settings-workspace-index" :aria-label="t('admin.settings.workspace.inCategory')">
             <div v-for="(group, index) in currentGroups" :key="index" class="settings-index-group">
               <span v-if="group.label" class="settings-index-heading">{{ t('admin.settings.' + group.label) }}</span>
               <AntButton v-for="[id, label] in group.entries" :id="'settings-index-' + id" :key="id" type="text"
                 :aria-current="currentSection === id ? 'location' : undefined" @click="jumpToSettingsSection(id)">
-                {{ t('admin.settings.' + label) }}
+                {{ settingsLabel(label) }}
               </AntButton>
             </div>
           </nav>
@@ -47,7 +38,7 @@
           <div class="settings-workspace-content">
             <div v-show="activeTab === 'general'" id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" class="system-settings-panel">
               <section id="settings-section-identity" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div class="settings-card-head">
                     <h2>{{ t('admin.settings.site.title') }}</h2>
                     <p>{{ t('admin.settings.site.description') }}</p>
@@ -91,7 +82,7 @@
               </section>
 
               <section id="settings-section-site-access" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div class="settings-card-head">
                     <h2>{{ t('admin.settings.workspace.gatewayAccess') }}</h2>
                   </div>
@@ -139,12 +130,11 @@
                                 })
                               }}
                             </span>
-                            <button
-                              type="button"
-                              class="rounded p-1 text-red-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20"
+                            <AntButton
+                              type="text" danger size="small" class="settings-icon-button" :aria-label="t('common.delete')"
                               @click="removeEndpoint(index)"
                             >
-                              <svg
+                              <template #icon><svg
                                 class="h-4 w-4"
                                 fill="none"
                                 viewBox="0 0 24 24"
@@ -156,8 +146,8 @@
                                   stroke-linejoin="round"
                                   d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
                                />
-                              </svg>
-                            </button>
+                              </svg></template>
+                            </AntButton>
                           </div>
                           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
@@ -221,12 +211,11 @@
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        class="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-500 transition-colors hover:border-primary-400 hover:text-primary-600 dark:border-dark-600 dark:text-gray-400 dark:hover:border-primary-500 dark:hover:text-primary-400"
+                      <AntButton
+                        type="dashed" block class="mt-3 settings-icon-button"
                         @click="addEndpoint"
                       >
-                        <svg
+                        <template #icon><svg
                           class="h-4 w-4"
                           fill="none"
                           viewBox="0 0 24 24"
@@ -238,9 +227,9 @@
                             stroke-linejoin="round"
                             d="M12 4v16m8-8H4"
                          />
-                        </svg>
+                        </svg></template>
                         {{ t("admin.settings.site.customEndpoints.add") }}
-                      </button>
+                      </AntButton>
                     </div>
 
                     <div
@@ -261,7 +250,7 @@
               </section>
 
               <section id="settings-section-purchase-mode" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
                     <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
                       {{ t('admin.settings.features.siteBillingMode.title') }}
@@ -294,7 +283,7 @@
               </section>
 
               <section id="settings-section-model-plaza-credits" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false" data-testid="model-plaza-settings">
+                <AntCard class="settings-ant-card" :bordered="false" data-testid="model-plaza-settings">
                   <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
                     <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('admin.settings.features.modelPlaza.title') }}</h2>
                   </div>
@@ -307,7 +296,7 @@
               </section>
 
               <section id="settings-section-homepage" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div class="settings-card-head">
                     <h2>{{ t('admin.settings.workspace.homepage') }}</h2>
                   </div>
@@ -368,7 +357,7 @@
               </section>
 
               <section id="settings-section-display" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div class="settings-card-body">
                     <h3 class="text-sm font-medium text-gray-900 dark:text-white">
                       {{ t("admin.settings.site.tablePreferencesTitle") }}
@@ -423,7 +412,7 @@
               </section>
 
               <section id="settings-section-usage-display" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
                     <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
                       {{ t('admin.settings.usageRecords.title') }}
@@ -470,7 +459,7 @@
 
             <div v-show="activeTab === 'security'" id="settings-panel-security" role="tabpanel" aria-labelledby="settings-tab-security" class="system-settings-panel">
               <section id="settings-section-registration" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -523,7 +512,7 @@
                         }}
                       </p>
                       <div
-                        class="mt-3 rounded-lg border border-gray-300 bg-white p-2 dark:border-dark-500 dark:bg-dark-700"
+                        class="mt-3 settings-subpanel"
                       >
                         <div class="flex flex-wrap items-center gap-2">
                           <span
@@ -532,29 +521,28 @@
                             class="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-1 text-xs font-mono text-gray-700 dark:bg-dark-600 dark:text-gray-200"
                           >
                             <span>{{ suffix }}</span>
-                            <button
-                              type="button"
-                              class="rounded-full text-gray-500 hover:bg-gray-200 hover:text-gray-700 dark:text-gray-300 dark:hover:bg-dark-500 dark:hover:text-white"
+                            <AntButton
+                              type="text" size="small" class="settings-tag-remove"
                               @click="
                                 removeRegistrationEmailSuffixWhitelistTag(suffix)
                               "
                             >
-                              <Icon
+                              <template #icon><Icon
                                 name="x"
                                 size="xs"
                                 class="h-3.5 w-3.5"
                                 :stroke-width="2"
-                             />
-                            </button>
+                             /></template>
+                            </AntButton>
                           </span>
 
                           <div
-                            class="flex min-w-[220px] flex-1 items-center gap-1 rounded border border-transparent px-2 py-1 focus-within:border-primary-300 dark:focus-within:border-primary-700"
+                            class="settings-token-draft"
                           >
                             <AntInput
                               v-model:value="registrationEmailSuffixWhitelistDraft"
                               type="text"
-                              class="w-full bg-transparent text-sm font-mono text-gray-900 outline-none placeholder:text-gray-400 dark:text-white dark:placeholder:text-gray-500"
+                              class="w-full"
                               :placeholder="
                                 t(
                                   'admin.settings.registration.emailSuffixWhitelistPlaceholder',
@@ -786,7 +774,7 @@
               </section>
 
               <section id="settings-section-agreement" class="system-settings-section" tabindex="-1">
-                        <AntCard class="card settings-ant-card" :bordered="false">
+                        <AntCard class="settings-ant-card" :bordered="false">
                           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
                             <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                               <div>
@@ -817,33 +805,21 @@
                                 <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                                   {{ localText("展示形式", "Display mode") }}
                                 </label>
-                                <div class="grid grid-cols-2 gap-2 rounded-lg bg-gray-100 p-1 dark:bg-dark-700">
-                          <button
-                            type="button"
-                            class="inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition"
-                            :class="
-                              form.login_agreement_mode === 'modal'
-                                ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300'
-                                : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'
-                            "
+                                <div class="settings-control-row">
+                          <AntButton
+                            :type="form.login_agreement_mode === 'modal' ? 'primary' : 'default'" :aria-pressed="form.login_agreement_mode === 'modal'" class="settings-choice-button settings-icon-button"
                             @click="form.login_agreement_mode = 'modal'"
                           >
-                            <Icon name="shield" size="sm" />
+                            <template #icon><Icon name="shield" size="sm" /></template>
                             {{ localText("弹窗", "Modal") }}
-                          </button>
-                          <button
-                            type="button"
-                            class="inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition"
-                            :class="
-                              form.login_agreement_mode === 'checkbox'
-                                ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300'
-                                : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'
-                            "
+                          </AntButton>
+                          <AntButton
+                            :type="form.login_agreement_mode === 'checkbox' ? 'primary' : 'default'" :aria-pressed="form.login_agreement_mode === 'checkbox'" class="settings-choice-button settings-icon-button"
                             @click="form.login_agreement_mode = 'checkbox'"
                           >
-                            <Icon name="checkCircle" size="sm" />
+                            <template #icon><Icon name="checkCircle" size="sm" /></template>
                             {{ localText("复选框", "Checkbox") }}
-                          </button>
+                          </AntButton>
                         </div>
                         <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                           {{
@@ -858,11 +834,8 @@
                         <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                           {{ localText("条款更新日期", "Updated date") }}
                         </label>
-                        <AntInput
-                          v-model:value="form.login_agreement_updated_at"
-                          type="date"
-                          class="settings-input"
-                      />
+                        <AntDatePicker :value="form.login_agreement_updated_at || undefined" value-format="YYYY-MM-DD" class="w-full"
+                          :aria-label="localText('条款更新日期', 'Updated date')" @update:value="form.login_agreement_updated_at = settingsDateValue($event)" />
                         <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                           {{ localText("日期或文档内容变化后，用户需要重新同意。", "Changing the date or content requires fresh consent.") }}
                         </p>
@@ -898,7 +871,7 @@
                         <div
                           v-for="(doc, index) in form.login_agreement_documents"
                           :key="doc.id || index"
-                          class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-800/60"
+                          class="settings-subpanel"
                         >
                           <div class="mb-3 flex items-center justify-between gap-3">
                             <div class="flex min-w-0 items-center gap-3">
@@ -925,17 +898,16 @@
                                 </p>
                               </div>
                             </div>
-                            <button
-                              type="button"
-                              class="rounded-md p-2 text-red-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-red-900/20"
+                            <AntButton
+                              type="text" danger size="small" class="settings-icon-button" :aria-label="t('common.delete')"
                               :disabled="
                                 form.login_agreement_enabled &&
                                 form.login_agreement_documents.length <= 1
                               "
                               @click="removeLoginAgreementDocument(index)"
                             >
-                              <Icon name="trash" size="sm" />
-                            </button>
+                              <template #icon><Icon name="trash" size="sm" /></template>
+                            </AntButton>
                           </div>
 
                           <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -954,17 +926,7 @@
                               <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
                                 {{ localText("路由标识", "Route slug") }}
                               </label>
-                              <div class="flex overflow-hidden rounded-lg border border-gray-300 bg-white focus-within:border-primary-500 focus-within:ring-1 focus-within:ring-primary-500 dark:border-dark-600 dark:bg-dark-900">
-                                <span class="inline-flex flex-shrink-0 items-center border-r border-gray-200 bg-gray-50 px-3 text-sm text-gray-500 dark:border-dark-700 dark:bg-dark-800 dark:text-dark-400">
-                                  /legal/
-                                </span>
-                                <AntInput
-                                  v-model:value="doc.id"
-                                  type="text"
-                                  class="min-w-0 flex-1 border-0 bg-transparent px-3 py-2 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:ring-0 dark:text-white dark:placeholder:text-dark-500"
-                                  placeholder="usage-policy"
-                              />
-                              </div>
+                              <AntInput v-model:value="doc.id" addon-before="/legal/" placeholder="usage-policy" />
                             </div>
                           </div>
                           <div class="mt-3">
@@ -986,7 +948,7 @@
               </section>
 
               <section id="settings-section-captcha" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -1009,6 +971,7 @@
                         </p>
                       </div>
                       <AntSwitch
+                        id="settings-captcha-enabled"
                         v-model:checked="captchaMasterEnabled"
                         data-testid="captcha-enabled-toggle"
                      />
@@ -1027,47 +990,29 @@
                           {{ t("admin.settings.captcha.provider") }}
                         </label>
                         <div
-                          class="grid grid-cols-3 gap-2 rounded-lg bg-gray-100 p-1 dark:bg-dark-700"
+                          class="settings-control-row"
                         >
-                          <button
-                            type="button"
+                          <AntButton
+                            :type="captchaProviderSelection === 'turnstile' ? 'primary' : 'default'" :aria-pressed="captchaProviderSelection === 'turnstile'" class="settings-choice-button"
                             data-testid="captcha-provider-turnstile"
-                            class="inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition"
-                            :class="
-                              captchaProviderSelection === 'turnstile'
-                                ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300'
-                                : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'
-                            "
                             @click="selectCaptchaProvider('turnstile')"
                           >
                             {{ t("admin.settings.captcha.providerTurnstile") }}
-                          </button>
-                          <button
-                            type="button"
+                          </AntButton>
+                          <AntButton
+                            :type="captchaProviderSelection === 'tencent' ? 'primary' : 'default'" :aria-pressed="captchaProviderSelection === 'tencent'" class="settings-choice-button"
                             data-testid="captcha-provider-tencent"
-                            class="inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition"
-                            :class="
-                              captchaProviderSelection === 'tencent'
-                                ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300'
-                                : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'
-                            "
                             @click="selectCaptchaProvider('tencent')"
                           >
                             {{ t("admin.settings.captcha.providerTencent") }}
-                          </button>
-                          <button
-                            type="button"
+                          </AntButton>
+                          <AntButton
+                            :type="captchaProviderSelection === 'aliyun' ? 'primary' : 'default'" :aria-pressed="captchaProviderSelection === 'aliyun'" class="settings-choice-button"
                             data-testid="captcha-provider-aliyun"
-                            class="inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition"
-                            :class="
-                              captchaProviderSelection === 'aliyun'
-                                ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300'
-                                : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'
-                            "
                             @click="selectCaptchaProvider('aliyun')"
                           >
                             {{ t("admin.settings.captcha.providerAliyun") }}
-                          </button>
+                          </AntButton>
                         </div>
                       </div>
 
@@ -1130,33 +1075,21 @@
                           <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                             {{ t("admin.settings.tencentCaptcha.region") }}
                           </label>
-                          <div class="grid grid-cols-2 gap-2 rounded-lg bg-gray-100 p-1 dark:bg-dark-700">
-                            <button
-                              type="button"
+                          <div class="settings-control-row">
+                            <AntButton
+                              :type="form.tencent_captcha_region !== 'intl' ? 'primary' : 'default'" :aria-pressed="form.tencent_captcha_region !== 'intl'" class="settings-choice-button"
                               data-testid="tencent-captcha-region-cn"
-                              class="inline-flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition"
-                              :class="
-                                form.tencent_captcha_region !== 'intl'
-                                  ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300'
-                                  : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'
-                              "
                               @click="form.tencent_captcha_region = 'cn'"
                             >
                               {{ t("admin.settings.tencentCaptcha.regionCn") }}
-                            </button>
-                            <button
-                              type="button"
+                            </AntButton>
+                            <AntButton
+                              :type="form.tencent_captcha_region === 'intl' ? 'primary' : 'default'" :aria-pressed="form.tencent_captcha_region === 'intl'" class="settings-choice-button"
                               data-testid="tencent-captcha-region-intl"
-                              class="inline-flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition"
-                              :class="
-                                form.tencent_captcha_region === 'intl'
-                                  ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300'
-                                  : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'
-                              "
                               @click="form.tencent_captcha_region = 'intl'"
                             >
                               {{ t("admin.settings.tencentCaptcha.regionIntl") }}
-                            </button>
+                            </AntButton>
                           </div>
                           <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                             {{ t("admin.settings.tencentCaptcha.regionHint") }}
@@ -1281,32 +1214,20 @@
                               {{ t("admin.settings.aliyunCaptcha.region") }}
                             </label>
                             <div
-                              class="grid grid-cols-2 gap-2 rounded-lg bg-gray-100 p-1 dark:bg-dark-700"
+                              class="settings-control-row"
                             >
-                              <button
-                                type="button"
-                                class="inline-flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition"
-                                :class="
-                                  form.aliyun_captcha_region !== 'sgp'
-                                    ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300'
-                                    : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'
-                                "
+                              <AntButton
+                                :type="form.aliyun_captcha_region !== 'sgp' ? 'primary' : 'default'" :aria-pressed="form.aliyun_captcha_region !== 'sgp'" class="settings-choice-button"
                                 @click="form.aliyun_captcha_region = 'cn'"
                               >
                                 {{ t("admin.settings.aliyunCaptcha.regionCn") }}
-                              </button>
-                              <button
-                                type="button"
-                                class="inline-flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition"
-                                :class="
-                                  form.aliyun_captcha_region === 'sgp'
-                                    ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300'
-                                    : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'
-                                "
+                              </AntButton>
+                              <AntButton
+                                :type="form.aliyun_captcha_region === 'sgp' ? 'primary' : 'default'" :aria-pressed="form.aliyun_captcha_region === 'sgp'" class="settings-choice-button"
                                 @click="form.aliyun_captcha_region = 'sgp'"
                               >
                                 {{ t("admin.settings.aliyunCaptcha.regionSgp") }}
-                              </button>
+                              </AntButton>
                             </div>
                             <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                               {{ t("admin.settings.aliyunCaptcha.regionHint") }}
@@ -1391,7 +1312,7 @@
               </section>
 
               <section id="settings-section-oauth" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -1509,7 +1430,7 @@
                 </AntCard>
 
                 <!-- GitHub / Google 邮箱快捷登录 -->
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -1735,7 +1656,7 @@
                 </AntCard>
 
                 <!-- WeChat Connect OAuth 登录 -->
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -2077,7 +1998,7 @@
                 </AntCard>
 
                 <!-- DingTalk Connect OAuth 登录 -->
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -2345,7 +2266,7 @@
                 </AntCard>
 
                 <!-- Generic OIDC OAuth 登录 -->
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -2749,7 +2670,7 @@
               </section>
 
               <section id="settings-section-key-acl" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -2787,7 +2708,7 @@
                         {{ t("admin.settings.apiKeyAcl.forwardedClientIpHeadersHint") }}
                       </p>
                       <div
-                        class="mt-3 rounded-lg border border-gray-300 bg-white p-2 dark:border-dark-500 dark:bg-dark-700"
+                        class="mt-3 settings-subpanel"
                       >
                         <div class="flex flex-wrap items-center gap-2">
                           <span
@@ -2797,29 +2718,28 @@
                             class="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-1 text-xs font-mono text-gray-700 dark:bg-dark-600 dark:text-gray-200"
                           >
                             <span>{{ header }}</span>
-                            <button
-                              type="button"
-                              class="rounded-full text-gray-500 hover:bg-gray-200 hover:text-gray-700 dark:text-gray-300 dark:hover:bg-dark-500 dark:hover:text-white"
+                            <AntButton
+                              type="text" size="small" class="settings-tag-remove"
                               :aria-label="t('admin.settings.apiKeyAcl.removeForwardedClientIpHeader', { header })"
                               @click="removeForwardedClientIpHeader(header)"
                             >
-                              <Icon
+                              <template #icon><Icon
                                 name="x"
                                 size="xs"
                                 class="h-3.5 w-3.5"
                                 :stroke-width="2"
-                             />
-                            </button>
+                             /></template>
+                            </AntButton>
                           </span>
                           <div
-                            class="flex min-w-[220px] flex-1 items-center gap-1 rounded border border-transparent px-2 py-1 focus-within:border-primary-300 dark:focus-within:border-primary-700"
+                            class="settings-token-draft"
                           >
                             <AntInput
                               id="forwarded-client-ip-headers"
                               v-model:value="forwardedClientIpHeaderDraft"
                               data-testid="forwarded-client-ip-headers-input"
                               type="text"
-                              class="w-full bg-transparent text-sm font-mono text-gray-900 outline-none placeholder:text-gray-400 dark:text-white dark:placeholder:text-gray-500"
+                              class="w-full"
                               :placeholder="t('admin.settings.apiKeyAcl.forwardedClientIpHeadersPlaceholder')"
                               @keydown="handleForwardedClientIpHeaderKeydown"
                               @blur="commitForwardedClientIpHeaderDraft"
@@ -2837,7 +2757,7 @@
               </section>
 
               <section id="settings-section-panel-rate-limit" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -3031,8 +2951,8 @@
               <section id="settings-section-admin-keys" class="system-settings-section" tabindex="-1">
                 <AdminAccessKeysSettings />
                 <!-- 已有全权密钥只提供轮换和删除入口。 -->
-                <details v-if="adminApiKeyExists" class="card">
-                  <summary class="cursor-pointer px-6 py-4 font-medium">{{ t("adminAccessKeys.legacy") }}</summary>
+                <AntCollapse v-if="adminApiKeyExists" class="settings-legacy-disclosure">
+                  <AntCollapsePanel key="legacy-key" :header="t('adminAccessKeys.legacy')">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -3089,7 +3009,7 @@
                         <div class="flex gap-2">
                           <AntButton
                             html-type="button" size="small"
-                            @click="regenerateAdminApiKey"
+                            @click="legacyKeyAction = 'regenerate'"
                             :disabled="adminApiKeyOperating"
 
                           >
@@ -3101,7 +3021,7 @@
                           </AntButton>
                           <AntButton
                             html-type="button" size="small" danger
-                            @click="deleteAdminApiKey"
+                            @click="legacyKeyAction = 'delete'"
                             :disabled="adminApiKeyOperating"
                             class="text-red-600 hover:text-red-700 dark:text-red-400"
                           >
@@ -3140,13 +3060,14 @@
                       </div>
                     </div>
                   </div>
-                </details>
+                  </AntCollapsePanel>
+                </AntCollapse>
               </section>
             </div>
 
             <div v-show="activeTab === 'users'" id="settings-panel-users" role="tabpanel" aria-labelledby="settings-tab-users" class="system-settings-panel">
               <section id="settings-section-user-defaults" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -3304,58 +3225,7 @@
                           {{ t("admin.settings.defaults.platformQuotaNotice") }}
                         </p>
                       </div>
-                      <div class="overflow-x-auto">
-                        <table class="min-w-full text-sm" data-testid="default-platform-quotas">
-                          <thead>
-                            <tr class="text-left text-xs text-gray-500 dark:text-gray-400">
-                              <th class="pb-2 pr-4 font-medium">{{ t("admin.settings.platformQuota.platform") }}</th>
-                              <th class="pb-2 pr-4 font-medium">{{ t("admin.settings.platformQuota.daily") }}</th>
-                              <th class="pb-2 pr-4 font-medium">{{ t("admin.settings.platformQuota.weekly") }}</th>
-                              <th class="pb-2 font-medium">{{ t("admin.settings.platformQuota.monthly") }}</th>
-                            </tr>
-                          </thead>
-                          <tbody class="space-y-2">
-                            <tr v-for="p in platformQuotaRows(form.default_platform_quotas)" :key="p" class="align-top">
-                              <td class="pr-4 py-1">
-                                <span class="font-mono text-xs text-gray-700 dark:text-gray-300">{{ p }}</span>
-                              </td>
-                              <td class="pr-4 py-1">
-                                <AntInput
-                                  :value="form.default_platform_quotas[p]!.daily ?? ''"
-                                  @update:value="form.default_platform_quotas[p]!.daily = optionalSettingNumber($event)"
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  class="settings-input h-8 w-28 text-sm"
-                                  :placeholder="t('admin.settings.platformQuota.placeholder')"
-                              />
-                              </td>
-                              <td class="pr-4 py-1">
-                                <AntInput
-                                  :value="form.default_platform_quotas[p]!.weekly ?? ''"
-                                  @update:value="form.default_platform_quotas[p]!.weekly = optionalSettingNumber($event)"
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  class="settings-input h-8 w-28 text-sm"
-                                  :placeholder="t('admin.settings.platformQuota.placeholder')"
-                              />
-                              </td>
-                              <td class="py-1">
-                                <AntInput
-                                  :value="form.default_platform_quotas[p]!.monthly ?? ''"
-                                  @update:value="form.default_platform_quotas[p]!.monthly = optionalSettingNumber($event)"
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  class="settings-input h-8 w-28 text-sm"
-                                  :placeholder="t('admin.settings.platformQuota.placeholder')"
-                              />
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
+                      <SettingsQuotaTable v-model="form.default_platform_quotas" data-testid="default-platform-quotas" />
                     </div>
                     <!-- /全局平台限额矩阵 -->
                   </div>
@@ -3363,7 +3233,7 @@
               </section>
 
               <section id="settings-section-auth-source-defaults" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -3581,58 +3451,7 @@
                                 {{ t("admin.settings.authSourceDefaults.platformQuotasOverrideHint") }}
                               </p>
                             </div>
-                            <div class="overflow-x-auto">
-                              <table class="min-w-full text-sm">
-                                <thead>
-                                  <tr class="text-left text-xs text-gray-500 dark:text-gray-400">
-                                    <th class="pb-2 pr-4 font-medium">{{ t("admin.settings.platformQuota.platform") }}</th>
-                                    <th class="pb-2 pr-4 font-medium">{{ t("admin.settings.platformQuota.daily") }}</th>
-                                    <th class="pb-2 pr-4 font-medium">{{ t("admin.settings.platformQuota.weekly") }}</th>
-                                    <th class="pb-2 font-medium">{{ t("admin.settings.platformQuota.monthly") }}</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  <tr v-for="p in platformQuotaRows(authSourceDefaults[authSource.source].platform_quotas)" :key="`${authSource.source}-pq-${p}`" class="align-top">
-                                    <td class="pr-4 py-1">
-                                      <span class="font-mono text-xs text-gray-700 dark:text-gray-300">{{ p }}</span>
-                                    </td>
-                                    <td class="pr-4 py-1">
-                                      <AntInput
-                                        :value="authSourceDefaults[authSource.source].platform_quotas[p]!.daily ?? ''"
-                                        @update:value="authSourceDefaults[authSource.source].platform_quotas[p]!.daily = optionalSettingNumber($event)"
-                                        type="number"
-                                        step="0.01"
-                                        min="0"
-                                        class="settings-input h-8 w-28 text-sm"
-                                        :placeholder="t('admin.settings.platformQuota.placeholder')"
-                                    />
-                                    </td>
-                                    <td class="pr-4 py-1">
-                                      <AntInput
-                                        :value="authSourceDefaults[authSource.source].platform_quotas[p]!.weekly ?? ''"
-                                        @update:value="authSourceDefaults[authSource.source].platform_quotas[p]!.weekly = optionalSettingNumber($event)"
-                                        type="number"
-                                        step="0.01"
-                                        min="0"
-                                        class="settings-input h-8 w-28 text-sm"
-                                        :placeholder="t('admin.settings.platformQuota.placeholder')"
-                                    />
-                                    </td>
-                                    <td class="py-1">
-                                      <AntInput
-                                        :value="authSourceDefaults[authSource.source].platform_quotas[p]!.monthly ?? ''"
-                                        @update:value="authSourceDefaults[authSource.source].platform_quotas[p]!.monthly = optionalSettingNumber($event)"
-                                        type="number"
-                                        step="0.01"
-                                        min="0"
-                                        class="settings-input h-8 w-28 text-sm"
-                                        :placeholder="t('admin.settings.platformQuota.placeholder')"
-                                    />
-                                    </td>
-                                  </tr>
-                                </tbody>
-                              </table>
-                            </div>
+                            <SettingsQuotaTable v-model="authSourceDefaults[authSource.source].platform_quotas" />
                           </div>
                           <!-- /auth source 平台限额覆盖区块 -->
                         </div>
@@ -3645,7 +3464,7 @@
 
             <div v-show="activeTab === 'gateway'" id="settings-panel-gateway" role="tabpanel" aria-labelledby="settings-tab-gateway" class="system-settings-panel">
               <section id="settings-section-scheduling" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -3927,7 +3746,7 @@
               </section>
 
               <section id="settings-section-cooldowns" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -4027,7 +3846,7 @@
                   </div>
                 </AntCard>
 
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -4135,7 +3954,7 @@
               </section>
 
               <section id="settings-section-stream-timeout" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -4306,7 +4125,7 @@
               </section>
 
               <section id="settings-section-rectifier" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -4507,7 +4326,7 @@
               </section>
 
               <section id="settings-section-forwarding" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -4696,7 +4515,7 @@
                         <div
                           v-for="(block, index) in claudeOAuthSystemPromptBlocks"
                           :key="block.id"
-                          class="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800/60"
+                          class="settings-subpanel"
                         >
                           <div
                             :class="[
@@ -5141,7 +4960,7 @@
               </section>
 
               <section id="settings-section-request-timezone" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false" data-testid="gateway-request-timezone-settings">
+                <AntCard class="settings-ant-card" :bordered="false" data-testid="gateway-request-timezone-settings">
                   <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"><h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('openaiServiceTiers.requestTimezoneTitle') }}</h2></div>
                   <div class="space-y-4 p-6">
                     <div class="flex items-center justify-between gap-4"><label for="openai-timezone-auto" class="text-sm font-medium">{{ t('openaiServiceTiers.autoProxyTimezone') }}</label><AntSwitch id="openai-timezone-auto" v-model:checked="form.openai_request_timezone_settings.auto_detect_proxy" /></div>
@@ -5151,7 +4970,7 @@
               </section>
 
               <section id="settings-section-codex" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -5160,6 +4979,28 @@
                     </h2>
                   </div>
                   <div class="p-6 space-y-4">
+                      <div id="codex-modeltrace" class="settings-subpanel space-y-2" aria-labelledby="codex-modeltrace-title">
+                        <div class="settings-card-heading">
+                          <div>
+                            <h3 id="codex-modeltrace-title" class="settings-subheading">{{ t("admin.settings.modelTrace.title") }}</h3>
+                            <p class="settings-hint">{{ t("admin.settings.modelTrace.description") }}</p>
+                          </div>
+                          <AntButton size="small" :loading="refreshingCodexFingerprint" html-type="button" @click="syncCodexFingerprint">
+                            <template #icon><ReloadOutlined aria-hidden="true" /></template>{{ t("admin.settings.modelTrace.updateNow") }}
+                          </AntButton>
+                        </div>
+                        <div v-if="codexFingerprint" class="settings-control-row settings-hint" aria-live="polite">
+                          <AntTag class="m-0" :color="codexFingerprintError || codexFingerprint.check_failed ? 'warning' : codexFingerprint.source === 'synced' ? 'success' : 'default'">
+                            {{ t(codexFingerprintError || codexFingerprint.check_failed ? "admin.settings.modelTrace.kept" :
+                              codexFingerprint.source === "synced" ? "admin.settings.modelTrace.synced" :
+                                codexFingerprint.source === "cached" ? "admin.settings.modelTrace.cached" : "admin.settings.modelTrace.bundled") }}
+                          </AntTag>
+                          <span :title="codexFingerprint.commit">{{ t("admin.settings.modelTrace.version", { version: codexFingerprint.commit.slice(0, 10), count: codexFingerprint.models.length }) }}</span>
+                          <span v-if="codexFingerprint.last_checked_at">{{ t("admin.settings.modelTrace.checked", { time: fingerprintDate(codexFingerprint.last_checked_at) }) }}</span>
+                          <span v-if="codexFingerprint.last_updated_at">{{ t("admin.settings.modelTrace.updated", { time: fingerprintDate(codexFingerprint.last_updated_at) }) }}</span>
+                        </div>
+                        <p v-else-if="codexFingerprintError" class="settings-hint" role="status">{{ t("admin.settings.modelTrace.unavailable") }}</p>
+                      </div>
                       <div v-if="CODEX_TICKET_ENABLED" class="flex items-center justify-between gap-4">
                         <div class="min-w-0">
                           <h3 class="text-base font-semibold text-gray-900 dark:text-white">
@@ -5246,9 +5087,9 @@
                           </div>
                         </div>
                         <div class="mt-4">
-                          <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                          <h4 id="codex-auto-degradation-models" class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
                             {{ t("admin.settings.gatewayForwarding.codexAutoDegradationModels") }}
-                          </label>
+                          </h4>
                           <p class="mb-2 text-xs text-gray-500 dark:text-gray-400">
                             {{ t("admin.settings.gatewayForwarding.codexAutoDegradationModelsDesc") }}
                           </p>
@@ -5256,6 +5097,7 @@
                             <AntCheckbox :value="model" :checked="form.codex_auto_degradation_check.models.includes(model)" :disabled="saving"
                               @update:checked="form.codex_auto_degradation_check.models = setModelSelection(form.codex_auto_degradation_check.models, model, $event)" v-for="model in codexAutoDegradationModelChoices" :key="model" class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
                               <span class="font-mono">{{ model }}</span>
+                              <small v-if="codexFingerprint && !codexFingerprint.diagnostic_models.includes(model)" class="settings-hint">{{ t("admin.settings.modelTrace.removed") }}</small>
                             </AntCheckbox>
                             <span
                               v-if="codexAutoDegradationModelChoices.length === 0"
@@ -5276,6 +5118,7 @@
                             <AntCheckbox :value="model" :checked="form.codex_auto_degradation_check.blacklist_models.includes(model)" :disabled="saving"
                               @update:checked="form.codex_auto_degradation_check.blacklist_models = setModelSelection(form.codex_auto_degradation_check.blacklist_models, model, $event)" v-for="model in codexAutoDegradationBlacklistChoices" :key="`blacklist-${model}`" class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
                               <span class="font-mono">{{ model }}</span>
+                              <small v-if="codexFingerprint && !codexFingerprint.models.includes(model)" class="settings-hint">{{ t("admin.settings.modelTrace.removed") }}</small>
                             </AntCheckbox>
                             <span
                               v-if="codexAutoDegradationBlacklistChoices.length === 0"
@@ -5517,7 +5360,7 @@
               </section>
 
               <section id="settings-section-claude" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -5572,7 +5415,7 @@
               </section>
 
               <section id="settings-section-beta-policy" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -5675,16 +5518,15 @@
                             {{ t("admin.settings.betaPolicy.quickPresets") }}
                           </label>
                           <div class="flex flex-wrap gap-2">
-                            <button
+                            <AntButton
+                              size="small"
                               v-for="preset in betaPresets[rule.beta_token]"
                               :key="preset.label"
-                              type="button"
-                              class="inline-flex items-center gap-1 rounded-md border border-primary-200 bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700 transition-colors hover:bg-primary-100 dark:border-primary-800 dark:bg-primary-900/30 dark:text-primary-300 dark:hover:bg-primary-900/50"
                               @click="applyBetaPreset(rule, preset)"
                               :title="preset.description"
                             >
                               {{ preset.label }}
-                            </button>
+                            </AntButton>
                           </div>
                         </div>
 
@@ -5712,12 +5554,11 @@
                                 t('admin.settings.betaPolicy.modelPatternPlaceholder')
                               "
                           />
-                            <button
-                              type="button"
+                            <AntButton
+                              type="text" danger size="small" class="settings-icon-button shrink-0" :aria-label="t('common.delete')"
                               @click="rule.model_whitelist!.splice(index, 1)"
-                              class="shrink-0 rounded p-1 text-red-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20"
                             >
-                              <svg
+                              <template #icon><svg
                                 class="h-4 w-4"
                                 fill="none"
                                 viewBox="0 0 24 24"
@@ -5729,19 +5570,18 @@
                                   stroke-linejoin="round"
                                   d="M6 18L18 6M6 6l12 12"
                                />
-                              </svg>
-                            </button>
+                              </svg></template>
+                            </AntButton>
                           </div>
                           <!-- Add pattern button -->
-                          <button
-                            type="button"
+                          <AntButton
+                            type="dashed" size="small" class="mb-2 settings-icon-button"
                             @click="
                               if (!rule.model_whitelist) rule.model_whitelist = [];
                               rule.model_whitelist.push('');
                             "
-                            class="mb-2 inline-flex items-center gap-1 text-xs text-primary-600 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
                           >
-                            <svg
+                            <template #icon><svg
                               class="h-3.5 w-3.5"
                               fill="none"
                               viewBox="0 0 24 24"
@@ -5753,9 +5593,9 @@
                                 stroke-linejoin="round"
                                 d="M12 4v16m8-8H4"
                              />
-                            </svg>
+                            </svg></template>
                             {{ t("admin.settings.betaPolicy.addModelPattern") }}
-                          </button>
+                          </AntButton>
                           <!-- Common pattern chips -->
                           <div class="flex flex-wrap items-center gap-1.5">
                             <span class="text-xs text-gray-400 dark:text-gray-500"
@@ -5763,15 +5603,14 @@
                                 t("admin.settings.betaPolicy.commonPatterns")
                               }}:</span
                             >
-                            <button
+                            <AntButton
+                              size="small"
                               v-for="pattern in commonModelPatterns"
                               :key="pattern"
-                              type="button"
-                              class="rounded border border-gray-200 px-2 py-0.5 text-xs text-gray-600 transition-colors hover:border-primary-300 hover:bg-primary-50 hover:text-primary-700 dark:border-dark-600 dark:text-gray-400 dark:hover:border-primary-700 dark:hover:bg-primary-900/30 dark:hover:text-primary-300"
                               @click="addQuickPattern(rule, pattern)"
                             >
                               {{ pattern }}
-                            </button>
+                            </AntButton>
                           </div>
                         </div>
 
@@ -5856,7 +5695,7 @@
               </section>
 
               <section id="settings-section-fast-policy" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -5892,13 +5731,12 @@
                             })
                           }}
                         </span>
-                        <button
-                          type="button"
+                        <AntButton
+                          type="text" danger size="small" class="settings-icon-button" :aria-label="t('common.delete')"
                           @click="removeOpenAIFastPolicyRule(ruleIndex)"
-                          class="rounded p-1 text-red-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20"
                           :title="t('admin.settings.openaiFastPolicy.removeRule')"
                         >
-                          <svg
+                          <template #icon><svg
                             class="h-4 w-4"
                             fill="none"
                             viewBox="0 0 24 24"
@@ -5910,8 +5748,8 @@
                               stroke-linejoin="round"
                               d="M6 18L18 6M6 6l12 12"
                            />
-                          </svg>
-                        </button>
+                          </svg></template>
+                        </AntButton>
                       </div>
 
                       <div
@@ -6094,14 +5932,13 @@
                               )
                             "
                         />
-                          <button
-                            type="button"
+                          <AntButton
+                            type="text" danger size="small" class="settings-icon-button shrink-0" :aria-label="t('common.delete')"
                             @click="
                               removeOpenAIFastPolicyModelPattern(rule, patternIdx)
                             "
-                            class="shrink-0 rounded p-1 text-red-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20"
                           >
-                            <svg
+                            <template #icon><svg
                               class="h-4 w-4"
                               fill="none"
                               viewBox="0 0 24 24"
@@ -6113,15 +5950,14 @@
                                 stroke-linejoin="round"
                                 d="M6 18L18 6M6 6l12 12"
                              />
-                            </svg>
-                          </button>
+                            </svg></template>
+                          </AntButton>
                         </div>
-                        <button
-                          type="button"
+                        <AntButton
+                          type="dashed" size="small" class="mb-2 settings-icon-button"
                           @click="addOpenAIFastPolicyModelPattern(rule)"
-                          class="mb-2 inline-flex items-center gap-1 text-xs text-primary-600 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
                         >
-                          <svg
+                          <template #icon><svg
                             class="h-3.5 w-3.5"
                             fill="none"
                             viewBox="0 0 24 24"
@@ -6133,9 +5969,9 @@
                               stroke-linejoin="round"
                               d="M12 4v16m8-8H4"
                            />
-                          </svg>
+                          </svg></template>
                           {{ t("admin.settings.openaiFastPolicy.addModelPattern") }}
-                        </button>
+                        </AntButton>
                       </div>
 
                       <!-- Other Models Action (only when target models are non-empty) -->
@@ -6211,7 +6047,7 @@
               </section>
 
               <section id="settings-section-web-search" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -6254,38 +6090,23 @@
                         </AntButton>
                       </div>
 
-                      <div
-                        v-if="webSearchConfig.providers.length === 0"
-                        class="rounded-lg border border-dashed border-gray-300 p-4 text-center text-sm text-gray-400 dark:border-dark-600"
-                      >
-                        {{ t("admin.settings.webSearchEmulation.noProviders") }}
-                      </div>
+                      <AntEmpty v-if="webSearchConfig.providers.length === 0"
+                        :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('admin.settings.webSearchEmulation.noProviders')" />
 
                       <div
                         v-for="(provider, pIdx) in webSearchConfig.providers"
                         :key="pIdx"
-                        class="rounded-lg border border-gray-200 dark:border-dark-600"
+                        class="settings-subpanel"
                       >
                         <!-- Collapsible header -->
-                        <div
-                          class="flex cursor-pointer items-center justify-between px-4 py-3"
-                          @click="toggleProviderExpand(pIdx)"
-                        >
-                          <div class="flex items-center gap-3">
-                            <svg
-                              class="h-4 w-4 text-gray-400 transition-transform"
-                              :class="{ 'rotate-90': expandedProviders[pIdx] }"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                            >
-                              <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                d="M9 5l7 7-7 7"
-                             />
-                            </svg>
+                        <div class="settings-card-heading">
+                          <div class="settings-control-row">
+                            <AntButton type="text" size="small" class="settings-icon-button"
+                              :aria-expanded="!!expandedProviders[pIdx]"
+                              :aria-label="t(expandedProviders[pIdx] ? 'common.collapse' : 'common.expand')"
+                              @click="toggleProviderExpand(pIdx)">
+                              <template #icon><Icon name="chevronRight" size="sm" :class="{ 'rotate-90': expandedProviders[pIdx] }" /></template>
+                            </AntButton>
                             <AntSelect
                               v-model:value="provider.type"
                               :options="[
@@ -6321,21 +6142,20 @@
                               }}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            class="text-red-500 hover:text-red-700 text-xs"
+                          <AntButton
+                            type="text" danger size="small"
                             @click.stop="removeWebSearchProvider(pIdx)"
                           >
                             {{
                               t("admin.settings.webSearchEmulation.removeProvider")
                             }}
-                          </button>
+                          </AntButton>
                         </div>
 
                         <!-- Expanded content -->
                         <div
                           v-if="expandedProviders[pIdx]"
-                          class="space-y-3 border-t border-gray-100 px-4 pb-4 pt-3 dark:border-dark-700"
+                          class="settings-divided-section space-y-3"
                         >
                           <!-- API Key with inline show/copy -->
                           <div>
@@ -6364,9 +6184,8 @@
                                 v-if="provider.api_key || provider.api_key_configured"
                                 class="absolute inset-y-0 right-0 flex items-center pr-1.5"
                               >
-                                <button
-                                  type="button"
-                                  class="rounded p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                                <AntButton
+                                  type="text" size="small" class="settings-icon-button"
                                   :title="
                                     apiKeyVisible[pIdx]
                                       ? t(
@@ -6412,21 +6231,16 @@
                                       d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21"
                                    />
                                   </svg>
-                                </button>
-                                <button
-                                  type="button"
-                                  class="rounded p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                                  :class="{
-                                    'opacity-30 cursor-not-allowed':
-                                      !provider.api_key,
-                                  }"
+                                </AntButton>
+                                <AntButton
+                                  type="text" size="small" class="settings-icon-button"
                                   :title="
                                     t('admin.settings.webSearchEmulation.copyApiKey')
                                   "
                                   :disabled="!provider.api_key"
                                   @click="copyApiKey(pIdx)"
                                 >
-                                  <svg
+                                  <template #icon><svg
                                     class="h-4 w-4"
                                     fill="none"
                                     viewBox="0 0 24 24"
@@ -6438,8 +6252,8 @@
                                       stroke-width="2"
                                       d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
                                    />
-                                  </svg>
-                                </button>
+                                  </svg></template>
+                                </AntButton>
                               </div>
                             </div>
                           </div>
@@ -6470,16 +6284,10 @@
                               <label class="text-xs text-gray-500">{{
                                 t("admin.settings.webSearchEmulation.subscribedAt")
                               }}</label>
-                              <AntInput
-                                :value="formatSubscribedAt(provider.subscribed_at)"
-                                type="date"
-                                class="settings-input text-sm"
-                                @input="
-                                  provider.subscribed_at = parseSubscribedAt(
-                                    ($event.target as HTMLInputElement).value,
-                                  )
-                                "
-                             />
+                              <AntDatePicker :value="formatSubscribedAt(provider.subscribed_at) || undefined"
+                                value-format="YYYY-MM-DD" class="w-full"
+                                :aria-label="t('admin.settings.webSearchEmulation.subscribedAt')"
+                                @update:value="provider.subscribed_at = parseSubscribedAt(settingsDateValue($event))" />
                               <p class="mt-0.5 text-xs text-gray-400">
                                 {{
                                   t(
@@ -6497,29 +6305,9 @@
                                 t("admin.settings.webSearchEmulation.quotaUsage")
                               }}:</span
                             >
-                            <div
-                              v-if="
-                                provider.quota_limit != null &&
-                                provider.quota_limit > 0
-                              "
-                              class="flex-1 rounded-full bg-gray-200 dark:bg-dark-600"
-                              style="height: 6px"
-                            >
-                              <div
-                                class="h-full rounded-full transition-all"
-                                :class="
-                                  quotaPercentage(provider) > 90
-                                    ? 'bg-red-500'
-                                    : quotaPercentage(provider) > 70
-                                      ? 'bg-yellow-500'
-                                      : 'bg-green-500'
-                                "
-                                :style="{
-                                  width:
-                                    Math.min(quotaPercentage(provider), 100) + '%',
-                                }"
-                             />
-                            </div>
+                            <AntProgress v-if="provider.quota_limit != null && provider.quota_limit > 0" class="m-0 flex-1"
+                              :percent="Math.min(quotaPercentage(provider), 100)" :show-info="false" :stroke-width="6"
+                              :stroke-color="quotaPercentage(provider) > 90 ? 'var(--ikun-notice-dot)' : quotaPercentage(provider) > 70 ? 'var(--ikun-vendor-warning)' : 'var(--ikun-balance-text)'" />
                             <div v-else class="flex-1" />
                             <span class="text-xs text-gray-500"
                               >{{ provider.quota_used ?? 0 }} /
@@ -6530,14 +6318,13 @@
                                   : "∞"
                               }}</span
                             >
-                            <button
+                            <AntButton
+                              type="link" size="small"
                               v-if="(provider.quota_used ?? 0) > 0"
-                              type="button"
-                              class="text-xs text-primary-600 hover:text-primary-700"
-                              @click="resetWebSearchUsage(pIdx)"
+                              @click="pendingWebSearchReset = provider"
                             >
                               {{ t("admin.settings.webSearchEmulation.resetUsage") }}
-                            </button>
+                            </AntButton>
                           </div>
 
                           <!-- Proxy + Test on same row -->
@@ -6571,7 +6358,7 @@
               </section>
 
               <section id="settings-section-billing-probe" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false" data-testid="upstream-billing-probe-settings">
+                <AntCard class="settings-ant-card" :bordered="false" data-testid="upstream-billing-probe-settings">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -6657,7 +6444,7 @@
               </section>
 
               <section id="settings-section-usage-refresh" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false" data-testid="ollama-cloud-usage-global-settings">
+                <AntCard class="settings-ant-card" :bordered="false" data-testid="ollama-cloud-usage-global-settings">
                   <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
                     <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
                       {{ t("admin.settings.ollamaCloudUsage.title") }}
@@ -6739,7 +6526,7 @@
                   </div>
                 </AntCard>
 
-                <AntCard class="card settings-ant-card" :bordered="false" data-testid="opencode-go-usage-global-settings">
+                <AntCard class="settings-ant-card" :bordered="false" data-testid="opencode-go-usage-global-settings">
                   <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
                     <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
                       {{ t("admin.settings.opencodeGoUsage.title") }}
@@ -6825,7 +6612,7 @@
 
             <div v-show="activeTab === 'features'" id="settings-panel-features" role="tabpanel" aria-labelledby="settings-tab-features" class="system-settings-panel">
               <section id="settings-section-feature-switches" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div class="settings-card-head">
                     <h2>{{ t('admin.settings.workspace.productSwitches') }}</h2>
                   </div>
@@ -6883,7 +6670,7 @@
 
             <div v-show="activeTab === 'payment'" id="settings-panel-payment" role="tabpanel" aria-labelledby="settings-tab-payment" class="system-settings-panel">
               <section id="settings-section-payment-rules" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -6926,7 +6713,7 @@
                           {{ t("admin.settings.payment.enabledHint") }}
                         </p>
                       </div>
-                      <AntSwitch v-model:checked="form.payment_enabled" />
+                      <AntSwitch id="settings-payment-enabled" v-model:checked="form.payment_enabled" />
                     </div>
                     <template v-if="form.payment_enabled">
                       <!-- Row 1: Product name -->
@@ -7140,29 +6927,8 @@
                           <label class="input-label">{{
                             t("admin.settings.payment.cancelRateLimit")
                           }}</label>
-                          <div class="flex items-center gap-2">
-                            <button
-                              type="button"
-                              :class="[
-                                'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-                                form.payment_cancel_rate_limit_enabled
-                                  ? 'bg-primary-500'
-                                  : 'bg-gray-300 dark:bg-dark-600',
-                              ]"
-                              @click="
-                                form.payment_cancel_rate_limit_enabled =
-                                  !form.payment_cancel_rate_limit_enabled
-                              "
-                            >
-                              <span
-                                :class="[
-                                  'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                                  form.payment_cancel_rate_limit_enabled
-                                    ? 'translate-x-5'
-                                    : 'translate-x-0',
-                                ]"
-                             />
-                            </button>
+                          <div class="settings-control-row">
+                            <AntSwitch v-model:checked="form.payment_cancel_rate_limit_enabled" :aria-label="t('admin.settings.payment.cancelRateLimit')" />
                             <AntSelect
                               v-model:value="form.payment_cancel_rate_limit_window_mode"
                               :options="cancelRateLimitModeOptions"
@@ -7231,28 +6997,7 @@
                             t("admin.settings.payment.alipayForceQRCode")
                           }}</label>
                           <div class="flex items-center gap-2">
-                            <button
-                              type="button"
-                              :class="[
-                                'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-                                form.payment_alipay_force_qrcode
-                                  ? 'bg-primary-500'
-                                  : 'bg-gray-300 dark:bg-dark-600',
-                              ]"
-                              @click="
-                                form.payment_alipay_force_qrcode =
-                                  !form.payment_alipay_force_qrcode
-                              "
-                            >
-                              <span
-                                :class="[
-                                  'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                                  form.payment_alipay_force_qrcode
-                                    ? 'translate-x-5'
-                                    : 'translate-x-0',
-                                ]"
-                             />
-                            </button>
+                            <AntSwitch v-model:checked="form.payment_alipay_force_qrcode" :aria-label="t('admin.settings.payment.alipayForceQRCode')" />
                             <span class="text-sm text-gray-500 dark:text-gray-400">{{
                               t("admin.settings.payment.alipayForceQRCodeHint")
                             }}</span>
@@ -7263,28 +7008,7 @@
                             t("admin.settings.payment.alipayMobilePrecreateDeepLink")
                           }}</label>
                           <div class="flex items-center gap-2">
-                            <button
-                              type="button"
-                              :class="[
-                                'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-                                form.payment_alipay_mobile_precreate_deep_link
-                                  ? 'bg-primary-500'
-                                  : 'bg-gray-300 dark:bg-dark-600',
-                              ]"
-                              @click="
-                                form.payment_alipay_mobile_precreate_deep_link =
-                                  !form.payment_alipay_mobile_precreate_deep_link
-                              "
-                            >
-                              <span
-                                :class="[
-                                  'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                                  form.payment_alipay_mobile_precreate_deep_link
-                                    ? 'translate-x-5'
-                                    : 'translate-x-0',
-                                ]"
-                             />
-                            </button>
+                            <AntSwitch v-model:checked="form.payment_alipay_mobile_precreate_deep_link" :aria-label="t('admin.settings.payment.alipayMobilePrecreateDeepLink')" />
                             <span class="text-sm text-gray-500 dark:text-gray-400">{{
                               t("admin.settings.payment.alipayMobilePrecreateDeepLinkHint")
                             }}</span>
@@ -7297,20 +7021,14 @@
                           t("admin.settings.payment.enabledPaymentTypes")
                         }}</label>
                         <div class="mt-1.5 flex flex-wrap gap-2">
-                          <button
+                          <AntButton
+                            :type="isPaymentTypeEnabled(pt.value) ? 'primary' : 'default'" :aria-pressed="isPaymentTypeEnabled(pt.value)" class="settings-choice-button"
                             v-for="pt in allPaymentTypes"
                             :key="pt.value"
-                            type="button"
                             @click="togglePaymentType(pt.value)"
-                            :class="[
-                              'rounded-lg border px-3 py-1.5 text-sm font-medium transition-all',
-                              isPaymentTypeEnabled(pt.value)
-                                ? 'border-primary-500 bg-primary-500 text-white shadow-sm'
-                                : 'border-gray-300 bg-white text-gray-600 hover:border-gray-400 hover:bg-gray-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:border-dark-500',
-                            ]"
                           >
                             {{ pt.label }}
-                          </button>
+                          </AntButton>
                         </div>
                         <p class="mt-2 text-xs text-gray-400 dark:text-gray-500">
                           {{ t("admin.settings.payment.enabledPaymentTypesHint") }}
@@ -7401,7 +7119,7 @@
 
             <div v-show="activeTab === 'email'" id="settings-panel-email" role="tabpanel" aria-labelledby="settings-tab-email" class="system-settings-panel">
               <section id="settings-section-smtp" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="flex items-center justify-between border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -7449,12 +7167,9 @@
                   <div class="space-y-6 p-6">
                     <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
                       <div>
-                        <label
-                          class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                        >
-                          {{ t("admin.settings.smtp.host") }}
-                        </label>
+                        <label class="input-label" for="settings-smtp-host">{{ t("admin.settings.smtp.host") }}</label>
                         <AntInput
+                          id="settings-smtp-host"
                           v-model:value="form.smtp_host"
                           type="text"
                           class="settings-input"
@@ -7565,7 +7280,7 @@
               </section>
 
               <section id="settings-section-test-email" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -7633,7 +7348,7 @@
               </section>
 
               <section id="settings-section-notifications" class="system-settings-section" tabindex="-1">
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -7661,7 +7376,7 @@
                   </div>
                 </AntCard>
 
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -7720,7 +7435,7 @@
                   </div>
                 </AntCard>
 
-                <AntCard class="card settings-ant-card" :bordered="false">
+                <AntCard class="settings-ant-card" :bordered="false">
                   <div
                     class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
                   >
@@ -7788,13 +7503,12 @@
                 <EmailTemplateEditor />
               </section>
             </div>
+            <div v-if="activeTab === 'backup'" id="settings-panel-backup" role="tabpanel" aria-labelledby="settings-tab-backup">
+              <BackupSettings />
+            </div>
           </div>
         </div>
       </form>
-
-      <div v-if="!loading && activeTab === 'backup'" id="settings-panel-backup" role="tabpanel" aria-labelledby="settings-tab-backup">
-        <BackupSettings />
-      </div>
 
       <BusinessDrawer :open="wsTestDialogOpen" :title="t('admin.settings.webSearchEmulation.testResultTitle')"
         :width="660" :busy="wsTestLoading" @close="wsTestDialogOpen = false">
@@ -7823,7 +7537,7 @@
           <!-- Test results -->
           <div
             v-if="wsTestResult"
-            class="mt-4 rounded-lg bg-gray-50 p-4 dark:bg-dark-700"
+            class="mt-4 settings-subpanel"
           >
             <p
               class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300"
@@ -7870,49 +7584,66 @@
         @close="showProviderDialog = false"
         @save="handleSaveProvider"
      />
-      <ConfirmDialog
-        :show="showDeleteProviderDialog"
+      <AntModal
+        :open="showDeleteProviderDialog"
         :title="t('admin.settings.payment.deleteProvider')"
-        :message="t('admin.settings.payment.deleteProviderConfirm')"
-        :confirm-text="t('common.delete')"
-        danger
-        @confirm="handleDeleteProvider"
-        @cancel="showDeleteProviderDialog = false"
-     />
+        :ok-text="t('common.delete')" :cancel-text="t('common.cancel')" :ok-button-props="{ danger: true }"
+        :mask-closable="false" :confirm-loading="providerDeleting"
+        :closable="!providerDeleting" :keyboard="!providerDeleting"
+        @ok="handleDeleteProvider" @cancel="!providerDeleting && (showDeleteProviderDialog = false)"
+      >{{ t('admin.settings.payment.deleteProviderConfirm') }}</AntModal>
+      <AntModal :open="!!pendingWebSearchReset" :title="t('admin.settings.webSearchEmulation.resetUsage')"
+        :mask-closable="false" :ok-text="t('common.confirm')" :cancel-text="t('common.cancel')"
+        :confirm-loading="resettingWebSearchUsage" :keyboard="!resettingWebSearchUsage" :closable="!resettingWebSearchUsage"
+        @ok="resetWebSearchUsage" @cancel="!resettingWebSearchUsage && (pendingWebSearchReset = null)">
+        {{ t('admin.settings.webSearchEmulation.resetUsageConfirm') }}
+      </AntModal>
+      <AntModal :open="!!legacyKeyAction" :title="t('admin.settings.adminApiKey.title')"
+        :mask-closable="false" :ok-text="t('common.confirm')" :cancel-text="t('common.cancel')" :ok-button-props="{ danger: true }"
+        @ok="confirmLegacyKeyAction" @cancel="legacyKeyAction = null">
+        {{ t('admin.settings.adminApiKey.' + (legacyKeyAction === 'delete' ? 'deleteConfirm' : 'regenerateConfirm')) }}
+      </AntModal>
       <!-- 关闭 step-up 开关等敏感保存操作触发的 TOTP 二次验证 -->
-      <TotpStepUpDialog :controller="settingsStepUp" />
+      <TotpStepUpDialog :controller="settingsStepUp" drawer />
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { SaveOutlined, SearchOutlined } from "@ant-design/icons-vue";
-import { useElementSize } from "@vueuse/core";
+import { ReloadOutlined, SaveOutlined } from "@ant-design/icons-vue";
+import { useElementSize, useIntervalFn } from "@vueuse/core";
 import AntAlert from "ant-design-vue/es/alert";
 import AntButton from "ant-design-vue/es/button";
 import AntCard from "ant-design-vue/es/card";
+import AntDatePicker from "ant-design-vue/es/date-picker";
+import AntEmpty from "ant-design-vue/es/empty";
+import AntProgress from "ant-design-vue/es/progress";
 import AntCheckbox from "ant-design-vue/es/checkbox";
 import AntRadio, { RadioGroup as AntRadioGroup } from "ant-design-vue/es/radio";
 import AntSelect from "ant-design-vue/es/select";
 import AntInput from "ant-design-vue/es/input";
 import AntTextarea from "ant-design-vue/es/input/TextArea";
 import AntSpin from "ant-design-vue/es/spin";
+import AntTag from "ant-design-vue/es/tag";
 import AntSwitch from "ant-design-vue/es/switch";
+import type { Dayjs } from "dayjs";
 import { routeLocationKey, routerKey } from "vue-router";
 import BusinessDrawer from "@/components/admin/business/BusinessDrawer.vue";
 import SettingsFeatureRow from "./settings/SettingsFeatureRow.vue";
-import { settingsEntries, settingsGroups, settingsTabs, type SettingsTab } from "./settings/settingsNavigation";
+import SettingsQuotaTable from "./settings/SettingsQuotaTable.vue";
+import SettingsSearch from "./settings/SettingsSearch.vue";
+import { settingsEntries, settingsGroups, settingsSearchFallbacks, settingsSearchFields, settingsTabs, type SettingsTab } from "./settings/settingsNavigation";
+import { readSettingsSectionFields, type SettingsSearchDocument } from "./settings/settingsSearch";
 import OpenAIRequestTimezoneField from "@/components/account/OpenAIRequestTimezoneField.vue";
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
 import type { UserMenuGroup } from "@/components/layout/userSidebarGroups";
 import MenuManagementSettings from "./settings/MenuManagementSettings.vue";
 import CodexTicketCadenceSettings from '@/components/admin/account/CodexTicketCadenceSettings.vue'
 import { CODEX_TICKET_ENABLED } from '@/utils/featureFlags'
-import { ref, reactive, computed, inject, nextTick, onMounted, watch } from "vue";
-import { listPlatformIds } from "@/constants/platformCatalog";
+import { ref, reactive, computed, inject, nextTick, onBeforeUnmount, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { adminAPI } from "@/api";
-import { fingerprint as fetchCodexFingerprint } from "@/api/admin/codexTickets";
+import { diagnosticFingerprint, refreshDiagnosticFingerprint, type DiagnosticFingerprint } from "@/api/admin/codexTickets";
 import {
   appendAuthSourceDefaultsToUpdateRequest,
   buildAuthSourceDefaultsState,
@@ -7956,7 +7687,8 @@ import {
   resolveSiteBillingMode,
   type SiteBillingMode,
 } from "@/utils/siteBillingMode";
-import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
+import AntModal from "ant-design-vue/es/modal";
+import AntCollapse, { CollapsePanel as AntCollapsePanel } from "ant-design-vue/es/collapse";
 import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
 import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vue";
 import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
@@ -8035,7 +7767,9 @@ const route = inject(routeLocationKey, null);
 const router = inject(routerKey, null);
 const activeTab = ref<SettingsTab>("general");
 const activeSection = ref<string>();
-const settingsSearch = ref("");
+const activeField = ref<string>();
+let highlightedSetting: HTMLElement | undefined;
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 const settingsToolbar = ref<HTMLElement>();
 const { height: settingsToolbarHeight } = useElementSize(settingsToolbar);
 const codexTicketCadenceRef = ref<InstanceType<typeof CodexTicketCadenceSettings> | null>(null);
@@ -8044,19 +7778,30 @@ const currentGroups = computed(() => settingsGroups[activeTab.value].map(group =
   entries: group.entries.filter(([id]) => settingsSectionAvailable(id)),
 })));
 const currentEntries = computed(() => currentGroups.value.flatMap(group => group.entries.map(([id, label]) => ({
-  value: id, label: t("admin.settings." + label),
+  value: id, label: settingsLabel(label),
 }))));
 const currentSection = computed(() => activeSection.value ?? currentEntries.value[0]?.value);
-const searchOptions = computed(() => {
-  const terms = settingsSearch.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+function settingsLabel(key: string) {
+  return t(key.startsWith("admin.") ? key : "admin.settings." + key);
+}
+function getSettingsSearchDocuments(): SettingsSearchDocument[] {
   return settingsEntries.filter(entry => settingsSectionAvailable(entry.id)).flatMap(entry => {
     const category = t("admin.settings.tabs." + entry.tab);
-    const label = t("admin.settings." + entry.label);
-    const phrases = [label, ...entry.search.map(key => t("admin.settings." + key))];
-    const searchText = [category, entry.id, ...phrases].join(" ").toLocaleLowerCase();
-    return terms.every(term => searchText.includes(term)) ? [{ value: entry.id, label, category }] : [];
+    const label = settingsLabel(entry.label);
+    const path = category + " › " + label;
+    const section = document.getElementById("settings-section-" + entry.id);
+    const fields = section ? readSettingsSectionFields(section, entry.id, path) : [];
+    const registered = (settingsSearchFields[entry.id] ?? []).map(([field, key, description, ...aliases]) => ({
+      section: entry.id, field, path, label: settingsLabel(key), description: description ? settingsLabel(description) : undefined, aliases,
+    }));
+    const sectionHeading = fields.find(field => field.label === label);
+    return [
+      { section: entry.id, label, path: category, aliases: [entry.id, ...entry.search.map(settingsLabel)], description: sectionHeading?.description },
+      ...registered,
+      ...fields.filter(item => item !== sectionHeading && !registered.some(field => field.field === item.field || field.label === item.label)),
+    ];
   });
-});
+}
 
 const settingsTabKeyboardActions = {
   ArrowLeft: -1,
@@ -8071,6 +7816,10 @@ function optionalSettingNumber(value: string) {
   return value === "" ? null : Number(value);
 }
 
+function settingsDateValue(value: string | Dayjs | null | undefined) {
+  return typeof value === "string" ? value : value?.format("YYYY-MM-DD") ?? "";
+}
+
 function setModelSelection(models: string[], model: string, selected: boolean): string[] {
   return selected ? [...new Set([...models, model])] : models.filter(item => item !== model);
 }
@@ -8079,13 +7828,15 @@ function settingsSectionAvailable(id: string): boolean {
   return (id !== "payment-providers" && id !== "recharge-bonus") || form.payment_enabled;
 }
 
-function updateSettingsLocation(tab: SettingsTab, section?: string) {
+function updateSettingsLocation(tab: SettingsTab, section?: string, field?: string) {
   if (!router || !route) return;
   const query = { ...route.query };
   if (tab === "general" && !section) delete query.tab;
   else query.tab = tab;
   if (section) query.section = section;
   else delete query.section;
+  if (field) query.field = field;
+  else delete query.field;
   void router.replace({ query, hash: route.hash });
 }
 
@@ -8093,21 +7844,44 @@ function selectSettingsTab(tab: SettingsTab) {
   if (activeTab.value === tab) return;
   activeTab.value = tab;
   activeSection.value = undefined;
-  settingsSearch.value = "";
+  activeField.value = undefined;
+  clearSettingsHighlight();
   updateSettingsLocation(tab);
   if (window.scrollY > 0) window.scrollTo({ top: 0 });
 }
 
-async function scrollToSettingsSection(id: string, focus = false) {
+function clearSettingsHighlight() {
+  clearTimeout(highlightTimer);
+  highlightedSetting?.removeAttribute("data-settings-search-highlight");
+  highlightedSetting = undefined;
+}
+onBeforeUnmount(clearSettingsHighlight);
+
+async function scrollToSettingsSection(id: string, focus = false, field?: string, element?: HTMLElement) {
   await nextTick();
-  if (id === "identity") {
-    if (window.scrollY > 0) window.scrollTo({ top: 0 });
-    if (focus) document.getElementById("settings-section-identity")?.focus({ preventScroll: true });
+  const section = document.getElementById("settings-section-" + id);
+  if (!section) return;
+  clearSettingsHighlight();
+  const namedTarget = field ? document.getElementById(field) : null;
+  const fallbackId = field ? settingsSearchFallbacks[field] : undefined;
+  const candidates = [element, namedTarget, fallbackId ? document.getElementById(fallbackId) : null];
+  const target = candidates.find(candidate => candidate && section.contains(candidate) && !candidate.closest("[hidden], [style*='display: none']"));
+  if (target) {
+    target.scrollIntoView?.({ block: "center", inline: "nearest" });
+    if (focus && !target.matches("input, textarea, button, select, [tabindex]")) target.setAttribute("tabindex", "-1");
+    if (focus) target.focus({ preventScroll: true });
+    target.setAttribute("data-settings-search-highlight", "");
+    highlightedSetting = target;
+    highlightTimer = setTimeout(clearSettingsHighlight, 2000);
     return;
   }
-  const section = document.getElementById("settings-section-" + id);
-  section?.scrollIntoView?.({ block: "start" });
-  if (focus) section?.focus({ preventScroll: true });
+  if (id === "identity") {
+    if (window.scrollY > 0) window.scrollTo({ top: 0 });
+    if (focus) section.focus({ preventScroll: true });
+    return;
+  }
+  section.scrollIntoView?.({ block: "start" });
+  if (focus) section.focus({ preventScroll: true });
 }
 
 function jumpToSettingsSection(value: unknown) {
@@ -8115,9 +7889,19 @@ function jumpToSettingsSection(value: unknown) {
   if (!section || !settingsSectionAvailable(section.id)) return;
   activeTab.value = section.tab;
   activeSection.value = section.id;
-  settingsSearch.value = "";
+  activeField.value = undefined;
   updateSettingsLocation(section.tab, section.id);
   void scrollToSettingsSection(section.id, true);
+}
+
+function jumpToSettingsResult(result: SettingsSearchDocument) {
+  const section = settingsEntries.find(entry => entry.id === result.section);
+  if (!section || !settingsSectionAvailable(section.id)) return;
+  activeTab.value = section.tab;
+  activeSection.value = section.id;
+  activeField.value = result.field;
+  updateSettingsLocation(section.tab, section.id, result.field);
+  void scrollToSettingsSection(section.id, true, result.field, result.element);
 }
 
 function focusSettingsTab(tab: SettingsTab): void {
@@ -8162,18 +7946,30 @@ const { copyToClipboard } = useClipboard();
 const loading = ref(true);
 const loadFailed = ref(false);
 const saving = ref(false);
-watch(() => [route?.query.tab, route?.query.section], ([tab, id]) => {
+watch(() => [route?.query.tab, route?.query.section, route?.query.field], ([tab, id, field]) => {
   const section = settingsEntries.find(entry => entry.id === (id ?? tab));
   const selectedTab = settingsTabs.find(item => item.key === tab)?.key;
   const nextTab = section?.tab ?? selectedTab ?? "general";
-  if (activeTab.value === nextTab && activeSection.value === section?.id) return;
+  const nextField = section && typeof field === "string" ? field : undefined;
+  if (activeTab.value === nextTab && activeSection.value === section?.id && activeField.value === nextField) return;
   activeTab.value = nextTab;
   activeSection.value = section?.id;
-  if (section && !loading.value) void scrollToSettingsSection(section.id);
+  activeField.value = nextField;
+  if (section && !loading.value) void scrollToSettingsSection(section.id, false, nextField);
 }, { immediate: true });
 watch(loading, pending => {
-  if (!pending && activeSection.value) void scrollToSettingsSection(activeSection.value);
+  if (!pending && activeSection.value) void scrollToSettingsSection(activeSection.value, false, activeField.value);
 });
+watch([loading, activeTab, settingsToolbarHeight], ([pending]) => {
+  if (pending) return;
+  const selected = document.getElementById(`settings-tab-${activeTab.value}`);
+  const list = selected?.parentElement;
+  if (!selected || !list || list.scrollWidth <= list.clientWidth) return;
+  const inner = selected.getBoundingClientRect();
+  const outer = list.getBoundingClientRect();
+  if (inner.left < outer.left) list.scrollBy({ left: inner.left - outer.left });
+  else if (inner.right > outer.right) list.scrollBy({ left: inner.right - outer.right });
+}, { flush: "post" });
 const testingSmtp = ref(false);
 const sendingTestEmail = ref(false);
 const smtpPasswordManuallyEdited = ref(false);
@@ -8188,6 +7984,7 @@ const adminApiKeyLoading = ref(true);
 const adminApiKeyExists = ref(false);
 const adminApiKeyMasked = ref("");
 const adminApiKeyOperating = ref(false);
+const legacyKeyAction = ref<"regenerate" | "delete" | null>(null);
 const newAdminApiKey = ref("");
 const subscriptionGroups = ref<AdminGroup[]>([]);
 const webChatGroups = ref<AdminGroup[]>([]);
@@ -8792,10 +8589,6 @@ const schedulingThresholdPlatforms = SCHEDULING_THRESHOLD_PLATFORMS;
 
 // 平台限额表格的行：平台清单顺序中、已在归一化 map 里的平台（清单晚于设置加载时
 // 不渲染尚未归一化的平台，保持模板非空绑定）。
-function platformQuotaRows(map: DefaultPlatformQuotasMap | undefined): string[] {
-  return listPlatformIds().filter((platform) => !!map?.[platform]);
-}
-
 const form = reactive<SettingsForm & { openai_request_timezone_settings: { auto_detect_proxy: boolean; default_timezone: string } }>({
   registration_enabled: true,
   email_verify_enabled: false,
@@ -9338,6 +9131,8 @@ const wsTestQuery = ref("");
 const wsTestLoading = ref(false);
 const wsTestResult = ref<WebSearchTestResult | null>(null);
 const wsTestDialogOpen = ref(false);
+const pendingWebSearchReset = ref<WebSearchProviderConfig | null>(null);
+const resettingWebSearchUsage = ref(false);
 
 function openTestDialog() {
   wsTestResult.value = null;
@@ -9401,21 +9196,23 @@ function quotaPercentage(provider: WebSearchProviderConfig): number {
   return ((provider.quota_used ?? 0) / provider.quota_limit) * 100;
 }
 
-async function resetWebSearchUsage(idx: number) {
-  const provider = webSearchConfig.providers[idx];
-  if (!provider) return;
-  if (!confirm(t("admin.settings.webSearchEmulation.resetUsageConfirm")))
-    return;
+async function resetWebSearchUsage() {
+  const provider = pendingWebSearchReset.value;
+  if (!provider || resettingWebSearchUsage.value) return;
+  resettingWebSearchUsage.value = true;
   try {
     await adminAPI.settings.resetWebSearchUsage({
       provider_type: provider.type,
     });
     provider.quota_used = 0;
+    pendingWebSearchReset.value = null;
     appStore.showSuccess(
       t("admin.settings.webSearchEmulation.resetUsageSuccess"),
     );
   } catch (err: unknown) {
     appStore.showError(extractApiErrorMessage(err, t("common.error")));
+  } finally {
+    resettingWebSearchUsage.value = false;
   }
 }
 
@@ -9962,12 +9759,15 @@ const codexFingerprintNoRequired = computed(
 
 // 自动降智检测：可选模型来自指纹库版本接口；当前已选但不在库中的模型
 // 同样保留在选项里，否则已保存的选择会从界面上消失、无法取消。
-const codexAutoDegradationFingerprintModels = ref<string[]>([]);
+const codexFingerprint = ref<DiagnosticFingerprint>();
+const codexFingerprintError = ref(false);
+const refreshingCodexFingerprint = ref(false);
+let codexFingerprintRequest = 0;
 const codexAutoDegradationModelChoices = computed(() =>
-  [...new Set([...codexAutoDegradationFingerprintModels.value, ...form.codex_auto_degradation_check.models])],
+  [...new Set([...(codexFingerprint.value?.diagnostic_models ?? []), ...form.codex_auto_degradation_check.models])],
 );
 const codexAutoDegradationBlacklistChoices = computed(() =>
-  [...new Set([...codexAutoDegradationFingerprintModels.value, ...form.codex_auto_degradation_check.blacklist_models])],
+  [...new Set([...(codexFingerprint.value?.models ?? []), ...form.codex_auto_degradation_check.blacklist_models])],
 );
 
 function normalizeCodexAutoDegradationCheck(value: unknown): CodexAutoDegradationCheckSettings {
@@ -10015,28 +9815,48 @@ function sanitizeCodexAutoDegradationCheck(value: unknown): CodexAutoDegradation
   };
 }
 
-async function loadCodexAutoDegradationModels() {
+function fingerprintDate(value: string) {
+  return new Date(value).toLocaleString(locale.value, { dateStyle: "short", timeStyle: "short" });
+}
+
+async function loadCodexFingerprint() {
+  const request = ++codexFingerprintRequest;
   try {
-    const result = await fetchCodexFingerprint();
-    codexAutoDegradationFingerprintModels.value = Array.isArray(result?.models)
-      ? result.models.filter((model) => typeof model === "string" && model)
-      : [];
+    const result = await diagnosticFingerprint();
+    if (request !== codexFingerprintRequest) return;
+    codexFingerprint.value = result;
+    codexFingerprintError.value = false;
   } catch {
-    codexAutoDegradationFingerprintModels.value = [];
+    if (request === codexFingerprintRequest) codexFingerprintError.value = true;
   }
 }
 
-// 模型候选按需拉取：只有真正进入网关 Tab（本设置所在分组）时才请求
-// 指纹库版本接口——设置页默认落在常规 Tab，多数访问不需要这发请求，
-// 接口失败也只影响候选列表，不阻塞设置页本身。
-watch(
-  () => activeTab.value,
-  (tab) => {
-    if (tab === "gateway") {
-      void loadCodexAutoDegradationModels();
-    }
-  },
-);
+async function syncCodexFingerprint() {
+  if (refreshingCodexFingerprint.value) return;
+  refreshingCodexFingerprint.value = true;
+  ++codexFingerprintRequest;
+  try {
+    codexFingerprint.value = await refreshDiagnosticFingerprint();
+    codexFingerprintError.value = false;
+  } catch {
+    await loadCodexFingerprint();
+    codexFingerprintError.value = true;
+  } finally {
+    refreshingCodexFingerprint.value = false;
+  }
+}
+
+const { pause: pauseFingerprintStatus, resume: resumeFingerprintStatus } = useIntervalFn(() => {
+  if (!document.hidden && !refreshingCodexFingerprint.value) void loadCodexFingerprint();
+}, 60_000, { immediate: false });
+watch([activeTab, loading], ([tab, pending]) => {
+  if (tab === "gateway" && !pending) {
+    if (!refreshingCodexFingerprint.value) void loadCodexFingerprint();
+    resumeFingerprintStatus();
+  } else {
+    pauseFingerprintStatus();
+  }
+}, { immediate: true });
 function addCodexFingerprintRow(): void {
   codexFingerprintRows.value.push({ type: "header_exact", match: "", required: false });
 }
@@ -11184,13 +11004,15 @@ async function createAdminApiKey() {
   }
 }
 
-async function regenerateAdminApiKey() {
-  if (!confirm(t("admin.settings.adminApiKey.regenerateConfirm"))) return;
-  await createAdminApiKey();
+async function confirmLegacyKeyAction() {
+  const action = legacyKeyAction.value;
+  if (!action || adminApiKeyOperating.value) return;
+  legacyKeyAction.value = null;
+  if (action === "regenerate") await createAdminApiKey();
+  else await deleteAdminApiKey();
 }
 
 async function deleteAdminApiKey() {
-  if (!confirm(t("admin.settings.adminApiKey.deleteConfirm"))) return;
   adminApiKeyOperating.value = true;
   try {
     await settingsStepUp.run(() => adminAPI.settings.deleteAdminApiKey());
@@ -11750,6 +11572,7 @@ const providerSaving = ref(false);
 const providers = ref<ProviderInstance[]>([]);
 const showProviderDialog = ref(false);
 const showDeleteProviderDialog = ref(false);
+const providerDeleting = ref(false);
 const editingProvider = ref<ProviderInstance | null>(null);
 const deletingProviderId = ref<number | null>(null);
 const providerDialogRef = ref<InstanceType<
@@ -12046,7 +11869,8 @@ async function handleReorderProviders(
 }
 
 async function handleDeleteProvider() {
-  if (!deletingProviderId.value) return;
+  if (!deletingProviderId.value || providerDeleting.value) return;
+  providerDeleting.value = true;
   try {
     await adminAPI.payment.deleteProvider(deletingProviderId.value);
     appStore.showSuccess(t("common.deleted"));
@@ -12054,6 +11878,8 @@ async function handleDeleteProvider() {
     loadProviders();
   } catch (err: unknown) {
     appStore.showError(extractI18nErrorMessage(err, t, "payment.errors", t("common.error")));
+  } finally {
+    providerDeleting.value = false;
   }
 }
 

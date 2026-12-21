@@ -674,6 +674,7 @@ export default {
       searchUserPlaceholder: '按邮箱搜索用户...',
       searchApiKeyPlaceholder: '按名称搜索 API 密钥...',
       searchAccountPlaceholder: '按名称搜索账号...',
+      accountUpstreamErrors: '上游错误（含已恢复）',
       selectedUser: '已选择',
       user: '用户',
       username: '用户名',

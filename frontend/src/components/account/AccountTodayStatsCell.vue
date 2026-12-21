@@ -52,18 +52,13 @@
         class="flex items-center gap-1"
         data-testid="today-upstream-errors"
       >
-        <span class="text-gray-500 dark:text-gray-400"
-          >{{ t('admin.accounts.stats.upstreamErrors') }}:</span
-        >
-        <span
-          :class="[
-            'font-medium',
-            props.stats.upstream_errors > 0
-              ? 'text-red-600 dark:text-red-400'
-              : 'text-gray-700 dark:text-gray-300'
-          ]"
-          >{{ formatNumber(props.stats.upstream_errors) }}</span
-        >
+        <component :is="props.errorLogsTo ? RouterLink : 'span'" :to="props.errorLogsTo"
+          class="account-upstream-errors" :title="props.errorLogsTo ? t('admin.accounts.stats.viewUpstreamErrors') : undefined" @click.stop>
+          <span class="account-upstream-errors-label">{{ t('admin.accounts.stats.upstreamErrors') }}:</span>
+          <span :class="{ 'font-medium text-red-600 dark:text-red-400': props.stats.upstream_errors > 0 }">
+            {{ formatNumber(props.stats.upstream_errors) }}
+          </span>
+        </component>
       </div>
     </div>
 
@@ -74,6 +69,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import type { WindowStats } from '@/types'
 import { formatNumber, formatCurrency } from '@/utils/format'
 
@@ -82,6 +78,7 @@ const props = withDefaults(
     stats?: WindowStats | null
     loading?: boolean
     error?: string | null
+    errorLogsTo?: RouteLocationRaw
   }>(),
   {
     stats: null,
@@ -102,3 +99,10 @@ const formatTokens = (tokens: number): string => {
   return tokens.toString()
 }
 </script>
+
+<style scoped>
+.account-upstream-errors { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.account-upstream-errors:not(a) .account-upstream-errors-label { color: var(--ikun-muted); }
+a.account-upstream-errors { color: var(--ikun-accent); text-decoration: underline; text-underline-offset: 3px; }
+a.account-upstream-errors:focus-visible { outline: 2px solid var(--ikun-accent); outline-offset: 2px; }
+</style>

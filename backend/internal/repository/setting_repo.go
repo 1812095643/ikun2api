@@ -130,7 +130,8 @@ func (r *settingRepository) SetMultiple(ctx context.Context, settings map[string
 }
 
 func (r *settingRepository) GetAll(ctx context.Context) (map[string]string, error) {
-	settings, err := r.client.Setting.Query().All(ctx)
+	// 指纹资产由同步服务单独读取，打开或保存设置不载入整份指纹库。
+	settings, err := r.client.Setting.Query().Where(setting.KeyNEQ(service.SettingKeyModelTraceDiagnosticBank)).All(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -80,16 +80,8 @@ function mountDialog(options: { editing?: ProviderInstance | null } = {}) {
     },
     global: {
       stubs: {
-        BaseDialog: {
+        BusinessDrawer: {
           template: '<div><slot /><slot name="footer" /></div>',
-        },
-        Select: {
-          name: 'Select',
-          props: ['modelValue', 'options', 'disabled'],
-          template: '<div />',
-        },
-        ToggleSwitch: {
-          template: '<div />',
         },
       },
     },
@@ -135,13 +127,13 @@ describe('PaymentProviderDialog EasyPay refund protocol', () => {
     ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
     await nextTick()
 
-    const selector = wrapper.findAllComponents({ name: 'Select' }).find(select =>
-      select.props('options').some((option: { value: string }) => option.value === '0'),
+    const selector = wrapper.findAllComponents({ name: 'ASelect' }).find(select =>
+      select.props('options')?.some((option: { value: string }) => option.value === '0'),
     )
     expect(selector, 'refund success code selector').toBeDefined()
-    expect(selector!.props('modelValue')).toBe(storedCode ?? '1')
+    expect(selector!.props('value')).toBe(storedCode ?? '1')
     const selectedCode = storedCode === '0' ? '1' : '0'
-    selector!.vm.$emit('update:modelValue', selectedCode)
+    selector!.vm.$emit('update:value', selectedCode)
     await wrapper.find('form').trigger('submit')
 
     const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string> }
@@ -156,7 +148,7 @@ describe('PaymentProviderDialog payment guide', () => {
 
     expect(wrapper.text()).not.toContain(messages['admin.settings.payment.alipayGuideSummary'])
     expect(wrapper.text()).not.toContain(messages['admin.settings.payment.wxpayGuideSummary'])
-    expect(wrapper.find('button[title="View payment guide"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="View payment guide"]').exists()).toBe(false)
   })
 
   it.each([
@@ -170,7 +162,7 @@ describe('PaymentProviderDialog payment guide', () => {
     await nextTick()
 
     expect(wrapper.text()).toContain(messages[summaryKey])
-    expect(wrapper.find('button[title="View payment guide"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="View payment guide"]').exists()).toBe(true)
   })
 
   it('shows Airwallex webhook event and API version guidance with the webhook URL', async () => {
@@ -239,7 +231,7 @@ describe('PaymentProviderDialog payment guide', () => {
     ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
     await nextTick()
 
-    await wrapper.find('button.btn-sm').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Add method')!.trigger('click')
     await nextTick()
 
     const inputs = wrapper.findAll('input[type="text"]')
@@ -286,7 +278,7 @@ describe('PaymentProviderDialog payment guide', () => {
     ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
     await nextTick()
 
-    await wrapper.find('button.btn-sm').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Add method')!.trigger('click')
     await nextTick()
 
     const inputs = wrapper.findAll('input[type="text"]')

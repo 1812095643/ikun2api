@@ -818,6 +818,9 @@ const router = createRouter({
     if (to.name === 'WorkspaceTutorial' && to.hash) {
       return { el: to.hash, top: 96 }
     }
+    if (to.name === 'AdminUsage' && to.hash === '#usage-records') {
+      return { el: to.hash, top: 72 }
+    }
     if (to.name === 'Dashboard' && to.hash === '#checkin') {
       const checkin = document.getElementById('checkin')
       if (checkin) return { left: 0, top: window.scrollY + checkin.getBoundingClientRect().top - 96 }
@@ -982,8 +985,9 @@ router.beforeEach(async (to, _from, next) => {
 
   // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
-  // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
-  if ((to.meta.requiresPayment || to.meta.requiresRiskControl || to.name === 'AdminSecurityAudit') && !appStore.publicSettingsLoaded) {
+  // 误判为“未启用”而错误拦截。账号今日错误下钻也需要站点时区。
+  const accountErrorDrilldown = to.name === 'AdminUsage' && to.query.tab === 'errors' && to.query.error_phase === 'account_upstream'
+  if ((to.meta.requiresPayment || to.meta.requiresRiskControl || to.name === 'AdminSecurityAudit' || accountErrorDrilldown) && !appStore.publicSettingsLoaded) {
     try {
       await appStore.fetchPublicSettings()
     } catch (error) {

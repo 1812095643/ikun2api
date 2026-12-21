@@ -224,14 +224,14 @@ describe('admin UsersView', () => {
     vi.useRealTimers()
   })
 
-  it.each(['usage', 'errors'])('更多菜单跳到对应用户的 %s 列表', async tab => {
+  it.each(['usage', 'errors'])('行内按钮直接跳到对应用户的 %s 列表', async tab => {
     listUsers.mockResolvedValue({
       items: [createAdminUser(), createAdminUser({ id: 43, email: 'second@example.com' })],
       total: 2, page: 1, page_size: 20, pages: 1
     })
     const wrapper = mountBulkDeleteView()
     await flushPromises()
-    await wrapper.get(`[data-test="actions-43"] [data-test="log-${tab}"]`).trigger('click')
+    await wrapper.get(`[data-test="actions-43"] .user-actions > [data-test="log-${tab}"]`).trigger('click')
     expect(routerPush).toHaveBeenCalledWith({ path: '/admin/usage', query: { user_id: '43', tab } })
     expect(listUsers).toHaveBeenCalledTimes(1)
     wrapper.unmount()

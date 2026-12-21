@@ -301,7 +301,7 @@ const ToggleStub = defineComponent({
 });
 
 const AntSwitchStub = defineComponent({
-  props: { checked: Boolean },
+  props: { checked: Boolean, size: String },
   emits: ['update:checked'],
   setup(props, { emit }) {
     return () => h('input', {
@@ -737,7 +737,10 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it("旧配置默认只记录异常，预测模型名单可独立保存或清空", async () => {
     ticketFeature.enabled = false;
-    const fingerprint = vi.spyOn(codexTicketsAPI, "fingerprint").mockResolvedValue({ commit: "local", models: ["gpt-6-sol", "gpt-5.6-sol"] });
+    const fingerprint = vi.spyOn(codexTicketsAPI, "diagnosticFingerprint").mockResolvedValue({
+      commit: "local", models: ["gpt-6-sol", "gpt-5.6-sol"], diagnostic_models: ["gpt-6-sol", "gpt-5.6-sol", "gpt-6.1-sol"],
+      source: "bundled", check_failed: false,
+    });
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
       codex_auto_degradation_check: { enabled: true, interval_minutes: 10, block_minutes: 30, models: ["gpt-6.1-sol"] },
@@ -1083,7 +1086,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await flushPromises();
 
     const card = wrapper
-      .findAll(".card")
+      .findAll(".settings-ant-card")
       .find((node) => node.text().includes("admin.settings.captcha.title"));
     expect(card).toBeDefined();
     expect(card!.text()).not.toContain("admin.settings.turnstile.siteKey");
@@ -1125,7 +1128,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get('[data-testid="tencent-captcha-region-intl"]').trigger("click");
 
     const card = wrapper
-      .findAll(".card")
+      .findAll(".settings-ant-card")
       .find((node) => node.text().includes("admin.settings.captcha.title"));
     expect(card).toBeDefined();
     expect(card!.get('a[href="https://console.tencentcloud.com/captcha/graphical"]').exists()).toBe(
@@ -1156,7 +1159,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await flushPromises();
 
     const card = wrapper
-      .findAll(".card")
+      .findAll(".settings-ant-card")
       .find((node) => node.text().includes("admin.settings.captcha.title"));
     expect(card).toBeDefined();
     expect(card!.text()).toContain("admin.settings.aliyunCaptcha.region");
@@ -1252,7 +1255,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await openSecurityTab(wrapper);
 
     const card = wrapper
-      .findAll(".card")
+      .findAll(".settings-ant-card")
       .find((node) => node.text().includes("admin.settings.apiKeyAcl.title"));
     expect(card).toBeDefined();
     const toggle = card!.get('input[type="checkbox"]');
@@ -1928,7 +1931,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
     await flushPromises();
     await openPaymentTab(wrapper);
-    expect((wrapper.get('#payment-fee-alipay').element as HTMLInputElement).value).toBe('1.2');
+    expect((wrapper.get('input#payment-fee-alipay').element as HTMLInputElement).value).toBe('1.2');
     expect((wrapper.get('#payment-fee-wxpay').element as HTMLInputElement).value).toBe('0');
     await wrapper.get('#payment-fee-alipay').setValue('');
     await wrapper.find('form').trigger('submit.prevent');

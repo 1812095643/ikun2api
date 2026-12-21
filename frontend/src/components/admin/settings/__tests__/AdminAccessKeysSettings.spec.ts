@@ -1,10 +1,13 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import AntSelect from 'ant-design-vue/es/select'
 import AdminAccessKeysSettings from '../AdminAccessKeysSettings.vue'
 import zh from '@/i18n/locales/zh/adminAccessKeys'
 import en from '@/i18n/locales/en/adminAccessKeys'
 import { createI18n } from 'vue-i18n'
-const mountSettings = () => mount(AdminAccessKeysSettings, { global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh: { adminAccessKeys: zh }, en: { adminAccessKeys: en } } })], stubs: { teleport: true } } })
+enableAutoUnmount(afterEach)
+const portal = new DOMWrapper(document.body)
+const mountSettings = () => mount(AdminAccessKeysSettings, { attachTo: document.body, global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh: { adminAccessKeys: zh }, en: { adminAccessKeys: en } } })] } })
 import { getAllIncludingInactive } from '@/api/admin/groups'
 const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), rotate: vi.fn(), revoke: vi.fn(), deleteRecord: vi.fn(), stepUp: vi.fn((fn: () => unknown) => fn()) }))
 vi.mock('@/api/admin/adminAccessKeys', () => mocks)
@@ -27,7 +30,7 @@ describe('管理员受限密钥配置', () => {
     const wrapper = mountSettings()
     await flushPromises()
     expect(wrapper.get('[data-test="create"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[role="alert"]').text()).toBe('加载失败')
+    expect(wrapper.get('[data-test="key-error"]').text()).toBe('加载失败')
   })
 
   it('分组模型权限独立勾选并保留所选分组，不隐式授予账户或全站权限', async () => {
@@ -41,7 +44,8 @@ describe('管理员受限密钥配置', () => {
     await flushPromises()
     await wrapper.get('[data-test="create"]').trigger('click')
     await wrapper.get('[data-test="name"]').setValue('分组模型工具')
-    await wrapper.get('[data-test="groups-0"]').setValue(['7'])
+    wrapper.getComponent(AntSelect).vm.$emit('update:value', [7])
+    await flushPromises()
     expect(wrapper.text()).toContain('分组模型白名单会限制分组可调用的模型')
     await wrapper.get('input[value="groups.models.read"]').setValue(true)
     await wrapper.get('input[value="groups.models.write"]').setValue(true)
@@ -59,7 +63,8 @@ describe('管理员受限密钥配置', () => {
     await flushPromises()
     await wrapper.get('[data-test="create"]').trigger('click')
     await wrapper.get('[data-test="name"]').setValue('自动化')
-    await wrapper.get('[data-test="groups-0"]').setValue(['7'])
+    wrapper.getComponent(AntSelect).vm.$emit('update:value', [7])
+    await flushPromises()
     await wrapper.get('[data-test="add-rule"]').trigger('click')
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()
@@ -82,7 +87,7 @@ describe('管理员受限密钥配置', () => {
     await wrapper.get('[data-test="name"]').setValue('自动化')
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain('服务不可用')
+    expect(wrapper.get('[data-test="key-error"]').text()).toContain('服务不可用')
     expect(wrapper.find('[data-test="save"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="dismiss-secret"]').exists()).toBe(false)
   })
@@ -94,7 +99,7 @@ describe('管理员受限密钥配置', () => {
     await flushPromises()
     expect(wrapper.findAll('button').some(button => button.text() === '删除记录')).toBe(false)
     const click = async (text: string) => {
-      await wrapper.findAll('button').find(button => button.text() === text)!.trigger('click')
+      await wrapper.findAll('button').find(button => button.text().replace(/\s/g, '') === text)!.trigger('click')
       await flushPromises()
     }
     await click('停用')
@@ -103,22 +108,25 @@ describe('管理员受限密钥配置', () => {
     mocks.update.mockResolvedValueOnce({ ...item, enabled: false })
     await click('停用')
     expect(wrapper.text()).toContain('已停用')
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirmAction = async (label: string) => {
+      await click(label)
+      await portal.get('[data-test="confirm-key-action"]').trigger('click')
+      await flushPromises()
+    }
     mocks.rotate.mockResolvedValueOnce({ item: { ...item, enabled: false }, key: 'rotated-once' })
-    await click('轮换')
+    await confirmAction('轮换')
     expect(mocks.rotate).toHaveBeenCalledWith('key-1')
     expect(wrapper.text()).toContain('rotated-once')
     mocks.revoke.mockRejectedValueOnce(new Error('撤销失败'))
-    await click('永久撤销')
+    await confirmAction('永久撤销')
     expect(wrapper.text()).toContain('自动化')
     expect(wrapper.text()).toContain('撤销失败')
     mocks.revoke.mockResolvedValueOnce({ message: 'ok' })
-    await click('永久撤销')
+    await confirmAction('永久撤销')
     expect(wrapper.text()).toContain('adm_sc_1')
     expect(wrapper.text()).toContain('已撤销')
     expect(wrapper.findAll('button').some(button => button.text() === '删除记录')).toBe(true)
     expect(mocks.stepUp).toHaveBeenCalledTimes(5)
-    vi.restoreAllMocks()
   })
 
   it('删除已撤销记录时提示历史保留，取消和失败不移除，服务器确认后才移除', async () => {
@@ -129,35 +137,36 @@ describe('管理员受限密钥配置', () => {
     const remove = () => wrapper.findAll('button').find(button => button.text() === '删除记录')!
     expect(remove()).toBeDefined()
     expect(wrapper.findAll('button').some(button => button.text() === '永久撤销')).toBe(false)
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    try {
-      await remove().trigger('click')
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('删除只是从列表移除，历史操作记录仍会继续保留'))
-      expect(mocks.deleteRecord).not.toHaveBeenCalled()
-      expect(wrapper.text()).toContain('revoked-prefix')
+    const modal = () => portal.get('.ant-modal')
+    await remove().trigger('click')
+    await flushPromises()
+    expect(portal.get('[data-test="key-action-description"]').text()).toContain('删除只是从列表移除，历史操作记录仍会继续保留')
+    expect(mocks.deleteRecord).not.toHaveBeenCalled()
+    await modal().get('.ant-modal-footer button:not(.ant-btn-primary)').trigger('click')
+    expect(wrapper.text()).toContain('revoked-prefix')
 
-      confirm.mockReturnValue(true)
-      mocks.deleteRecord.mockRejectedValueOnce(new Error('删除失败'))
+    const confirmAction = async () => {
       await remove().trigger('click')
       await flushPromises()
-      expect(wrapper.text()).toContain('删除失败')
-      expect(wrapper.text()).toContain('revoked-prefix')
-
-      let resolve!: (value: { message: string }) => void
-      mocks.deleteRecord.mockReturnValueOnce(new Promise(r => { resolve = r }))
-      await remove().trigger('click')
-      expect(remove().attributes('disabled')).toBeDefined()
-      expect(wrapper.text()).toContain('revoked-prefix')
-      resolve({ message: 'ok' })
-      await flushPromises()
-      expect(mocks.deleteRecord).toHaveBeenLastCalledWith(item.id)
-      expect(mocks.stepUp).toHaveBeenCalledTimes(2)
-      expect(wrapper.text()).not.toContain('revoked-prefix')
-      expect(wrapper.text()).toContain('历史操作记录仍会继续保留')
-    } finally {
-      confirm.mockRestore()
-      wrapper.unmount()
+      await portal.get('[data-test="confirm-key-action"]').trigger('click')
     }
+    mocks.deleteRecord.mockRejectedValueOnce(new Error('删除失败'))
+    await confirmAction()
+    await flushPromises()
+    expect(wrapper.text()).toContain('删除失败')
+    expect(wrapper.text()).toContain('revoked-prefix')
+
+    let resolve!: (value: { message: string }) => void
+    mocks.deleteRecord.mockReturnValueOnce(new Promise(r => { resolve = r }))
+    await confirmAction()
+    expect(remove().attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('revoked-prefix')
+    resolve({ message: 'ok' })
+    await flushPromises()
+    expect(mocks.deleteRecord).toHaveBeenLastCalledWith(item.id)
+    expect(mocks.stepUp).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('revoked-prefix')
+    expect(wrapper.text()).toContain('历史操作记录仍会继续保留')
   })
 
   it('编辑仅修改名称时保留所有规则且不会自动授予操作或全站权限', async () => {
@@ -204,7 +213,6 @@ describe('管理员受限密钥配置', () => {
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()
     expect(mocks.update).toHaveBeenCalledWith('expiry-key', expect.objectContaining({ name: '新名称', expires_at: expiresAt }))
-    wrapper.unmount()
   })
 
   it('允许主动修改和清空有效期，重试保持修改值，新建不会继承原有效期', async () => {
@@ -235,7 +243,6 @@ describe('管理员受限密钥配置', () => {
     mocks.create.mockResolvedValueOnce({ key: 'new-secret', item: { ...item, id: 'new', expires_at: expected } })
     await save()
     expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ expires_at: expected }))
-    wrapper.unmount()
   })
 
 })
@@ -250,12 +257,12 @@ describe('全权兼容模式', () => {
     const toggle = wrapper.get<HTMLInputElement>('[data-test="full-access"]')
     expect(toggle.element.checked).toBe(false)
     await toggle.setValue(true)
-    expect(wrapper.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
-    await wrapper.get('[data-test="full-access-cancel"]').trigger('click')
+    expect(portal.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
+    await portal.get('[data-test="full-access-cancel"]').trigger('click')
     expect(toggle.element.checked).toBe(false)
     await toggle.setValue(true)
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
-    await wrapper.get('[data-test="full-access-confirm"]').trigger('click')
+    await portal.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
+    await portal.get('[data-test="full-access-confirm"]').trigger('click')
     expect(wrapper.text()).toContain('资源规则已暂停')
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()
@@ -293,7 +300,7 @@ describe('全权确认失败与重复开启', () => {
     expect(wrapper.get('[data-test="save"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-test="save"]').trigger('click')
     expect(mocks.create).not.toHaveBeenCalled()
-    await wrapper.get('[data-test="full-access-cancel"]').trigger('click')
+    await portal.get('[data-test="full-access-cancel"]').trigger('click')
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()
     expect(mocks.create.mock.calls[0]![0].policy.full_access).not.toBe(true)
@@ -305,12 +312,12 @@ describe('全权确认失败与重复开启', () => {
     await flushPromises()
     await wrapper.get('[data-test="create"]').trigger('click')
     await wrapper.get('[data-test="full-access"]').setValue(true)
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
-    await wrapper.get('[data-test="full-access-confirm"]').trigger('click')
+    await portal.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
+    await portal.get('[data-test="full-access-confirm"]').trigger('click')
     expect(wrapper.get('input[value="accounts.read"]').element.closest('fieldset[disabled]')).not.toBeNull()
     await wrapper.get('[data-test="full-access"]').setValue(false)
     await wrapper.get('[data-test="full-access"]').setValue(true)
-    expect(wrapper.get<HTMLInputElement>('[data-test="full-access-phrase"]').element.value).toBe('')
-    expect(wrapper.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
+    expect(portal.get<HTMLInputElement>('[data-test="full-access-phrase"]').element.value).toBe('')
+    expect(portal.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
   })
 })

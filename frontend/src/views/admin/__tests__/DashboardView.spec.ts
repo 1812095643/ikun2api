@@ -5,11 +5,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { DashboardStats } from '@/types'
 import DashboardView from '../DashboardView.vue'
 
-const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, listTickets } = vi.hoisted(() => ({
+const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, listTickets, getBusinessOverview } = vi.hoisted(() => ({
   getSnapshotV2: vi.fn(),
   getUserUsageTrend: vi.fn(),
   getUserSpendingRanking: vi.fn(),
   listTickets: vi.fn(),
+  getBusinessOverview: vi.fn(),
 }))
 
 vi.mock('vue-chartjs', () => ({
@@ -37,6 +38,10 @@ vi.mock('@/api/workspace', () => ({
   ticketAPI: (admin: boolean) => ({ list: admin ? listTickets : undefined }),
 }))
 
+vi.mock('@/api/admin/businessReport', () => ({
+  businessReportAPI: { getOverview: getBusinessOverview },
+}))
+
 vi.mock('vue-router', async () => ({
   RouterLink: (await import('@vue/test-utils')).RouterLinkStub,
   useRouter: () => ({
@@ -49,7 +54,8 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => key
+      t: (key: string) => key,
+      locale: { value: 'zh-CN' },
     })
   }
 })
@@ -105,6 +111,7 @@ describe('admin DashboardView', () => {
     getUserUsageTrend.mockReset()
     getUserSpendingRanking.mockReset()
     listTickets.mockReset().mockResolvedValue({ items: [], stats: { unread: 0 } })
+    getBusinessOverview.mockReset().mockRejectedValue(new Error('Business overview unavailable'))
 
     getSnapshotV2.mockResolvedValue({
       stats: createDashboardStats(),
@@ -155,6 +162,26 @@ describe('admin DashboardView', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.dash-cost-profit').map(profit => profit.text())).toEqual(['—', '—'])
+  })
+
+  it('保留盈亏区间，区分亏损、收入和各项成本', async () => {
+    const trend = [{ date: '2026-01-30', revenue: 50, cost: 72, profit: -22 }]
+    getBusinessOverview.mockResolvedValueOnce({ start_date: '2026-01-01', end_date: '2026-01-30',
+      revenue: 50, total_cost: 72, profit: -22, profit_margin: -44, usage_cost: 60, self_use_cost: 4,
+      account_purchase_cost: 10, proxy_purchase_cost: 0, operating_cost: 2, trend,
+    })
+    const wrapper = mount(DashboardView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+
+    const report = wrapper.get('.business-report-dashboard')
+    const profit = report.get('.is-profit')
+    expect(profit.classes()).toContain('is-negative')
+    expect(profit.get('dd').text()).toContain('-22')
+    expect(report.get('.business-report-dashboard__cost-list').findAll('dd').map(row => row.text())).toEqual(['60', '10', '0', '2'])
+    expect(report.findComponent(RouterLinkStub).props('to')).toEqual({ name: 'AdminBusinessReport',
+      query: { start_date: '2026-01-01', end_date: '2026-01-30' },
+    })
+    wrapper.unmount()
   })
 
   it('switches metrics and ignores a stale tokens response', async () => {

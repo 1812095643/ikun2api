@@ -24,7 +24,7 @@
         </UsageAnalysis>
       </UsageOverview>
 
-      <UsageRecordsPanel :active="activeTab" :options="detailTabs" :start-date="startDate" :end-date="endDate"
+      <UsageRecordsPanel id="usage-records" :active="activeTab" :options="detailTabs" :start-date="startDate" :end-date="endDate"
         @select="switchTab" @range-change="onDateRangeChange">
         <template #actions>
           <AntButton :loading="activeTab === 'errors' ? errLoading : loading" @click="refreshData">
@@ -98,7 +98,7 @@ import { useRoute } from 'vue-router'
 import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admin'; import { adminUsageAPI } from '@/api/admin/usage'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort } from '@/utils/format'
-import { getUsageRangeGranularity, usageRangeFilename, usageRangeInstant, type UsageDateRangeValue } from '@/utils/usageDateRange'
+import { getUsageCalendarDayBounds, getUsageRangeGranularity, usageRangeFilename, usageRangeInstant, type UsageDateRangeValue } from '@/utils/usageDateRange'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import UsageAnalysis from '@/components/usage/UsageAnalysis.vue'
@@ -229,25 +229,26 @@ const getNumericQueryValue = (value: string | null | Array<string | null> | unde
   const raw = getSingleQueryValue(value)
   if (!raw) return undefined
   const parsed = Number(raw)
-  return Number.isFinite(parsed) ? parsed : undefined
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
 }
 
 const applyRouteQueryFilters = () => {
   const queryStartDate = getSingleQueryValue(route.query.start_date)
   const queryEndDate = getSingleQueryValue(route.query.end_date)
   const queryUserId = getNumericQueryValue(route.query.user_id)
+  const queryAccountId = getNumericQueryValue(route.query.account_id)
   activeTab.value = getSingleQueryValue(route.query.tab) === 'errors' ? 'errors' : 'usage'
-
-  if (queryStartDate) {
-    startDate.value = queryStartDate
-  }
-  if (queryEndDate) {
-    endDate.value = queryEndDate
-  }
+  const accountUpstream = activeTab.value === 'errors' && queryAccountId != null
+    && getSingleQueryValue(route.query.error_phase) === 'account_upstream'
+  const range = accountUpstream ? getUsageCalendarDayBounds(appStore.cachedPublicSettings?.server_timezone) : defaultRange
+  startDate.value = queryStartDate ?? range.start
+  endDate.value = queryEndDate ?? range.end
 
   filters.value = {
     ...filters.value,
     user_id: queryUserId,
+    account_id: queryAccountId,
+    error_phase: accountUpstream ? 'account_upstream' : undefined,
     start_date: startDate.value,
     end_date: endDate.value
   }
@@ -737,6 +738,7 @@ const selectedErrorId = ref<number | null>(null)
 const loadAdminErrors = async () => {
   errLoading.value = true
   try {
+    const accountUpstream = filters.value.error_phase === 'account_upstream'
     const resp = await listErrorLogs({
       page: errPage.value,
       page_size: errPageSize.value,
@@ -748,7 +750,8 @@ const loadAdminErrors = async () => {
       account_id: filters.value.account_id ?? undefined,
       group_id: filters.value.group_id ?? undefined,
       model: filters.value.model || undefined,
-      phase: filters.value.error_phase || undefined,
+      phase: accountUpstream ? undefined : filters.value.error_phase || undefined,
+      account_upstream_only: accountUpstream && filters.value.account_id != null ? true : undefined,
       category: filters.value.error_category || undefined,
       status_codes: filters.value.status_code != null ? String(filters.value.status_code) : undefined,
       sort_by: errSortBy.value,

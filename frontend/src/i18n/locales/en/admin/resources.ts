@@ -677,6 +677,7 @@ export default {
       searchUserPlaceholder: 'Search user by email...',
       searchApiKeyPlaceholder: 'Search API key by name...',
       searchAccountPlaceholder: 'Search account by name...',
+      accountUpstreamErrors: 'Upstream errors (including recovered)',
       selectedUser: 'Selected',
       user: 'User',
       username: 'Username',

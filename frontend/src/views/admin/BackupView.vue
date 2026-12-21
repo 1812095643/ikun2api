@@ -1,420 +1,257 @@
 <template>
-    <div class="space-y-6">
-      <!-- S3 Storage Config -->
-      <div class="card p-6">
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <div class="system-settings-panel settings-backup">
+    <section id="settings-section-backup-s3" class="system-settings-section" tabindex="-1">
+      <SettingsSectionCard :title="t('admin.backup.s3.title')">
+        <template #description>
+          {{ t('admin.backup.s3.descriptionPrefix') }}
+          <AntButton type="link" size="small" class="settings-inline-link" @click="showR2Guide = true">Cloudflare R2</AntButton>
+          {{ t('admin.backup.s3.descriptionSuffix') }}
+        </template>
+        <div class="settings-form-grid">
           <div>
-            <h3 class="text-base font-semibold text-gray-900 dark:text-white">
-              {{ t('admin.backup.s3.title') }}
-            </h3>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              {{ t('admin.backup.s3.descriptionPrefix') }}
-              <button type="button" class="text-primary-600 underline hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300" @click="showR2Guide = true">Cloudflare R2</button>
-              {{ t('admin.backup.s3.descriptionSuffix') }}
-            </p>
+            <label class="input-label" for="backup-s3-endpoint">{{ t('admin.backup.s3.endpoint') }}</label>
+            <AntInput id="backup-s3-endpoint" v-model:value="s3Form.endpoint" placeholder="https://<account_id>.r2.cloudflarestorage.com" />
+          </div>
+          <div>
+            <label class="input-label" for="backup-s3-region">{{ t('admin.backup.s3.region') }}</label>
+            <AntInput id="backup-s3-region" v-model:value="s3Form.region" placeholder="auto" />
+          </div>
+          <div>
+            <label class="input-label" for="backup-s3-bucket">{{ t('admin.backup.s3.bucket') }}</label>
+            <AntInput id="backup-s3-bucket" v-model:value="s3Form.bucket" />
+          </div>
+          <div>
+            <label class="input-label" for="backup-s3-prefix">{{ t('admin.backup.s3.prefix') }}</label>
+            <AntInput id="backup-s3-prefix" v-model:value="s3Form.prefix" placeholder="backups/" />
+          </div>
+          <div>
+            <label class="input-label" for="backup-s3-access-key">{{ t('admin.backup.s3.accessKeyId') }}</label>
+            <AntInput id="backup-s3-access-key" v-model:value="s3Form.access_key_id" />
+          </div>
+          <div>
+            <label class="input-label" for="backup-s3-secret">{{ t('admin.backup.s3.secretAccessKey') }}</label>
+            <AntInput id="backup-s3-secret" v-model:value="s3Form.secret_access_key" type="password"
+              autocomplete="new-password" :placeholder="s3SecretConfigured ? t('admin.backup.s3.secretConfigured') : ''" />
           </div>
         </div>
-        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.endpoint') }}</label>
-            <input v-model="s3Form.endpoint" class="input w-full" placeholder="https://<account_id>.r2.cloudflarestorage.com" />
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.region') }}</label>
-            <input v-model="s3Form.region" class="input w-full" placeholder="auto" />
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.bucket') }}</label>
-            <input v-model="s3Form.bucket" class="input w-full" />
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.prefix') }}</label>
-            <input v-model="s3Form.prefix" class="input w-full" placeholder="backups/" />
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.accessKeyId') }}</label>
-            <input v-model="s3Form.access_key_id" class="input w-full" />
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.secretAccessKey') }}</label>
-            <input v-model="s3Form.secret_access_key" type="password" class="input w-full" :placeholder="s3SecretConfigured ? t('admin.backup.s3.secretConfigured') : ''" />
-          </div>
-          <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 md:col-span-2">
-            <input v-model="s3Form.force_path_style" type="checkbox" />
-            <span>{{ t('admin.backup.s3.forcePathStyle') }}</span>
-          </label>
-        </div>
-        <div class="mt-4 flex flex-wrap gap-2">
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="testingS3" @click="testS3">
-            {{ testingS3 ? t('common.loading') : t('admin.backup.s3.testConnection') }}
-          </button>
-          <button type="button" class="btn btn-primary btn-sm" :disabled="savingS3" @click="saveS3Config">
-            {{ savingS3 ? t('common.loading') : t('common.save') }}
-          </button>
-        </div>
-      </div>
+        <AntCheckbox id="backup-s3-path-style" v-model:checked="s3Form.force_path_style" class="mt-3">{{ t('admin.backup.s3.forcePathStyle') }}</AntCheckbox>
+        <template #footer>
+          <AntButton :loading="testingS3" @click="testS3">{{ t('admin.backup.s3.testConnection') }}</AntButton>
+          <AntButton type="primary" :loading="savingS3" @click="saveS3Config">{{ t('common.save') }}</AntButton>
+        </template>
+      </SettingsSectionCard>
+    </section>
 
-      <!-- Async image object storage -->
-      <div class="card p-6">
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 class="text-base font-semibold text-gray-900 dark:text-white">
-              {{ t('admin.backup.imageStorage.title') }}
-            </h3>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              {{ t('admin.backup.imageStorage.description') }}
-            </p>
-          </div>
-          <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-            <input v-model="imageStorageForm.enabled" type="checkbox" />
+    <section id="settings-section-backup-images" class="system-settings-section" tabindex="-1">
+      <SettingsSectionCard :title="t('admin.backup.imageStorage.title')" :description="t('admin.backup.imageStorage.description')">
+        <template #actions>
+          <label class="settings-switch-label" for="backup-images-enabled">
             <span>{{ t('admin.backup.imageStorage.enabled') }}</span>
+            <AntSwitch id="backup-images-enabled" v-model:checked="imageStorageForm.enabled" :aria-label="t('admin.backup.imageStorage.enabled')" />
           </label>
-        </div>
-
-        <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-          <input v-model="imageStorageForm.reuse_backup_s3" type="checkbox" />
-          <span>{{ t('admin.backup.imageStorage.reuseBackupS3') }}</span>
-        </label>
-
-        <div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+        </template>
+        <AntCheckbox id="backup-image-reuse-s3" v-model:checked="imageStorageForm.reuse_backup_s3">{{ t('admin.backup.imageStorage.reuseBackupS3') }}</AntCheckbox>
+        <div class="settings-form-grid mt-3">
           <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.imageStorage.bucket') }}</label>
-            <input v-model="imageStorageForm.bucket" class="input w-full" :placeholder="imageStorageForm.reuse_backup_s3 ? t('admin.backup.imageStorage.bucketInherited') : ''" />
+            <label class="input-label" for="backup-image-bucket">{{ t('admin.backup.imageStorage.bucket') }}</label>
+            <AntInput id="backup-image-bucket" v-model:value="imageStorageForm.bucket"
+              :placeholder="imageStorageForm.reuse_backup_s3 ? t('admin.backup.imageStorage.bucketInherited') : ''" />
           </div>
           <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.imageStorage.prefix') }}</label>
-            <input v-model="imageStorageForm.prefix" class="input w-full" placeholder="images/" />
+            <label class="input-label" for="backup-image-prefix">{{ t('admin.backup.imageStorage.prefix') }}</label>
+            <AntInput id="backup-image-prefix" v-model:value="imageStorageForm.prefix" placeholder="images/" />
           </div>
-
           <template v-if="!imageStorageForm.reuse_backup_s3">
             <div>
-              <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.endpoint') }}</label>
-              <input v-model="imageStorageForm.endpoint" class="input w-full" placeholder="https://<account_id>.r2.cloudflarestorage.com" />
+              <label class="input-label" for="backup-image-endpoint">{{ t('admin.backup.s3.endpoint') }}</label>
+              <AntInput id="backup-image-endpoint" v-model:value="imageStorageForm.endpoint" placeholder="https://<account_id>.r2.cloudflarestorage.com" />
             </div>
             <div>
-              <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.region') }}</label>
-              <input v-model="imageStorageForm.region" class="input w-full" placeholder="auto" />
+              <label class="input-label" for="backup-image-region">{{ t('admin.backup.s3.region') }}</label>
+              <AntInput id="backup-image-region" v-model:value="imageStorageForm.region" placeholder="auto" />
             </div>
             <div>
-              <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.accessKeyId') }}</label>
-              <input v-model="imageStorageForm.access_key_id" class="input w-full" />
+              <label class="input-label" for="backup-image-access-key">{{ t('admin.backup.s3.accessKeyId') }}</label>
+              <AntInput id="backup-image-access-key" v-model:value="imageStorageForm.access_key_id" />
             </div>
             <div>
-              <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.s3.secretAccessKey') }}</label>
-              <input v-model="imageStorageForm.secret_access_key" type="password" class="input w-full" :placeholder="imageStorageSecretConfigured ? t('admin.backup.s3.secretConfigured') : ''" />
+              <label class="input-label" for="backup-image-secret">{{ t('admin.backup.s3.secretAccessKey') }}</label>
+              <AntInput id="backup-image-secret" v-model:value="imageStorageForm.secret_access_key" type="password"
+                autocomplete="new-password" :placeholder="imageStorageSecretConfigured ? t('admin.backup.s3.secretConfigured') : ''" />
             </div>
-            <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 md:col-span-2">
-              <input v-model="imageStorageForm.force_path_style" type="checkbox" />
-              <span>{{ t('admin.backup.s3.forcePathStyle') }}</span>
-            </label>
+            <AntCheckbox v-model:checked="imageStorageForm.force_path_style" class="settings-form-wide">{{ t('admin.backup.s3.forcePathStyle') }}</AntCheckbox>
           </template>
-
           <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.imageStorage.publicBaseUrl') }}</label>
-            <input v-model="imageStorageForm.public_base_url" class="input w-full" :placeholder="t('admin.backup.imageStorage.publicBaseUrlPlaceholder')" />
+            <label class="input-label" for="backup-image-url">{{ t('admin.backup.imageStorage.publicBaseUrl') }}</label>
+            <AntInput id="backup-image-url" v-model:value="imageStorageForm.public_base_url"
+              :placeholder="t('admin.backup.imageStorage.publicBaseUrlPlaceholder')" />
           </div>
           <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.imageStorage.presignExpiryHours') }}</label>
-            <input v-model.number="imageStorageForm.presign_expiry_hours" type="number" min="1" class="input w-full" />
+            <label class="input-label" for="backup-image-expiry">{{ t('admin.backup.imageStorage.presignExpiryHours') }}</label>
+            <AntInput id="backup-image-expiry" v-model:value.number="imageStorageForm.presign_expiry_hours" type="number" min="1" />
           </div>
         </div>
+        <template #footer>
+          <AntButton :loading="testingImageStorage" @click="testImageStorage">{{ t('admin.backup.s3.testConnection') }}</AntButton>
+          <AntButton type="primary" :loading="savingImageStorage" @click="saveImageStorageConfig">{{ t('common.save') }}</AntButton>
+        </template>
+      </SettingsSectionCard>
+    </section>
 
-        <div class="mt-4 flex flex-wrap gap-2">
-          <button type="button" class="btn btn-secondary btn-sm" :disabled="testingImageStorage" @click="testImageStorage">
-            {{ testingImageStorage ? t('common.loading') : t('admin.backup.s3.testConnection') }}
-          </button>
-          <button type="button" class="btn btn-primary btn-sm" :disabled="savingImageStorage" @click="saveImageStorageConfig">
-            {{ savingImageStorage ? t('common.loading') : t('common.save') }}
-          </button>
-        </div>
-      </div>
-
-      <!-- Schedule Config -->
-      <div class="card p-6" data-testid="backup-schedule">
-        <div class="mb-4">
-          <h3 class="text-base font-semibold text-gray-900 dark:text-white">
-            {{ t('admin.backup.schedule.title') }}
-          </h3>
-          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            {{ t('admin.backup.schedule.description') }}
-          </p>
-        </div>
-        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 md:col-span-2">
-            <input v-model="scheduleForm.enabled" type="checkbox" />
+    <section id="settings-section-backup-schedule" class="system-settings-section" tabindex="-1" data-testid="backup-schedule">
+      <SettingsSectionCard :title="t('admin.backup.schedule.title')" :description="t('admin.backup.schedule.description')">
+        <template #actions>
+          <label class="settings-switch-label" for="backup-schedule-enabled">
             <span>{{ t('admin.backup.schedule.enabled') }}</span>
+            <AntSwitch id="backup-schedule-enabled" v-model:checked="scheduleForm.enabled" :aria-label="t('admin.backup.schedule.enabled')" />
           </label>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.schedule.cronExpr') }}</label>
-            <input v-model="scheduleForm.cron_expr" class="input w-full" placeholder="0 2 * * *" />
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.backup.schedule.cronHint') }}</p>
+        </template>
+        <div class="settings-form-grid">
+          <div class="settings-form-wide">
+            <label class="input-label" for="backup-cron">{{ t('admin.backup.schedule.cronExpr') }}</label>
+            <AntInput id="backup-cron" v-model:value="scheduleForm.cron_expr" class="backup-cron" placeholder="0 2 * * *" aria-describedby="backup-cron-hint" />
+            <p id="backup-cron-hint" class="settings-hint">{{ t('admin.backup.schedule.cronHint') }}</p>
           </div>
-          <h4 class="mt-2 text-sm font-medium text-gray-900 dark:text-white md:col-span-2">{{ t('admin.backup.schedule.ordinaryRetention') }}</h4>
+          <h3 class="settings-form-wide settings-subheading">{{ t('admin.backup.schedule.ordinaryRetention') }}</h3>
           <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.schedule.retainDays') }}</label>
-            <input v-model.number="scheduleForm.retain_days" data-testid="backup-retain-days" type="number" min="0" step="1" class="input w-full" />
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.backup.schedule.retainDaysHint') }}</p>
+            <label class="input-label" for="backup-retain-days">{{ t('admin.backup.schedule.retainDays') }}</label>
+            <AntInput id="backup-retain-days" v-model:value.number="scheduleForm.retain_days" data-testid="backup-retain-days" type="number" min="0" step="1" aria-describedby="backup-retain-days-hint" />
+            <p id="backup-retain-days-hint" class="settings-hint">{{ t('admin.backup.schedule.retainDaysHint') }}</p>
           </div>
           <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">{{ t('admin.backup.schedule.retainCount') }}</label>
-            <input v-model.number="scheduleForm.retain_count" data-testid="backup-retain-count" type="number" min="0" step="1" class="input w-full" />
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.backup.schedule.retainCountHint') }}</p>
+            <label class="input-label" for="backup-retain-count">{{ t('admin.backup.schedule.retainCount') }}</label>
+            <AntInput id="backup-retain-count" v-model:value.number="scheduleForm.retain_count" data-testid="backup-retain-count" type="number" min="0" step="1" aria-describedby="backup-retain-count-hint" />
+            <p id="backup-retain-count-hint" class="settings-hint">{{ t('admin.backup.schedule.retainCountHint') }}</p>
           </div>
         </div>
-        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.backup.schedule.ordinaryHint') }}</p>
+        <p class="settings-hint">{{ t('admin.backup.schedule.ordinaryHint') }}</p>
         <BackupArchiveSettings v-model="archiveForm" />
-        <p v-if="scheduleValidationError" class="mt-3 text-sm text-red-600 dark:text-red-400" role="alert">{{ scheduleValidationError }}</p>
-        <div class="mt-4 rounded-lg bg-gray-50 p-3 text-sm text-gray-700 dark:bg-dark-800 dark:text-gray-300" aria-live="polite">
-          <p class="font-medium">{{ t('admin.backup.schedule.preview') }}</p>
-          <p>{{ retentionPreview }}</p>
-        </div>
-        <div class="mt-4">
-          <button type="button" class="btn btn-primary btn-sm" :disabled="savingSchedule || !!scheduleValidationError" @click="saveSchedule">
-            {{ savingSchedule ? t('common.loading') : t('common.save') }}
-          </button>
-        </div>
-      </div>
+        <AntAlert v-if="scheduleValidationError" class="mt-4" type="error" show-icon :message="scheduleValidationError" />
+        <AntAlert v-else class="mt-4" type="info" show-icon :message="t('admin.backup.schedule.preview')" :description="retentionPreview" aria-live="polite" />
+        <template #footer>
+          <AntButton type="primary" :loading="savingSchedule" :disabled="!!scheduleValidationError" @click="saveSchedule">{{ t('common.save') }}</AntButton>
+        </template>
+      </SettingsSectionCard>
+    </section>
 
-      <!-- Backup Operations -->
-      <div class="card p-6">
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 class="text-base font-semibold text-gray-900 dark:text-white">
-              {{ t('admin.backup.operations.title') }}
-            </h3>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              {{ t('admin.backup.operations.description') }}
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <div class="flex items-center gap-1">
-              <label class="text-xs text-gray-600 dark:text-gray-400">{{ t('admin.backup.operations.expireDays') }}</label>
-              <input v-model.number="manualExpireDays" type="number" min="0" class="input w-20 text-xs" />
+    <section id="settings-section-backup-records" class="system-settings-section" tabindex="-1">
+      <SettingsSectionCard :title="t('admin.backup.operations.title')" :description="t('admin.backup.operations.description')">
+        <div class="settings-card-actions backup-record-actions">
+          <label class="settings-switch-label" for="backup-manual-expiry">
+            <span>{{ t('admin.backup.operations.expireDays') }}</span>
+            <AntInput id="backup-manual-expiry" v-model:value.number="manualExpireDays" class="backup-expiry-input" type="number" min="0" />
+          </label>
+          <AntButton :loading="loadingBackups" @click="loadBackups">
+            <template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}
+          </AntButton>
+          <AntButton type="primary" :loading="creatingBackup" @click="createBackup">
+            <template #icon><PlusOutlined /></template>
+            {{ creatingBackup ? t('admin.backup.operations.backing') : t('admin.backup.operations.createBackup') }}
+          </AntButton>
+        </div>
+        <AntTable :columns="backupColumns" :data-source="backups" row-key="id" size="small"
+          :pagination="false" :loading="loadingBackups" :scroll="{ x: 'max-content' }">
+          <template #emptyText><AntEmpty :description="t('admin.backup.empty')" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" /></template>
+          <template #bodyCell="{ column, record }">
+            <code v-if="column.key === 'id'" class="backup-id" :title="record.id">{{ record.id }}</code>
+            <AntTag v-else-if="column.key === 'status'" class="m-0" :color="STATUS_COLORS[record.status as BackupRecord['status']]">
+              {{ record.status === 'running' && record.progress ? t('admin.backup.progress.' + record.progress) : t('admin.backup.status.' + record.status) }}
+            </AntTag>
+            <template v-else-if="column.key === 'file'">
+              {{ record.file_name || '—' }}
+              <AntTag v-if="record.monthly_archive" class="ml-1" color="blue">{{ t('admin.backup.archive.badge') }}</AntTag>
+              <p v-if="record.monthly_archive" class="settings-hint">{{ record.monthly_archive.dates.join(' / ') }}</p>
+            </template>
+            <template v-else-if="column.key === 'size'">{{ formatSize(record.size_bytes) }}</template>
+            <template v-else-if="column.key === 'parts'">{{ record.parts?.length || (record.status === 'running' ? '-' : 1) }}</template>
+            <template v-else-if="column.key === 'expires'">{{ retentionLabel(record as BackupRecord) }}</template>
+            <template v-else-if="column.key === 'trigger'">
+              {{ t(record.triggered_by === 'scheduled' ? 'admin.backup.trigger.scheduled' : 'admin.backup.trigger.manual') }}
+            </template>
+            <template v-else-if="column.key === 'started'">{{ formatDate(record.started_at) }}</template>
+            <div v-else-if="column.key === 'actions'" class="backup-row-actions">
+              <AntButton v-if="record.status === 'completed'" type="text" size="small" @click="downloadBackup(record.id)">{{ t('admin.backup.actions.download') }}</AntButton>
+              <AntButton v-if="record.status === 'completed'" type="text" size="small" :loading="restoringId === record.id"
+                @click="pendingRestoreId = record.id">{{ t('admin.backup.actions.restore') }}</AntButton>
+              <AntButton v-if="record.status !== 'running'" type="text" size="small" danger @click="pendingDelete = record as BackupRecord">{{ t('common.delete') }}</AntButton>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" :disabled="creatingBackup" @click="createBackup">
-              {{ creatingBackup ? t('admin.backup.operations.backing') : t('admin.backup.operations.createBackup') }}
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="loadingBackups" @click="loadBackups">
-              {{ loadingBackups ? t('common.loading') : t('common.refresh') }}
-            </button>
-          </div>
-        </div>
+          </template>
+        </AntTable>
+      </SettingsSectionCard>
+    </section>
+  </div>
 
-        <div class="overflow-x-auto">
-          <table class="w-full min-w-[800px] text-sm">
-            <thead>
-              <tr class="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500 dark:border-dark-700 dark:text-gray-400">
-                <th class="py-2 pr-4">ID</th>
-                <th class="py-2 pr-4">{{ t('admin.backup.columns.status') }}</th>
-                <th class="py-2 pr-4">{{ t('admin.backup.columns.fileName') }}</th>
-                <th class="py-2 pr-4">{{ t('admin.backup.columns.size') }}</th>
-                <th class="py-2 pr-4">{{ t('admin.backup.columns.parts') }}</th>
-                <th class="py-2 pr-4">{{ t('admin.backup.columns.expiresAt') }}</th>
-                <th class="py-2 pr-4">{{ t('admin.backup.columns.triggeredBy') }}</th>
-                <th class="py-2 pr-4">{{ t('admin.backup.columns.startedAt') }}</th>
-                <th class="py-2">{{ t('admin.backup.columns.actions') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="record in backups" :key="record.id" class="border-b border-gray-100 align-top dark:border-dark-800">
-                <td class="py-3 pr-4 font-mono text-xs">{{ record.id }}</td>
-                <td class="py-3 pr-4">
-                  <span
-                    class="rounded px-2 py-0.5 text-xs"
-                    :class="statusClass(record.status)"
-                  >
-                    {{ record.status === 'running' && record.progress
-                      ? t(`admin.backup.progress.${record.progress}`)
-                      : t(`admin.backup.status.${record.status}`) }}
-                  </span>
-                </td>
-                <td class="py-3 pr-4 text-xs">
-                  {{ record.file_name }}
-                  <span v-if="record.monthly_archive" class="ml-1 inline-block rounded bg-primary-50 px-1.5 py-0.5 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ t('admin.backup.archive.badge') }}</span>
-                  <div v-if="record.monthly_archive" class="mt-1 text-gray-500 dark:text-gray-400">{{ record.monthly_archive.dates.join(' / ') }}</div>
-                </td>
-                <td class="py-3 pr-4 text-xs">{{ formatSize(record.size_bytes) }}</td>
-                <td class="py-3 pr-4 text-xs">{{ record.parts?.length || (record.status === 'running' ? '-' : 1) }}</td>
-                <td class="py-3 pr-4 text-xs">
-                  {{ record.monthly_archive
-                    ? record.monthly_archive.retain_count === 0 ? t('admin.backup.archive.forever') : t('admin.backup.archive.retainLatest', { count: record.monthly_archive.retain_count })
-                    : record.expires_at ? formatDate(record.expires_at) : t('admin.backup.neverExpire') }}
-                </td>
-                <td class="py-3 pr-4 text-xs">
-                  {{ record.triggered_by === 'scheduled' ? t('admin.backup.trigger.scheduled') : t('admin.backup.trigger.manual') }}
-                </td>
-                <td class="py-3 pr-4 text-xs">{{ formatDate(record.started_at) }}</td>
-                <td class="py-3 text-xs">
-                  <div class="flex flex-wrap gap-1">
-                    <button
-                      v-if="record.status === 'completed'"
-                      type="button"
-                      class="btn btn-secondary btn-xs"
-                      @click="downloadBackup(record.id)"
-                    >
-                      {{ t('admin.backup.actions.download') }}
-                    </button>
-                    <button
-                      v-if="record.status === 'completed'"
-                      type="button"
-                      class="btn btn-secondary btn-xs"
-                      :disabled="restoringId === record.id"
-                      @click="restoreBackup(record.id)"
-                    >
-                      {{ restoringId === record.id ? t('common.loading') : t('admin.backup.actions.restore') }}
-                    </button>
-                    <button
-                      v-if="record.status !== 'running'"
-                      type="button"
-                      class="btn btn-danger btn-xs"
-                      @click="removeBackup(record.id)"
-                    >
-                      {{ t('common.delete') }}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="backups.length === 0">
-                <td colspan="9" class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">
-                  {{ t('admin.backup.empty') }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+  <BusinessDrawer :open="showR2Guide" :title="t('admin.backup.r2Guide.title')" :width="600" @close="showR2Guide = false">
+    <div class="settings-guide space-y-4">
+      <p class="settings-hint">{{ t('admin.backup.r2Guide.intro') }}</p>
+      <section v-for="(count, index) in [3, 4]" :key="index">
+        <h3 class="settings-subheading">{{ index + 1 }}. {{ t(r2GuideSteps[index] + '.title') }}</h3>
+        <ol class="ml-5 mt-1 list-decimal space-y-1">
+          <li v-for="line in count" :key="line">{{ t(r2GuideSteps[index] + '.line' + line) }}</li>
+        </ol>
+        <AntAlert v-if="index === 1" class="mt-2" type="warning" show-icon :message="t('admin.backup.r2Guide.step2.warning')" />
+      </section>
+      <section>
+        <h3 class="settings-subheading">3. {{ t('admin.backup.r2Guide.step3.title') }}</h3>
+        <p class="settings-hint">{{ t('admin.backup.r2Guide.step3.desc') }}</p>
+        <code class="settings-subpanel mt-2 block break-all">https://&lt;{{ t('admin.backup.r2Guide.step3.accountId') }}&gt;.r2.cloudflarestorage.com</code>
+      </section>
+      <section>
+        <h3 class="settings-subheading">4. {{ t('admin.backup.r2Guide.step4.title') }}</h3>
+        <AntDescriptions class="mt-2" size="small" :column="1" bordered>
+          <AntDescriptionsItem v-for="row in r2ConfigRows" :key="row.field" :label="row.field">
+            <code class="break-all">{{ row.value }}</code>
+          </AntDescriptionsItem>
+        </AntDescriptions>
+      </section>
+      <AntAlert type="info" show-icon :message="t('admin.backup.r2Guide.freeTier')" />
     </div>
+  </BusinessDrawer>
 
-    <!-- Cloudflare R2 Setup Guide Modal -->
-    <teleport to="body">
-      <transition name="modal">
-        <div v-if="showR2Guide" class="fixed inset-0 z-50 flex items-center justify-center p-4" @mousedown.self="showR2Guide = false">
-          <div class="fixed inset-0 bg-black/50" @click="showR2Guide = false"></div>
-          <div class="relative max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-2xl dark:bg-dark-800">
-            <button type="button" class="absolute right-4 top-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" @click="showR2Guide = false">
-              <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-            </button>
+  <BusinessDrawer :open="downloadPartsModalOpen" :title="t('admin.backup.actions.downloadParts')" :width="460" @close="closeDownloadParts">
+    <p class="settings-hint mb-3">{{ t('admin.backup.actions.downloadPartsHint') }}</p>
+    <AntList :data-source="downloadParts" size="small" bordered>
+      <template #renderItem="{ item }">
+        <AntListItem>
+          <span>{{ t('admin.backup.actions.partLabel', { index: item.index }) }} <small class="settings-muted ml-2">{{ formatSize(item.size_bytes) }}</small></span>
+          <AntButton size="small" :href="item.url" rel="noopener">{{ t('admin.backup.actions.download') }}</AntButton>
+        </AntListItem>
+      </template>
+    </AntList>
+  </BusinessDrawer>
 
-            <h2 class="mb-4 text-lg font-bold text-gray-900 dark:text-white">{{ t('admin.backup.r2Guide.title') }}</h2>
-            <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.backup.r2Guide.intro') }}</p>
+  <AntModal :open="!!pendingRestoreId" :title="t('admin.backup.actions.restore')" :mask-closable="false"
+    :ok-text="t('admin.backup.actions.restore')" :cancel-text="t('common.cancel')"
+    :ok-button-props="{ disabled: !restorePassword, danger: true }" @ok="confirmRestore" @cancel="closeRestore">
+    <AntAlert type="warning" show-icon :message="t('admin.backup.actions.restoreConfirm')" />
+    <label class="input-label mt-3" for="backup-restore-password">{{ t('admin.backup.actions.restorePasswordPrompt') }}</label>
+    <AntInput id="backup-restore-password" v-model:value="restorePassword" type="password" autocomplete="current-password" @press-enter="confirmRestore" />
+  </AntModal>
 
-            <!-- Step 1 -->
-            <div class="mb-5">
-              <h3 class="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
-                <span class="flex h-6 w-6 items-center justify-center rounded-full bg-primary-100 text-xs font-bold text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">1</span>
-                {{ t('admin.backup.r2Guide.step1.title') }}
-              </h3>
-              <ol class="ml-8 list-decimal space-y-1 text-sm text-gray-600 dark:text-gray-300">
-                <li>{{ t('admin.backup.r2Guide.step1.line1') }}</li>
-                <li>{{ t('admin.backup.r2Guide.step1.line2') }}</li>
-                <li>{{ t('admin.backup.r2Guide.step1.line3') }}</li>
-              </ol>
-            </div>
-
-            <!-- Step 2 -->
-            <div class="mb-5">
-              <h3 class="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
-                <span class="flex h-6 w-6 items-center justify-center rounded-full bg-primary-100 text-xs font-bold text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">2</span>
-                {{ t('admin.backup.r2Guide.step2.title') }}
-              </h3>
-              <ol class="ml-8 list-decimal space-y-1 text-sm text-gray-600 dark:text-gray-300">
-                <li>{{ t('admin.backup.r2Guide.step2.line1') }}</li>
-                <li>{{ t('admin.backup.r2Guide.step2.line2') }}</li>
-                <li>{{ t('admin.backup.r2Guide.step2.line3') }}</li>
-                <li>{{ t('admin.backup.r2Guide.step2.line4') }}</li>
-              </ol>
-              <div class="mt-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
-                {{ t('admin.backup.r2Guide.step2.warning') }}
-              </div>
-            </div>
-
-            <!-- Step 3 -->
-            <div class="mb-5">
-              <h3 class="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
-                <span class="flex h-6 w-6 items-center justify-center rounded-full bg-primary-100 text-xs font-bold text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">3</span>
-                {{ t('admin.backup.r2Guide.step3.title') }}
-              </h3>
-              <p class="ml-8 text-sm text-gray-600 dark:text-gray-300">{{ t('admin.backup.r2Guide.step3.desc') }}</p>
-              <code class="ml-8 mt-1 block rounded bg-gray-100 px-3 py-2 text-xs text-gray-800 dark:bg-dark-700 dark:text-gray-200">https://&lt;{{ t('admin.backup.r2Guide.step3.accountId') }}&gt;.r2.cloudflarestorage.com</code>
-            </div>
-
-            <!-- Step 4: Fill form -->
-            <div class="mb-5">
-              <h3 class="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
-                <span class="flex h-6 w-6 items-center justify-center rounded-full bg-primary-100 text-xs font-bold text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">4</span>
-                {{ t('admin.backup.r2Guide.step4.title') }}
-              </h3>
-              <div class="ml-8 overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600">
-                <table class="w-full text-sm">
-                  <tbody>
-                    <tr v-for="(row, i) in r2ConfigRows" :key="i" class="border-b border-gray-100 dark:border-dark-700 last:border-0">
-                      <td class="whitespace-nowrap bg-gray-50 px-3 py-2 font-medium text-gray-700 dark:bg-dark-700 dark:text-gray-300">{{ row.field }}</td>
-                      <td class="px-3 py-2 text-gray-600 dark:text-gray-400"><code class="text-xs">{{ row.value }}</code></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <!-- Free tier note -->
-            <div class="rounded-lg bg-green-50 p-3 text-xs text-green-700 dark:bg-green-900/20 dark:text-green-300">
-              {{ t('admin.backup.r2Guide.freeTier') }}
-            </div>
-
-            <div class="mt-4 text-right">
-              <button type="button" class="btn btn-primary btn-sm" @click="showR2Guide = false">{{ t('common.close') }}</button>
-            </div>
-          </div>
-        </div>
-      </transition>
-    </teleport>
-    <!-- 分卷下载链接 -->
-    <teleport to="body">
-      <transition name="modal">
-        <div
-          v-if="downloadPartsModalOpen"
-          class="fixed inset-0 z-50 flex items-center justify-center p-4"
-          @mousedown.self="closeDownloadParts"
-        >
-          <div class="fixed inset-0 bg-black/50" @click="closeDownloadParts"></div>
-          <div class="relative max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-2xl dark:bg-dark-800">
-            <button
-              type="button"
-              class="absolute right-4 top-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-              :aria-label="t('common.close')"
-              @click="closeDownloadParts"
-            >
-              <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-            </button>
-            <h2 class="mb-1 text-lg font-bold text-gray-900 dark:text-white">{{ t('admin.backup.actions.downloadParts') }}</h2>
-            <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.backup.actions.downloadPartsHint') }}</p>
-            <div class="space-y-2">
-              <div
-                v-for="part in downloadParts"
-                :key="part.index"
-                class="flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-3 py-2 dark:border-dark-600"
-              >
-                <span class="text-sm text-gray-700 dark:text-gray-300">
-                  {{ t('admin.backup.actions.partLabel', { index: part.index }) }}
-                  <span class="ml-2 text-xs text-gray-500 dark:text-gray-400">{{ formatSize(part.size_bytes) }}</span>
-                </span>
-                <a :href="part.url" class="btn btn-secondary btn-xs" rel="noopener">
-                  {{ t('admin.backup.actions.download') }}
-                </a>
-              </div>
-            </div>
-            <div class="mt-4 text-right">
-              <button type="button" class="btn btn-primary btn-sm" @click="closeDownloadParts">{{ t('common.close') }}</button>
-            </div>
-          </div>
-        </div>
-      </transition>
-    </teleport>
-    <TotpStepUpDialog :controller="backupStepUp" />
+  <AntModal :open="!!pendingDelete" :title="t('common.delete')" :mask-closable="false"
+    :ok-text="t('common.delete')" :cancel-text="t('common.cancel')" :ok-button-props="{ danger: true }"
+    :confirm-loading="deletingBackup" :keyboard="!deletingBackup" :closable="!deletingBackup" @ok="removeBackup" @cancel="closeDelete">
+    <p>{{ t(pendingDelete?.monthly_archive ? 'admin.backup.archive.deleteConfirm' : 'admin.backup.actions.deleteConfirm') }}</p>
+  </AntModal>
+  <TotpStepUpDialog :controller="backupStepUp" drawer />
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntDescriptions, { DescriptionsItem as AntDescriptionsItem } from 'ant-design-vue/es/descriptions'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntInput from 'ant-design-vue/es/input'
+import AntList, { ListItem as AntListItem } from 'ant-design-vue/es/list'
+import AntModal from 'ant-design-vue/es/modal'
+import AntSwitch from 'ant-design-vue/es/switch'
+import AntTable, { type ColumnsType } from 'ant-design-vue/es/table'
+import AntTag from 'ant-design-vue/es/tag'
+import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
+import SettingsSectionCard from './settings/SettingsSectionCard.vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api'
 import { useAppStore } from '@/stores'
@@ -431,6 +268,7 @@ import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import BackupArchiveSettings from '@/components/admin/BackupArchiveSettings.vue'
 
 const { t } = useI18n()
+const r2GuideSteps = ['admin.backup.r2Guide.step1', 'admin.backup.r2Guide.step2']
 const appStore = useAppStore()
 const backupStepUp = useStepUp()
 
@@ -532,6 +370,22 @@ const restoringId = ref('')
 const manualExpireDays = ref(14)
 const downloadParts = ref<BackupDownloadPart[]>([])
 const downloadPartsModalOpen = ref(false)
+const pendingRestoreId = ref('')
+const restorePassword = ref('')
+const pendingDelete = ref<BackupRecord | null>(null)
+const deletingBackup = ref(false)
+const STATUS_COLORS: Record<BackupRecord['status'], string> = { pending: 'default', running: 'processing', completed: 'success', failed: 'error' }
+const backupColumns = computed<ColumnsType<BackupRecord>>(() => [
+  { key: 'id', title: 'ID' },
+  { key: 'status', title: t('admin.backup.columns.status') },
+  { key: 'file', title: t('admin.backup.columns.fileName') },
+  { key: 'size', title: t('admin.backup.columns.size'), align: 'right' },
+  { key: 'parts', title: t('admin.backup.columns.parts'), align: 'right' },
+  { key: 'expires', title: t('admin.backup.columns.expiresAt') },
+  { key: 'trigger', title: t('admin.backup.columns.triggeredBy') },
+  { key: 'started', title: t('admin.backup.columns.startedAt') },
+  { key: 'actions', title: t('admin.backup.columns.actions'), align: 'right' },
+])
 
 // Polling
 const pollingTimer = ref<ReturnType<typeof setInterval> | null>(null)
@@ -851,10 +705,16 @@ function closeDownloadParts() {
   downloadParts.value = []
 }
 
-async function restoreBackup(id: string) {
-  if (!window.confirm(t('admin.backup.actions.restoreConfirm'))) return
-  const password = window.prompt(t('admin.backup.actions.restorePasswordPrompt'))
-  if (!password) return
+function closeRestore() {
+  pendingRestoreId.value = ''
+  restorePassword.value = ''
+}
+
+async function confirmRestore() {
+  const id = pendingRestoreId.value
+  const password = restorePassword.value
+  if (!id || !password) return
+  closeRestore()
   restoringId.value = id
   try {
     const record = await backupStepUp.run(() => adminAPI.backup.restoreBackup(id, password))
@@ -873,29 +733,32 @@ async function restoreBackup(id: string) {
   }
 }
 
-async function removeBackup(id: string) {
-  const archived = !!backups.value.find(record => record.id === id)?.monthly_archive
-  if (!window.confirm(t(archived ? 'admin.backup.archive.deleteConfirm' : 'admin.backup.actions.deleteConfirm'))) return
+function closeDelete() {
+  if (!deletingBackup.value) pendingDelete.value = null
+}
+
+async function removeBackup() {
+  const record = pendingDelete.value
+  if (!record || deletingBackup.value) return
+  deletingBackup.value = true
   try {
-    await adminAPI.backup.deleteBackup(id, archived)
+    await adminAPI.backup.deleteBackup(record.id, !!record.monthly_archive)
+    pendingDelete.value = null
     appStore.showSuccess(t('admin.backup.actions.deleted'))
     await loadBackups()
   } catch (error) {
     appStore.showError((error as { message?: string })?.message || t('errors.networkError'))
+  } finally {
+    deletingBackup.value = false
   }
 }
 
-function statusClass(status: string): string {
-  switch (status) {
-    case 'completed':
-      return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
-    case 'running':
-      return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-    case 'failed':
-      return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
-    default:
-      return 'bg-gray-100 text-gray-700 dark:bg-dark-800 dark:text-gray-300'
+function retentionLabel(record: BackupRecord) {
+  if (record.monthly_archive) {
+    const count = record.monthly_archive.retain_count
+    return count === 0 ? t('admin.backup.archive.forever') : t('admin.backup.archive.retainLatest', { count })
   }
+  return record.expires_at ? formatDate(record.expires_at) : t('admin.backup.neverExpire')
 }
 
 function formatSize(bytes: number): string {
@@ -935,14 +798,3 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
-
-<style scoped>
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity 0.2s ease;
-}
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
-}
-</style>

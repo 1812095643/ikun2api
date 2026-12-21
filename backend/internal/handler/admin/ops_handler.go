@@ -153,6 +153,14 @@ func (h *OpsHandler) GetErrorLogs(c *gin.Context) {
 		}
 		filter.AccountID = &id
 	}
+	if v := c.Query("account_upstream_only"); v != "" {
+		only, err := strconv.ParseBool(v)
+		if err != nil || (only && filter.AccountID == nil) {
+			response.BadRequest(c, "查看账号上游错误时请指定有效的账号和筛选参数")
+			return
+		}
+		filter.AccountUpstreamOnly = only
+	}
 
 	if v := strings.TrimSpace(c.Query("user_id")); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)

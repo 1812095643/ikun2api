@@ -9,7 +9,7 @@ const { events, fingerprint, invalidation, diagnose, getById, harvest } = vi.hoi
   events: vi.fn(), fingerprint: vi.fn(), invalidation: vi.fn(), diagnose: vi.fn(), getById: vi.fn(), harvest: vi.fn()
 }))
 vi.mock('@/api/admin/codexTickets', () => ({
-  events, fingerprint, invalidation, diagnose, harvest, refreshFingerprint: vi.fn()
+  events, diagnosticFingerprint: fingerprint, invalidation, diagnose, harvest, refreshDiagnosticFingerprint: vi.fn()
 }))
 vi.mock('@/api/admin', () => ({ adminAPI: { accounts: { getById } } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('zh-CN'), t: (key: string, values: Record<string, string | number> = {}) => {
@@ -57,7 +57,7 @@ function deferred() {
 describe('Codex diagnostic modal', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    fingerprint.mockResolvedValue({ commit: 'abc123', models: ['gpt-5.6-sol', 'gpt-5.5', 'gpt-5.4', 'gpt-4o'] })
+    fingerprint.mockResolvedValue({ commit: 'abc123', diagnostic_models: ['gpt-5.6-sol', 'gpt-5.5', 'gpt-5.4', 'gpt-4o'] })
     getById.mockResolvedValue(account)
 
   })

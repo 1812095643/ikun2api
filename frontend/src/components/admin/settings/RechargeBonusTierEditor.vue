@@ -1,55 +1,39 @@
 <template>
-  <div class="card" data-testid="recharge-bonus-tier-editor">
-    <!-- Header：与服务商管理卡片同款 -->
-    <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
-      <div class="flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <h2 class="text-base font-semibold text-gray-900 dark:text-white">
-            {{ t('admin.settings.payment.rechargeBonus.label') }}
-          </h2>
-          <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-            {{ t('admin.settings.payment.rechargeBonus.hint') }}
-          </p>
-        </div>
-        <button
-          type="button"
-          class="btn btn-primary btn-sm shrink-0"
+  <SettingsSectionCard data-testid="recharge-bonus-tier-editor" :title="t('admin.settings.payment.rechargeBonus.label')"
+    :description="t('admin.settings.payment.rechargeBonus.hint')">
+    <template #actions>
+        <AntButton
+          type="primary"
+          size="small"
+          class="shrink-0 settings-icon-button"
           :disabled="tiers.length >= MAX_RECHARGE_BONUS_TIERS"
           data-testid="recharge-bonus-tier-add"
           @click="addTier"
         >
-          <Icon name="plus" size="sm" class="mr-1" />
+          <template #icon><Icon name="plus" size="sm" /></template>
           {{ t('admin.settings.payment.rechargeBonus.addTier') }}
-        </button>
-      </div>
-    </div>
-
-    <div class="space-y-4 p-4">
+        </AntButton>
+      </template>
+    <div class="space-y-4">
       <!-- 模式：整条阶梯共用 -->
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('admin.settings.payment.rechargeBonus.modeLabel') }}
         </span>
         <div
-          class="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-dark-600 dark:bg-dark-800"
+          class="settings-control-row"
           role="group"
         >
-          <button
+          <AntButton
             v-for="option in modeOptions"
             :key="option.value"
-            type="button"
-            :class="[
-              'rounded-md px-3 py-1 text-sm font-medium transition-colors',
-              currentMode === option.value
-                ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
-                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200',
-            ]"
+            size="small" :type="currentMode === option.value ? 'primary' : 'default'"
             :aria-pressed="currentMode === option.value"
             :data-testid="`recharge-bonus-mode-${option.value}`"
             @click="setMode(option.value)"
           >
             {{ option.label }}
-          </button>
+          </AntButton>
         </div>
         <span class="text-xs text-gray-400 dark:text-gray-500">
           {{ currentMode === 'discount'
@@ -59,15 +43,10 @@
       </div>
 
       <!-- 档位列表：紧凑表格 -->
-      <div
-        v-if="tiers.length === 0"
-        class="rounded-xl border border-dashed border-gray-300 px-4 py-3 text-sm text-gray-500 dark:border-dark-600 dark:text-gray-400"
-      >
-        {{ t('admin.settings.payment.rechargeBonus.empty') }}
-      </div>
-      <div v-else class="overflow-hidden rounded-xl border border-gray-200 dark:border-dark-600">
+      <AntEmpty v-if="tiers.length === 0" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('admin.settings.payment.rechargeBonus.empty')" />
+      <div v-else class="settings-tier-list">
         <div
-          class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-3 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500 dark:bg-dark-800 dark:text-gray-400"
+          class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-3 px-3 py-2 text-xs font-medium settings-tier-labels"
         >
           <span>{{ t('admin.settings.payment.rechargeBonus.minAmountLabel') }}</span>
           <span>
@@ -84,42 +63,40 @@
             class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-3 px-3 py-2"
             data-testid="recharge-bonus-tier-row"
           >
-            <input
+            <AntInput
               :value="tier.min_amount ?? ''"
               type="number"
               step="0.01"
               min="0"
-              class="input py-2"
               placeholder="100"
               data-testid="recharge-bonus-tier-min-input"
               @input="onMinAmountInput(index, $event)"
             />
             <div class="relative">
-              <input
+              <AntInput
                 :value="tier.bonus_percent ?? ''"
                 type="number"
                 step="0.01"
                 min="0"
                 :max="currentMode === 'discount' ? 99.99 : MAX_RECHARGE_BONUS_PERCENT"
-                :class="['input py-2', currentMode === 'discount' ? 'pr-16' : 'pr-8']"
+                class="settings-tier-percent"
                 placeholder="20"
                 data-testid="recharge-bonus-tier-percent-input"
                 @input="onPercentInput(index, $event)"
               />
-              <span
-                class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-xs font-medium"
-                :class="currentMode === 'discount' ? 'text-red-600 dark:text-red-400' : 'text-gray-400'"
-              >{{ currentMode === 'discount' ? '% OFF' : '%' }}</span>
+              <span class="settings-muted settings-tier-unit">{{ currentMode === 'discount' ? '% OFF' : '%' }}</span>
             </div>
-            <button
-              type="button"
-              class="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-dark-700 dark:hover:text-red-400"
+            <AntButton
+              type="text"
+              size="small"
+              danger
+              class="settings-icon-button"
               :title="t('admin.settings.payment.rechargeBonus.removeTier')"
               data-testid="recharge-bonus-tier-remove"
               @click="removeTier(index)"
             >
-              <Icon name="x" size="sm" />
-            </button>
+              <template #icon><Icon name="x" size="sm" /></template>
+            </AntButton>
             <p
               v-if="rowError(index)"
               class="col-span-3 -mt-1 text-xs text-red-600 dark:text-red-400"
@@ -147,11 +124,7 @@
         <span class="font-medium text-gray-700 dark:text-gray-300">
           {{ t('admin.settings.payment.rechargeBonus.previewTitle') }}
         </span>
-        <span
-          v-for="(interval, index) in intervals"
-          :key="index"
-          class="rounded-md bg-gray-100 px-2 py-0.5 dark:bg-dark-700"
-        >{{ intervalLabel(interval) }}</span>
+        <AntTag v-for="(interval, index) in intervals" :key="index">{{ intervalLabel(interval) }}</AntTag>
       </p>
 
       <!-- 活动文案 -->
@@ -159,23 +132,28 @@
         <label class="input-label">
           {{ t('admin.settings.payment.rechargeBonus.noticeLabel') }}
         </label>
-        <textarea
+        <AntTextarea
           :value="notice ?? ''"
-          rows="3"
-          class="input"
+          :rows="3"
           :placeholder="t('admin.settings.payment.rechargeBonus.noticePlaceholder')"
           data-testid="recharge-bonus-notice-input"
           @input="emit('update:notice', ($event.target as HTMLTextAreaElement).value)"
-        ></textarea>
+        ></AntTextarea>
         <p class="mt-1 text-xs text-gray-400">
           {{ t('admin.settings.payment.rechargeBonus.noticeHint') }}
         </p>
       </div>
     </div>
-  </div>
+  </SettingsSectionCard>
 </template>
 
 <script setup lang="ts">
+import SettingsSectionCard from '@/views/admin/settings/SettingsSectionCard.vue'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntTag from 'ant-design-vue/es/tag'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntTextarea from 'ant-design-vue/es/input/TextArea'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 

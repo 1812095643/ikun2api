@@ -1,99 +1,177 @@
 <template>
-  <section class="card space-y-4 p-6" :aria-label="t('adminAccessKeys.title')">
-    <h2 class="text-lg font-semibold">{{ t('adminAccessKeys.title') }}</h2>
-    <p class="text-sm text-gray-500">{{ t('adminAccessKeys.authorizationHint') }}</p>
-    <p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">{{ t('adminAccessKeys.sharedAccountWarning') }}</p>
-    <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
-    <p v-if="notice" role="status" class="text-sm text-green-600">{{ notice }}</p>
-    <div v-if="secret" class="space-y-2 rounded-lg border border-amber-300 p-4">
-      <p>{{ t('adminAccessKeys.secretWarning') }}</p>
-      <code class="block select-all break-all">{{ secret }}</code>
-      <button type="button" class="btn btn-secondary btn-sm" @click="copySecret">{{ t('adminAccessKeys.copySecret') }}</button>
-      <button type="button" data-test="dismiss-secret" class="btn btn-secondary btn-sm" @click="secret = ''">{{ t('adminAccessKeys.dismissSecret') }}</button>
-    </div>
-    <div class="flex gap-2">
-      <button type="button" data-test="create" class="btn btn-primary" :disabled="busy || loading || !loaded" @click="edit()">{{ t('adminAccessKeys.create') }}</button>
-      <button type="button" class="btn btn-secondary" :disabled="busy || loading" @click="load">{{ t('adminAccessKeys.refresh') }}</button>
-    </div>
-    <p v-if="loading">{{ t('adminAccessKeys.loading') }}</p>
-    <div v-for="item in items" :key="item.id" class="space-y-2 rounded-lg border border-gray-200 p-4 dark:border-dark-700">
-      <p class="font-medium">{{ item.name }} <code>{{ item.key_prefix }}…</code> · {{ status(item) }}</p>
-      <p class="text-sm text-gray-500">{{ item.description || t('adminAccessKeys.noDescription') }} · {{ t('adminAccessKeys.expires', { value: item.expires_at || t('adminAccessKeys.never') }) }}</p>
-      <p class="text-sm text-gray-500">{{ t('adminAccessKeys.lastUsed', { value: item.last_used_at || t('adminAccessKeys.neverUsed') }) }} {{ item.last_used_ip }}</p>
-      <div class="space-y-1 text-sm text-gray-500" :aria-label="t('adminAccessKeys.summaryLabel')">
-        <p v-if="item.policy.full_access" class="font-semibold text-red-600">{{ t('adminAccessKeys.fullAccessLabel') }}</p>
-        <p>{{ t('adminAccessKeys.summary', { globals: item.policy.global_permissions.length, rules: item.policy.rules.length }) }}</p>
-        <p v-for="(rule, index) in item.policy.rules" :key="index">{{ t('adminAccessKeys.ruleLine', { index: index + 1, summary: ruleSummary(rule) }) }}</p>
-      </div>
-      <div v-if="!item.revoked_at" class="flex flex-wrap gap-2">
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="edit(item)">{{ t('adminAccessKeys.editPermissions') }}</button>
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="toggle(item)">{{ item.enabled ? t('adminAccessKeys.disable') : t('adminAccessKeys.enable') }}</button>
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="rotateKey(item)">{{ t('adminAccessKeys.rotate') }}</button>
-        <button type="button" class="btn btn-secondary btn-sm text-red-600" :disabled="busy" @click="revokeKey(item)">{{ t('adminAccessKeys.revoke') }}</button>
-      </div>
-      <div v-else>
-        <button type="button" class="btn btn-secondary btn-sm text-red-600" :disabled="busy" @click="deleteRecord(item)">{{ t('adminAccessKeys.deleteRecord') }}</button>
-      </div>
-    </div>
-    <div v-if="draft" class="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-dark-700">
-      <h3 class="font-semibold">{{ editingID ? t('adminAccessKeys.editTitle') : t('adminAccessKeys.createTitle') }}</h3>
-      <label class="block">{{ t('adminAccessKeys.name') }}<input v-model="draft.name" data-test="name" class="input mt-1" maxlength="100" /></label>
-      <label class="block">{{ t('adminAccessKeys.description') }}<textarea v-model="draft.description" class="input mt-1" maxlength="1000" /></label>
-      <label class="block">{{ t('adminAccessKeys.expiration') }}<input v-model="expiration" type="datetime-local" class="input mt-1" /></label>
-      <label class="block">{{ t('adminAccessKeys.allowedIps') }}<textarea v-model="ips" class="input mt-1" placeholder="192.0.2.1&#10;2001:db8::/32" /></label>
-      <label class="flex gap-2"><input v-model="draft.enabled" type="checkbox" />{{ t('adminAccessKeys.enabled') }}</label>
-      <div class="space-y-2 rounded-lg border border-red-300 p-3">
-        <label class="flex gap-2"><input data-test="full-access" type="checkbox" :checked="draft.policy.full_access || fullAccessPrompt" :disabled="busy" @change="changeFullAccess" />{{ t('adminAccessKeys.fullAccessLabel') }}</label>
-        <p class="text-sm text-red-700 dark:text-red-300">{{ t('adminAccessKeys.fullAccessWarning') }}</p>
-        <p v-if="draft.policy.full_access" class="text-sm">{{ t('adminAccessKeys.rulesSuspended') }}</p>
-      </div>
-      <fieldset :disabled="busy || !!draft.policy.full_access" class="space-y-4">
-      <fieldset v-for="(rule, index) in draft.policy.rules" :key="index" class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
-        <legend>{{ t('adminAccessKeys.ruleLegend', { index: index + 1 }) }}</legend>
-        <label class="flex gap-2"><input v-model="rule.all_groups" type="checkbox" />{{ t('adminAccessKeys.allGroups') }}</label>
-        <label class="block">{{ t('adminAccessKeys.groups') }}<select v-model="rule.group_ids" :data-test="`groups-${index}`" multiple class="input mt-1" :disabled="rule.all_groups"><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
-        <label class="flex gap-2"><input v-model="rule.include_ungrouped" type="checkbox" />{{ t('adminAccessKeys.includeUngrouped') }}</label>
-        <div>{{ t('adminAccessKeys.accountTypes') }}<div class="flex flex-wrap gap-4"><label v-for="type in accountTypes" :key="type" class="flex gap-2"><input v-model="rule.account_types" type="checkbox" :value="type" />{{ type }}</label></div></div>
-        <label class="block">{{ t('adminAccessKeys.platforms') }}<select v-model="rule.platforms" multiple class="input mt-1"><option v-for="platform in CONCRETE_PLATFORM_OPTIONS" :key="platform.value" :value="platform.value">{{ platform.label }}</option></select></label>
-        <div>{{ t('adminAccessKeys.accountOperations') }}<div class="grid gap-2 sm:grid-cols-2"><label v-for="permission in accountPermissions" :key="permission.id" class="flex gap-2"><input v-model="rule.permissions" type="checkbox" :value="permission.id" />{{ permissionLabel(permission) }} <span class="text-xs text-gray-500">{{ permission.id }}</span></label></div></div>
-        <div v-if="groupPermissions.length" class="space-y-2 rounded border border-amber-300 p-3">
-          <p>{{ t('adminAccessKeys.groupOperations') }}</p>
-          <p class="text-sm text-amber-700 dark:text-amber-300">{{ t('adminAccessKeys.modelAllowlistHint') }}</p>
-          <div class="grid gap-2 sm:grid-cols-2"><label v-for="permission in groupPermissions" :key="permission.id" class="flex gap-2"><input v-model="rule.permissions" type="checkbox" :value="permission.id" />{{ permissionLabel(permission) }} <span class="text-xs text-gray-500">{{ permission.id }}</span></label></div>
+  <SettingsSectionCard :title="t('adminAccessKeys.title')" :description="t('adminAccessKeys.authorizationHint')">
+    <template #actions>
+      <AntButton :loading="loading" :disabled="busy" @click="load">{{ t('adminAccessKeys.refresh') }}</AntButton>
+      <AntButton type="primary" data-test="create" :disabled="busy || loading || !loaded" @click="edit()">{{ t('adminAccessKeys.create') }}</AntButton>
+    </template>
+    <div class="space-y-3">
+      <AntAlert type="warning" show-icon :message="t('adminAccessKeys.sharedAccountWarning')" />
+      <AntAlert v-if="error" type="error" show-icon :message="error" data-test="key-error" />
+      <AntAlert v-if="notice" type="success" show-icon role="status" :message="notice" />
+      <AntAlert v-if="secret" type="warning" show-icon :message="t('adminAccessKeys.secretWarning')">
+        <template #description>
+          <code class="my-2 block select-all break-all">{{ secret }}</code>
+          <div class="settings-card-actions">
+            <AntButton size="small" @click="copySecret">{{ t('adminAccessKeys.copySecret') }}</AntButton>
+            <AntButton size="small" data-test="dismiss-secret" @click="secret = ''">{{ t('adminAccessKeys.dismissSecret') }}</AntButton>
+          </div>
+        </template>
+      </AntAlert>
+
+      <div v-if="loading" class="py-3 text-center"><AntSpin :tip="t('adminAccessKeys.loading')" /></div>
+      <article v-for="item in items" :key="item.id" data-settings-search-exclude class="settings-subpanel space-y-2">
+        <div class="settings-control-row">
+          <strong>{{ item.name }}</strong><code>{{ item.key_prefix }}…</code>
+          <AntTag class="m-0" :color="item.enabled && !item.revoked_at ? 'blue' : undefined">{{ status(item) }}</AntTag>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" @click="draft.policy.rules.splice(index, 1)">{{ t('adminAccessKeys.removeRule') }}</button>
-      </fieldset>
-      <button type="button" data-test="add-rule" class="btn btn-secondary btn-sm" @click="draft.policy.rules.push(emptyRule())">{{ t('adminAccessKeys.addRule') }}</button>
-      <fieldset class="space-y-3 rounded-lg border border-amber-300 p-3">
-        <legend>{{ t('adminAccessKeys.globalPermissions') }}</legend>
-        <fieldset v-for="category in globalCategories" :key="category.name" class="space-y-2 rounded border border-gray-200 p-3 dark:border-dark-700">
-          <legend class="text-sm font-medium">{{ category.name }}</legend>
-          <label v-for="permission in category.permissions" :key="permission.id" class="flex gap-2"><input v-model="draft.policy.global_permissions" type="checkbox" :value="permission.id" />{{ permissionLabel(permission) }} <span class="text-xs text-gray-500">{{ permission.id }}</span></label>
+        <p class="settings-hint">{{ item.description || t('adminAccessKeys.noDescription') }} · {{ t('adminAccessKeys.expires', { value: item.expires_at || t('adminAccessKeys.never') }) }}</p>
+        <p class="settings-hint">{{ t('adminAccessKeys.lastUsed', { value: item.last_used_at || t('adminAccessKeys.neverUsed') }) }} {{ item.last_used_ip }}</p>
+        <div class="space-y-1 settings-hint" :aria-label="t('adminAccessKeys.summaryLabel')">
+          <AntTag v-if="item.policy.full_access" color="error">{{ t('adminAccessKeys.fullAccessLabel') }}</AntTag>
+          <p>{{ t('adminAccessKeys.summary', { globals: item.policy.global_permissions.length, rules: item.policy.rules.length }) }}</p>
+          <p v-for="(rule, index) in item.policy.rules" :key="index">{{ t('adminAccessKeys.ruleLine', { index: index + 1, summary: ruleSummary(rule) }) }}</p>
+        </div>
+        <div v-if="!item.revoked_at" class="settings-card-actions">
+          <AntButton size="small" :disabled="busy" @click="edit(item)">{{ t('adminAccessKeys.editPermissions') }}</AntButton>
+          <AntButton size="small" :disabled="busy" @click="toggle(item)">{{ item.enabled ? t('adminAccessKeys.disable') : t('adminAccessKeys.enable') }}</AntButton>
+          <AntButton size="small" :disabled="busy" @click="pendingKeyAction = { item, kind: 'rotate' }">{{ t('adminAccessKeys.rotate') }}</AntButton>
+          <AntButton size="small" danger :disabled="busy" @click="pendingKeyAction = { item, kind: 'revoke' }">{{ t('adminAccessKeys.revoke') }}</AntButton>
+        </div>
+        <AntButton v-else size="small" danger :disabled="busy" @click="pendingKeyAction = { item, kind: 'delete' }">{{ t('adminAccessKeys.deleteRecord') }}</AntButton>
+      </article>
+
+      <div v-if="draft" class="settings-divided-section space-y-4">
+        <h3 class="settings-subheading">{{ editingID ? t('adminAccessKeys.editTitle') : t('adminAccessKeys.createTitle') }}</h3>
+        <div class="settings-form-grid">
+          <label><span class="input-label">{{ t('adminAccessKeys.name') }}</span><AntInput v-model:value="draft.name" data-test="name" :maxlength="100" /></label>
+          <label><span class="input-label">{{ t('adminAccessKeys.expiration') }}</span><AntInput v-model:value="expiration" type="datetime-local" /></label>
+          <label><span class="input-label">{{ t('adminAccessKeys.description') }}</span><AntTextarea v-model:value="draft.description" :rows="2" :maxlength="1000" /></label>
+          <label><span class="input-label">{{ t('adminAccessKeys.allowedIps') }}</span><AntTextarea v-model:value="ips" :rows="2" placeholder="192.0.2.1&#10;2001:db8::/32" /></label>
+        </div>
+        <AntCheckbox v-model:checked="draft.enabled" :disabled="busy">{{ t('adminAccessKeys.enabled') }}</AntCheckbox>
+        <AntAlert type="warning" show-icon :message="t('adminAccessKeys.fullAccessWarning')">
+          <template #description>
+            <AntCheckbox data-test="full-access" :checked="draft.policy.full_access || fullAccessPrompt" :disabled="busy"
+              @update:checked="changeFullAccess">{{ t('adminAccessKeys.fullAccessLabel') }}</AntCheckbox>
+            <p v-if="draft.policy.full_access" class="mt-1">{{ t('adminAccessKeys.rulesSuspended') }}</p>
+          </template>
+        </AntAlert>
+
+        <fieldset :disabled="busy || !!draft.policy.full_access" class="min-w-0 space-y-3">
+          <fieldset v-for="(rule, index) in draft.policy.rules" :key="index" class="settings-subpanel space-y-3">
+            <legend class="px-1">{{ t('adminAccessKeys.ruleLegend', { index: index + 1 }) }}</legend>
+            <div class="settings-control-row">
+              <AntCheckbox v-model:checked="rule.all_groups" :disabled="rulesDisabled">{{ t('adminAccessKeys.allGroups') }}</AntCheckbox>
+              <AntCheckbox v-model:checked="rule.include_ungrouped" :disabled="rulesDisabled">{{ t('adminAccessKeys.includeUngrouped') }}</AntCheckbox>
+            </div>
+            <div class="settings-form-grid">
+              <div>
+                <label class="input-label" :for="'access-key-groups-' + index">{{ t('adminAccessKeys.groups') }}</label>
+                <AntSelect :id="'access-key-groups-' + index" v-model:value="rule.group_ids" :data-test="`groups-${index}`"
+                  mode="multiple" :options="groupOptions(rule.group_ids)" :max-tag-count="3" option-filter-prop="label"
+                  :disabled="rulesDisabled || rule.all_groups" />
+              </div>
+              <div>
+                <label class="input-label" :for="'access-key-platforms-' + index">{{ t('adminAccessKeys.platforms') }}</label>
+                <AntSelect :id="'access-key-platforms-' + index" v-model:value="rule.platforms" mode="multiple"
+                  :options="CONCRETE_PLATFORM_OPTIONS" :max-tag-count="3" option-filter-prop="label" :disabled="rulesDisabled" />
+              </div>
+            </div>
+            <div>
+              <p class="input-label">{{ t('adminAccessKeys.accountTypes') }}</p>
+              <div class="settings-control-row">
+                <AntCheckbox v-for="type in accountTypes" :key="type" :value="type" :checked="rule.account_types.includes(type)"
+                  :disabled="rulesDisabled" @update:checked="rule.account_types = toggleSelection(rule.account_types, type, $event)">{{ type }}</AntCheckbox>
+              </div>
+            </div>
+            <div>
+              <p class="input-label">{{ t('adminAccessKeys.accountOperations') }}</p>
+              <div class="settings-permission-grid">
+                <AntCheckbox v-for="permission in accountPermissions" :key="permission.id" :value="permission.id"
+                  :disabled="rulesDisabled" :checked="rule.permissions.includes(permission.id)"
+                  @update:checked="rule.permissions = toggleSelection(rule.permissions, permission.id, $event)">
+                  {{ permissionLabel(permission) }} <small class="settings-muted">{{ permission.id }}</small>
+                </AntCheckbox>
+              </div>
+            </div>
+            <div v-if="groupPermissions.length" class="settings-divided-section">
+              <p class="input-label">{{ t('adminAccessKeys.groupOperations') }}</p>
+              <p class="settings-hint mb-2">{{ t('adminAccessKeys.modelAllowlistHint') }}</p>
+              <div class="settings-permission-grid">
+                <AntCheckbox v-for="permission in groupPermissions" :key="permission.id" :value="permission.id"
+                  :disabled="rulesDisabled" :checked="rule.permissions.includes(permission.id)"
+                  @update:checked="rule.permissions = toggleSelection(rule.permissions, permission.id, $event)">
+                  {{ permissionLabel(permission) }} <small class="settings-muted">{{ permission.id }}</small>
+                </AntCheckbox>
+              </div>
+            </div>
+            <AntButton type="text" danger size="small" :disabled="rulesDisabled" @click="draft.policy.rules.splice(index, 1)">{{ t('adminAccessKeys.removeRule') }}</AntButton>
+          </fieldset>
+          <AntButton type="dashed" data-test="add-rule" :disabled="rulesDisabled" @click="draft.policy.rules.push(emptyRule())">{{ t('adminAccessKeys.addRule') }}</AntButton>
+          <fieldset class="settings-subpanel space-y-3">
+            <legend class="px-1">{{ t('adminAccessKeys.globalPermissions') }}</legend>
+            <div v-for="category in globalCategories" :key="category.name" class="space-y-2">
+              <p class="input-label">{{ category.name }}</p>
+              <div class="settings-permission-grid">
+                <AntCheckbox v-for="permission in category.permissions" :key="permission.id" :value="permission.id" :disabled="rulesDisabled"
+                  :checked="draft.policy.global_permissions.includes(permission.id)"
+                  @update:checked="draft.policy.global_permissions = toggleSelection(draft.policy.global_permissions, permission.id, $event)">
+                  {{ permissionLabel(permission) }} <small class="settings-muted">{{ permission.id }}</small>
+                </AntCheckbox>
+              </div>
+            </div>
+          </fieldset>
         </fieldset>
-      </fieldset>
-      </fieldset>
-      <div class="flex gap-2"><button type="button" data-test="save" class="btn btn-primary" :disabled="busy || fullAccessPrompt" @click="save">{{ busy ? t('adminAccessKeys.processing') : t('adminAccessKeys.save') }}</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="draft = null">{{ t('adminAccessKeys.cancel') }}</button></div>
+        <div class="settings-card-actions justify-end">
+          <AntButton :disabled="busy" @click="draft = null">{{ t('adminAccessKeys.cancel') }}</AntButton>
+          <AntButton type="primary" data-test="save" :loading="busy" :disabled="busy || fullAccessPrompt" @click="save">{{ t('adminAccessKeys.save') }}</AntButton>
+        </div>
+      </div>
     </div>
-    <BaseDialog :show="fullAccessPrompt" :title="t('adminAccessKeys.fullAccessConfirmTitle')" width="normal" @close="cancelFullAccess">
-      <p class="text-red-700 dark:text-red-300">{{ t('adminAccessKeys.fullAccessWarning') }}</p>
-      <label class="mt-4 block">{{ t('adminAccessKeys.fullAccessPhraseHint', { phrase: t('adminAccessKeys.fullAccessPhrase') }) }}<input v-model="fullAccessPhrase" data-test="full-access-phrase" class="input mt-1" autocomplete="off" /></label>
-      <template #footer>
-        <button type="button" data-test="full-access-cancel" class="btn btn-secondary" @click="cancelFullAccess">{{ t('adminAccessKeys.cancel') }}</button>
-        <button type="button" data-test="full-access-confirm" class="btn btn-danger" :disabled="fullAccessPhrase !== t('adminAccessKeys.fullAccessPhrase')" @click="confirmFullAccess">{{ t('adminAccessKeys.fullAccessConfirmTitle') }}</button>
-      </template>
-    </BaseDialog>
-    <TotpStepUpDialog :controller="stepUp" />
-  </section>
+  </SettingsSectionCard>
+
+  <AntModal :open="fullAccessPrompt" :title="t('adminAccessKeys.fullAccessConfirmTitle')" :mask-closable="false" @cancel="cancelFullAccess">
+    <AntAlert type="warning" show-icon :message="t('adminAccessKeys.fullAccessWarning')" />
+    <label v-if="fullAccessPrompt" class="mt-4 block">
+      <span class="input-label">{{ t('adminAccessKeys.fullAccessPhraseHint', { phrase: t('adminAccessKeys.fullAccessPhrase') }) }}</span>
+      <AntInput v-model:value="fullAccessPhrase" data-test="full-access-phrase" autocomplete="off" />
+    </label>
+    <template #footer>
+      <AntButton data-test="full-access-cancel" @click="cancelFullAccess">{{ t('adminAccessKeys.cancel') }}</AntButton>
+      <AntButton type="primary" danger data-test="full-access-confirm" :disabled="fullAccessPhrase !== t('adminAccessKeys.fullAccessPhrase')"
+        @click="confirmFullAccess">{{ t('adminAccessKeys.fullAccessConfirmTitle') }}</AntButton>
+    </template>
+  </AntModal>
+
+  <AntModal :open="!!pendingKeyAction" :title="pendingActionLabel" :mask-closable="false"
+    @cancel="pendingKeyAction = null">
+    <p data-test="key-action-description" v-if="pendingKeyAction">{{ t('adminAccessKeys.' + pendingKeyAction.kind + 'Confirm', { name: pendingKeyAction.item.name }) }}</p>
+    <template #footer>
+      <AntButton @click="pendingKeyAction = null">{{ t('adminAccessKeys.cancel') }}</AntButton>
+      <AntButton type="primary" danger data-test="confirm-key-action" @click="confirmKeyAction">{{ pendingActionLabel }}</AntButton>
+    </template>
+  </AntModal>
+  <TotpStepUpDialog :controller="stepUp" drawer />
 </template>
 
 <script setup lang="ts">
+import SettingsSectionCard from '@/views/admin/settings/SettingsSectionCard.vue'
+
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntCheckbox from 'ant-design-vue/es/checkbox'
+import AntInput from 'ant-design-vue/es/input'
+import AntModal from 'ant-design-vue/es/modal'
+import AntSelect from 'ant-design-vue/es/select'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntTag from 'ant-design-vue/es/tag'
+import AntTextarea from 'ant-design-vue/es/input/TextArea'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as api from '@/api/admin/adminAccessKeys'
 import type { AccessRule, AdminKey, AdminKeyInput, Permission } from '@/api/admin/adminAccessKeys'
 import { getAllIncludingInactive } from '@/api/admin/groups'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
-import BaseDialog from '@/components/common/BaseDialog.vue'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { useAdminAccessKeyPermissions } from '@/composables/useAdminAccessKeyPermissions'
 import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
@@ -118,6 +196,32 @@ const ips = ref('')
 const fullAccessPrompt = ref(false)
 const fullAccessPhrase = ref('')
 const fullAccessConfirmed = ref(false)
+const rulesDisabled = computed(() => busy.value || !!draft.value?.policy.full_access)
+type KeyAction = 'rotate' | 'revoke' | 'delete'
+const pendingKeyAction = ref<{ item: AdminKey; kind: KeyAction } | null>(null)
+const pendingActionLabel = computed(() => {
+  const kind = pendingKeyAction.value?.kind
+  return kind ? t('adminAccessKeys.' + (kind === 'delete' ? 'deleteRecord' : kind)) : ''
+})
+
+function groupOptions(ids: number[]) {
+  const options = new Map(groups.value.map(group => [group.id, { value: group.id, label: group.name }]))
+  for (const id of ids) {
+    if (!options.has(id)) options.set(id, { value: id, label: t('adminAccessKeys.groupFallback', { id }) })
+  }
+  return [...options.values()]
+}
+function toggleSelection(values: string[], value: string, checked: boolean) {
+  return checked ? [...new Set([...values, value])] : values.filter(item => item !== value)
+}
+async function confirmKeyAction() {
+  const pending = pendingKeyAction.value
+  if (!pending || busy.value) return
+  pendingKeyAction.value = null
+  if (pending.kind === 'rotate') await rotateKey(pending.item)
+  else if (pending.kind === 'revoke') await revokeKey(pending.item)
+  else await deleteRecord(pending.item)
+}
 // 切换语言后重新阅读当前语言的风险说明，不能复用尚未保存的扩权确认。
 watch(locale, () => {
   if (fullAccessConfirmed.value && draft.value) draft.value.policy.full_access = false
@@ -177,9 +281,9 @@ function edit(item?: AdminKey) {
   initialExpiration.value = expiration.value
   ips.value = item?.allowed_ips.join('\n') || ''
 }
-function changeFullAccess(event: Event) {
+function changeFullAccess(checked: boolean) {
   if (!draft.value || busy.value) return
-  if ((event.target as HTMLInputElement).checked) {
+  if (checked) {
     fullAccessPhrase.value = ''
     fullAccessPrompt.value = true
   } else {
@@ -222,16 +326,13 @@ async function save() {
 }
 async function toggle(item: AdminKey) { await mutate(async () => { replace(await api.update(item.id, { name: item.name, description: item.description, enabled: !item.enabled, expires_at: item.expires_at, allowed_ips: item.allowed_ips, policy: item.policy })); notice.value = t('adminAccessKeys.statusUpdated') }) }
 async function rotateKey(item: AdminKey) {
-  if (!confirm(t('adminAccessKeys.rotateConfirm', { name: item.name }))) return
   await mutate(async () => { const result = await api.rotate(item.id); replace(result.item); secret.value = result.key; notice.value = t('adminAccessKeys.rotated') })
 }
 async function revokeKey(item: AdminKey) {
-  if (!confirm(t('adminAccessKeys.revokeConfirm', { name: item.name }))) return
   await mutate(async () => { await api.revoke(item.id); replace({ ...item, enabled: false, revoked_at: new Date().toISOString() }); if (editingID.value === item.id) draft.value = null; notice.value = t('adminAccessKeys.revoked') })
 }
 async function deleteRecord(item: AdminKey) {
   if (busy.value || !item.revoked_at) return
-  if (!confirm(t('adminAccessKeys.deleteConfirm', { name: item.name }))) return
   await mutate(async () => {
     await api.deleteRecord(item.id)
     items.value = items.value.filter(key => key.id !== item.id)

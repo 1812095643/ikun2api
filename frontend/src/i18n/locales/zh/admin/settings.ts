@@ -44,6 +44,7 @@ export default {
       },
       workspace: {
         search: '搜索所有设置',
+        searchHint: '可搜索字段、说明或拼音',
         noResults: '没有匹配的设置',
         inCategory: '本分类设置',
         retry: '重新加载',
@@ -65,6 +66,20 @@ export default {
         paymentProviders: '支付服务商',
         rechargeBonus: '充值优惠',
         notificationRules: '通知规则',
+      },
+      modelTrace: {
+        title: 'ModelTrace 指纹库',
+        description: '启动时及每小时检查开源指纹库。只更新指纹和候选模型，不会发起检测请求或修改已选模型。',
+        updateNow: '立即同步',
+        synced: '使用已同步版本',
+        cached: '使用已缓存版本',
+        bundled: '使用内置版本',
+        kept: '同步未完成，继续使用当前版本',
+        version: '{version} · {count} 个 GPT 指纹',
+        checked: '最近检查 {time}',
+        updated: '版本更新 {time}',
+        unavailable: '暂时无法读取同步状态，请稍后重试。',
+        removed: '已不在指纹库',
       },
       menuTree: {
       user: "用户侧边栏",

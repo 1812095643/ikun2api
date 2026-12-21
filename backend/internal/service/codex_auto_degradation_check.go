@@ -74,12 +74,12 @@ func DefaultCodexAutoDegradationCheckSettings() *CodexAutoDegradationCheckSettin
 	}
 }
 
-// ValidateCodexAutoDegradationCheckSettings 是保存路径的校验入口：
-// interval/block ≥ 1；models 必须非空、无重复，且都是
-// ModelTraceDiagnosticModels() 的子集——指纹库换代后失效的模型在保存时
-// 直接拒绝并给出明确报错，而不是静默带病运行。blacklist_models 可为空，
-// 其中只能选指纹库实际能预测出的模型，不能重复。
+// ValidateCodexAutoDegradationCheckSettings 检查间隔、检测模型和停调名单。
 func ValidateCodexAutoDegradationCheckSettings(settings *CodexAutoDegradationCheckSettings) error {
+	return validateCodexAutoDegradationCheckSettings(settings, nil)
+}
+
+func validateCodexAutoDegradationCheckSettings(settings, previous *CodexAutoDegradationCheckSettings) error {
 	if settings == nil {
 		return infraerrors.BadRequest("INVALID_CODEX_AUTO_DEGRADATION_CHECK_SETTINGS", "settings cannot be nil")
 	}
@@ -92,17 +92,17 @@ func ValidateCodexAutoDegradationCheckSettings(settings *CodexAutoDegradationChe
 	if len(settings.Models) == 0 {
 		return infraerrors.BadRequest("INVALID_CODEX_AUTO_DEGRADATION_CHECK_MODELS", "models must not be empty")
 	}
-	allowed, err := ModelTraceDiagnosticModels()
+	info, err := ModelTraceDiagnosticInfo()
 	if err != nil {
 		return fmt.Errorf("load diagnostic model list: %w", err)
 	}
-	allowedSet := make(map[string]struct{}, len(allowed))
-	for _, model := range allowed {
+	allowedSet := make(map[string]struct{}, len(info.DiagnosticModels))
+	for _, model := range info.DiagnosticModels {
 		allowedSet[model] = struct{}{}
 	}
 	seen := make(map[string]struct{}, len(settings.Models))
 	for _, model := range settings.Models {
-		if _, ok := allowedSet[model]; !ok {
+		if _, ok := allowedSet[model]; !ok && (previous == nil || !slices.Contains(previous.Models, model)) {
 			return infraerrors.BadRequest(
 				"INVALID_CODEX_AUTO_DEGRADATION_CHECK_MODELS",
 				fmt.Sprintf("unknown diagnostic model %q", model),
@@ -119,13 +119,9 @@ func ValidateCodexAutoDegradationCheckSettings(settings *CodexAutoDegradationChe
 	if len(settings.BlacklistModels) == 0 {
 		return nil
 	}
-	predictions, err := ModelTraceGPTModels()
-	if err != nil {
-		return fmt.Errorf("load predicted model list: %w", err)
-	}
 	blacklistSeen := make(map[string]struct{}, len(settings.BlacklistModels))
 	for _, model := range settings.BlacklistModels {
-		if !slices.Contains(predictions, model) {
+		if !slices.Contains(info.Models, model) && (previous == nil || !slices.Contains(previous.BlacklistModels, model)) {
 			return infraerrors.BadRequest(
 				"INVALID_CODEX_AUTO_DEGRADATION_CHECK_BLACKLIST_MODELS",
 				fmt.Sprintf("unknown diagnostic blacklist model %q", model),
@@ -301,6 +297,10 @@ func (p *codexAutoDegradationGatewayProbe) ProbeCodexAutoDegradation(ctx context
 	if p == nil || p.gateway == nil {
 		return CodexDiagnosticVerdict{Status: codexAutoDegradationStatusFailed}, errors.New("codex degradation probe unavailable")
 	}
+	models, err := ModelTraceDiagnosticModels()
+	if err != nil || !slices.Contains(models, model) {
+		return CodexDiagnosticVerdict{Status: codexAutoDegradationStatusFailed, Reason: "fingerprint_model_unavailable"}, nil
+	}
 	challenge, err := NewModelTraceChallenge()
 	if err != nil {
 		return CodexDiagnosticVerdict{Status: codexAutoDegradationStatusFailed}, fmt.Errorf("generate model trace challenge: %w", err)
@@ -310,7 +310,12 @@ func (p *codexAutoDegradationGatewayProbe) ProbeCodexAutoDegradation(ctx context
 		// 请求/HTTP/输出不可评分：按探测失败处理，绝不能当作降智或健康。
 		return CodexDiagnosticVerdict{Status: codexAutoDegradationStatusFailed, Reason: result.Reason}, nil
 	}
-	return EvaluateCodexDiagnostic(model, result.Output, challenge), nil
+	verdict := EvaluateCodexDiagnosticContext(ctx, model, result.Output, challenge)
+	if verdict.Reason == "fingerprint_not_attributed" {
+		// 无归因既不是降智，也不是恢复证据，不改变已有调度状态。
+		verdict.Status = codexAutoDegradationStatusFailed
+	}
+	return verdict, nil
 }
 
 // CodexAutoDegradationCheckService 是“自动降智检测”后台运行器：
@@ -323,17 +328,18 @@ type CodexAutoDegradationCheckService struct {
 	settingService *SettingService
 	probe          codexAutoDegradationProbe
 
-	parentCtx    context.Context
-	parentCancel context.CancelFunc
-	wg           sync.WaitGroup
-	mu           sync.Mutex
-	started      bool
-	stopped      bool
-	cycleMu      sync.Mutex
-	now          func() time.Time
-	lockCache    LeaderLockCache
-	db           *sql.DB
-	instanceID   string
+	parentCtx        context.Context
+	parentCancel     context.CancelFunc
+	wg               sync.WaitGroup
+	mu               sync.Mutex
+	started          bool
+	stopped          bool
+	cycleMu          sync.Mutex
+	now              func() time.Time
+	lockCache        LeaderLockCache
+	db               *sql.DB
+	instanceID       string
+	syncFingerprints bool
 }
 
 type codexAutoDegradationCheckDueAccountLister interface {
@@ -380,6 +386,7 @@ func ProvideCodexAutoDegradationCheckService(
 	probe := &codexAutoDegradationGatewayProbe{gateway: gateway, timeout: codexAutoDegradationCheckProbeTimeout}
 	svc := NewCodexAutoDegradationCheckService(accountRepo, settingService, probe)
 	svc.SetLeaderLock(lockCache, db)
+	svc.syncFingerprints = settingService != nil
 	svc.Start()
 	return svc
 }
@@ -395,8 +402,15 @@ func (s *CodexAutoDegradationCheckService) Start() {
 	}
 	s.started = true
 	s.wg.Add(1)
+	var ready chan struct{}
+	if s.syncFingerprints {
+		ready = make(chan struct{})
+		s.wg.Go(func() {
+			s.settingService.runModelTraceDiagnosticSync(s.parentCtx, ready)
+		})
+	}
 	s.mu.Unlock()
-	go s.runLoop()
+	go s.runLoop(ready)
 }
 
 func (s *CodexAutoDegradationCheckService) Stop() {
@@ -414,8 +428,15 @@ func (s *CodexAutoDegradationCheckService) Stop() {
 	s.wg.Wait()
 }
 
-func (s *CodexAutoDegradationCheckService) runLoop() {
+func (s *CodexAutoDegradationCheckService) runLoop(ready <-chan struct{}) {
 	defer s.wg.Done()
+	if ready != nil {
+		select {
+		case <-ready:
+		case <-s.parentCtx.Done():
+			return
+		}
+	}
 	_ = s.RunDue(s.parentCtx)
 	ticker := time.NewTicker(codexAutoDegradationCheckCycleInterval)
 	defer ticker.Stop()

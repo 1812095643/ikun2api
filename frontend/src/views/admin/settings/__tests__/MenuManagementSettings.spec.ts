@@ -65,7 +65,7 @@ describe('menu management', () => {
     const wrapper = mount(MenuManagementSettings, { props: { visibility: {}, customItems: [] } })
     const groups = wrapper.findAll('[data-menu-group]')
     expect(groups.map(group => group.attributes('data-menu-group'))).toEqual(['section:user-fixed', 'workspace', 'tools', 'status', 'account'])
-    const menuPaths = (id: string) => wrapper.get(`[data-menu-group="${id}"]`).findAll('[data-menu-path]').map(item => item.attributes('data-menu-path'))
+    const menuPaths = (id: string) => wrapper.findAll(`[data-menu-parent="${id}"]`).map(item => item.attributes('data-menu-path'))
     expect(menuPaths('section:user-fixed')).toEqual(['/dashboard', '/model-square'])
     expect(menuPaths('workspace')).toEqual(['/keys', '/usage', '/teams', '/settings/mcp'])
     expect(menuPaths('tools')).toEqual(['/chat', '/image-studio', '/batch-image', '/news'])
@@ -85,7 +85,7 @@ describe('menu management', () => {
       ],
     } })
     expect(wrapper.get('[data-menu-group="billing"]').text()).toContain('我的计费')
-    const tools = wrapper.get('[data-menu-group="tools"]').findAll('[data-menu-path]')
+    const tools = wrapper.findAll('[data-menu-parent="tools"]')
     expect(tools[0].attributes('data-menu-path')).toBe('/monitor')
     expect(tools.filter(item => item.attributes('data-menu-path') === '/chat')).toHaveLength(1)
     expect(wrapper.findAll('[data-menu-path="/model-square"]')).toHaveLength(1)

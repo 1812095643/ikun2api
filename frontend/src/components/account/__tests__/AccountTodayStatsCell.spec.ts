@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { mount, RouterLinkStub } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import AccountTodayStatsCell from '../AccountTodayStatsCell.vue'
 import type { WindowStats } from '@/types'
@@ -35,6 +35,17 @@ describe('AccountTodayStatsCell upstream errors', () => {
     const row = mountCell({ ...baseStats, upstream_errors: 0 }).get('[data-testid="today-upstream-errors"]')
     expect(row.text()).toContain('0')
     expect(row.find('.text-red-600').exists()).toBe(false)
+  })
+
+  it('上游错误数为零也可进入该账号的错误记录', () => {
+    const errorLogsTo = { name: 'AdminUsage', query: { account_id: 17, tab: 'errors' } }
+    const wrapper = mount(AccountTodayStatsCell, {
+      props: { stats: { ...baseStats, upstream_errors: 0 }, errorLogsTo },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    const link = wrapper.getComponent(RouterLinkStub)
+    expect(link.props('to')).toEqual(errorLogsTo)
+    expect(link.text()).toContain('0')
   })
 
   it('hides the row when the backend omits the count', () => {

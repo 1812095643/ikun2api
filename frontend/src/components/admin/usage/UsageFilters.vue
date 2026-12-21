@@ -100,6 +100,7 @@ const fields = computed<Field[]>(() => {
     return [...common,
       { key: 'error_phase', label: t('admin.ops.errorLog.type'), options: [
         option(null, 'admin.usage.allTypes'), option('upstream', 'admin.ops.errorLog.typeUpstream'),
+        ...(props.modelValue.account_id ? [option('account_upstream', 'admin.usage.accountUpstreamErrors')] : []),
         option('account_auth', 'admin.ops.errorLog.typeAccountAuth'), option('request', 'admin.ops.errorLog.typeRequest'),
         option('auth', 'admin.ops.errorLog.typeAuth'), option('routing', 'admin.ops.errorLog.typeRouting'),
         option('internal', 'admin.ops.errorLog.typeInternal'),
@@ -166,6 +167,8 @@ function selectRemote(key: RemoteKey, value: unknown, selected: unknown) {
     searches.api_key_id.clear()
     delete labels.value.api_key_id
     update({ user_id: id, api_key_id: undefined })
+  } else if (key === 'account_id' && id == null && props.modelValue.error_phase === 'account_upstream') {
+    update({ account_id: undefined, error_phase: undefined })
   } else {
     update({ [key]: id })
   }

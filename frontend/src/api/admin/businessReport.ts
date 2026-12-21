@@ -69,9 +69,13 @@ export interface SelfUseAPIKey {
   name: string
   status: string
   created_at: string
+  owner_user_id: number
+  owner_email: string
+  owner_username: string
   self_use: boolean
   effective_at: string | null
 }
+export type SelfUseKeyState = '' | 'self_use' | 'revenue'
 
 export interface BusinessCostRevision {
   before: { source_amount: number; currency: BusinessCurrency; occurred_at: string; description: string }
@@ -118,8 +122,8 @@ export const businessReportAPI = {
   async upsertProxyPurchase(proxyId: number, payload: BusinessCostInput) {
     return (await apiClient.put<BusinessCostEntry>(`/admin/business-report/proxies/${proxyId}/cost`, payload)).data
   },
-  async getSelfUseKeys(signal?: AbortSignal) {
-    return (await apiClient.get<SelfUseAPIKey[]>('/admin/business-report/self-use-keys', { signal })).data
+  async getSelfUseKeys(params: { page: number; page_size: number; search?: string; state: SelfUseKeyState }, signal?: AbortSignal) {
+    return (await apiClient.get<ListResult<SelfUseAPIKey>>('/admin/business-report/self-use-keys', { params, signal })).data
   },
   async updateSelfUseKeys(payload: { key_ids: number[]; self_use: boolean; effective_at?: string; timezone?: string }) {
     return (await apiClient.put<{ updated: number }>('/admin/business-report/self-use-keys', payload)).data

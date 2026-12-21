@@ -3272,7 +3272,7 @@ func (s *AccountTestService) testOpenAIImageAPIKey(c *gin.Context, ctx context.C
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readUpstreamResponseBodyLimited(resp.Body, resolveUpstreamResponseReadLimit(s.cfg))
 	if err != nil {
 		return s.sendErrorAndEnd(c, fmt.Sprintf("Failed to read response: %s", err.Error()))
 	}
@@ -3281,10 +3281,11 @@ func (s *AccountTestService) testOpenAIImageAPIKey(c *gin.Context, ctx context.C
 		return s.sendErrorAndEnd(c, fmt.Sprintf("API returned %d: %s", resp.StatusCode, string(body)))
 	}
 
-	// Parse {"data": [{"b64_json": "...", "revised_prompt": "..."}]}
+	// 兼容只返回下载链接的上游，不改变生图参数，也不再生成一次。
 	var result struct {
 		Data []struct {
 			B64JSON       string `json:"b64_json"`
+			URL           string `json:"url"`
 			RevisedPrompt string `json:"revised_prompt"`
 		} `json:"data"`
 	}
@@ -3292,25 +3293,74 @@ func (s *AccountTestService) testOpenAIImageAPIKey(c *gin.Context, ctx context.C
 		return s.sendErrorAndEnd(c, fmt.Sprintf("Failed to parse response: %s", err.Error()))
 	}
 
-	if len(result.Data) == 0 {
-		return s.sendErrorAndEnd(c, "No images returned from API")
-	}
-
+	sentImage := false
 	for _, item := range result.Data {
+		previewURL, mimeType := openAIAccountTestImagePreview(item.B64JSON, item.URL)
+		if previewURL == "" {
+			continue
+		}
 		if item.RevisedPrompt != "" {
 			s.sendEvent(c, TestEvent{Type: "content", Text: item.RevisedPrompt})
 		}
-		if item.B64JSON != "" {
-			s.sendEvent(c, TestEvent{
-				Type:     "image",
-				ImageURL: "data:image/png;base64," + item.B64JSON,
-				MimeType: "image/png",
-			})
-		}
+		s.sendEvent(c, TestEvent{Type: "image", ImageURL: previewURL, MimeType: mimeType})
+		sentImage = true
+	}
+	if !sentImage {
+		return s.sendErrorAndEnd(c, "Images API returned no previewable image", "image_no_output")
 	}
 
 	s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 	return nil
+}
+
+func openAIAccountTestImagePreview(encoded, link string) (string, string) {
+	// 优先用内联图片。下载链接在浏览器中展示，服务端不代取上游返回的地址。
+	if inline, mimeType := accountTestInlineImage(encoded); inline != "" {
+		return inline, mimeType
+	}
+	link = strings.TrimSpace(link)
+	if len(link) >= 5 && strings.EqualFold(link[:5], "data:") {
+		return accountTestInlineImage(link)
+	}
+	parsed, err := url.Parse(link)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || urlvalidator.IsBlockedHost(parsed.Hostname()) {
+		return "", ""
+	}
+	// 保留签名 URL 的原始路径与查询参数。
+	return link, ""
+}
+
+func accountTestInlineImage(value string) (string, string) {
+	value = strings.TrimSpace(value)
+	if len(value) >= 5 && strings.EqualFold(value[:5], "data:") {
+		header, payload, ok := strings.Cut(value, ",")
+		header = strings.ToLower(header)
+		if !ok || !strings.HasPrefix(header, "data:image/") || !strings.HasSuffix(header, ";base64") {
+			return "", ""
+		}
+		value = strings.TrimSpace(payload)
+	}
+	if value == "" {
+		return "", ""
+	}
+	encoding := base64.StdEncoding
+	if !strings.HasSuffix(value, "=") {
+		encoding = base64.RawStdEncoding
+	}
+	// 只保留文件头用于识别格式，避免为 4K 原图再分配一份完整解码缓冲。
+	decoder := base64.NewDecoder(encoding, strings.NewReader(value))
+	head, err := io.ReadAll(io.LimitReader(decoder, 512))
+	if err != nil {
+		return "", ""
+	}
+	mimeType := detectedImageContentType(head)
+	if mimeType == "" {
+		return "", ""
+	}
+	if _, err := io.Copy(io.Discard, decoder); err != nil {
+		return "", ""
+	}
+	return "data:" + mimeType + ";base64," + value, mimeType
 }
 
 // OAuth 图片测试与正式转发共用 Codex Images / Responses 分流规则。
@@ -3483,9 +3533,13 @@ func (s *AccountTestService) sendEvent(c *gin.Context, event TestEvent) {
 }
 
 // sendErrorAndEnd sends an error event and ends the stream
-func (s *AccountTestService) sendErrorAndEnd(c *gin.Context, errorMsg string) error {
+func (s *AccountTestService) sendErrorAndEnd(c *gin.Context, errorMsg string, codes ...string) error {
 	logAccountTestError(c, errorMsg)
-	s.sendEvent(c, TestEvent{Type: "error", Error: errorMsg})
+	event := TestEvent{Type: "error", Error: errorMsg}
+	if len(codes) > 0 {
+		event.Code = codes[0]
+	}
+	s.sendEvent(c, event)
 	return fmt.Errorf("%s", errorMsg)
 }
 

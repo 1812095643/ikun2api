@@ -57,7 +57,7 @@
           selectable
           :selected-keys="selectedIds"
           :selection-label="getUserSelectionLabel"
-          :actions-count="3"
+          :actions-count="5"
           :server-side-sort="true"
           default-sort-key="created_at"
           default-sort-order="desc"
@@ -169,24 +169,46 @@
 
           <template #cell-actions="{ row }">
             <div class="user-actions">
-              <AntButton type="text" @click="handleEdit(row)"><EditOutlined /><span>{{ t('common.edit') }}</span></AntButton>
-              <AntButton type="text" @click="handleViewApiKeys(row)"><KeyOutlined /><span>API Key</span></AntButton>
-              <AntDropdown :trigger="['click']" placement="bottomRight">
-                <AntButton type="text"><MoreOutlined /><span>{{ t('common.more') }}</span></AntButton>
+              <AntButton type="text" @click="handleEdit(row)"><EditOutlined aria-hidden="true" /><span>{{ t('common.edit') }}</span></AntButton>
+              <AntButton type="text" @click="handleAllowedGroups(row)"><ApartmentOutlined aria-hidden="true" /><span>{{ t('admin.users.groups') }}</span></AntButton>
+              <AntButton type="text" data-test="log-usage" @click="openUserLogs(row.id, 'usage')"><FileTextOutlined aria-hidden="true" /><span>{{ t('admin.users.openUsage') }}</span></AntButton>
+              <AntButton type="text" data-test="log-errors" @click="openUserLogs(row.id, 'errors')"><WarningOutlined aria-hidden="true" /><span>{{ t('admin.users.openErrors') }}</span></AntButton>
+              <AntDropdown :trigger="['click']" placement="bottomRight" overlay-class-name="user-action-dropdown">
+                <AntButton type="text"><MoreOutlined aria-hidden="true" /><span>{{ t('common.more') }}</span></AntButton>
                 <template #overlay>
                   <AntMenu>
-                    <AntMenu.Item key="groups" @click="handleAllowedGroups(row)">{{ t('admin.users.groups') }}</AntMenu.Item>
-                    <AntMenu.Item v-if="row.role !== 'admin' && !row.is_downstream" data-test="set-downstream" key="set-downstream" @click="openDownstreamSetup(row)">{{ t('business.enableDownstream') }}</AntMenu.Item>
-                    <AntMenu.Item v-if="row.role !== 'admin' && row.is_downstream" data-test="downstream-settings" key="downstream-settings" @click="openDownstreamSetup(row, 'manage')">{{ t('business.downstreamSettings') }}</AntMenu.Item>
-                    <AntMenu.Item v-if="row.role !== 'admin' && row.is_downstream" key="downstream-detail" @click="downstreamDetailId = row.id">{{ t('business.downstreamDetails') }}</AntMenu.Item>
-                    <AntMenu.Item v-if="row.role !== 'admin' && row.is_downstream" key="downstream-pricing" @click="openPricing(row)">{{ t('business.pricing') }}</AntMenu.Item>
-                    <AntMenu.Item key="platform" @click="handlePlatformQuota(row)">{{ t('admin.users.platformQuota.menuItem') }}</AntMenu.Item>
-                    <AntMenu.Item v-if="!isColumnVisible('balance')" key="balance" @click="handleBalanceHistory(row)">{{ t('admin.users.balanceHistory') }}</AntMenu.Item>
-                    <AntMenu.Item data-test="log-usage" key="usage" @click="openUserLogs(row.id,'usage')">{{ t('admin.users.openUsage') }}</AntMenu.Item>
-                    <AntMenu.Item data-test="log-errors" key="errors" @click="openUserLogs(row.id,'errors')">{{ t('admin.users.openErrors') }}</AntMenu.Item>
-                    <AntMenu.Item v-if="row.role !== 'admin'" data-test="status-toggle" key="status" :disabled="changingStatus.has(row.id)" @click="handleToggleStatus(row)">{{ t(row.status === 'active' ? 'admin.users.disable' : 'admin.users.enable') }}</AntMenu.Item>
+                    <AntMenu.Item key="api-keys" @click="handleViewApiKeys(row)">
+                      <template #icon><KeyOutlined aria-hidden="true" /></template>API Key
+                    </AntMenu.Item>
+                    <AntMenu.Item v-if="row.role !== 'admin' && !row.is_downstream" data-test="set-downstream" key="set-downstream" @click="openDownstreamSetup(row)">
+                      <template #icon><UserAddOutlined aria-hidden="true" /></template>{{ t('business.enableDownstream') }}
+                    </AntMenu.Item>
+                    <AntMenu.Item v-if="row.role !== 'admin' && row.is_downstream" data-test="downstream-settings" key="downstream-settings" @click="openDownstreamSetup(row, 'manage')">
+                      <template #icon><SettingOutlined aria-hidden="true" /></template>{{ t('business.downstreamSettings') }}
+                    </AntMenu.Item>
+                    <AntMenu.Item v-if="row.role !== 'admin' && row.is_downstream" key="downstream-detail" @click="downstreamDetailId = row.id">
+                      <template #icon><ProfileOutlined aria-hidden="true" /></template>{{ t('business.downstreamDetails') }}
+                    </AntMenu.Item>
+                    <AntMenu.Item v-if="row.role !== 'admin' && row.is_downstream" key="downstream-pricing" @click="openPricing(row)">
+                      <template #icon><PercentageOutlined aria-hidden="true" /></template>{{ t('business.pricing') }}
+                    </AntMenu.Item>
+                    <AntMenu.Item key="platform" @click="handlePlatformQuota(row)">
+                      <template #icon><DashboardOutlined aria-hidden="true" /></template>{{ t('admin.users.platformQuota.menuItem') }}
+                    </AntMenu.Item>
+                    <AntMenu.Item v-if="!isColumnVisible('balance')" key="balance" @click="handleBalanceHistory(row)">
+                      <template #icon><HistoryOutlined aria-hidden="true" /></template>{{ t('admin.users.balanceHistory') }}
+                    </AntMenu.Item>
+                    <AntMenu.Item v-if="row.role !== 'admin'" data-test="status-toggle" key="status" :disabled="changingStatus.has(row.id)" @click="handleToggleStatus(row)">
+                      <template #icon>
+                        <StopOutlined v-if="row.status === 'active'" aria-hidden="true" />
+                        <CheckCircleOutlined v-else aria-hidden="true" />
+                      </template>
+                      {{ t(row.status === 'active' ? 'admin.users.disable' : 'admin.users.enable') }}
+                    </AntMenu.Item>
                     <AntMenu.Divider v-if="row.role !== 'admin'" />
-                    <AntMenu.Item v-if="row.role !== 'admin'" key="delete" danger @click="handleDelete(row)"><DeleteOutlined /> {{ t('common.delete') }}</AntMenu.Item>
+                    <AntMenu.Item v-if="row.role !== 'admin'" key="delete" danger @click="handleDelete(row)">
+                      <template #icon><DeleteOutlined aria-hidden="true" /></template>{{ t('common.delete') }}
+                    </AntMenu.Item>
                   </AntMenu>
                 </template>
               </AntDropdown>
@@ -281,7 +303,11 @@ import AntEmpty from 'ant-design-vue/es/empty'
 import AntPopover from 'ant-design-vue/es/popover'
 import AntDropdown from 'ant-design-vue/es/dropdown'
 import AntMenu from 'ant-design-vue/es/menu'
-import { CopyOutlined, DeleteOutlined, EditOutlined, FilterOutlined, KeyOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, SettingOutlined, TableOutlined } from '@ant-design/icons-vue'
+import {
+  ApartmentOutlined, CheckCircleOutlined, CopyOutlined, DashboardOutlined, DeleteOutlined, EditOutlined,
+  FileTextOutlined, FilterOutlined, HistoryOutlined, KeyOutlined, MoreOutlined, PercentageOutlined, PlusOutlined,
+  ProfileOutlined, ReloadOutlined, SearchOutlined, SettingOutlined, StopOutlined, TableOutlined, UserAddOutlined, WarningOutlined,
+} from '@ant-design/icons-vue'
 import DownstreamDetailDrawer from '@/components/admin/business/DownstreamDetailDrawer.vue'
 import DownstreamActionDialog from '@/components/admin/business/DownstreamActionDialog.vue'
 import DownstreamStatusDrawer from '@/components/admin/business/DownstreamStatusDrawer.vue'
@@ -497,10 +523,10 @@ const columns = computed<Column[]>(() =>
   ).map(col => ({ ...col, width: columnSizes[col.key] ?? 150 }))
 )
 
-const columnSizes: Record<string, number> = {
-  email: 246, id: 84, username: 136, notes: 180, role: 92, groups: 155, subscriptions: 142,
-  balance: 145, balance_platform_quota: 210, usage: 154, concurrency: 108, status: 98,
-  last_active_at: 164, last_used_at: 164, created_at: 164, actions: 152
+const columnSizes: Record<string, number | string> = {
+  email: 246, id: 84, username: 136, notes: 180, role: 84, groups: 155, subscriptions: 142,
+  balance: 128, balance_platform_quota: 210, usage: 154, concurrency: 108, status: 80,
+  last_active_at: 160, last_used_at: 164, created_at: 164, actions: 'var(--user-actions-width)'
 }
 const users = ref<AdminUser[]>([])
 const loading = ref(false)
@@ -1220,7 +1246,7 @@ onUnmounted(() => { clearTimeout(searchTimeout); abortController?.abort() })
 .user-columns :deep(.ant-checkbox-wrapper) { margin-inline-start:0; }
 .user-filters { width:310px; gap:14px; }
 .user-filters label { grid-template-columns:minmax(0,1fr); gap:4px; }
-.user-table { min-height:0; flex:1; display:flex; flex-direction:column; }
+.user-table { --user-actions-width:268px; min-height:0; flex:1; display:flex; flex-direction:column; }
 .user-address,.user-meta { gap:5px; }
 .user-text { overflow-wrap:anywhere; white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; text-align:start; }
 .user-meta { font-size:13px; color:var(--ikun-muted); }
@@ -1229,12 +1255,19 @@ onUnmounted(() => { clearTimeout(searchTimeout); abortController?.abort() })
 .user-money { font-variant-numeric:tabular-nums; white-space:nowrap; gap:2px; }
 .user-address .ant-btn,.user-meta .ant-btn { flex:none; }
 .user-actions { justify-content:space-between; gap:3px; }
-.user-actions .ant-btn { display:inline-flex; flex-direction:column; align-items:center; justify-content:center; height:44px; gap:3px; padding:2px 5px; line-height:1.1; font-size:13px; }
+.user-actions .ant-btn { display:inline-flex; flex-direction:column; align-items:center; justify-content:center; min-width:0; height:44px; gap:3px; padding:2px; border-width:0; line-height:1.1; font-size:13px; }
 .user-actions .ant-btn :deep(.anticon) { font-size:16px; }
 .user-actions .ant-btn :deep(span) { margin:0; }
 .user-toolbar :deep(.ant-btn),.user-address .ant-btn { display:inline-flex; align-items:center; justify-content:center; }
 .user-list :deep(.table-scroll-container) { container-type:inline-size; }
 @container (max-width:1040px) { .user-field-label { display:none; } }
+@container (max-width:1020px) {
+  .user-table { --user-actions-width:218px; }
+  .user-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (max-width:767px) {
+  .user-actions { display:flex; width:100%; }
+}
 @container (max-width:800px) { .user-toolbar > .ant-input-affix-wrapper { flex-basis:100%; } .user-toolbar > .ant-select { flex:1; min-width:0; } .user-tools { width:100%; justify-content:flex-end; } }
 .user-table :is(.user-actions, .user-address, .user-meta, .user-money) .ant-btn:is(.ant-btn-text, .ant-btn-link) {
   border-color:transparent !important;
@@ -1245,6 +1278,10 @@ onUnmounted(() => { clearTimeout(searchTimeout); abortController?.abort() })
 .user-table :is(.user-actions,.user-address) .ant-btn.ant-btn-text:hover { color:var(--ikun-accent); background:var(--ikun-hover,rgba(22,119,255,.09)) !important; }
 .user-table .user-actions .ant-btn :deep(span) { font-size:13px; line-height:16px; margin:0; }
 .user-table .user-actions .ant-btn :deep(.anticon) { display:inline-flex; justify-content:center; align-items:center; font-size:16px; }
+:global(.user-action-dropdown .ant-dropdown-menu) { min-inline-size:156px; }
+:global(.user-action-dropdown .ant-dropdown-menu-item-icon) {
+  display:inline-grid; place-items:center; flex:0 0 16px; block-size:16px; margin-inline-end:8px; font-size:15px;
+}
 .user-meta .ant-btn { height:20px; padding:0 3px; }
 .user-meta button,.user-meta span { font-size:13px; }
 .user-money button:first-child { font-variant-numeric:tabular-nums; }
@@ -1279,5 +1316,10 @@ onUnmounted(() => { clearTimeout(searchTimeout); abortController?.abort() })
   .user-toolbar > .ant-select :deep(.ant-select-selector) { padding-inline:4px !important; }
   .user-toolbar > .ant-select :deep(.ant-select-selection-item) { padding-inline-end:14px !important; }
   .user-tools .ant-btn { padding-inline:6px !important; }
+}
+@media (max-width:767px) {
+  @container (max-width:330px) {
+    .user-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  }
 }
 </style>

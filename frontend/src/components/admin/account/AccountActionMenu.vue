@@ -20,6 +20,10 @@
               <BarChartOutlined />
               {{ t('admin.accounts.viewStats') }}
             </AntButton>
+            <AntButton v-if="account.type === 'apikey' || (account.platform === 'antigravity' && account.type === 'upstream')"
+              type="text" :loading="props.syncingUpstreamGroup" @click="$emit('sync-upstream-group', account); $emit('close')">
+              <SyncOutlined aria-hidden="true" />{{ t('admin.accounts.upstreamBilling.saveGroup') }}
+            </AntButton>
             <AntButton type="text" v-if="account.platform === 'anthropic' && account.type === 'web'" @click="$emit('web-sessions', account); $emit('close')">
               <MessageOutlined />
               {{ t('admin.accounts.web.sessions.menu') }}
@@ -81,8 +85,8 @@ import { DeleteOutlined, ExperimentOutlined, BarChartOutlined, MessageOutlined, 
 import type { Account } from '@/types'
 import { supportsAccountQuota } from '@/utils/accountQuota'
 
-const props = defineProps<{ show: boolean; account: Account | null; anchorRect: DOMRect | null }>()
-const emit = defineEmits(['close', 'delete', 'stats', 'schedule', 'duplicate', 'reauth', 'refresh-token', 'recover-state', 'reset-quota', 'set-privacy', 'create-spark-shadow', 'codex-diagnostic', 'claude-code-flags', 'web-sessions'])
+const props = defineProps<{ show: boolean; account: Account | null; anchorRect: DOMRect | null; syncingUpstreamGroup?: boolean }>()
+const emit = defineEmits(['close', 'delete', 'stats', 'schedule', 'duplicate', 'reauth', 'refresh-token', 'recover-state', 'reset-quota', 'set-privacy', 'create-spark-shadow', 'codex-diagnostic', 'claude-code-flags', 'web-sessions', 'sync-upstream-group'])
 const { t } = useI18n()
 const menuRef = ref<HTMLElement | null>(null)
 const { width: viewportWidth, height: viewportHeight } = useWindowSize()

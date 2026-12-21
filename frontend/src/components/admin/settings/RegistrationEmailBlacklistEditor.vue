@@ -1,5 +1,5 @@
 <template>
-  <div class="border-t border-gray-100 pt-4 dark:border-dark-700" data-testid="email-blacklist-editor">
+  <div class="settings-divided-section" data-testid="email-blacklist-editor">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div class="min-w-0">
         <label class="font-medium text-gray-900 dark:text-white">
@@ -12,7 +12,7 @@
           <span v-if="loading" class="text-gray-500 dark:text-gray-400">{{ t('common.loading') }}</span>
           <span v-else-if="loadError" class="text-red-600 dark:text-red-400">
             {{ t('admin.settings.registration.emailBlacklist.loadFailed') }}
-            <button type="button" class="ml-2 underline" @click="load">{{ t('admin.settings.registration.emailBlacklist.retry') }}</button>
+            <AntButton type="link" class="ml-2 underline" @click="load">{{ t('admin.settings.registration.emailBlacklist.retry') }}</AntButton>
           </span>
           <span v-else class="text-gray-700 dark:text-gray-300">
             {{ t('admin.settings.registration.emailBlacklist.count', { count: formatCount(savedEmails.length) }) }}
@@ -20,59 +20,54 @@
         </p>
       </div>
       <div class="flex shrink-0 gap-2">
-        <button
-          type="button"
-          class="btn btn-secondary btn-sm"
+        <AntButton
+          size="small"
+          class="settings-icon-button"
           :disabled="loading || loadError || savedEmails.length === 0 || checking"
           data-testid="email-blacklist-check"
           @click="checkRegisteredUsers(savedEmails)"
         >
-          <Icon name="search" size="sm" class="mr-1" />
+          <template #icon><Icon name="search" size="sm" /></template>
           {{ t('admin.settings.registration.emailBlacklist.checkUsers') }}
-        </button>
-        <button
-          type="button"
-          class="btn btn-primary btn-sm"
+        </AntButton>
+        <AntButton
+          type="primary"
+          size="small"
           :disabled="loading || loadError || checking"
           data-testid="email-blacklist-edit"
           @click="openEditor"
         >
           {{ t('admin.settings.registration.emailBlacklist.edit') }}
-        </button>
+        </AntButton>
       </div>
     </div>
 
-    <BaseDialog
-      :show="editorOpen"
-      :title="t('admin.settings.registration.emailBlacklist.editorTitle')"
-      width="wide"
-      :close-on-escape="false"
-      @close="closeEditor"
-    >
+    <AntDrawer :open="editorOpen" :title="t('admin.settings.registration.emailBlacklist.editorTitle')" width="min(100vw, 680px)" root-class-name="downstream-drawer"
+      :keyboard="false" :mask-closable="false" :closable="!saving && !checking" destroy-on-close @close="closeEditor">
       <div class="space-y-5">
         <section>
           <label class="text-sm font-medium text-gray-700 dark:text-gray-300" for="email-blacklist-bulk">
             {{ t('admin.settings.registration.emailBlacklist.bulkLabel') }}
           </label>
-          <textarea
+          <AntTextarea
             id="email-blacklist-bulk"
-            v-model="bulkInput"
-            rows="5"
-            class="input mt-2 w-full font-mono text-sm"
+            v-model:value="bulkInput"
+            :rows="5"
+            class="mt-2 w-full font-mono text-sm"
             :placeholder="t('admin.settings.registration.emailBlacklist.bulkPlaceholder')"
             data-testid="email-blacklist-bulk-input"
           />
           <div class="mt-2 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm"
+            <AntButton
+              size="small"
+              class="settings-icon-button"
               :disabled="!bulkInput.trim()"
               data-testid="email-blacklist-bulk-add"
               @click="addBulk"
             >
-              <Icon name="plus" size="sm" class="mr-1" />
+              <template #icon><Icon name="plus" size="sm" /></template>
               {{ t('admin.settings.registration.emailBlacklist.bulkAdd') }}
-            </button>
+            </AntButton>
             <span v-if="addResult" class="text-sm text-gray-600 dark:text-gray-400" data-testid="email-blacklist-add-result">
               {{
                 t('admin.settings.registration.emailBlacklist.addResult', {
@@ -114,32 +109,28 @@
               </span>
             </div>
             <div class="flex items-center gap-2">
-              <input
-                v-model="search"
+              <AntInput
+                v-model:value="search"
                 type="search"
-                class="input w-full text-sm sm:w-64"
+                class="w-full text-sm sm:w-64"
                 :placeholder="t('admin.settings.registration.emailBlacklist.searchPlaceholder')"
                 data-testid="email-blacklist-search"
               />
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm shrink-0"
+              <AntButton
+                size="small"
+                class="shrink-0"
                 :disabled="draft.length === 0"
                 data-testid="email-blacklist-clear"
                 @click="clearDraft"
               >
                 {{ t('admin.settings.registration.emailBlacklist.clear') }}
-              </button>
+              </AntButton>
             </div>
           </div>
 
           <div class="mt-2 max-h-80 overflow-y-auto rounded-lg border border-gray-200 dark:border-dark-600">
-            <p v-if="draft.length === 0" class="p-4 text-sm text-gray-500 dark:text-gray-400">
-              {{ t('admin.settings.registration.emailBlacklist.empty') }}
-            </p>
-            <p v-else-if="filtered.length === 0" class="p-4 text-sm text-gray-500 dark:text-gray-400">
-              {{ t('admin.settings.registration.emailBlacklist.noMatch') }}
-            </p>
+            <AntEmpty v-if="!filtered.length" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE"
+              :description="t(draft.length ? 'admin.settings.registration.emailBlacklist.noMatch' : 'admin.settings.registration.emailBlacklist.empty')" />
             <ul v-else class="divide-y divide-gray-100 dark:divide-dark-700">
               <li
                 v-for="email in visible"
@@ -149,75 +140,59 @@
               >
                 <span class="min-w-0 truncate font-mono text-sm text-gray-800 dark:text-gray-200" :title="email">
                   {{ email }}
-                  <span
-                    v-if="!savedSet.has(email)"
-                    class="ml-2 rounded bg-primary-50 px-1.5 py-0.5 font-sans text-xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
-                  >
-                    {{ t('admin.settings.registration.emailBlacklist.newTag') }}
-                  </span>
+                  <AntTag v-if="!savedSet.has(email)" color="blue" class="ml-2">{{ t('admin.settings.registration.emailBlacklist.newTag') }}</AntTag>
                 </span>
-                <button
-                  type="button"
-                  class="shrink-0 rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-dark-700 dark:hover:text-red-400"
+                <AntButton
+                  type="text"
+                  size="small"
+                  danger
+                  class="shrink-0 settings-icon-button"
                   :title="t('admin.settings.registration.emailBlacklist.remove')"
                   :aria-label="t('admin.settings.registration.emailBlacklist.remove')"
                   @click="removeEmail(email)"
                 >
-                  <Icon name="x" size="sm" />
-                </button>
+                  <template #icon><Icon name="x" size="sm" /></template>
+                </AntButton>
               </li>
             </ul>
           </div>
           <p v-if="filtered.length > VISIBLE_LIMIT" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.settings.registration.emailBlacklist.truncated', { limit: VISIBLE_LIMIT, total: formatCount(filtered.length) }) }}
           </p>
-          <p v-if="draft.length > maxEntries" class="mt-2 text-sm text-red-600 dark:text-red-400" data-testid="email-blacklist-too-many">
-            {{ t('admin.settings.registration.emailBlacklist.tooMany', { max: formatCount(maxEntries) }) }}
-          </p>
+          <AntAlert v-if="draft.length > maxEntries" type="error" show-icon data-testid="email-blacklist-too-many" class="mt-2"
+            :message="t('admin.settings.registration.emailBlacklist.tooMany', { max: formatCount(maxEntries) })" />
         </section>
       </div>
 
       <template #footer>
-        <div class="flex justify-end gap-3">
-          <button type="button" class="btn btn-secondary" :disabled="saving" @click="closeEditor">
+        <div class="settings-card-actions justify-end">
+          <AntButton :disabled="saving" @click="closeEditor">
             {{ t('common.cancel') }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            :disabled="saving || !dirty || draft.length > maxEntries"
+          </AntButton>
+          <AntButton
+            type="primary"
+            :disabled="!dirty || draft.length > maxEntries" :loading="saving"
             data-testid="email-blacklist-save"
             @click="save"
           >
             {{ saving ? t('common.saving') : t('admin.settings.registration.emailBlacklist.save') }}
-          </button>
+          </AntButton>
         </div>
       </template>
-    </BaseDialog>
+    </AntDrawer>
 
-    <ConfirmDialog
-      :show="discardConfirmOpen"
-      :title="t('admin.settings.registration.emailBlacklist.discardTitle')"
-      :message="
-        t('admin.settings.registration.emailBlacklist.discardMessage', {
-          added: formatCount(pendingAdded),
-          removed: formatCount(pendingRemoved)
-        })
-      "
-      :confirm-text="t('admin.settings.registration.emailBlacklist.discardConfirm')"
-      :cancel-text="t('admin.settings.registration.emailBlacklist.discardCancel')"
-      danger
-      @confirm="discardDraft"
-      @cancel="discardConfirmOpen = false"
-    />
+    <AntModal :open="discardConfirmOpen" :title="t('admin.settings.registration.emailBlacklist.discardTitle')" :z-index="1050"
+      :mask-closable="false" :ok-button-props="{ danger: true }"
+      :ok-text="t('admin.settings.registration.emailBlacklist.discardConfirm')" :cancel-text="t('admin.settings.registration.emailBlacklist.discardCancel')"
+      @ok="discardDraft" @cancel="discardConfirmOpen = false">
+      {{ t('admin.settings.registration.emailBlacklist.discardMessage', {
+        added: formatCount(pendingAdded), removed: formatCount(pendingRemoved)
+      }) }}
+    </AntModal>
 
-    <BaseDialog
-      :show="disableDialogOpen"
-      :title="t('admin.settings.registration.emailBlacklist.disableTitle')"
-      width="normal"
-      :z-index="60"
-      @close="closeDisableDialog"
-    >
+    <AntDrawer :open="disableDialogOpen" :title="t('admin.settings.registration.emailBlacklist.disableTitle')" :z-index="1040"
+      width="min(100vw, 540px)" root-class-name="downstream-drawer" :keyboard="!disabling" destroy-on-close
+      :mask-closable="false" :closable="!disabling" @close="closeDisableDialog">
       <div class="space-y-3">
         <p class="text-sm text-gray-600 dark:text-gray-400">
           {{ t('admin.settings.registration.emailBlacklist.disableMessage', { count: formatCount(matchedUsers.length) }) }}
@@ -235,32 +210,38 @@
         </ul>
       </div>
       <template #footer>
-        <div class="flex justify-end gap-3">
-          <button type="button" class="btn btn-secondary" :disabled="disabling" @click="closeDisableDialog">
+        <div class="settings-card-actions justify-end">
+          <AntButton :disabled="disabling" @click="closeDisableDialog">
             {{ t('admin.settings.registration.emailBlacklist.disableLater') }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-danger"
+          </AntButton>
+          <AntButton
+            danger
             :disabled="disabling"
             data-testid="email-blacklist-disable-confirm"
             @click="disableMatchedUsers"
           >
             {{ t('admin.settings.registration.emailBlacklist.disableConfirm', { count: formatCount(matchedUsers.length) }) }}
-          </button>
+          </AntButton>
         </div>
       </template>
-    </BaseDialog>
+    </AntDrawer>
   </div>
 </template>
 
 <script setup lang="ts">
+
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntDrawer from 'ant-design-vue/es/drawer'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntInput from 'ant-design-vue/es/input'
+import AntModal from 'ant-design-vue/es/modal'
+import AntTag from 'ant-design-vue/es/tag'
+import AntTextarea from 'ant-design-vue/es/input/TextArea'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api'
 import type { BlacklistedEmailUser } from '@/api/admin/users'
-import BaseDialog from '@/components/common/BaseDialog.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores'
 import { extractApiErrorMessage } from '@/utils/apiError'

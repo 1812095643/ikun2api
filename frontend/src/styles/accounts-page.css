@@ -114,6 +114,12 @@
 }
 .account-identity, .account-notes, .account-proxy { min-width: 0; max-width: clamp(164px, 17cqi, 300px); }
 .account-name { display: flex; gap: 4px; align-items: center; }
+.account-usage-shortcut {
+  display: inline-grid; place-items: center; flex: none; inline-size: 24px; block-size: 24px;
+  border-radius: 4px; color: var(--ikun-accent); font-size: 15px;
+}
+.account-usage-shortcut:hover { background: var(--ikun-hover); }
+.account-usage-shortcut:focus-visible { outline: 2px solid var(--ikun-accent); outline-offset: -1px; }
 .account-link { margin: 0; min-width: 0; }
 .account-text, .account-email {
   display: -webkit-box;

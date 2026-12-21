@@ -1,48 +1,14 @@
 <template>
-  <div class="card">
-    <!-- Header -->
-    <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="text-base font-semibold text-gray-900 dark:text-white">
-            {{ t('admin.settings.payment.providerManagement') }}
-          </h2>
-          <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-            {{ t('admin.settings.payment.providerManagementDesc') }}
-          </p>
-        </div>
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            @click="emit('refresh')"
-            :disabled="loading"
-            class="btn btn-secondary btn-sm"
-            :title="t('common.refresh')"
-          >
-            <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
-          </button>
-          <button
-            type="button"
-            @click="emit('create')"
-            :disabled="!canCreate"
-            :class="canCreate
-              ? 'btn btn-primary btn-sm'
-              : 'btn btn-secondary btn-sm cursor-not-allowed opacity-50'"
-          >
-            {{ t('admin.settings.payment.createProvider') }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- List -->
-    <div class="p-4">
-      <!-- Loading -->
-      <div v-if="loading && !providers.length" class="flex items-center justify-center py-6">
-        <div class="h-5 w-5 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-      </div>
-
-      <!-- Provider cards (draggable) -->
+  <SettingsSectionCard :title="t('admin.settings.payment.providerManagement')" :description="t('admin.settings.payment.providerManagementDesc')">
+    <template #actions>
+      <AntButton :loading="loading" class="settings-icon-button" @click="emit('refresh')">
+        <template #icon><Icon name="refresh" size="sm" /></template>{{ t('common.refresh') }}
+      </AntButton>
+      <AntButton type="primary" :disabled="!canCreate" class="settings-icon-button" @click="emit('create')">
+        <template #icon><Icon name="plus" size="sm" /></template>{{ t('admin.settings.payment.createProvider') }}
+      </AntButton>
+    </template>
+    <div v-if="loading && !providers.length" class="py-5 text-center"><AntSpin :tip="t('common.loading')" /></div>
       <VueDraggable
         v-if="providers.length"
         v-model="localProviders"
@@ -70,31 +36,19 @@
           </div>
         </div>
       </VueDraggable>
-
-      <!-- Empty -->
-      <div v-else-if="!loading" class="py-6 text-center">
-        <p class="text-sm text-gray-500 dark:text-gray-400">
-          {{ canCreate
-            ? t('admin.settings.payment.noProviders')
-            : t('admin.settings.payment.enableTypesFirst') }}
-        </p>
-        <button
-          type="button"
-          v-if="canCreate"
-          @click="emit('create')"
-          class="btn btn-primary btn-sm mt-2"
-        >
-          {{ t('admin.settings.payment.createProvider') }}
-        </button>
-      </div>
-    </div>
-  </div>
+    <AntEmpty v-else-if="!loading" :image="AntEmpty.PRESENTED_IMAGE_SIMPLE"
+      :description="t(canCreate ? 'admin.settings.payment.noProviders' : 'admin.settings.payment.enableTypesFirst')" />
+  </SettingsSectionCard>
 </template>
 
 <script setup lang="ts">
+import AntButton from 'ant-design-vue/es/button'
+import AntEmpty from 'ant-design-vue/es/empty'
+import AntSpin from 'ant-design-vue/es/spin'
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VueDraggable } from 'vue-draggable-plus'
+import SettingsSectionCard from '@/views/admin/settings/SettingsSectionCard.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ProviderCard from './ProviderCard.vue'
 import type { ProviderInstance } from '@/types/payment'

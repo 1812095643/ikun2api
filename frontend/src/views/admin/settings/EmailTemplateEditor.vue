@@ -1,54 +1,31 @@
 <template>
-  <div class="card">
-    <div
-      class="flex flex-col gap-3 border-b border-gray-100 px-6 py-4 dark:border-dark-700 lg:flex-row lg:items-start lg:justify-between"
-    >
-      <div>
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-          {{ t("admin.settings.emailTemplates.title") }}
-        </h2>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          {{ t("admin.settings.emailTemplates.description") }}
-        </p>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <button
-          type="button"
-          class="btn btn-secondary btn-sm"
-          :disabled="loadingTemplate || previewing || !canPreview"
+  <SettingsSectionCard :title="t('admin.settings.emailTemplates.title')" :description="t('admin.settings.emailTemplates.description')">
+    <template #actions>
+        <AntButton
+          size="small"
+          :disabled="loadingTemplate || !canPreview" :loading="previewing"
           @click="refreshPreview"
         >
           {{ previewing ? t("admin.settings.emailTemplates.previewing") : t("admin.settings.emailTemplates.preview") }}
-        </button>
-        <button
-          type="button"
-          class="btn btn-secondary btn-sm"
+        </AntButton>
+        <AntButton
+          size="small"
           :disabled="loadingTemplate || restoring || !selectedEvent || !selectedLocale"
-          @click="restoreOfficial"
+          @click="showRestoreConfirm = true"
         >
           {{ restoring ? t("admin.settings.emailTemplates.restoring") : t("admin.settings.emailTemplates.restoreOfficial") }}
-        </button>
-        <button
-          type="button"
-          class="btn btn-primary btn-sm"
-          :disabled="loadingTemplate || saving || !canSave"
+        </AntButton>
+        <AntButton
+          type="primary"
+          size="small"
+          :disabled="loadingTemplate || !canSave" :loading="saving"
           @click="saveTemplate"
         >
           {{ saving ? t("admin.settings.emailTemplates.saving") : t("admin.settings.emailTemplates.save") }}
-        </button>
-      </div>
-    </div>
-
-    <div class="space-y-6 p-6">
-      <div
-        v-if="loadingList"
-        class="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400"
-      >
-        <span
-          class="h-4 w-4 animate-spin rounded-full border-b-2 border-primary-600"
-        ></span>
-        {{ t("common.loading") }}
-      </div>
+        </AntButton>
+      </template>
+    <div class="space-y-4">
+      <div v-if="loadingList" class="py-5 text-center"><AntSpin :tip="t('common.loading')" /></div>
 
       <template v-else>
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -56,65 +33,30 @@
             <label class="input-label" for="email-template-event">
               {{ t("admin.settings.emailTemplates.event") }}
             </label>
-            <select
-              id="email-template-event"
-              v-model="selectedEvent"
-              class="input"
-              :disabled="loadingTemplate || eventOptions.length === 0"
-            >
-              <option
-                v-for="option in eventOptions"
-                :key="option.value"
-                :value="option.value"
-              >
-                {{ formatEventOptionLabel(option) }}
-              </option>
-            </select>
+            <AntSelect id="email-template-event" v-model:value="selectedEvent" class="w-full" show-search option-filter-prop="label"
+              :options="eventOptions.map(option => ({ value: option.value, label: formatEventOptionLabel(option) }))"
+              :disabled="loadingTemplate || eventOptions.length === 0" />
           </div>
           <div>
             <label class="input-label" for="email-template-locale">
               {{ t("admin.settings.emailTemplates.locale") }}
             </label>
-            <select
-              id="email-template-locale"
-              v-model="selectedLocale"
-              class="input"
-              :disabled="loadingTemplate || localeOptions.length === 0"
-            >
-              <option
-                v-for="localeOption in localeOptions"
-                :key="localeOption"
-                :value="localeOption"
-              >
-                {{ formatLocale(localeOption) }}
-              </option>
-            </select>
+            <AntSelect id="email-template-locale" v-model:value="selectedLocale" class="w-full"
+              :options="localeOptions.map(value => ({ value, label: formatLocale(value) }))"
+              :disabled="loadingTemplate || localeOptions.length === 0" />
           </div>
         </div>
 
         <div
           v-if="selectedEventMeta"
-          class="rounded-lg border border-primary-100 bg-primary-50/70 p-4 dark:border-primary-900/50 dark:bg-primary-950/20"
+          class="settings-subpanel"
         >
           <div class="flex flex-wrap items-center gap-2">
             <div class="text-sm font-semibold text-gray-900 dark:text-white">
               {{ selectedEventMeta.label }}
             </div>
-            <span
-              class="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-gray-600 shadow-sm ring-1 ring-gray-200 dark:bg-dark-800 dark:text-gray-300 dark:ring-dark-600"
-            >
-              {{ selectedEventMeta.categoryLabel }}
-            </span>
-            <span
-              class="rounded-full px-2.5 py-1 text-xs font-medium"
-              :class="
-                selectedEventMeta.optional
-                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
-                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300'
-              "
-            >
-              {{ selectedEventMeta.optional ? localText("可退订通知", "Optional") : localText("事务邮件", "Transactional") }}
-            </span>
+            <AntTag class="m-0">{{ selectedEventMeta.categoryLabel }}</AntTag>
+            <AntTag class="m-0" :color="selectedEventMeta.optional ? 'warning' : 'success'">{{ selectedEventMeta.optional ? localText("可退订通知", "Optional") : localText("事务邮件", "Transactional") }}</AntTag>
           </div>
           <p class="mt-2 text-sm leading-6 text-gray-600 dark:text-gray-300">
             {{ selectedEventMeta.timing }}
@@ -127,24 +69,18 @@
           </p>
         </div>
 
-        <div
-          v-if="!eventOptions.length || !localeOptions.length"
-          class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300"
-        >
-          {{ t("admin.settings.emailTemplates.empty") }}
-        </div>
+        <AntAlert v-if="!eventOptions.length || !localeOptions.length" type="warning" show-icon :message="t('admin.settings.emailTemplates.empty')" />
 
-        <div v-else class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <div v-else class="settings-email-editor">
           <div class="space-y-4">
             <div>
               <label class="input-label" for="email-template-subject">
                 {{ t("admin.settings.emailTemplates.subject") }}
               </label>
-              <input
+              <AntInput
                 id="email-template-subject"
-                v-model="subject"
+                v-model:value="subject"
                 type="text"
-                class="input"
                 :disabled="loadingTemplate"
                 :placeholder="t('admin.settings.emailTemplates.subjectPlaceholder')"
               />
@@ -154,18 +90,18 @@
               <label class="input-label" for="email-template-html">
                 {{ t("admin.settings.emailTemplates.html") }}
               </label>
-              <textarea
+              <AntTextarea
                 id="email-template-html"
-                v-model="html"
-                rows="18"
-                class="input min-h-[28rem] resize-y font-mono text-sm leading-6"
+                v-model:value="html"
+                :rows="18"
+                class="min-h-[28rem] resize-y font-mono text-sm leading-6"
                 :disabled="loadingTemplate"
                 :placeholder="t('admin.settings.emailTemplates.htmlPlaceholder')"
-              ></textarea>
+              ></AntTextarea>
             </div>
 
             <div
-              class="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800/60"
+              class="settings-subpanel"
             >
               <div class="text-sm font-medium text-gray-900 dark:text-white">
                 {{ t("admin.settings.emailTemplates.placeholders") }}
@@ -174,22 +110,21 @@
                 {{ t("admin.settings.emailTemplates.placeholdersHelp") }}
               </p>
               <div class="mt-3 flex flex-wrap gap-2">
-                <button
+                <AntButton
                   v-for="placeholder in placeholderList"
                   :key="placeholder"
-                  type="button"
-                  class="rounded-full border border-gray-200 bg-white px-3 py-1 font-mono text-xs text-gray-700 transition-colors hover:border-primary-300 hover:text-primary-600 dark:border-dark-600 dark:bg-dark-700 dark:text-gray-200 dark:hover:border-primary-500 dark:hover:text-primary-300"
+                  class="font-mono"
                   @click="copyPlaceholder(placeholder)"
                 >
                   {{ placeholder }}
-                </button>
+                </AntButton>
               </div>
             </div>
           </div>
 
           <div class="space-y-4">
             <div
-              class="rounded-lg border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800"
+              class="settings-email-preview"
             >
               <div
                 class="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-dark-700"
@@ -202,14 +137,9 @@
                     {{ previewSubject || t("admin.settings.emailTemplates.noPreview") }}
                   </div>
                 </div>
-                <span
-                  v-if="isCustomTemplate"
-                  class="rounded-full bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
-                >
-                  {{ t("admin.settings.emailTemplates.customized") }}
-                </span>
+                <AntTag v-if="isCustomTemplate" color="blue">{{ t('admin.settings.emailTemplates.customized') }}</AntTag>
               </div>
-              <div class="bg-gray-100 p-3 dark:bg-dark-900">
+              <div class="settings-email-frame">
                 <iframe
                   class="h-[36rem] w-full rounded-md border border-gray-200 bg-white dark:border-dark-700"
                   sandbox=""
@@ -226,10 +156,25 @@
         </div>
       </template>
     </div>
-  </div>
+  </SettingsSectionCard>
+  <AntModal :open="showRestoreConfirm" :title="t('admin.settings.emailTemplates.restoreOfficial')"
+    :mask-closable="false" :ok-text="t('common.confirm')" :cancel-text="t('common.cancel')"
+    :confirm-loading="restoring" :closable="!restoring" :keyboard="!restoring"
+    @ok="restoreOfficial" @cancel="!restoring && (showRestoreConfirm = false)">
+    <p>{{ t('admin.settings.emailTemplates.restoreConfirm') }}</p>
+  </AntModal>
 </template>
 
 <script setup lang="ts">
+import SettingsSectionCard from '@/views/admin/settings/SettingsSectionCard.vue'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntInput from 'ant-design-vue/es/input'
+import AntModal from 'ant-design-vue/es/modal'
+import AntSelect from 'ant-design-vue/es/select'
+import AntSpin from 'ant-design-vue/es/spin'
+import AntTag from 'ant-design-vue/es/tag'
+import AntTextarea from 'ant-design-vue/es/input/TextArea'
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { adminAPI } from "@/api";
@@ -317,6 +262,7 @@ const loadingTemplate = ref(false);
 const saving = ref(false);
 const previewing = ref(false);
 const restoring = ref(false);
+const showRestoreConfirm = ref(false);
 const eventOptions = ref<EmailTemplateOption[]>([]);
 const localeOptions = ref<string[]>([]);
 const selectedEvent = ref("");
@@ -683,8 +629,7 @@ async function refreshPreview() {
 }
 
 async function restoreOfficial() {
-  if (!selectedEvent.value || !selectedLocale.value) return;
-  if (!window.confirm(t("admin.settings.emailTemplates.restoreConfirm"))) return;
+  if (!selectedEvent.value || !selectedLocale.value || restoring.value) return;
 
   restoring.value = true;
   try {
@@ -693,6 +638,7 @@ async function restoreOfficial() {
       selectedLocale.value,
     );
     applyTemplate(template);
+    showRestoreConfirm.value = false;
     await refreshPreview();
     appStore.showSuccess(t("admin.settings.emailTemplates.restoreSuccess"));
   } catch (err: unknown) {

@@ -175,6 +175,7 @@ export default defineConfig(({ mode }) => {
             if (id.includes('/@stripe/stripe-js/')) {
               return 'vendor-stripe'
             }
+            if (id.includes('/pinyin-pro/')) return 'vendor-settings-pinyin'
 
             // 其他小型第三方库合并
             return 'vendor-misc'

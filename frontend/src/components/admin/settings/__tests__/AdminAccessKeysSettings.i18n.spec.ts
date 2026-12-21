@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import AdminAccessKeysSettings from '../AdminAccessKeysSettings.vue'
@@ -17,6 +17,7 @@ vi.mock('@/api/admin/groups', () => ({ getAllIncludingInactive: vi.fn().mockReso
 vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/composables/useStepUp', () => ({ useStepUp: () => ({ run: (fn: () => unknown) => fn() }), isStepUpCancelled: () => false }))
 const wrappers: ReturnType<typeof mount>[] = []
+const portal = new DOMWrapper(document.body)
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
 beforeEach(() => {
   vi.clearAllMocks()
@@ -25,7 +26,7 @@ beforeEach(() => {
 })
 function setup(locale: 'en' | 'zh' = 'en') {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages: { en, zh } })
-  const wrapper = mount(AdminAccessKeysSettings, { global: { plugins: [i18n], stubs: { teleport: true } } })
+  const wrapper = mount(AdminAccessKeysSettings, { attachTo: document.body, global: { plugins: [i18n] } })
   wrappers.push(wrapper)
   return { wrapper, i18n }
 }
@@ -58,25 +59,26 @@ describe('管理员密钥英文体验', () => {
     await wrapper.get('[data-test="create"]').trigger('click')
     await wrapper.get('[data-test="name"]').setValue('Example key')
     await wrapper.get('[data-test="full-access"]').setValue(true)
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
+    await portal.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
     i18n.global.locale.value = 'en'
     await flushPromises()
-    expect(wrapper.find('[data-test="full-access-phrase"]').exists()).toBe(false)
+    const closedPhrase = portal.find('[data-test="full-access-phrase"]')
+    expect(closedPhrase.exists() && closedPhrase.isVisible()).toBe(false)
     expect(wrapper.get<HTMLInputElement>('[data-test="full-access"]').element.checked).toBe(false)
     expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
     await wrapper.get('[data-test="full-access"]').setValue(true)
-    expect(wrapper.get<HTMLInputElement>('[data-test="full-access-phrase"]').element.value).toBe('')
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')
-    await wrapper.get('[data-test="full-access-confirm"]').trigger('click')
+    expect(portal.get<HTMLInputElement>('[data-test="full-access-phrase"]').element.value).toBe('')
+    await portal.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')
+    await portal.get('[data-test="full-access-confirm"]').trigger('click')
     expect(wrapper.get<HTMLInputElement>('[data-test="full-access"]').element.checked).toBe(true)
     i18n.global.locale.value = 'zh'
     await flushPromises()
     expect(wrapper.get<HTMLInputElement>('[data-test="full-access"]').element.checked).toBe(false)
     await wrapper.get('[data-test="full-access"]').setValue(true)
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')
-    expect(wrapper.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
-    await wrapper.get('[data-test="full-access-confirm"]').trigger('click')
+    await portal.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')
+    expect(portal.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
+    await portal.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
+    await portal.get('[data-test="full-access-confirm"]').trigger('click')
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ policy: expect.objectContaining({ full_access: true }), confirm_full_access: true }))
@@ -114,12 +116,12 @@ describe('管理员密钥英文体验', () => {
     await creation.setValue(true)
     expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
     await wrapper.get('[data-test="full-access"]').setValue(true)
-    expect(wrapper.text()).toContain('ENABLE FULL ACCESS')
+    expect(portal.get('.ant-modal-body').text()).toContain('ENABLE FULL ACCESS')
     expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
-    expect(wrapper.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')
-    await wrapper.get('[data-test="full-access-confirm"]').trigger('click')
+    await portal.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
+    expect(portal.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
+    await portal.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')
+    await portal.get('[data-test="full-access-confirm"]').trigger('click')
     await wrapper.get('[data-test="name"]').setValue('Example key')
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()

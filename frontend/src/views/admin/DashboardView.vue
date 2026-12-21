@@ -562,9 +562,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <section class="dash-section" aria-labelledby="business-report-dashboard-title">
-        <BusinessReportDashboardPanel />
-      </section>
+      <BusinessReportDashboardPanel />
     </div>
   </AppLayout>
 </template>

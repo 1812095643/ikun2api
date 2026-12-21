@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { onScopeDispose, shallowRef } from 'vue'
+import { onScopeDispose, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
 import Icon from '@/components/icons/Icon.vue'
 
 const props = defineProps<{ modelValue: string[]; label: string }>()
@@ -11,6 +13,7 @@ const maxSize = 256 * 1024
 const formats = ['image/png', 'image/jpeg', 'image/webp']
 const loading = shallowRef(false)
 const error = shallowRef('')
+const fileInput = ref<HTMLInputElement>()
 const readers = new Set<FileReader>()
 let disposed = false
 
@@ -70,16 +73,17 @@ onScopeDispose(() => {
     <ul v-if="modelValue.length" class="flex flex-wrap gap-2">
       <li v-for="(image, index) in modelValue" :key="index" class="relative">
         <img :src="image" :alt="label + ' ' + (index + 1)" class="h-16 w-16 rounded-lg border border-gray-200 bg-white p-1 object-contain dark:border-dark-600" />
-        <button type="button" class="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-gray-800 text-white hover:bg-red-600"
+        <AntButton type="default" size="small" shape="circle" danger class="settings-icon-button qr-remove"
           :disabled="loading" :aria-label="t('supportContacts.removeImage', { label, number: index + 1 })" @click="remove(index)">
-          <Icon name="x" size="xs" />
-        </button>
+          <template #icon><Icon name="x" size="xs" /></template>
+        </AntButton>
       </li>
     </ul>
-    <label v-if="modelValue.length < maxCount" class="btn btn-secondary btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-primary-500">
-      <input type="file" :accept="formats.join(',')" :disabled="loading" :aria-label="t('supportContacts.uploadFor', { label })" multiple class="sr-only" @change="upload" />
-      <Icon name="upload" size="sm" />{{ t('common.upload') }}
-    </label>
-    <p v-if="error" class="text-xs text-red-600 dark:text-red-400" role="alert">{{ error }}</p>
+    <template v-if="modelValue.length < maxCount">
+      <input ref="fileInput" type="file" :accept="formats.join(',')" :disabled="loading" multiple class="hidden" @change="upload" />
+      <AntButton size="small" class="settings-icon-button" :loading="loading" :aria-label="t('supportContacts.uploadFor', { label })"
+        @click="fileInput?.click()"><template #icon><Icon name="upload" size="sm" /></template>{{ t('common.upload') }}</AntButton>
+    </template>
+    <AntAlert v-if="error" type="error" show-icon :message="error" />
   </div>
 </template>

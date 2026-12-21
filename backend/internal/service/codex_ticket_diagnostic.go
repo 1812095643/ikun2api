@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -101,11 +102,12 @@ func (s *OpenAIGatewayService) RunCodexNativeDiagnostic(ctx context.Context, acc
 // CodexDiagnosticVerdict 是一次降智判定。
 // Status: normal(正常) / degraded(疑似降智) / uncertain(不确定) / failed(请求失败)。
 type CodexDiagnosticVerdict struct {
-	Status         string
-	Reason         string
-	PredictedModel string
-	Probability    float64
-	ParsedCount    int
+	Status            string
+	Reason            string
+	PredictedModel    string
+	Probability       float64
+	ParsedCount       int
+	FingerprintCommit string
 }
 
 // EvaluateCodexDiagnostic 把探测输出与请求模型比对。
@@ -115,15 +117,23 @@ type CodexDiagnosticVerdict struct {
 // （库缺类，无法确认具体版本），命中其它任何 GPT 类才是 degraded。这样
 // 健康的 6.1-sol 不会被误判成降智，而降级到 5.6/其它系列仍会被抓到。
 func EvaluateCodexDiagnostic(model, output string, challenge ModelTraceChallenge) CodexDiagnosticVerdict {
-	prediction, _, err := ModelTracePredictCommitted(output, challenge.ExpectedCount)
-	verdict := CodexDiagnosticVerdict{Status: "failed", Reason: "insufficient_numbers", ParsedCount: prediction.ParsedCount}
+	return EvaluateCodexDiagnosticContext(context.Background(), model, output, challenge)
+}
+
+func EvaluateCodexDiagnosticContext(ctx context.Context, model, output string, challenge ModelTraceChallenge) CodexDiagnosticVerdict {
+	if snapshot := modelTraceDiagnosticActive.Load(); snapshot != nil {
+		return evaluateSyncedCodexDiagnostic(ctx, snapshot, model, output, challenge)
+	}
+	prediction, commit, err := ModelTracePredictCommitted(output, challenge.ExpectedCount)
+	verdict := CodexDiagnosticVerdict{Status: "failed", Reason: "insufficient_numbers", ParsedCount: prediction.ParsedCount, FingerprintCommit: commit}
 	if err != nil {
 		return verdict
 	}
 	verdict.PredictedModel = prediction.Model
 	verdict.Probability = prediction.Probability
 	if prediction.Model == model {
-		return CodexDiagnosticVerdict{Status: "normal", PredictedModel: prediction.Model, Probability: prediction.Probability, ParsedCount: prediction.ParsedCount}
+		verdict.Status, verdict.Reason = "normal", ""
+		return verdict
 	}
 	if reference, ok := modelTraceDiagnosticReferenceClass[model]; ok {
 		if prediction.Model == reference {
@@ -134,5 +144,34 @@ func EvaluateCodexDiagnostic(model, output string, challenge ModelTraceChallenge
 	}
 	verdict.Status = "degraded"
 	verdict.Reason = "fingerprint_mismatch"
+	return verdict
+}
+
+func evaluateSyncedCodexDiagnostic(ctx context.Context, snapshot *modelTraceDiagnosticSnapshot, model, output string, challenge ModelTraceChallenge) CodexDiagnosticVerdict {
+	numbers := modelTraceParseNumbers(output)
+	verdict := CodexDiagnosticVerdict{ParsedCount: len(numbers), FingerprintCommit: snapshot.commit}
+	if !modelTraceHasEnoughNumbers(len(numbers), challenge.ExpectedCount) {
+		verdict.Status, verdict.Reason = "failed", "insufficient_numbers"
+		return verdict
+	}
+	if !slices.Contains(snapshot.bank.Models("gpt"), model) {
+		verdict.Status, verdict.Reason = "uncertain", "reference_class_unavailable"
+		return verdict
+	}
+	prediction, err := snapshot.bank.Score(ctx, output, challenge.ExpectedCount)
+	if err != nil {
+		verdict.Status, verdict.Reason = "failed", "fingerprint_score_unavailable"
+		return verdict
+	}
+	if prediction.Model == "" {
+		verdict.Status, verdict.Reason = "uncertain", "fingerprint_not_attributed"
+		return verdict
+	}
+	verdict.PredictedModel, verdict.Probability = prediction.Model, prediction.Probability
+	if prediction.Model == model {
+		verdict.Status = "normal"
+	} else {
+		verdict.Status, verdict.Reason = "degraded", "fingerprint_mismatch"
+	}
 	return verdict
 }

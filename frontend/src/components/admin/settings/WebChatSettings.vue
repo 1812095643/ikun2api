@@ -1,14 +1,12 @@
 <template>
-  <section class="card" data-testid="web-chat-settings" aria-labelledby="web-chat-title">
-    <div class="flex items-center justify-between gap-4 px-6 py-4">
-      <div class="min-w-0">
-        <h2 id="web-chat-title" class="text-lg font-semibold text-gray-900 dark:text-white">{{ t(label + 'title') }}</h2>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t(label + (restriction === 'simple' ? 'simple' : 'hint')) }}</p>
-      </div>
-      <Toggle :model-value="modelValue.enabled" aria-labelledby="web-chat-title" :disabled="restriction === 'simple'"
-        @update:model-value="update({ enabled: $event })" />
-    </div>
-    <div v-if="modelValue.enabled" class="space-y-3 border-t border-gray-100 px-6 py-4 dark:border-dark-700">
+  <SettingsSectionCard data-testid="web-chat-settings" :title="t(label + 'title')"
+    :description="t(label + (restriction === 'simple' ? 'simple' : 'hint'))">
+    <template #actions>
+      <AntSwitch :checked="modelValue.enabled" :aria-label="t(label + 'title')" :disabled="restriction === 'simple'"
+        @update:checked="update({ enabled: $event === true })" />
+    </template>
+    <template v-if="modelValue.enabled" #default>
+      <div class="space-y-3">
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
         <span id="web-chat-scope" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t(label + 'scope') }}</span>
         <RadioGroup :value="modelValue.all_groups" aria-labelledby="web-chat-scope" name="web-chat-scope"
@@ -23,22 +21,26 @@
           :aria-label="t(label + 'selected')" :placeholder="t(label + 'placeholder')" :not-found-content="t(label + 'empty')"
           :value="modelValue.group_ids" :options="options" :max-tag-count="6" :loading="loading" :disabled="failed || loading"
           @update:value="selectGroups" />
-        <button v-if="failed" type="button" class="text-sm text-primary-600 dark:text-primary-400" @click="emit('reload')">
+        <AntButton v-if="failed" type="link" size="small" @click="emit('reload')">
           {{ t(label + 'retry') }}
-        </button>
+        </AntButton>
         <p v-else-if="!loading && !groups.length" class="text-sm text-gray-500 dark:text-gray-400">{{ t(label + 'empty') }}</p>
       </div>
-      <p v-if="restriction === 'subscription_only'" class="text-sm text-amber-700 dark:text-amber-400">{{ t(label + 'noBalance') }}</p>
+      <AntAlert v-if="restriction === 'subscription_only'" type="warning" show-icon :message="t(label + 'noBalance')" />
     </div>
-  </section>
+  </template>
+  </SettingsSectionCard>
 </template>
 
 <script setup lang="ts">
+import AntAlert from 'ant-design-vue/es/alert'
+import AntButton from 'ant-design-vue/es/button'
+import AntSwitch from 'ant-design-vue/es/switch'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Radio, { RadioGroup } from 'ant-design-vue/es/radio'
 import AntSelect from 'ant-design-vue/es/select'
-import Toggle from '@/components/common/Toggle.vue'
+import SettingsSectionCard from '@/views/admin/settings/SettingsSectionCard.vue'
 import type { WebChatSettings, SystemSettings } from '@/api/admin/settings'
 import type { AdminGroup } from '@/types'
 

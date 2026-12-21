@@ -108,6 +108,8 @@ type OpsErrorLogFilter struct {
 	Platform  string
 	GroupID   *int64
 	AccountID *int64
+	// AccountUpstreamOnly 按账号今日统计的口径列出上游错误，包括已恢复的请求。
+	AccountUpstreamOnly bool
 
 	StatusCodes      []int
 	StatusCodesOther bool

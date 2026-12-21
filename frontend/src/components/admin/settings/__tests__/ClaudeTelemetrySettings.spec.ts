@@ -32,7 +32,7 @@ describe('Claude telemetry settings', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="save-telemetry"]').attributes('disabled')).toBeDefined()
     expect(wrapper.get('[role="alert"]').text()).toContain('offline')
-    await wrapper.get('.btn-secondary').trigger('click')
+    await wrapper.get('[data-testid="retry-telemetry"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="save-telemetry"]').attributes('disabled')).toBeUndefined()
   })

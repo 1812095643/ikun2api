@@ -76,9 +76,9 @@
                 <div><dt class="text-gray-500 dark:text-dark-400">{{ text('prediction') }}</dt><dd class="mt-1 break-all font-mono text-gray-800 dark:text-dark-200">{{ entry.result.predicted_model || '—' }}</dd></div>
                 <div><dt class="text-gray-500 dark:text-dark-400">{{ text('probability') }}</dt><dd class="mt-1 text-gray-800 dark:text-dark-200">{{ entry.result.probability == null ? '—' : (entry.result.probability * 100).toFixed(1) + '%' }}</dd></div>
               </template>
-              <div v-if="entry.result.reason" class="sm:col-span-2"><dt class="text-gray-500 dark:text-dark-400">{{ text('reason') }}</dt><dd class="mt-1 whitespace-pre-wrap break-words text-gray-800 [overflow-wrap:anywhere] dark:text-dark-200">{{ entry.result.reason === 'template_invalid' ? text('templateInvalid') : entry.result.reason }}</dd></div>
+              <div v-if="entry.result.reason" class="sm:col-span-2"><dt class="text-gray-500 dark:text-dark-400">{{ text('reason') }}</dt><dd class="mt-1 whitespace-pre-wrap break-words text-gray-800 [overflow-wrap:anywhere] dark:text-dark-200">{{ diagnosticReason(entry.result.reason) }}</dd></div>
               <div v-if="entry.result.http_status" class="sm:col-span-2"><dt class="text-gray-500 dark:text-dark-400">{{ text('httpStatus') }}</dt><dd class="mt-1 break-all text-gray-800 dark:text-dark-200">HTTP {{ entry.result.http_status }}</dd></div>
-              <div class="sm:col-span-2"><dt class="text-gray-500 dark:text-dark-400">{{ text('fingerprint') }}</dt><dd class="mt-1 break-all font-mono text-gray-800 dark:text-dark-200">{{ diagnosticRun.fingerprintCommit || '—' }}</dd></div>
+              <div class="sm:col-span-2"><dt class="text-gray-500 dark:text-dark-400">{{ text('fingerprint') }}</dt><dd class="mt-1 break-all font-mono text-gray-800 dark:text-dark-200">{{ entry.result.fingerprint_commit || diagnosticRun.fingerprintCommit || '—' }}</dd></div>
             </dl>
           </article>
         </div>
@@ -155,10 +155,10 @@ async function loadModels(refresh = false) {
   modelsLoading.value = true
   modelsError.value = ''
   try {
-    const bank = await (refresh ? tickets.refreshFingerprint() : tickets.fingerprint())
+    const bank = await (refresh ? tickets.refreshDiagnosticFingerprint() : tickets.diagnosticFingerprint())
     if (!isCurrent()) return
     fingerprintCommit.value = bank.commit
-    models.value = [...new Set(bank.models)]
+    models.value = [...new Set(bank.diagnostic_models)]
     selectedModels.value = selectedModels.value.filter(model => models.value.includes(model))
   } catch (cause) { if (isCurrent()) modelsError.value = extractApiErrorMessage(cause, text('error')) }
   finally { if (isCurrent()) modelsLoading.value = false }
@@ -227,6 +227,12 @@ function statusTone(status: DiagnosticStatus) {
   if (status === 'degraded') return 'bg-red-50 text-red-700 dark:bg-red-900/25 dark:text-red-300'
   if (status === 'uncertain') return 'bg-amber-50 text-amber-700 dark:bg-amber-900/25 dark:text-amber-300'
   return 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-dark-300'
+}
+function diagnosticReason(reason: string) {
+  if (reason === 'template_invalid') return text('templateInvalid')
+  if (reason === 'fingerprint_not_attributed') return text('fingerprintNotAttributed')
+  if (reason === 'fingerprint_score_unavailable') return text('fingerprintScoreUnavailable')
+  return reason
 }
 function summaryDot(status: tickets.TicketDiagnostic['status']) {
   return { normal: 'bg-primary-600 dark:bg-primary-300', degraded: 'bg-red-600 dark:bg-red-300', uncertain: 'bg-amber-600 dark:bg-amber-300', failed: 'bg-gray-500 dark:bg-dark-400' }[status]

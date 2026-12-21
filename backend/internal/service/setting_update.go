@@ -561,7 +561,14 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	}
 	if settings.CodexAutoDegradationCheck != nil {
 		if err := ValidateCodexAutoDegradationCheckSettings(settings.CodexAutoDegradationCheck); err != nil {
-			return nil, err
+			// 指纹库下架模型时保留原选择，不能导致其他系统设置整页无法保存。
+			previous, loadErr := s.GetCodexAutoDegradationCheckSettings(ctx)
+			if loadErr != nil {
+				return nil, err
+			}
+			if err := validateCodexAutoDegradationCheckSettings(settings.CodexAutoDegradationCheck, previous); err != nil {
+				return nil, err
+			}
 		}
 		blob, err := json.Marshal(settings.CodexAutoDegradationCheck)
 		if err != nil {
