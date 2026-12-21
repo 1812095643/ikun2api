@@ -2,6 +2,9 @@
 package routes
 
 import (
+	"strconv"
+
+	"github.com/MACOS-DO/sub4api/internal/agenttools"
 	"github.com/MACOS-DO/sub4api/internal/handler"
 	"github.com/MACOS-DO/sub4api/internal/pkg/response"
 	"github.com/MACOS-DO/sub4api/internal/server/middleware"
@@ -33,6 +36,44 @@ func RegisterAdminRoutes(
 	// 受限密钥的账户操作走独立资源校验，普通管理员保持原处理器。
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	{
+		// 第一阶段只提供白名单工具目录和覆盖清单；实际执行由后续协调器
+		// 在服务端重新校验身份、对象权限、审批版本和幂等账本。
+		admin.GET("/ai-assistant/tools", func(c *gin.Context) {
+			c.Header("Cache-Control", "private, no-store")
+			if !requireAgentToolJWT(c) {
+				return
+			}
+			limit, _ := strconv.Atoi(c.Query("limit"))
+			if limit <= 0 {
+				limit = 20
+			}
+			if limit > 50 {
+				limit = 50
+			}
+			query := c.Query("q")
+			if len(query) > 512 {
+				c.JSON(400, gin.H{"code": "AGENT_TOOL_QUERY_TOO_LONG", "message": "工具搜索内容不能超过 512 字节"})
+				return
+			}
+			c.JSON(200, gin.H{
+				"query":    query,
+				"tools":    agenttools.Search(query, limit),
+				"coverage": agenttools.Coverage(),
+			})
+		})
+		admin.GET("/ai-assistant/tools/:name", func(c *gin.Context) {
+			c.Header("Cache-Control", "private, no-store")
+			if !requireAgentToolJWT(c) {
+				return
+			}
+			tool, ok := agenttools.Find(c.Param("name"))
+			if !ok {
+				c.JSON(404, gin.H{"code": "AGENT_TOOL_NOT_FOUND", "message": "工具不在白名单中"})
+				return
+			}
+			c.JSON(200, gin.H{"tool": tool})
+		})
+
 		// 部署与运营合规确认
 		registerAdminComplianceRoutes(admin, h)
 
@@ -140,6 +181,16 @@ func RegisterAdminRoutes(
 		// 操作审计日志
 		registerAuditLogRoutes(admin, h, stepUpAuth)
 	}
+}
+
+func requireAgentToolJWT(c *gin.Context) bool {
+	method := c.GetString("auth_method")
+	if method != service.AuditAuthMethodJWT {
+		c.JSON(403, gin.H{"code": "AGENT_TOOL_JWT_REQUIRED", "message": "AI 助理工具目录只允许管理员网页登录会话访问"})
+		c.Abort()
+		return false
+	}
+	return true
 }
 
 func registerBusinessReportRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
