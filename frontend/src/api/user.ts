@@ -124,7 +124,7 @@ export async function removeNotifyEmail(email: string): Promise<void> {
   await apiClient.delete('/user/notify-email', { data: { email } })
 }
 
-export type UserWebhookKind = Exclude<import('./admin/opsMonitor').ChannelKind, 'email'>
+export type UserWebhookKind = Exclude<import('./admin/opsMonitor').ChannelKind, 'email' | 'wecom_bot'>
 
 export interface UserWebhookDestination {
   address: string

@@ -29,6 +29,7 @@ const localVersion = shallowRef('')
 const currentVersion = computed(() => localVersion.value || info.value?.current_version || props.version || '')
 const latestVersion = computed(() => info.value?.latest_version || '')
 const hasUpdate = computed(() => info.value?.has_update ?? false)
+const showEntry = computed(() => hasUpdate.value || needRestart.value)
 const entryLabel = computed(() => [
   t('version.entryTitle'),
   currentVersion.value ? 'v' + currentVersion.value : '',
@@ -147,7 +148,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="isAdmin" ref="rootRef" class="version-entry" :class="{ 'is-rail': collapsed }">
+  <div v-if="isAdmin && showEntry" ref="rootRef" class="version-entry" :class="{ 'is-rail': collapsed }">
     <button
       ref="triggerRef"
       type="button"

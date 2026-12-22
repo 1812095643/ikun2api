@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"sort"
@@ -88,6 +89,7 @@ type PlazaGroup struct {
 // 模型枚举来自渠道配置；token 模型的展示单价与阶梯由 BillingService 的阶梯表
 // 查询给出（与扣费走同一条解析链与计费函数），图片/按次模型沿用渠道/分组档位价。
 type ModelPlazaService struct {
+	db             *sql.DB
 	channelRepo    ChannelRepository
 	groupRepo      GroupRepository
 	pricingService *PricingService
@@ -97,6 +99,7 @@ type ModelPlazaService struct {
 
 // NewModelPlazaService 创建模型广场服务。
 func NewModelPlazaService(
+	db *sql.DB,
 	channelRepo ChannelRepository,
 	groupRepo GroupRepository,
 	pricingService *PricingService,
@@ -104,6 +107,7 @@ func NewModelPlazaService(
 	resolver *ModelPricingResolver,
 ) *ModelPlazaService {
 	return &ModelPlazaService{
+		db:             db,
 		channelRepo:    channelRepo,
 		groupRepo:      groupRepo,
 		pricingService: pricingService,
@@ -130,6 +134,35 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 }
 
 func (s *ModelPlazaService) listGroups(ctx context.Context, listModels func(context.Context, *Group) []string) ([]PlazaGroup, error) {
+	groups, err := s.collectPlazaGroups(ctx, listModels, true)
+	if err != nil || len(groups) == 0 {
+		return groups, err
+	}
+	// 只为已枚举的模型批量读取展示资料。目录本身不授予任何模型或分组访问权。
+	names := make(map[string]struct{})
+	for _, group := range groups {
+		for _, model := range group.Models {
+			names[metadataKey(model.Name)] = struct{}{}
+		}
+	}
+	if len(names) == 0 {
+		return groups, nil
+	}
+	overrides, err := s.loadMetadataOverrides(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	for _, group := range groups {
+		for i := range group.Models {
+			m := &group.Models[i]
+			m.Metadata = overrides[metadataKey(m.Name)].apply(s.plazaModelMetadata(m.Name))
+		}
+	}
+	return groups, nil
+}
+
+// 管理目录沿用广场的分组、渠道和白名单规则，但无需逐模型计算价格。
+func (s *ModelPlazaService) collectPlazaGroups(ctx context.Context, listModels func(context.Context, *Group) []string, withPricing bool) ([]PlazaGroup, error) {
 	channels, err := s.channelRepo.ListAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
@@ -166,8 +199,10 @@ func (s *ModelPlazaService) listGroups(ctx context.Context, listModels func(cont
 		}
 		ch.normalizeBillingModelSource()
 		supported := ch.SupportedModels()
-		filterSupportedDownstreamPricing(ctx, supported)
-		fillGlobalPricingFallback(s.pricingService, supported)
+		if withPricing {
+			filterSupportedDownstreamPricing(ctx, supported)
+			fillGlobalPricingFallback(s.pricingService, supported)
+		}
 
 		for _, gid := range ch.GroupIDs {
 			pg, ok := byGroup[gid]
@@ -222,6 +257,10 @@ func (s *ModelPlazaService) listGroups(ctx context.Context, listModels func(cont
 				return !g.ModelAllowlist.Allows(model.Name)
 			})
 		}
+		if !withPricing {
+			out = append(out, *pg)
+			continue
+		}
 		pg.ToolPrices = s.plazaDeepSeekToolPrices(ctx, g)
 		if len(pg.Models) == 0 && len(pg.ToolPrices) == 0 {
 			continue
@@ -268,7 +307,6 @@ func (s *ModelPlazaService) plazaDeepSeekToolPrices(ctx context.Context, group *
 // token 模型取计费阶梯表（单价与档位均由真实计费函数得出），
 // 图片/按次模型（或阶梯表不可用时）沿用渠道定价与分组图片档位价。
 func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group) {
-	m.Metadata = s.plazaModelMetadata(m.Name)
 	if groupPricing := matchGroupModelPricing(g, m.Name); groupPricing != nil {
 		m.Pricing = groupPricing
 		// 分组模型级固定价就是实收价，不能再被分组图片兜底档位覆盖。

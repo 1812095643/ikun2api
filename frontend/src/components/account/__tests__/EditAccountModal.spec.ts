@@ -340,6 +340,63 @@ describe('EditAccountModal', () => {
 
   afterEach(() => vi.useRealTimers())
 
+  it.each([
+    ['清空两项', '', '', 3, 5],
+    ['只填写会话数', '8', '', 8, 5],
+    ['只填写超时', '', '15', 3, 15],
+    ['保留自定义值', '8', '15', 8, 15]
+  ] as const)('编辑 Claude 会话限制：%s，保存后保持开启', async (_, limit, idle, expectedLimit, expectedIdle) => {
+    const account = { ...buildAccount(), platform: 'anthropic', type: 'oauth', credentials: {}, max_sessions: 8, session_idle_timeout_minutes: 15 }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const [maxSessions, timeout] = wrapper.findAll<HTMLInputElement>('input[placeholder*="quotaControl.sessionLimit."]')
+    expect([maxSessions.element.value, timeout.element.value]).toEqual(['8', '15'])
+    await maxSessions.setValue(limit)
+    await timeout.setValue(idle)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0][1].extra).toMatchObject({
+      max_sessions: expectedLimit, session_idle_timeout_minutes: expectedIdle
+    })
+    wrapper.unmount()
+  })
+
+  it('Claude OAuth 修改限流冷却不会改变旧账号的 RPM 开关', async () => {
+    const account = {
+      ...buildAccount(), platform: 'anthropic', type: 'oauth', credentials: {},
+      extra: { claude_429_threshold: 4, claude_429_window_minutes: 9, claude_429_cooldown_minutes: 10 }
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const fields = wrapper.findAll<HTMLInputElement>('input[aria-label*="claudeProtection."]')
+    expect(fields.map(field => field.element.value)).toEqual(['9', '4', '10'])
+    await fields[1].setValue('3')
+    await fields[2].setValue('')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const extra = updateAccountMock.mock.calls[0][1].extra
+    expect(extra).toMatchObject({ claude_429_threshold: 3, claude_429_window_minutes: 9, claude_429_cooldown_minutes: 5 })
+    expect(extra).not.toHaveProperty('base_rpm')
+    wrapper.unmount()
+  })
+
+  it('编辑 Claude 账号时仅手动关闭才移除会话限制', async () => {
+    const limits = { max_sessions: 6, session_idle_timeout_minutes: 10 }
+    const account = { ...buildAccount(), platform: 'anthropic', type: 'oauth', credentials: {}, ...limits, extra: { ...limits } }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    await wrapper.get('[aria-label="admin.accounts.quotaControl.sessionLimit.label"]').trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const extra = updateAccountMock.mock.calls[0][1].extra
+    expect(extra).not.toHaveProperty('max_sessions')
+    expect(extra).not.toHaveProperty('session_idle_timeout_minutes')
+    wrapper.unmount()
+  })
+
   it('保存 Claude Web 白名单、两种停调范围和配额设置，换 SK 不覆盖规则', async () => {
     const scopeRule = { error_code: 503, keywords: ['unavailable'], duration_minutes: 30, scope: 'model' }
     const account = {

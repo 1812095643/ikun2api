@@ -27,8 +27,14 @@ func (s *OpsService) Monitor() *monitorruntime.Native {
 	return s.monitor
 }
 
+func (s *OpsService) Notifications() *notify.Center {
+	if s == nil {
+		return nil
+	}
+	return s.notifications
+}
 func (s *OpsService) startMonitor(db *sql.DB, email *EmailService, cipher SecretEncryptor) {
-	if s == nil || db == nil || s.cfg == nil || !s.cfg.Ops.Enabled {
+	if s == nil || db == nil || s.cfg == nil {
 		return
 	}
 	instance, _ := os.Hostname()
@@ -42,7 +48,7 @@ func (s *OpsService) startMonitor(db *sql.DB, email *EmailService, cipher Secret
 	n.Hub.Enabled = n.Enabled
 	transport := &http.Transport{Proxy: nil, DialContext: safeDialContext, MaxIdleConns: 16, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
 	sender := &notify.Sender{Client: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, Email: s.monitorEmailSender(email)}
-	n.Worker = &notify.Worker{Store: n.Store, Sender: sender, Cipher: cipher, LegacyAllowed: s.legacyMonitorAllowed, SiteName: func(ctx context.Context) string {
+	s.notifications = &notify.Center{Store: n.Store, Sender: sender, Cipher: cipher, SiteName: func(ctx context.Context) string {
 		if email != nil && email.notificationEmailService != nil {
 			return email.notificationEmailService.siteName(ctx)
 		}
@@ -54,7 +60,11 @@ func (s *OpsService) startMonitor(db *sql.DB, email *EmailService, cipher Secret
 			}
 		}
 		return s.cfg.Server.FrontendURL
-	}, Accepted: func(ctx context.Context, i domain.Incident) {
+	}}
+	if !s.cfg.Ops.Enabled {
+		return
+	}
+	n.Worker = &notify.Worker{Center: s.notifications, LegacyAllowed: s.legacyMonitorAllowed, Accepted: func(ctx context.Context, i domain.Incident) {
 		if i.LegacyEventID > 0 {
 			if all, err := n.Store.LegacyAllAccepted(ctx, i.ID); err == nil && all {
 				_ = s.opsRepo.UpdateAlertEventEmailSent(ctx, i.LegacyEventID, true)

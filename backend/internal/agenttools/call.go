@@ -25,10 +25,23 @@ func PrepareCall(tool ToolSpec, arguments map[string]any) (PreparedCall, error) 
 		return PreparedCall{}, err
 	}
 	if tool.Approval != ApprovalNone {
-		return PreparedCall{}, fmt.Errorf("该工具需要独立审批或二次验证；审批执行器尚未接入，当前不能构造执行请求")
+		return PreparedCall{}, fmt.Errorf("此工具需要独立审批")
 	}
-	if tool.Risk != RiskReadOnly {
-		return PreparedCall{}, fmt.Errorf("当前目录阶段只允许准备只读调用")
+	return prepare(tool, arguments)
+}
+
+// PrepareInternal 仅组装已登记的业务参数；敏感调用由协调器在消费审批后传入执行编号。
+func PrepareInternal(name string, arguments map[string]any, operation string) (PreparedCall, error) {
+	tool, ok := Find(name)
+	if !ok || ValidateCall(tool, arguments) != nil || (tool.Approval != ApprovalNone && !isCanonicalUUID(operation)) {
+		return PreparedCall{}, ErrApprovalUnavailable
+	}
+	return prepare(tool, arguments)
+}
+
+func prepare(tool ToolSpec, arguments map[string]any) (PreparedCall, error) {
+	if tool.Approval == ApprovalManual {
+		return PreparedCall{}, fmt.Errorf("此项只允许人工操作")
 	}
 	path := tool.Path
 	for _, segment := range strings.Split(path, "/") {
@@ -40,7 +53,11 @@ func PrepareCall(tool ToolSpec, arguments map[string]any) (PreparedCall, error) 
 		if !ok {
 			return PreparedCall{}, fmt.Errorf("缺少路径参数 %s", name)
 		}
-		path = strings.Replace(path, segment, url.PathEscape(scalarString(value)), 1)
+		v := scalarString(value)
+		if v == "" || v == "." || v == ".." || strings.ContainsAny(v, "/?#%\\:\x00") {
+			return PreparedCall{}, fmt.Errorf("请检查资源编号")
+		}
+		path = strings.Replace(path, segment, url.PathEscape(v), 1)
 	}
 	query := url.Values{}
 	if raw, ok := arguments["query"].(map[string]any); ok {

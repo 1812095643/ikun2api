@@ -37,7 +37,7 @@ vi.mock('@/components/common/VersionBadge.vue', () => ({ default: { template: '<
 enableAutoUnmount(afterEach)
 
 function renderLinks() {
-  const wrapper = mount(AppSidebar, { props: { desktop: true }, global: { stubs: { RouterLink: true, AMenu: true, ALayoutSider: { template: '<div><slot /></div>' } } } })
+  const wrapper = mount(AppSidebar, { props: { desktop: true, mobileNavId: 'mobile-nav' }, global: { stubs: { RouterLink: true, AMenu: true, ALayoutSider: { template: '<div><slot /></div>' } } } })
   const keys = (items: {key: string; children?: any[]}[]): string[] => items.flatMap(item => [item.key, ...keys(item.children ?? [])])
   return () => wrapper.findAllComponents({ name: 'AMenu' }).flatMap(menu => keys(menu.props('items')))
 }
@@ -61,6 +61,7 @@ describe('channel navigation', () => {
     expect(links()).toContain('/monitor')
     expect(links().includes('/admin/channels/monitor')).toBe(isAdmin)
     expect(links()).not.toContain('/admin/channels/pricing')
+    expect(links()).not.toContain('/admin/channels/metadata')
     expect(links()).not.toContain('/subscriptions')
 
     app.cachedPublicSettings.channel_monitor_enabled = false
@@ -79,7 +80,7 @@ describe('channel navigation', () => {
   it('keeps one copy of each link in the full admin sidebar', () => {
     auth.isSimpleMode = false
     const links = renderLinks()
-    for (const path of ['/available-channels', '/monitor', '/admin/channels/monitor', '/admin/channels/pricing']) {
+    for (const path of ['/available-channels', '/monitor', '/admin/channels/monitor', '/admin/channels/pricing', '/admin/channels/metadata']) {
       expect(links().filter((link) => link === path)).toHaveLength(1)
     }
   })

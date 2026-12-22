@@ -173,6 +173,9 @@ func (m *Manager) Apply(ctx context.Context, f domain.Finding, cfg domain.Config
 	if !f.Healthy || i.Status == "resolved" {
 		i.Explanation = f.Explanation
 	}
+	if f.Rate != nil {
+		i.Rate = f.Rate
+	}
 	i.Quality = f.Quality
 	i.Revision++
 	kind, send, forceNew := notifyKind(*i, oldStatus, oldSeverity, f.Healthy, accountAppeared, now)
@@ -194,6 +197,7 @@ func (m *Manager) Apply(ctx context.Context, f domain.Finding, cfg domain.Config
 			i.NotifiedCount = i.Count
 		}
 	}
+	ds = withReport(ds, i, cfg, now)
 	return m.Store.SaveFinding(ctx, *i, ds, f.EvidenceID, &f)
 }
 func (m *Manager) Tick(ctx context.Context, cfg domain.Config, now time.Time, sourceComplete ...bool) error {
@@ -225,7 +229,7 @@ func (m *Manager) Tick(ctx context.Context, cfg domain.Config, now time.Time, so
 				i.LastSeen = now
 				i.Revision++
 				i.Explanation.Facts = append(i.Explanation.Facts, "已关联账号均通过明确恢复检查")
-				ds := route(i, "resolved", cfg, now, false)
+				ds := withReport(route(i, "resolved", cfg, now, false), &i, cfg, now)
 				if err = m.Store.SaveIncident(ctx, i, ds); err != nil {
 					return err
 				}
@@ -262,6 +266,13 @@ func (m *Manager) Tick(ctx context.Context, cfg domain.Config, now time.Time, so
 		return err
 	}
 	for _, i := range pending {
+		if reportDue(i, cfg, now) == "resolved" {
+			i.Revision++
+			ds := withReport(nil, &i, cfg, now)
+			if err = m.Store.SaveIncident(ctx, i, ds); err != nil {
+				return err
+			}
+		}
 		if !carded(i) || !i.LastNotified.Before(i.ResolvedAt) || now.Sub(i.LastFault) < quietBeforeResolve || now.Before(i.SilencedUntil) || !cfg.Rule(i.Rule).Enabled {
 			continue
 		}

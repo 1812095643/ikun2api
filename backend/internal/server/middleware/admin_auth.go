@@ -228,6 +228,11 @@ func validateJWTForAdmin(
 	c.Set(string(ContextKeyUserRole), user.Role)
 	c.Set(ContextKeyAuthEmail, user.Email)
 	c.Set(ContextKeySessionID, claims.SessionID)
+	c.Set(string(ContextKeySessionManaged), claims.SessionManaged)
+	c.Set(string(ContextKeySessionTokenVersion), claims.TokenVersion)
+	if claims.ExpiresAt != nil {
+		c.Set(string(ContextKeySessionExpiresAt), claims.ExpiresAt.Time)
+	}
 	c.Set("auth_method", "jwt")
 
 	return true

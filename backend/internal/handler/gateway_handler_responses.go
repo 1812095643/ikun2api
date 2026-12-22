@@ -694,7 +694,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 					return
 				}
 				streamStarted = streamStarted || webHeartbeatOnly
-				action := fs.HandleFailoverError(requestCtx, h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
+				action := fs.handleAccountFailure(requestCtx, h.gatewayService, account, failoverErr)
 				switch action {
 				case FailoverContinue:
 					if failoverErr.Reason == service.ClaudeWebAccountFailoverReason {
@@ -778,6 +778,7 @@ func (h *GatewayHandler) responsesErrorResponse(c *gin.Context, status int, code
 func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
 	if lastErr != nil && lastErr.Reason != service.ClaudeWebAccountFailoverReason {
 		applyRateLimitRetryAfter(c, lastErr, h.cfg)
+		lastErr.WriteClaudeRetryHints(c)
 	}
 	statusCode := http.StatusBadGateway
 	if lastErr != nil && lastErr.StatusCode > 0 {
@@ -799,6 +800,9 @@ func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastEr
 		status, code, message = http.StatusBadGateway, "upstream_error", service.OpenAISilentRefusalClientMessage()
 	} else if lastErr != nil && statusCode == http.StatusTooManyRequests {
 		status, code, message = http.StatusTooManyRequests, "rate_limit_error", "All available accounts are currently rate-limited. Please retry later."
+		if lastErr.ClientMessage != "" && strings.HasPrefix(string(lastErr.Reason), "claude_") {
+			message = lastErr.ClientMessage
+		}
 	}
 	if streamStarted {
 		// A slot-wait heartbeat commits HTTP 200 before any upstream response.

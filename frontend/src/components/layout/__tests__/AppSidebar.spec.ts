@@ -60,12 +60,10 @@ describe('AppSidebar subscription feature flag', () => {
   })
 })
 
-describe('AppSidebar MCP entry', () => {
-  it('uses the MCP logo and shows the entry only when the deployment enables MCP', () => {
-    expect(componentSource).toContain("render: () => h(Icon, { name: 'mcp' })")
-    expect(componentSource).toContain('const flagMCP = makeSidebarFlag(FeatureFlags.mcp)')
-    expect(componentSource).toMatch(/path: '\/settings\/mcp'[^\n]*icon: MCPIcon, featureFlag: flagMCP/)
-    expect(componentSource).toMatch(/if \(flagMCP\(\)\) filtered\.push\(\{ path: '\/settings\/mcp'[^\n]*icon: MCPIcon/)
-    expect(componentSource).not.toMatch(/path: '\/settings\/mcp'[^\n]*PluginIcon/)
+describe('管理员助理入口', () => {
+  it('固定在系统设置上方，移除管理 MCP', () => {
+    expect(componentSource).toContain("isAdmin.value && menuVisible('/admin/ai-assistant')")
+    expect(componentSource.indexOf('to="/admin/ai-assistant"')).toBeLessThan(componentSource.indexOf('to="/admin/settings"'))
+    expect(componentSource).not.toContain('/settings/mcp')
   })
 })

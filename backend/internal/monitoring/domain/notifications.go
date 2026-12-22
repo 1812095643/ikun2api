@@ -58,7 +58,7 @@ type NotificationPolicy struct {
 	MentionAll        bool     `json:"mention_all"`
 }
 
-var ChannelKinds = []string{"email", "feishu_webhook", "feishu_app", "lark_webhook", "lark_app", "telegram", "wecom", "dingtalk", "qq", "webhook"}
+var ChannelKinds = []string{"email", "feishu_webhook", "feishu_app", "lark_webhook", "lark_app", "telegram", "wecom", "wecom_bot", "dingtalk", "qq", "webhook"}
 
 func SupportsEdit(kind string) bool {
 	return kind == "telegram" || kind == "feishu_app" || kind == "lark_app"
@@ -97,6 +97,8 @@ func CurrentNotificationConstraint(i Incident, cfg Config, now time.Time) string
 		return "record_only"
 	case cfg.Owner(i.Rule, i.Scope, i.GroupID, i.Model) != "monitor":
 		return "legacy_owner"
+	case !cfg.Rule(i.Rule).Ordinary():
+		return "ordinary_off"
 	case i.ParentID != "":
 		return "child"
 	case now.Before(i.SilencedUntil):
@@ -152,12 +154,32 @@ func ValidatePolicies(policies []NotificationPolicy) error {
 	return nil
 }
 
+func (c Channel) AssistantIM() bool {
+	return c.Enabled && c.Settings["assistant_im"] == "true" && (c.Kind == "feishu_app" || c.Kind == "dingtalk" || c.Kind == "wecom_bot")
+}
+
 func (c Channel) Validate() error {
 	if c.ID == "" || !safeCode.MatchString(c.ID) || !slices.Contains(ChannelKinds, c.Kind) || strings.TrimSpace(c.Name) == "" || len(c.Name) > 100 || len(c.Settings) > 12 {
 		return errors.New("请填写渠道名称并选择支持的通知平台")
 	}
+	if val := c.Settings["allow_reports"]; val != "" && val != "true" {
+		return errors.New("请检查渠道用途")
+	}
+	if c.Settings["assistant_im"] != "" {
+		if c.Settings["assistant_im"] != "true" || (c.Kind != "feishu_app" && c.Kind != "dingtalk" && c.Kind != "wecom_bot") || strings.TrimSpace(c.Settings["tenant_id"]) == "" || strings.TrimSpace(c.Settings["app_id"]) == "" {
+			return errors.New("请为支持私聊的应用填写租户和应用编号")
+		}
+		if c.Settings["im_cards"] != "" && (c.Settings["im_cards"] != "true" || c.Kind == "wecom_bot" || (c.Kind == "dingtalk" && strings.TrimSpace(c.Settings["card_template"]) == "")) {
+			return errors.New("仅支持飞书回调卡片或已配置模板的钉钉 Stream 卡片")
+		}
+	} else if c.Settings["im_cards"] != "" || c.Settings["im_amounts"] != "" || c.Kind == "wecom_bot" && c.Enabled {
+		return errors.New("请先启用企业应用的助理私聊")
+	}
+	if c.Settings["im_amounts"] != "" && c.Settings["im_amounts"] != "true" {
+		return errors.New("请检查外发范围")
+	}
 	for k, v := range c.Settings {
-		if !slices.Contains([]string{"app_id", "robot_code"}, k) || len(v) > 256 || strings.ContainsAny(v, "\r\n\x00") {
+		if !slices.Contains([]string{"app_id", "robot_code", "allow_reports", "assistant_im", "im_cards", "im_amounts", "card_template", "tenant_id"}, k) || len(v) > 256 || strings.ContainsAny(v, "\r\n\x00") {
 			return errors.New("渠道设置包含未支持的字段")
 		}
 	}

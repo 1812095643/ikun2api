@@ -9,6 +9,7 @@ import (
 	"time"
 
 	infraerrors "github.com/MACOS-DO/sub4api/internal/pkg/errors"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 // LoginSession 是面板登录会话。会话 ID 与刷新令牌家族 ID 相同，轮转时保持不变。
@@ -59,6 +60,39 @@ func (s *AuthService) CheckLoginSession(ctx context.Context, claims *JWTClaims, 
 	}
 	session := loginSessionFromContext(ctx, claims.SessionID, claims.TokenVersion, expiresAt)
 	return s.checkLoginSession(ctx, claims.UserID, session, claims.SessionManaged, touch)
+}
+
+// ValidateManagedAdminSession 在后台任务每次调用工具前重新核验管理员身份、令牌版本、
+// JWT 到期时间和可撤销登录会话。无法访问会话存储时必须失败关闭。
+func (s *AuthService) ValidateManagedAdminSession(ctx context.Context, userID int64, sessionID string, tokenVersion int64, tokenExpiresAt time.Time) error {
+	if s == nil || s.userRepo == nil || userID <= 0 || strings.TrimSpace(sessionID) == "" || tokenVersion < 0 || !tokenExpiresAt.After(time.Now()) {
+		return ErrTokenRevoked
+	}
+	if _, ok := s.refreshTokenCache.(loginSessionCache); !ok {
+		return ErrServiceUnavailable
+	}
+	user, err := s.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, ErrUserNotFound) {
+			return ErrTokenRevoked
+		}
+		return ErrServiceUnavailable.WithCause(err)
+	}
+	if user == nil || !user.IsActive() {
+		return ErrUserNotActive
+	}
+	if !user.IsAdmin() {
+		return infraerrors.Forbidden("FORBIDDEN", "管理员权限已失效")
+	}
+	// 这里直接读取仓储，和经 UserService 归一化的网页身份必须使用同一版本。
+	if tokenVersion != resolvedTokenVersion(user) {
+		return ErrTokenRevoked
+	}
+	claims := &JWTClaims{
+		UserID: userID, TokenVersion: tokenVersion, SessionID: sessionID, SessionManaged: true,
+		RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(tokenExpiresAt)},
+	}
+	return s.CheckLoginSession(ctx, claims, false)
 }
 
 func (s *AuthService) checkLoginSession(ctx context.Context, userID int64, session LoginSession, managed, touch bool) error {

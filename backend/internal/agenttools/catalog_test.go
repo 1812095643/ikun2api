@@ -191,7 +191,7 @@ func TestCoverageIncludesEveryAdminArea(t *testing.T) {
 			t.Fatalf("页面覆盖项不完整或重复: %+v", page)
 		}
 		seen[page.Page] = true
-		if page.Page != "settings" && len(page.ToolNames) == 0 {
+		if len(page.ManualFunctions) == 0 && len(page.ToolNames) == 0 {
 			t.Fatalf("页面没有任何工具或明确的只读入口: %s", page.Page)
 		}
 		for _, name := range page.ToolNames {
@@ -216,9 +216,10 @@ func TestCoverageIncludesEveryAdminArea(t *testing.T) {
 	expectedManualRoutes := []string{
 		"GET /admin/accounts/data", "GET /admin/accounts/:id/codex-ticket-invalidations/:event_id",
 		"GET /admin/backups/s3-config", "GET /admin/backups/image-storage", "GET /admin/backups/:id/download-url",
+		"GET /admin/channels/model-metadata",
 		"GET /admin/ops/ws/qps", "GET /admin/plugins/:id/config", "GET /admin/proxies/codex-ticket-pool",
 		"GET /admin/proxies/data", "GET /admin/redeem-codes/export", "GET /admin/user-request-audit/exports/:job_id/download",
-		"GET /admin/settings", "GET /admin/settings/admin-api-key", "GET /admin/settings/beta-policy",
+		"GET /admin/settings", "GET /admin/settings/notifications/channels", "GET /admin/settings/admin-api-key", "GET /admin/settings/beta-policy",
 		"GET /admin/settings/claude-telemetry", "GET /admin/settings/email-templates", "GET /admin/settings/email-templates/:event/:locale",
 		"GET /admin/settings/openai-images-oauth-unavailable-cooldown", "GET /admin/settings/overload-cooldown",
 		"GET /admin/settings/panel-rate-limit", "GET /admin/settings/rate-limit-429-cooldown", "GET /admin/settings/rectifier",
@@ -241,11 +242,11 @@ func TestCoverageIncludesEveryAdminArea(t *testing.T) {
 	}
 	menuRoutes := []string{
 		"/admin/dashboard", "/admin/ops", "/admin/receivables", "/admin/downstreams", "/admin/users", "/admin/teams",
-		"/admin/groups", "/admin/channels", "/admin/channels/pricing", "/admin/channels/monitor", "/admin/subscriptions",
+		"/admin/groups", "/admin/channels", "/admin/channels/pricing", "/admin/channels/metadata", "/admin/channels/monitor", "/admin/subscriptions",
 		"/admin/accounts", "/admin/account-vault", "/admin/pool", "/admin/upstream-balances", "/admin/tickets",
 		"/admin/lottery", "/admin/checkin", "/admin/plugins", "/admin/announcements", "/admin/proxies",
 		"/admin/security-audit", "/admin/redeem", "/admin/affiliates", "/admin/orders", "/admin/orders/dashboard",
-		"/admin/business-report", "/admin/orders/invoices", "/admin/usage", "/admin/settings",
+		"/admin/business-report", "/admin/orders/invoices", "/admin/ai-assistant", "/admin/usage", "/admin/settings",
 	}
 	for _, route := range menuRoutes {
 		if !coveredRoutes[route] {

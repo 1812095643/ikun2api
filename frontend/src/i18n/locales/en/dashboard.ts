@@ -832,7 +832,7 @@ export default {
     billingSections: { token: 'Token billing', per_request: 'Per request', image: 'Image billing', video: 'Video billing' },
     toolPrices: {
       title: 'DeepSeek tools', tool: 'Tool / endpoint', unit: 'Billing unit', base: 'Base price', paid: 'Your price',
-      group: 'Price group', search: 'Search models or tools', noResults: 'No matching models or tools',
+      group: 'Price group', search: 'Search models, vendors, tags or tools', noResults: 'No matching models or tools',
       names: { search: 'Web search', fetch: 'Web fetch', ocr: 'Document OCR', tts: 'Text to speech', asr: 'Speech to text' },
       units: { request: 'Per request', page: 'Per page', million_characters: 'Per million billed characters', hour: 'Per audio hour' },
     },
@@ -1248,7 +1248,8 @@ export default {
         feishu_app: 'Feishu app bot',
         lark_webhook: 'Lark group bot',
         lark_app: 'Lark app bot',
-        wecom: 'WeCom bot',
+        wecom: 'WeCom group bot',
+        wecom_bot: 'WeCom intelligent bot',
         qq: 'QQ bot',
         webhook: 'Custom endpoint',
       },

@@ -8,6 +8,27 @@ vi.mock('@/api/modelPlaza', () => ({ getWorkspaceModels }))
 vi.mock('@/stores/navigation', () => ({ useNavigationStore: () => ({ viewed: vi.fn() }) }))
 
 describe('模型广场计费分类', () => {
+  it('可按厂商、标签和双语简介查找已关联模型，不改变原有计费筛选', async () => {
+    getWorkspaceModels.mockResolvedValue({ groups: [
+      { id: 1, platform: 'openai', models: [
+        { name: 'org/engine', platform: 'openai', pricing: { billing_mode: 'token' }, metadata: {
+          vendor: 'Acme', tags_zh: ['长文处理'], description_en: 'Document analysis', capabilities: ['tools'],
+        } },
+        { name: 'other', platform: 'openai', pricing: { billing_mode: 'token' } },
+      ] },
+    ] } as unknown as ModelPlazaResponse)
+    let state!: ReturnType<typeof useModelSquare>
+    const wrapper = mount({ setup() { state = useModelSquare(); return () => null } })
+    await flushPromises()
+    for (const keyword of ['acme', '长文', 'DOCUMENT', '工具调用']) {
+      state.search.value = keyword
+      expect(state.entries.value.map(entry => entry.name)).toEqual(['org/engine'])
+    }
+    state.billing.value = 'per_request'
+    expect(state.entries.value).toEqual([])
+    wrapper.unmount()
+  })
+
   it('同一模型的按次和 Token 报价独立聚合，同一种计费保留所有分组', async () => {
     getWorkspaceModels.mockResolvedValue({ groups: [
       { id: 1, platform: 'anthropic', models: [{ name: 'same-model', platform: 'anthropic', pricing: { billing_mode: 'token' } }] },

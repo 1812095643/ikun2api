@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"github.com/MACOS-DO/sub4api/internal/adminassistant"
 	"github.com/MACOS-DO/sub4api/internal/handler/admin"
 	"github.com/MACOS-DO/sub4api/internal/securityaudit"
 	"github.com/MACOS-DO/sub4api/internal/workspace"
@@ -49,12 +50,12 @@ type AdminHandlers struct {
 
 // Handlers contains all HTTP handlers
 type Handlers struct {
+	Assistant        *adminassistant.Runtime
 	Teams            *TeamHandlers
 	Invoices         *InvoiceHandler
 	Workspace        *workspace.Handler
 	Auth             *AuthHandler
 	User             *UserHandler
-	MCPOAuth         *MCPOAuthHandler
 	APIKey           *APIKeyHandler
 	Usage            *UsageHandler
 	Redeem           *RedeemHandler

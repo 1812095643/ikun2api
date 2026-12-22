@@ -1258,6 +1258,7 @@
               <div>
                 <label class="input-label">{{ t('admin.accounts.quotaControl.sessionLimit.maxSessions') }}</label>
                 <AntInput :value="maxSessions ?? ''" @update:value="maxSessions = $event === '' ? null : Number($event)"
+                  @blur="fillSessionDefaults"
                   type="number"
                   min="1"
                   step="1"
@@ -1268,6 +1269,7 @@
                 <label class="input-label">{{ t('admin.accounts.quotaControl.sessionLimit.idleTimeout') }}</label>
                 <div class="relative">
                   <AntInput :value="sessionIdleTimeout ?? ''" @update:value="sessionIdleTimeout = $event === '' ? null : Number($event)"
+                    @blur="fillSessionDefaults"
                     type="number"
                     min="1"
                     step="1"
@@ -1280,41 +1282,7 @@
             </div>
           </AccountSettingRow>
 
-          <!-- RPM Limit -->
-          <AccountSettingRow v-model="rpmLimitEnabled"
-            :label="t('admin.accounts.quotaControl.rpmLimit.label')" :hint="t('admin.accounts.quotaControl.rpmLimit.hint')">
-            <div v-if="rpmLimitEnabled" class="account-quota-fields">
-              <div>
-                <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpm') }}</label>
-                <AntInput :value="baseRpm ?? ''" @update:value="baseRpm = $event === '' ? null : Number($event)"
-                  type="number"
-                  min="1"
-                  max="1000"
-                  step="1"
-                  :placeholder="t('admin.accounts.quotaControl.rpmLimit.baseRpmPlaceholder')" />
-                <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpmHint') }}</p>
-              </div>
-
-              <div>
-                <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.strategy') }}</label>
-                <div class="flex gap-2">
-                  <AntButton class="account-choice" :aria-pressed="rpmStrategy === 'tiered'" :title="t('admin.accounts.quotaControl.rpmLimit.strategyTieredHint')" @click="rpmStrategy = 'tiered'">{{ t('admin.accounts.quotaControl.rpmLimit.strategyTiered') }}</AntButton>
-                  <AntButton class="account-choice" :aria-pressed="rpmStrategy === 'sticky_exempt'" :title="t('admin.accounts.quotaControl.rpmLimit.strategyStickyExemptHint')" @click="rpmStrategy = 'sticky_exempt'">{{ t('admin.accounts.quotaControl.rpmLimit.strategyStickyExempt') }}</AntButton>
-                </div>
-              </div>
-
-              <div v-if="rpmStrategy === 'tiered'">
-                <label class="input-label">{{ t('admin.accounts.quotaControl.rpmLimit.stickyBuffer') }}</label>
-                <AntInput :value="rpmStickyBuffer ?? ''" @update:value="rpmStickyBuffer = $event === '' ? null : Number($event)"
-                  type="number"
-                  min="1"
-                  step="1"
-                  :placeholder="t('admin.accounts.quotaControl.rpmLimit.stickyBufferPlaceholder')" />
-                <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.stickyBufferHint') }}</p>
-              </div>
-
-            </div>
-          </AccountSettingRow>
+          <ClaudeRateControls v-model="claudeRates[addMethod]" />
           <AccountSettingRow :label="t('admin.accounts.quotaControl.rpmLimit.userMsgQueue')"
             :hint="t('admin.accounts.quotaControl.rpmLimit.userMsgQueueHint')">
             <template #action>
@@ -2569,6 +2537,9 @@ import { supportsWebSearchEmulation } from '@/utils/webSearchEmulation'
 import { supportsAccountQuota } from '@/utils/accountQuota'
 import AccountExpiryField from './AccountExpiryField.vue'
 import AccountSettingRow from './AccountSettingRow.vue'
+import { useClaudeSessionLimit } from './useClaudeSessionLimit'
+import ClaudeRateControls from './ClaudeRateControls.vue'
+import { readClaudeRateControls, writeClaudeRateControls } from './claudeRateControls'
 import { VERTEX_LOCATION_OPTIONS } from '@/constants/account'
 import {
   OPENAI_WS_MODE_CTX_POOL,
@@ -3435,13 +3406,10 @@ const showGeminiHelpDialog = ref(false)
 const windowCostEnabled = ref(false)
 const windowCostLimit = ref<number | null>(null)
 const windowCostStickyReserve = ref<number | null>(null)
-const sessionLimitEnabled = ref(false)
-const maxSessions = ref<number | null>(null)
-const sessionIdleTimeout = ref<number | null>(null)
-const rpmLimitEnabled = ref(false)
-const baseRpm = ref<number | null>(null)
-const rpmStrategy = ref<'tiered' | 'sticky_exempt'>('tiered')
-const rpmStickyBuffer = ref<number | null>(null)
+const {
+  sessionLimitEnabled, maxSessions, sessionIdleTimeout, resetSessionLimit, fillSessionDefaults, applySessionLimit
+} = useClaudeSessionLimit()
+const claudeRates = ref({ oauth: readClaudeRateControls(true), 'setup-token': readClaudeRateControls(false) })
 const userMsgQueueMode = ref('')
 const umqModeOptions = computed(() => [
   { value: '', label: t('admin.accounts.quotaControl.rpmLimit.umqModeOff') },
@@ -4295,13 +4263,8 @@ const resetForm = () => {
   windowCostEnabled.value = false
   windowCostLimit.value = null
   windowCostStickyReserve.value = null
-  sessionLimitEnabled.value = false
-  maxSessions.value = null
-  sessionIdleTimeout.value = null
-  rpmLimitEnabled.value = false
-  baseRpm.value = null
-  rpmStrategy.value = 'tiered'
-  rpmStickyBuffer.value = null
+  resetSessionLimit()
+  claudeRates.value = { oauth: readClaudeRateControls(true), 'setup-token': readClaudeRateControls(false) }
   userMsgQueueMode.value = ''
   tlsFingerprintEnabled.value = true
   tlsFingerprintProfileId.value = null
@@ -6012,23 +5975,9 @@ const handleAnthropicExchange = async (authCode: string) => {
       extra.window_cost_sticky_reserve = windowCostStickyReserve.value ?? 10
     }
 
-    // Add session limit settings
-    if (sessionLimitEnabled.value && maxSessions.value != null && maxSessions.value > 0) {
-      extra.max_sessions = maxSessions.value
-      extra.session_idle_timeout_minutes = sessionIdleTimeout.value ?? 5
-    }
+    applySessionLimit(extra)
 
-    // Add RPM limit settings
-    if (rpmLimitEnabled.value) {
-      const DEFAULT_BASE_RPM = 15
-      extra.base_rpm = (baseRpm.value != null && baseRpm.value > 0)
-        ? baseRpm.value
-        : DEFAULT_BASE_RPM
-      extra.rpm_strategy = rpmStrategy.value
-      if (rpmStickyBuffer.value != null && rpmStickyBuffer.value > 0) {
-        extra.rpm_sticky_buffer = rpmStickyBuffer.value
-      }
-    }
+    writeClaudeRateControls(extra, claudeRates.value[addMethod.value])
 
     // UMQ mode（独立于 RPM）
     if (userMsgQueueMode.value) {
@@ -6137,23 +6086,9 @@ const handleCookieAuth = async (sessionKey: string) => {
           extra.window_cost_sticky_reserve = windowCostStickyReserve.value ?? 10
         }
 
-        // Add session limit settings
-        if (sessionLimitEnabled.value && maxSessions.value != null && maxSessions.value > 0) {
-          extra.max_sessions = maxSessions.value
-          extra.session_idle_timeout_minutes = sessionIdleTimeout.value ?? 5
-        }
+        applySessionLimit(extra)
 
-        // Add RPM limit settings
-        if (rpmLimitEnabled.value) {
-          const DEFAULT_BASE_RPM = 15
-          extra.base_rpm = (baseRpm.value != null && baseRpm.value > 0)
-            ? baseRpm.value
-            : DEFAULT_BASE_RPM
-          extra.rpm_strategy = rpmStrategy.value
-          if (rpmStickyBuffer.value != null && rpmStickyBuffer.value > 0) {
-            extra.rpm_sticky_buffer = rpmStickyBuffer.value
-          }
-        }
+        writeClaudeRateControls(extra, claudeRates.value[addMethod.value])
 
         // UMQ mode（独立于 RPM）
         if (userMsgQueueMode.value) {

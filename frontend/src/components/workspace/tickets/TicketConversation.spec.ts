@@ -55,3 +55,23 @@ describe('工单身份布局', () => {
     wrapper.unmount()
   })
 })
+
+describe('工单坐席作者', () => {
+  it('用户能看到历史坐席的身份，不会获得管理员审稿入口', () => {
+    const messages = [
+      message,
+      { ...message, id: 2, author_role: 'ai_agent', author_id: 0, author_agent_id: 'zhengxiatou', author_display_name: '旧站点坐席' },
+      { ...message, id: 3, author_role: 'admin', author_id: 7, author_display_name: '支持团队' }
+    ]
+    const wrapper = mount(TicketConversation, {
+      props: { ticket: { ...ticket, messages }, admin: false, busy: false, viewerId: 1, submit: vi.fn() },
+      global: { stubs: { TicketComposer: true, TicketAttachment: true } }
+    })
+    expect(wrapper.text()).toContain('旧站点坐席')
+    expect(wrapper.text()).toContain('AI 坐席')
+    expect(wrapper.text()).toContain('支持团队')
+    expect(wrapper.findAll('.ikun-ticket-message.is-own')).toHaveLength(1)
+    expect(wrapper.find('.seat-bar').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})

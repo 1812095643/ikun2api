@@ -12,7 +12,7 @@ import (
 func incidentID(key string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))[:32] }
 
 func route(i domain.Incident, kind string, cfg domain.Config, now time.Time, forceNew bool) []domain.Delivery {
-	if i.Rule == "L02" || cfg.Owner(i.Rule, i.Scope, i.GroupID, i.Model) != "monitor" || i.ParentID != "" || now.Before(i.SilencedUntil) {
+	if !cfg.Rule(i.Rule).Ordinary() || i.Rule == "L02" || cfg.Owner(i.Rule, i.Scope, i.GroupID, i.Model) != "monitor" || i.ParentID != "" || now.Before(i.SilencedUntil) {
 		return nil
 	}
 	targets := map[string]domain.Target{}
@@ -72,7 +72,7 @@ func route(i domain.Incident, kind string, cfg domain.Config, now time.Time, for
 }
 
 func reminderDue(i domain.Incident, cfg domain.Config, now time.Time) bool {
-	if i.Acknowledged || i.Status != "firing" || now.Before(i.SilencedUntil) || i.LastNotified.IsZero() {
+	if !cfg.Rule(i.Rule).Ordinary() || i.Acknowledged || i.Status != "firing" || now.Before(i.SilencedUntil) || i.LastNotified.IsZero() {
 		return false
 	}
 	for _, p := range cfg.Policies {

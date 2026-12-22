@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MACOS-DO/sub4api/internal/adminassistant"
 	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/pkg/response"
 	"github.com/MACOS-DO/sub4api/internal/server/middleware"
@@ -51,6 +52,7 @@ type Handler struct {
 	background    context.Context
 	stop          context.CancelFunc
 	balanceWake   chan struct{}
+	assistant     *adminassistant.Runtime
 }
 
 func (h *Handler) ConfigureReloginRecovery(recovery *service.OAuthRefreshAPI) {
@@ -77,6 +79,7 @@ type actor struct {
 	Email string
 	Admin bool
 }
+
 type requestError struct {
 	status  int
 	message string
@@ -180,6 +183,7 @@ func (h *Handler) Register(v1 *gin.RouterGroup, jwt, admin, audit, backendGuard,
 	user.POST("/tickets/:id/status", h.changeTicketStatus)
 	user.POST("/tickets/:id/read", h.readTicket)
 	user.GET("/tickets/:id/images/:image", h.ticketImage)
+	user.GET("/tickets/:id/messages/:message/avatar", h.ticketMessageAvatar)
 	user.GET("/news/*path", h.newsFeed)
 	user.GET("/reset/*path", h.resetFeed)
 	user.GET("/favorites", h.listFavorites)
@@ -198,6 +202,11 @@ func (h *Handler) Register(v1 *gin.RouterGroup, jwt, admin, audit, backendGuard,
 	user.POST("/blindbox/buy", h.buyBlindbox)
 	user.GET("/blindbox/entries", h.listBlindboxEntries)
 	user.POST("/blindbox/entries/:id/open", h.openBlindbox)
+	h.RegisterAdmin(v1, admin, audit, limit, stepUp)
+}
+
+// RegisterAdmin 仅绑定管理业务，不重复启动工作台的定时任务。
+func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, admin, audit, limit, stepUp gin.HandlerFunc) {
 	manage := v1.Group("/admin/workspace", admin, limit, audit, middleware.AdminComplianceGuard(h.settings), func(c *gin.Context) { c.Set("workspace_admin", true); c.Next() })
 	h.registerAccountTools(manage)
 	h.registerBusinessAdmin(manage)
@@ -236,6 +245,7 @@ func (h *Handler) Register(v1 *gin.RouterGroup, jwt, admin, audit, backendGuard,
 	manage.POST("/tickets/:id/status", h.changeTicketStatus)
 	manage.POST("/tickets/:id/read", h.readTicket)
 	manage.GET("/tickets/:id/images/:image", h.ticketImage)
+	manage.GET("/tickets/:id/messages/:message/avatar", h.ticketMessageAvatar)
 	manage.DELETE("/tickets/:id/images/:image", h.deleteTicketImage)
 	manage.GET("/relogin/accounts", h.reloginAccounts)
 	manage.GET("/relogin/imported", h.listImported)

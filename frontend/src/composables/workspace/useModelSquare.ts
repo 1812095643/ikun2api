@@ -8,6 +8,7 @@ import {
   type PlazaModel
 } from '@/api/modelPlaza'
 import { workspaceError } from '@/api/workspace'
+import { matchesPlazaMetadata } from '@/utils/modelPlazaMetadata'
 import { formatScaled } from '@/utils/pricing'
 import { modelPlazaOriginalPricing, modelPlazaReferencePricing, modelPlazaPaidPrice, modelPlazaUnitLevels, modelPlazaOutputPrice, modelPlazaUnitLevelKey, type ModelPlazaUnitLevel, type ModelPlazaCurrency, type ModelPlazaTokenPriceKey } from '@/utils/modelPlazaPricing'
 
@@ -143,7 +144,8 @@ export function useModelSquare() {
     return selectedGroups.value
       .map(item => ({
         ...item,
-        models: item.models.filter(model => matchesModelBilling(model, billing.value) && (!query || model.name.toLowerCase().includes(query))),
+        models: item.models.filter(model => matchesModelBilling(model, billing.value)
+          && matchesPlazaMetadata(model.name, model.metadata, query)),
       }))
       .filter(item => item.models.length)
   })

@@ -44,12 +44,17 @@ func (n *Native) Start() {
 	}()
 	go func() {
 		defer n.wg.Done()
+		var expireAt time.Time
 		evaluation := Evaluator{Store: n.Store, Manager: n.Manager, Clock: WallClock{}, Report: n.Health.Record}
 		collectors := make([]*Collector, 0, len(n.Evidence))
 		for _, source := range n.Evidence {
 			collectors = append(collectors, &Collector{Store: n.Store, Source: source, Clock: WallClock{}, Site: n.Site, Report: n.Health.Record})
 		}
 		n.loop(ctx, 10*time.Second, func(ctx context.Context) {
+			if time.Now().After(expireAt) {
+				_ = n.Store.ExpireReports(ctx, time.Now())
+				expireAt = time.Now().Add(time.Minute)
+			}
 			_, err := n.Store.WithEvaluationLock(ctx, func() error {
 				for _, c := range collectors {
 					if ctx.Err() != nil {

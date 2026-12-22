@@ -84,6 +84,33 @@ func TestNotificationEmailTemplateRejectsUnsupportedPlaceholder(t *testing.T) {
 	require.Contains(t, err.Error(), "unsupported placeholder")
 }
 
+func TestNotificationEmailOfficialTemplatesRenderInBothLanguages(t *testing.T) {
+	ctx := context.Background()
+	svc := NewNotificationEmailService(newNotificationEmailMemorySettingRepo(), nil)
+	for _, event := range svc.ListEventInfos() {
+		for _, locale := range svc.SupportedLocales() {
+			t.Run(event.Event+"/"+locale, func(t *testing.T) {
+				preview, err := svc.PreviewTemplate(ctx, NotificationEmailPreviewInput{
+					Event: event.Event, Locale: locale, Variables: map[string]string{
+						"site_name": "A&B <site>", "verification_code": "012345",
+					},
+				})
+				require.NoError(t, err)
+				require.Empty(t, notificationEmailPlaceholdersIn(preview.HTML))
+				require.Contains(t, preview.HTML, "A&amp;B &lt;site&gt;")
+				require.NotContains(t, preview.HTML, "<site>")
+				require.Contains(t, preview.HTML, map[string]string{"zh": "请勿直接回复", "en": "Please do not reply"}[locale])
+				if event.Event == NotificationEmailEventAuthVerifyCode || event.Event == NotificationEmailEventNotificationEmailVerifyCode {
+					require.Equal(t, 1, strings.Count(preview.HTML, "012345"), "验证码应可整段复制且只显示一次")
+				}
+				if event.Optional {
+					require.Contains(t, preview.HTML, "unsubscribe")
+				}
+			})
+		}
+	}
+}
+
 func TestNotificationEmailAuthTemplatesAreListedAndPreviewable(t *testing.T) {
 	ctx := context.Background()
 	svc := NewNotificationEmailService(newNotificationEmailMemorySettingRepo(), nil)

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/MACOS-DO/sub4api/internal/pkg/ctxkey"
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -130,11 +131,12 @@ func (w *auditResponseWriter) Pusher() http.Pusher {
 // userRequestAuditRecorder owns one inbound request key. It is intentionally
 // fire-and-forget: database queue pressure must never delay the API response.
 type userRequestAuditRecorder struct {
-	service  *service.UserRequestAuditService
-	key      string
-	protocol string
-	writer   *auditResponseWriter
-	finished bool
+	service   *service.UserRequestAuditService
+	key       string
+	protocol  string
+	writer    *auditResponseWriter
+	finished  bool
+	assistant bool
 }
 
 func beginUserRequestAudit(c *gin.Context, svc *service.UserRequestAuditService, protocol, endpoint, model string, body []byte, apiKey *service.APIKey, userID int64) *userRequestAuditRecorder {
@@ -151,11 +153,17 @@ func beginUserRequestAudit(c *gin.Context, svc *service.UserRequestAuditService,
 		groupName = apiKey.Group.Name
 	}
 	capture := service.UserRequestAuditCapture{UserID: userID, SessionID: auditSessionID(c, body), APIKeyID: apiKey.ID, GroupID: groupID, GroupName: groupName, Protocol: protocol, Endpoint: endpoint, RequestedModel: model, ClientRequestID: strings.TrimSpace(c.GetHeader("X-Request-ID")), ResponseID: strings.TrimSpace(gjson.GetBytes(body, "response.id").String()), PreviousResponseID: strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String()), Body: body, Metadata: map[string]any{"user_agent": c.GetHeader("User-Agent")}}
-	rec := &userRequestAuditRecorder{service: svc, key: svc.Enqueue(capture), protocol: protocol}
+	assistant := c.Request != nil && c.Request.Context().Value(ctxkey.AdminAssistantModel) == true
+	if assistant {
+		// 助理对话、私人记忆和工具结果仅留在限额存储，不进入通用全文请求审计。
+		capture.Body = nil
+		capture.Metadata["source"] = "admin_assistant"
+	}
+	rec := &userRequestAuditRecorder{service: svc, key: svc.Enqueue(capture), protocol: protocol, assistant: assistant}
 	if rec.key == "" {
 		return rec
 	}
-	if c.Writer != nil {
+	if c.Writer != nil && !assistant {
 		rec.writer = &auditResponseWriter{ResponseWriter: c.Writer}
 		c.Writer = rec.writer
 	}
@@ -197,6 +205,12 @@ func (r *userRequestAuditRecorder) Finish(status int, err error, metadata map[st
 	state := "completed"
 	if err != nil || status >= 400 {
 		state = "failed"
+	}
+	if r.assistant {
+		metadata = map[string]any{"source": "admin_assistant"}
+		if err != nil {
+			err = errors.New("助理模型请求未完成")
+		}
 	}
 	if metadata == nil {
 		metadata = map[string]any{}

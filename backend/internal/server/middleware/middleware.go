@@ -19,6 +19,12 @@ const (
 	ContextKeyUser ContextKey = "user"
 	// ContextKeyUserRole 当前用户角色（string）
 	ContextKeyUserRole ContextKey = "user_role"
+	// ContextKeySessionManaged 表示 JWT 绑定了可撤销的服务端登录会话。
+	ContextKeySessionManaged ContextKey = "session_managed"
+	// ContextKeySessionTokenVersion 是 JWT 绑定的用户令牌版本。
+	ContextKeySessionTokenVersion ContextKey = "session_token_version"
+	// ContextKeySessionExpiresAt 是当前管理员 JWT 的到期时间。
+	ContextKeySessionExpiresAt ContextKey = "session_expires_at"
 	// ContextKeyAPIKey API密钥上下文键
 	ContextKeyAPIKey ContextKey = "api_key"
 	// ContextKeySubscription 订阅上下文键

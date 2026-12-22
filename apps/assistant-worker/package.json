@@ -1,0 +1,8 @@
+{
+  "name": "ikun-assistant-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.11.0"
+  }
+}

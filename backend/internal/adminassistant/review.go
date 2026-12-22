@@ -1,0 +1,467 @@
+package adminassistant
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/MACOS-DO/sub4api/internal/agenttools"
+	"github.com/google/uuid"
+)
+
+type Review struct {
+	ID         string         `json:"id"`
+	Invocation string         `json:"invocation"`
+	Tool       string         `json:"tool"`
+	Title      string         `json:"title"`
+	Expires    int64          `json:"expires_at_ms"`
+	StepUp     bool           `json:"step_up"`
+	Preview    map[string]any `json:"preview"`
+}
+type decision struct {
+	ID      string `json:"approval_id"`
+	Approve *bool  `json:"approve"`
+}
+
+func safeParams(args map[string]any) map[string]any {
+	result := map[string]any{}
+	for k, v := range args {
+		switch k {
+		case "id", "group_id", "user_id", "account_id", "query", "rule_id", "model", "platform", "status", "page", "page_size", "from", "to", "start_date", "end_date", "type", "date", "agent", "limit", "offset", "time_range", "sort":
+			if inner, ok := v.(map[string]any); ok {
+				result[k] = safeParams(inner)
+			} else if s, ok := v.(string); !ok || !secretLike.MatchString(s) {
+				result[k] = v
+			}
+		case "search":
+			result[k] = "已隐藏查询词"
+		}
+	}
+	return result
+}
+
+func (r *Runtime) requestReview(ctx context.Context, l lease, grant string, s agenttools.ToolSpec, args map[string]any) error {
+	now := time.Now()
+	card := Review{Tool: s.Name, Title: s.Description, Invocation: uuid.NewString(), StepUp: s.Approval == agenttools.ApprovalStepUp, Preview: map[string]any{}}
+	var version any = map[string]any{"revision": l.revision}
+	body, _ := args["body"].(map[string]any)
+	switch s.Name {
+	case "admin_downstream_discount":
+		tx, e := r.db.BeginTx(ctx, nil)
+		if e != nil {
+			return e
+		}
+		plan, e := agenttools.PreviewDiscount(ctx, tx, body)
+		_ = tx.Rollback()
+		if e != nil {
+			return ErrInput
+		}
+		card.Title = "调整下游专属倍率"
+		encoded, _ := json.Marshal(plan)
+		if json.Unmarshal(encoded, &version) != nil {
+			return ErrInput
+		}
+		card.Preview["调价"] = version
+	case "admin_lottery_draft":
+		// 固定的服务端预览依赖，不接受模型传入工具或参数覆盖。
+		if _, e := r.ledger.AuthorizeTaskTool(ctx, r.auth, grant, l.task, l.agent, s.Name, time.Now()); e != nil {
+			return ErrTool
+		}
+		spec, _ := agenttools.Find("admin_lottery_preview")
+		data, e := r.invoke(ctx, l, spec, argsWithoutKey(args), card.Invocation, nil, "")
+		if e != nil {
+			return ErrInput
+		}
+		item, ok := data.(map[string]any)
+		if !ok || item["spec"] == nil {
+			return ErrInput
+		}
+		card.Title = "创建抽奖草稿"
+		card.Preview = lotteryPreview(item)
+	case "admin_lottery_publish":
+		if _, e := r.ledger.AuthorizeTaskTool(ctx, r.auth, grant, l.task, l.agent, s.Name, time.Now()); e != nil {
+			return ErrTool
+		}
+		spec, _ := agenttools.Find("admin_lottery_detail")
+		data, e := r.invoke(ctx, l, spec, map[string]any{"id": args["id"]}, card.Invocation, nil, "")
+		if e != nil {
+			return ErrInput
+		}
+		item, ok := data.(map[string]any)
+		if !ok || item["status"] != "draft" || item["revision"] == nil || item["revision"] == "" {
+			return ErrConflict
+		}
+		version = item["revision"]
+		card.Title = "发布抽奖并同步公告"
+		card.Preview = lotteryPreview(item)
+		card.Preview["活动编号"] = args["id"]
+	case "admin_announcement_publish", "admin_announcement_draft":
+		card.Title = "保存公告草稿 · 不通知用户"
+		if s.Name == "admin_announcement_publish" {
+			card.Title = "发布公告 · 全部用户"
+		}
+		if body["title"] == nil || body["content"] == nil {
+			return ErrInput
+		}
+		card.Preview["标题"] = body["title"]
+		card.Preview["正文"] = body["content"]
+		if mode, ok := body["notify_mode"]; ok {
+			card.Preview["提醒方式"] = map[bool]string{true: "弹窗", false: "静默"}[mode == "popup"]
+		}
+	case "admin_ops_alert_silence_create":
+		id, _ := body["rule_id"].(float64)
+		deadline, _ := body["until"].(string)
+		until, e := time.Parse(time.RFC3339, deadline)
+		if id < 1 || e != nil || !until.After(now) || until.After(now.Add(24*time.Hour)) || body["reason"] == nil {
+			return ErrInput
+		}
+		card.Title = "限时静默指定告警规则"
+		card.Preview["规则及范围"] = body
+	default:
+		if s.Risk != agenttools.RiskSensitiveRead {
+			return ErrTool
+		}
+		card.Preview["查询条件"] = args
+		card.Preview["范围"] = "只读取本次筛选的脱敏摘要，不更改业务数据"
+	}
+	expiry := minTime(time.UnixMilli(l.deadline), l.session.ExpiresAt)
+	snapshot, e := agenttools.BuildApprovalPreview(agenttools.ApprovalPreviewRequest{
+		TaskID: l.task, InvocationID: card.Invocation, AgentID: l.agent, AdminUserID: l.session.UserID, SessionID: l.session.ID, Tool: s,
+		Arguments: args, Target: card.Preview, ResourceVersion: version, ExpiresAt: expiry}, now)
+	if e != nil {
+		return ErrTool
+	}
+	card.ID = snapshot.ID
+	card.Expires = expiry.UnixMilli()
+	data, e := json.Marshal(card)
+	if e != nil || len(data) > 24<<10 {
+		return ErrLarge
+	}
+	var size int64
+	if e = r.db.QueryRowContext(ctx, "SELECT pg_total_relation_size('admin_ai_tool_approvals')+pg_total_relation_size('admin_ai_tool_operations')").Scan(&size); e != nil || size > 96<<20 {
+		return ErrCapacity
+	}
+	if e = r.ledger.CreateTaskApproval(ctx, r.auth, grant, snapshot, time.Now()); e != nil {
+		return ErrConflict
+	}
+	return r.store.tx(ctx, func(tx *sql.Tx) error {
+		if err := activeLease(ctx, tx, l); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO reviews VALUES(?,?,?,?,?)", l.task, l.agent, card.ID, string(data), card.Expires); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE runs SET state='waiting_input',phase='approval',detail='等待管理员确认',draft='',question='',lease_until=0,updated=? WHERE task=? AND agent=?`, nowMS(), l.task, l.agent); err != nil {
+			return err
+		}
+		if err := settleClock(ctx, tx, l.task, nowMS()); err != nil {
+			return err
+		}
+		return emitTask(ctx, tx, l.task)
+	})
+}
+
+func lotteryPreview(item map[string]any) map[string]any {
+	return map[string]any{"活动规则": item["spec"], "符合资格": item["eligible_count"], "奖品份数": item["prize_count"], "奖励总额": item["prize_total"]}
+}
+
+func argsWithoutKey(args map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range args {
+		if k != "idempotency_key" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func (r *Runtime) decide(ctx context.Context, session Session, task, agent string, d decision) (err error) {
+	if !isAgent(agent) || !validID(task) || !validID(d.ID) || d.Approve == nil {
+		return ErrInput
+	}
+	if !r.decisions.TryLock() {
+		return ErrBusy
+	}
+	defer r.decisions.Unlock()
+	var l lease
+	l.task, l.agent, l.session.UserID = task, agent, session.UserID
+	var raw, config string
+	var exp, rev int64
+	e := r.store.db.QueryRowContext(ctx, `SELECT v.card,t.conversation,COALESCE((SELECT binding FROM im_origins WHERE task=v.task),''),r.session_id,r.token_version,r.session_exp,r.config,r.revision,a.revision
+ FROM reviews v JOIN runs r ON r.task=v.task AND r.agent=v.agent JOIN tasks t ON t.id=r.task JOIN conversations c ON c.id=t.conversation
+ JOIN agent_settings a ON a.agent=r.agent AND a.owner=c.owner
+ WHERE v.approval=? AND v.task=? AND v.agent=? AND c.owner=? AND r.state='waiting_input' AND r.phase='approval'`, d.ID, task, agent, session.UserID).
+		Scan(&raw, &l.conversation, &l.session.binding, &l.session.ID, &l.session.Version, &exp, &config, &l.revision, &rev)
+	if e != nil {
+		return lookup(e)
+	}
+	l.session.ExpiresAt = time.UnixMilli(exp)
+	if l.session.binding != "" {
+		r.imGate.RLock()
+		defer r.imGate.RUnlock()
+		if e := r.checkIM(ctx, l.session); e != nil {
+			return ErrSession
+		}
+	}
+	var card Review
+	if json.Unmarshal([]byte(raw), &card) != nil || json.Unmarshal([]byte(config), &l.cfg) != nil || card.ID != d.ID {
+		return ErrConflict
+	}
+	spec, ok := agenttools.Find(card.Tool)
+	if !ok || !r.available(spec, l.cfg.Permission) {
+		return ErrTool
+	}
+	platform := ""
+	if session.binding != "" {
+		b, e := readBinding(ctx, r.store.db, session.binding)
+		if e != nil || !*d.Approve || !b.matches(session) || !b.live() || b.Options.Mode != "approve" || l.session.binding != b.ID || !imApproval(card) || r.checkIM(ctx, session) != nil {
+			return ErrTool
+		}
+		platform = b.Platform
+	}
+	if *d.Approve {
+		if r.checkIM(ctx, l.session) != nil {
+			return ErrSession
+		}
+		if card.Expires <= nowMS() || l.revision != rev {
+			return ErrConflict
+		}
+		if l.session.check(ctx, r.auth) != nil {
+			return ErrSession
+		}
+		if _, e = r.key(ctx, l.session.UserID, l.cfg); e != nil {
+			return e
+		}
+		if spec.Approval == agenttools.ApprovalStepUp {
+			if r.totp == nil || r.users == nil {
+				return ErrTool
+			}
+			u, e := r.users.GetByID(ctx, session.UserID)
+			if e != nil || !u.TotpEnabled {
+				return errNoTotp
+			}
+			if ok, e := r.totp.HasStepUpGrant(ctx, session.UserID, session.ID); e != nil || !ok {
+				return errStepUp
+			}
+		}
+	}
+	reviewCtx, cancelReview := context.WithCancel(ctx)
+	reviewKey := task + "/" + agent
+	r.reviewMu.Lock()
+	if r.reviewCancels == nil {
+		r.reviewCancels = map[string]context.CancelFunc{}
+	}
+	r.reviewCancels[reviewKey] = cancelReview
+	r.reviewMu.Unlock()
+	defer func() { cancelReview(); r.reviewMu.Lock(); delete(r.reviewCancels, reviewKey); r.reviewMu.Unlock() }()
+	// 单事务取得唯一确认权。停单、配置变更和另一台设备的确认均不能越过这条边界。
+	e = r.store.tx(ctx, func(tx *sql.Tx) error {
+		res, e := tx.ExecContext(ctx, `UPDATE runs SET state='review_required',phase='confirming',detail='正在核对审批',updated=?
+  WHERE task=? AND agent=? AND state='waiting_input' AND phase='approval'
+  AND EXISTS(SELECT 1 FROM reviews WHERE task=? AND agent=? AND approval=?)
+  AND (?=0 OR EXISTS(SELECT 1 FROM agent_settings WHERE owner=? AND agent=? AND revision=?))`, nowMS(), task, agent, task, agent, d.ID, *d.Approve, session.UserID, agent, l.revision)
+		if e != nil {
+			return e
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return ErrConflict
+		}
+		return emitTask(ctx, tx, task)
+	})
+	if e != nil {
+		return e
+	}
+	state, detail := "failed", "审批已中断，未提交业务操作"
+	receipt := toolEvent{Platform: platform, TaskID: task, Agent: agent, Invocation: card.Invocation, Name: spec.Name, Actor: session.UserID, Result: json.RawMessage("null")}
+	start := time.Now()
+	defer func() {
+		receipt.Duration = time.Since(start).Milliseconds()
+		if recover() != nil {
+			state, detail, err = "review_required", "请到原页面核实，系统不会重复提交", ErrUnavailable
+		}
+		finish, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if e := r.store.finishReview(finish, l, state, detail, receipt); e != nil {
+			err = ErrUnavailable
+		}
+	}()
+	if e = r.ledger.DecideApproval(ctx, d.ID, session.UserID, session.ID, *d.Approve, spec.Approval == agenttools.ApprovalStepUp, time.Now()); e != nil {
+		return ErrConflict
+	}
+	if !*d.Approve {
+		state, detail = "stopped", "已驳回，未执行"
+		return nil
+	}
+	var a, v []byte
+	if e = r.db.QueryRowContext(ctx, `SELECT arguments_json,resource_version_json FROM admin_ai_tool_approvals WHERE id=$1 AND admin_user_id=$2 AND session_id=$3`, card.ID, session.UserID, l.session.ID).Scan(&a, &v); e != nil {
+		return ErrConflict
+	}
+	var args map[string]any
+	var version any
+	if json.Unmarshal(a, &args) != nil || json.Unmarshal(v, &version) != nil {
+		return ErrConflict
+	}
+	receipt.Params = safeParams(args)
+	l.deadline = card.Expires
+	grant, e := r.issueGrant(ctx, l, []string{spec.Name}, time.Now())
+	if e != nil {
+		return e
+	}
+	defer func() {
+		end, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = r.ledger.RevokeIssuedGrant(end, task, agent, grant, time.Now())
+	}()
+	op, fresh, e := r.ledger.BeginTaskOperation(reviewCtx, r.auth, grant, agenttools.BeginOperationRequest{ApprovalID: d.ID, TaskID: task, AgentID: agent, InvocationID: card.Invocation, AdminUserID: session.UserID, Tool: spec, Arguments: args, Target: card.Preview, ResourceVersion: version, Now: time.Now()})
+	if e != nil || !fresh {
+		return ErrConflict
+	}
+	receipt.Operation = op.ID
+	if session.check(ctx, r.auth) != nil || l.session.check(ctx, r.auth) != nil {
+		return ErrSession
+	}
+	if _, e = r.ledger.AuthorizeTaskTool(ctx, r.auth, grant, task, agent, spec.Name, time.Now()); e != nil {
+		return ErrSession
+	}
+	state, detail = "review_required", "提交状态待核实，请到原页面查看，不会自动重试"
+	result, e := r.executeReview(reviewCtx, l, spec, args, v, op.ID)
+	status := agenttools.OperationUncertain
+	if errors.Is(e, errDeclined) || errors.Is(e, ErrConflict) {
+		status, state, detail = agenttools.OperationFailed, "failed", "业务条件不满足或对象已变化，请重新预览"
+	} else if e == nil {
+		status = agenttools.OperationCompleted
+		receipt.Success = true
+		receipt.Result, _ = json.Marshal(result)
+		state, detail = "completed", "已执行，查看业务回执"
+		if spec.Risk == agenttools.RiskSensitiveRead {
+			detail = "查询完成，查看脱敏结果"
+		}
+	}
+	if e = r.ledger.FinishTaskOperation(ctx, r.auth, grant, task, agent, spec.Name, op.ID, status, receipt, time.Now()); e != nil {
+		state, detail = "review_required", "业务回执未完整记录，请到原页面核实"
+		return ErrUnavailable
+	}
+	return nil
+}
+
+func (r *Runtime) cancelReview(task, agent string) {
+	r.reviewMu.Lock()
+	defer r.reviewMu.Unlock()
+	for key, cancel := range r.reviewCancels {
+		if (task == "" || strings.HasPrefix(key, task+"/")) && (agent == "" || strings.HasSuffix(key, "/"+agent)) {
+			cancel()
+		}
+	}
+}
+
+func (r *Runtime) executeReview(ctx context.Context, l lease, s agenttools.ToolSpec, args map[string]any, version []byte, op string) (any, error) {
+	var override any
+	var match string
+	switch s.Name {
+	case "admin_announcement_publish", "admin_announcement_draft":
+		body := map[string]any{}
+		for k, v := range args["body"].(map[string]any) {
+			body[k] = v
+		}
+		if s.Name == "admin_announcement_publish" {
+			body["status"] = "active"
+		} else {
+			body["status"] = "draft"
+		}
+		override = body
+	case "admin_downstream_discount":
+		var p agenttools.DiscountPlan
+		if json.Unmarshal(version, &p) != nil {
+			return nil, ErrConflict
+		}
+		rates := map[int64]float64{}
+		for _, c := range p.Changes {
+			rates[c.Group] = c.After
+		}
+		ctx = agenttools.WithDiscount(ctx, p)
+		override = map[string]any{"user_ids": []int64{p.User}, "operation_key": op, "group_rates": rates}
+	case "admin_lottery_publish":
+		if json.Unmarshal(version, &match) != nil || match == "" {
+			return nil, ErrConflict
+		}
+		override = map[string]bool{"confirm": true}
+	}
+	result, e := r.invoke(ctx, l, s, args, op, override, match)
+	if e != nil {
+		return nil, e
+	}
+	projected := project(result, 0)
+	if projected == nil {
+		projected = map[string]string{"说明": "没有可展示的摘要字段"}
+	}
+	b, e := json.Marshal(projected)
+	if e != nil || len(b) > 48<<10 {
+		return nil, ErrLarge
+	}
+	return projected, nil
+}
+
+func (s *store) finishReview(ctx context.Context, l lease, state, detail string, event toolEvent) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		body, e := json.Marshal(event)
+		if e != nil {
+			return e
+		}
+		if _, e = tx.ExecContext(ctx, "INSERT INTO tool_receipts(task,invocation,created,receipt) VALUES(?,?,?,?)", l.task, event.Invocation, nowMS(), string(body)); e != nil {
+			return e
+		}
+		if e = emit(ctx, tx, l.conversation, "tool", event); e != nil {
+			return e
+		}
+		text := ""
+		if event.Success && state == "completed" {
+			text = fmt.Sprintf("%s · %s", event.Name, snippet(string(event.Result), 4096))
+		}
+		var current, phase string
+		if e := tx.QueryRowContext(ctx, "SELECT state,phase FROM runs WHERE task=? AND agent=?", l.task, l.agent).Scan(&current, &phase); e != nil {
+			return e
+		}
+		if current == "review_required" && phase == "confirming" {
+			return recordFinish(ctx, tx, l, state, detail, text, nowMS())
+		}
+		if current == "stopped" && state == "review_required" {
+			if _, e = tx.ExecContext(ctx, "UPDATE runs SET state='review_required',phase='',detail=?,updated=? WHERE task=? AND agent=? AND state='stopped'", detail, nowMS(), l.task, l.agent); e != nil {
+				return e
+			}
+		}
+		return emitTask(ctx, tx, l.task)
+	})
+}
+
+var errStepUp = errors.New("请先完成二次验证")
+var errNoTotp = errors.New("请先在个人资料启用两步验证")
+
+func (s *store) expireReviews(ctx context.Context) error {
+	now := nowMS()
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		rows, e := tx.QueryContext(ctx, `SELECT r.task,r.agent,r.phase,t.conversation FROM reviews a JOIN runs r ON r.task=a.task AND r.agent=a.agent JOIN tasks t ON t.id=r.task
+        WHERE (r.phase='approval' AND a.expires<=?) OR (r.phase='confirming' AND r.updated<?) LIMIT 16`, now, now-90000)
+		type row struct {
+			lease
+			phase string
+		}
+		data, e := collect(rows, e, func(r *sql.Rows, x *row) error { return r.Scan(&x.task, &x.agent, &x.phase, &x.conversation) })
+		if e != nil {
+			return e
+		}
+		for _, x := range data {
+			status, detail := "stopped", "审批已过期，请重新预览"
+			if x.phase == "confirming" {
+				status, detail = "review_required", "确认期间发生中断，请核对业务记录，不会自动重试"
+			}
+			if e := recordFinish(ctx, tx, x.lease, status, detail, "", now); e != nil {
+				return e
+			}
+		}
+		return nil
+	})
+}

@@ -2,13 +2,15 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeftOutlined, CheckOutlined, DeleteOutlined } from '@ant-design/icons-vue'
 import AntAlert from 'ant-design-vue/es/alert'
-import AntAvatar from 'ant-design-vue/es/avatar'
 import AntButton from 'ant-design-vue/es/button'
+import TicketSeatBar from './TicketSeatBar.vue'
 import AntSelect from 'ant-design-vue/es/select'
 import AntTag from 'ant-design-vue/es/tag'
 import { formatTime, type Ticket, type TicketDraft, type TicketImage, type TicketMessage, type TicketStatus } from '@/api/workspace'
+import type { TicketSeatSettings } from '@/api/admin/assistant'
 import TicketComposer from './TicketComposer.vue'
 import TicketAttachment from './TicketAttachment.vue'
+import TicketMessageAvatar from './TicketMessageAvatar.vue'
 
 const props = defineProps<{
   ticket: Ticket
@@ -16,12 +18,14 @@ const props = defineProps<{
   busy: boolean
   viewerId?: number
   submit: (draft: TicketDraft) => Promise<boolean>
+  seat?: TicketSeatSettings | null
 }>()
 const emit = defineEmits<{
   status: [status: TicketStatus]
   back: []
   removeImage: [image: TicketImage]
   remove: []
+  seatChanged: []
 }>()
 const messages = ref<HTMLElement | null>(null)
 const labels: Record<TicketStatus, string> = {
@@ -33,6 +37,7 @@ const colors: Record<TicketStatus, string> = {
 }
 const showQueue = computed(() => !props.admin && props.ticket.queue_position > 0 &&
   !(props.ticket.origin === 'admin' && props.ticket.status === 'waiting_user'))
+const replyLabels = { reviewed: '人工确认', auto: '自动答复', adopted: '采用草稿' }
 
 function isOwnMessage(message: TicketMessage) {
   return message.kind !== 'event' && props.viewerId != null && message.author_id === props.viewerId
@@ -40,11 +45,9 @@ function isOwnMessage(message: TicketMessage) {
 
 function authorName(message: TicketMessage) {
   if (isOwnMessage(message)) return '我'
-  return message.author_role === 'admin' ? '支持团队' : message.author_name || '用户'
-}
-
-function avatarLabel(message: TicketMessage) {
-  return message.author_role === 'admin' ? '服' : (message.author_name || '用').slice(0, 1)
+  if (message.author_role === 'admin') return message.author_display_name || '支持团队'
+  if (message.author_role === 'ai_agent') return message.author_display_name || message.author_name || 'AI 坐席'
+  return message.author_name || '用户'
 }
 
 watch(
@@ -105,10 +108,13 @@ watch(
           <span>{{ message.content }}</span><time :datetime="message.created_at">{{ formatTime(message.created_at) }}</time>
         </div>
         <template v-else>
-          <AntAvatar :size="30" class="ikun-ticket-avatar" aria-hidden="true">{{ avatarLabel(message) }}</AntAvatar>
+          <TicketMessageAvatar :ticket-id="ticket.id" :message="message" :admin="admin" />
           <div class="ikun-ticket-message-copy">
             <header class="ikun-ticket-message-header">
               <strong>{{ authorName(message) }}</strong>
+              <AntTag v-if="message.author_role === 'ai_agent'" color="processing">AI 坐席</AntTag>
+              <AntTag v-else-if="message.author_role === 'admin'">客服</AntTag>
+              <span v-if="admin && message.reply_mode">{{ replyLabels[message.reply_mode] }}{{ message.reviewed_by ? ' · #' + message.reviewed_by : '' }}</span>
               <time :datetime="message.created_at">{{ formatTime(message.created_at) }}</time>
             </header>
             <div class="ikun-ticket-message-body">
@@ -124,6 +130,8 @@ watch(
     </div>
 
     <footer class="ikun-ticket-reply">
+      <TicketSeatBar v-if="admin && seat?.enabled && !['closed', 'resolved'].includes(ticket.status)"
+        :ticket="ticket" :settings="seat" :busy="busy" @changed="emit('seatChanged')" />
       <AntAlert v-if="ticket.status === 'closed' && !admin" type="info" show-icon
         message="这张工单已关闭，点击「重新打开」后即可继续回复。" />
       <TicketComposer v-else :key="ticket.id" :busy="busy" :submit="submit" compact />
@@ -164,7 +172,9 @@ watch(
 .ikun-ticket-message-body p { margin: 0; white-space: pre-wrap; }
 .ikun-ticket-images { display: flex; flex-wrap: wrap; gap: 8px; }
 .ikun-ticket-message-body p + .ikun-ticket-images { margin-block-start: 7px; }
-.ikun-ticket-reply { padding: 12px 16px; border-block-start: 1px solid var(--ikun-line); }
+.ikun-ticket-reply { max-height: 60%; overflow: auto; padding: 12px 16px; border-block-start: 1px solid var(--ikun-line); }
+.ikun-ticket-message-header :deep(.ant-tag) { margin: 0; font-size: 11px; line-height: 16px; }
+.ikun-ticket-message-header > span:not(.ant-tag) { color: var(--ikun-muted); font-size: 11px; }
 @media (max-width: 900px) {
   .ikun-ticket-back { display: inline-flex; }
   .ikun-ticket-conversation-header { align-items: center; padding: 9px 12px; }

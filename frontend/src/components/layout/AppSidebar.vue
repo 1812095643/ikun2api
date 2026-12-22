@@ -51,6 +51,7 @@ import {
   ReadOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
+  RobotOutlined,
   ShareAltOutlined,
   ShopOutlined,
   TagOutlined,
@@ -156,6 +157,8 @@ const desktop = computed(() => props.desktop)
 const sidebarCollapsed = computed(() => desktop.value && appStore.sidebarCollapsed)
 const mobileOpen = computed(() => !desktop.value && appStore.mobileOpen)
 const isAdmin = computed(() => authStore.isAdmin)
+const showAssistant = computed(() => isAdmin.value && menuVisible('/admin/ai-assistant'))
+const assistantLabel = computed(() => resolveMenuLabel('/admin/ai-assistant', t('nav.aiAssistant'), menuLabels.value))
 const showPinnedSettings = computed(() => isAdmin.value && menuVisible('/admin/settings'))
 const showPinnedTutorial = computed(() => authStore.isAuthenticated && !isAdmin.value && menuVisible('/tutorial'))
 const settingsLabel = computed(() => resolveMenuLabel('/admin/settings', t('nav.settings'), menuLabels.value))
@@ -183,10 +186,6 @@ const sidebarProps = computed(() => desktop.value ? {
 const siteName = computed(() => appStore.siteName || DEFAULT_SITE_NAME)
 const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 
-const MCPIcon = {
-  render: () => h(Icon, { name: 'mcp' }),
-}
-
 const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
 const flagPayment = makeSidebarFlag(FeatureFlags.payment)
 const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
@@ -206,7 +205,6 @@ const purchaseNavLabel = computed(() => {
 })
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
-const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagOpsWorkspace = () => adminSettingsStore.opsMonitoringEnabled || !authStore.isSimpleMode
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
 const flagBatchImageAccess = () => canUseBatchImage.value
@@ -258,7 +256,6 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/purchase', label: purchaseNavLabel.value, icon: WalletOutlined, hideInSimpleMode: true },
     { path: '/orders', label: t('nav.billingManagement'), icon: OrderedListOutlined, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: ShareAltOutlined, hideInSimpleMode: true, featureFlag: flagAffiliate },
-    { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
     ...customMenuItemsForUser.value.map((item): NavItem => ({
       path: `/custom/${item.id}`,
       label: item.label,
@@ -337,6 +334,7 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       children: [
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: TagOutlined },
+        { path: '/admin/channels/metadata', label: t('nav.modelMetadata'), icon: CodeSandboxOutlined },
         { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: LineChartOutlined },
       ],
     },
@@ -391,7 +389,6 @@ const adminNavItems = computed((): NavItem[] => {
     if (flagChannelMonitor() && !filtered.some(item => item.path === monitor.path || item.children?.some(child => child.path === monitor.path))) filtered.push(monitor)
     filtered.push(...filterAvailableNavItems(channelNavItems(), true))
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyOutlined })
-    if (flagMCP()) filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })
   }
 
   filtered.push({ path: '/admin/usage', label: t('nav.usage'), icon: HistoryOutlined })
@@ -596,6 +593,7 @@ const prefetchMenuPaths = computed(() => {
   if (isAdmin.value) {
     walk(adminNavItems.value)
     walk(personalNavItems.value)
+    if (showAssistant.value) paths.push('/admin/ai-assistant')
     if (showPinnedSettings.value) paths.push('/admin/settings')
   } else {
     walk(userNavItems.value)
@@ -680,6 +678,14 @@ onBeforeUnmount(() => {
         class="ikun-sidebar-pinned" :class="{ 'is-rail': sidebarCollapsed }"
       >
         <VersionBadge v-if="isAdmin" :collapsed="sidebarCollapsed" />
+        <RouterLink
+          v-if="showAssistant" to="/admin/ai-assistant" class="ikun-sidebar-pinned-link"
+          data-tour-path="/admin/ai-assistant" :title="assistantLabel" :aria-label="assistantLabel"
+          @click="handleMenuItemClick('/admin/ai-assistant')"
+        >
+          <RobotOutlined class="ikun-nav-icon" aria-hidden="true" />
+          <span v-if="!sidebarCollapsed" class="ikun-nav-label">{{ assistantLabel }}</span>
+        </RouterLink>
         <RouterLink
           v-if="showPinnedSettings" to="/admin/settings" class="ikun-sidebar-pinned-link"
           data-tour-path="/admin/settings" :title="settingsLabel" :aria-label="settingsLabel"

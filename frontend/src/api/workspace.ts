@@ -15,6 +15,11 @@ export interface TicketMessage {
   author_id: number
   author_role: string
   author_name: string
+  author_agent_id?: string
+  author_display_name?: string
+  reply_mode?: 'reviewed' | 'auto' | 'adopted'
+  reviewed_by?: number
+  has_avatar_image?: boolean
   kind: string
   content: string
   event_type: string
@@ -36,6 +41,8 @@ export interface Ticket {
   ended_at: string | null
   unread_count: number
   queue_position: number
+  human_takeover?: boolean
+  support_revision?: number
   messages?: TicketMessage[]
 }
 export interface TicketPage {
@@ -88,6 +95,9 @@ export function ticketAPI(admin: boolean) {
       return (
         await apiClient.get<Blob>(`${base}/${id}/images/${image}`, { responseType: 'blob', signal })
       ).data
+    },
+    async avatar(id: number, message: number, signal?: AbortSignal) {
+      return (await apiClient.get<Blob>(`${base}/${id}/messages/${message}/avatar`, { responseType: 'blob', signal })).data
     },
     async deleteImage(id: number, image: string) {
       await apiClient.delete(`${base}/${id}/images/${image}`, { data: { confirm: true } })

@@ -54,6 +54,7 @@ func SkipAudit(c *gin.Context) {
 var auditExtraAllowedKeys = map[string]struct{}{
 	"admin_key_id": {}, "full_access": {}, "full_access_before": {},
 	"mcp_grant_id": {}, "mcp_tool": {},
+	"agent_id": {}, "assistant_tool": {}, "task_id": {}, "conversation_id": {}, "operation_id": {}, "im_binding": {},
 	"result": {}, "error_code": {}, "enabled": {}, "blocking_enabled": {},
 	"config_version": {}, "endpoint_count": {}, "scanner_count": {},
 	"all_groups": {}, "group_count": {}, "guard_endpoint_id": {},
@@ -153,28 +154,28 @@ var auditActionOverrides = map[string]string{
 // auditBodyOmittedRoutes 请求体几乎整体由凭证构成的路由（如整块粘贴 auth JSON 的导入接口）。
 // 这类 body 的凭证内嵌在普通字符串值里，键级脱敏无法覆盖，整体不入库。
 var auditBodyOmittedRoutes = map[string]struct{}{
-	"POST /api/v1/admin/ops/notifications/channels/:id/test":    {},
-	"PUT /api/v1/admin/ops/notifications/channels/:id":          {},
-	"PUT /api/v1/user/notify-webhooks/:kind":                    {},
-	"PUT /api/v1/admin/workspace/upstream-balances/:id":         {},
-	"POST /api/v1/admin/workspace/relogin/imported":             {},
-	"POST /api/v1/admin/workspace/relogin/start":                {},
-	"POST /api/v1/admin/workspace/relogin/resume/:id":           {},
-	"POST /api/v1/admin/workspace/relogin/refresh-token":        {},
-	"POST /api/v1/workspace/tickets":                            {},
-	"POST /api/v1/workspace/tickets/:id/messages":               {},
-	"POST /api/v1/admin/workspace/tickets/:id/messages":         {},
-	"POST /api/v1/auth/passkey/login/finish":                    {},
-	"POST /api/v1/user/passkeys/register/finish":                {},
-	"POST /api/v1/admin/accounts/import/codex-session":          {},
-	"PUT /api/v1/admin/accounts/:id/ollama-cloud-usage/session": {},
-	"PUT /api/v1/admin/prompt-audit/config":                     {},
-	"PUT /api/v1/admin/settings/support-contacts":               {},
-	"POST /api/v1/admin/prompt-audit/endpoints/probe":           {},
-	"DELETE /api/v1/admin/prompt-audit/events/:id":              {},
-	"POST /api/v1/admin/prompt-audit/events/batch-delete":       {},
-	"POST /api/v1/admin/prompt-audit/events/delete-preview":     {},
-	"POST /api/v1/admin/prompt-audit/events/delete-by-filter":   {},
+	"POST /api/v1/admin/settings/notifications/channels/:id/test": {},
+	"PUT /api/v1/admin/settings/notifications/channels/:id":       {},
+	"PUT /api/v1/user/notify-webhooks/:kind":                      {},
+	"PUT /api/v1/admin/workspace/upstream-balances/:id":           {},
+	"POST /api/v1/admin/workspace/relogin/imported":               {},
+	"POST /api/v1/admin/workspace/relogin/start":                  {},
+	"POST /api/v1/admin/workspace/relogin/resume/:id":             {},
+	"POST /api/v1/admin/workspace/relogin/refresh-token":          {},
+	"POST /api/v1/workspace/tickets":                              {},
+	"POST /api/v1/workspace/tickets/:id/messages":                 {},
+	"POST /api/v1/admin/workspace/tickets/:id/messages":           {},
+	"POST /api/v1/auth/passkey/login/finish":                      {},
+	"POST /api/v1/user/passkeys/register/finish":                  {},
+	"POST /api/v1/admin/accounts/import/codex-session":            {},
+	"PUT /api/v1/admin/accounts/:id/ollama-cloud-usage/session":   {},
+	"PUT /api/v1/admin/prompt-audit/config":                       {},
+	"PUT /api/v1/admin/settings/support-contacts":                 {},
+	"POST /api/v1/admin/prompt-audit/endpoints/probe":             {},
+	"DELETE /api/v1/admin/prompt-audit/events/:id":                {},
+	"POST /api/v1/admin/prompt-audit/events/batch-delete":         {},
+	"POST /api/v1/admin/prompt-audit/events/delete-preview":       {},
+	"POST /api/v1/admin/prompt-audit/events/delete-by-filter":     {},
 }
 
 // NewAuditLogMiddleware 创建审计中间件。
@@ -212,7 +213,8 @@ func NewAuditLogMiddleware(auditService *service.AuditLogService) AuditLogMiddle
 		// 只读取脱敏解析上限内的字节，超出部分与已读部分拼接回填，
 		// 避免大体积导入请求被完整复制进内存两次。
 		var bodyRedacted string
-		if _, omit := auditBodyOmittedRoutes[routeKey]; omit || strings.HasPrefix(c.FullPath(), "/api/v1/admin/workspace/account-vault") ||
+		if _, omit := auditBodyOmittedRoutes[routeKey]; omit || c.GetString("auth_method") == "ai_assistant" || strings.HasPrefix(c.FullPath(), "/api/v1/admin/ai-assistant/") ||
+			strings.HasPrefix(c.FullPath(), "/api/v1/admin/workspace/account-vault") ||
 			strings.HasPrefix(c.FullPath(), "/api/v1/invoices") || strings.HasPrefix(c.FullPath(), "/api/v1/admin/invoices") {
 			bodyRedacted = "<credential-bearing body omitted>"
 		} else if c.Request.Body != nil && c.Request.Method != "GET" {

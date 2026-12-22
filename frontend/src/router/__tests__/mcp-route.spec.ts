@@ -13,21 +13,11 @@ vi.mock('@/router/title', () => ({ PURCHASE_ROUTE_NAME: 'PurchaseSubscription', 
 
 afterEach(() => { vi.restoreAllMocks() })
 
-describe('MCP OAuth route', () => {
-  it('requires login and preserves the entire authorization query in the login redirect', async () => {
-    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+describe('管理员助理与旧授权入口', () => {
+  it('仅管理员可进入助理，不再接受旧控制台 MCP 授权', async () => {
     const { default: router } = await import('@/router')
-    const record = router.getRoutes().find(route => route.name === 'MCPOAuthAuthorize')
-    expect(record?.path).toBe('/oauth/mcp/authorize')
-    expect(record?.meta.requiresAuth).toBe(true)
-    expect(record?.meta.requiresAdmin).toBe(false)
-    const path = '/oauth/mcp/authorize?' + new URLSearchParams({
-      response_type: 'code', client_id: 'desktop', redirect_uri: 'http://127.0.0.1:54321/callback',
-      resource: 'https://api.example.com/api/v1/mcp', state: 'a+b&x=1',
-      code_challenge: 'a'.repeat(43), code_challenge_method: 'S256'
-    }).toString()
-    await router.push(path)
-    expect(router.currentRoute.value.path).toBe('/login')
-    expect(router.currentRoute.value.query.redirect).toBe(path)
+    const routes = router.getRoutes()
+    expect(routes.some(r => r.path === '/oauth/mcp/authorize' || r.path === '/settings/mcp')).toBe(false)
+    expect(routes.find(r => r.name === 'AdminAssistant')?.meta).toMatchObject({ requiresAuth: true, requiresAdmin: true })
   })
 })

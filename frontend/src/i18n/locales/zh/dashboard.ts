@@ -837,7 +837,7 @@ export default {
     billingSections: { token: '按 Token 计费', per_request: '按次计费', image: '图片计费', video: '视频计费' },
     toolPrices: {
       title: 'DeepSeek 工具', tool: '工具 / 接口', unit: '计费单位', base: '站内基价', paid: '实付单价',
-      group: '查看分组价格', search: '搜索模型或工具', noResults: '没有匹配的模型或工具',
+      group: '查看分组价格', search: '搜索模型、厂商、标签或工具', noResults: '没有匹配的模型或工具',
       names: { search: '网页搜索', fetch: '网页抓取', ocr: '文档 OCR', tts: '语音合成', asr: '语音识别' },
       units: { request: '每次', page: '每页', million_characters: '每百万计费字符', hour: '每小时音频' },
     },
@@ -1252,7 +1252,8 @@ export default {
         feishu_app: '飞书应用机器人',
         lark_webhook: 'Lark 群机器人',
         lark_app: 'Lark 应用机器人',
-        wecom: '企业微信机器人',
+        wecom: '企业微信群机器人',
+        wecom_bot: '企业微信智能机器人',
         qq: 'QQ 机器人',
         webhook: '自定义接收地址',
       },

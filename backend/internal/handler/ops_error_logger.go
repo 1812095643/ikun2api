@@ -210,6 +210,19 @@ func flushOpsErrorLogBatch(batch []opsErrorLogJob) {
 	opsErrorLogProcessed.Add(processed)
 }
 
+// 部分上游出错时会回显整个模型请求。助理保留故障归因和时间，不复制聊天和工具回执。
+func enqueueGatewayError(c *gin.Context, ops *service.OpsService, entry *service.OpsInsertErrorLogInput) {
+	if c != nil && c.Request != nil && c.Request.Context().Value(ctxkey.AdminAssistantModel) == true && entry != nil {
+		entry.ErrorMessage = "AI 助理模型调用异常"
+		entry.ErrorBody = ""
+		entry.UpstreamErrorMessage = nil
+		entry.UpstreamErrorDetail = nil
+		entry.UpstreamErrors = nil
+		entry.UpstreamErrorsJSON = nil
+	}
+	enqueueOpsErrorLog(ops, entry)
+}
+
 func enqueueOpsErrorLog(ops *service.OpsService, entry *service.OpsInsertErrorLogInput) {
 	if ops == nil || entry == nil {
 		return
@@ -1344,7 +1357,7 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 		}
 
 		if !filterOpsHandledAccountLimits(c, entry) {
-			enqueueOpsErrorLog(ops, entry)
+			enqueueGatewayError(c, ops, entry)
 		}
 	}
 }
@@ -1462,7 +1475,7 @@ func logOpsRecoveredUpstream(c *gin.Context, ops *service.OpsService, finalStatu
 	}
 	applyOpsLatencyFieldsFromContext(c, entry)
 	if !filterOpsHandledAccountLimits(c, entry) {
-		enqueueOpsErrorLog(ops, entry)
+		enqueueGatewayError(c, ops, entry)
 	}
 }
 
@@ -1653,7 +1666,7 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 	}
 
 	if !filterOpsHandledAccountLimits(c, entry, streamErr.HandledAccountLimits) {
-		enqueueOpsErrorLog(ops, entry)
+		enqueueGatewayError(c, ops, entry)
 	}
 }
 

@@ -149,6 +149,40 @@ func TestPaymentDashboardCalendarRangeIncludesWholeDaysAcrossDST(t *testing.T) {
 	}
 }
 
+func TestTodayReceiptsAcrossBatches(t *testing.T) {
+	ctx := t.Context()
+	client := newPaymentOrderLifecycleTestClient(t)
+	svc := &PaymentService{entClient: client}
+	user, err := client.User.Create().SetEmail("assistant-receipts@example.test").SetPasswordHash("test").Save(ctx)
+	require.NoError(t, err)
+	now := time.Now()
+	for i := range 131 {
+		created := now.AddDate(0, 0, -1)
+		number := fmt.Sprintf("receipt-%d", i)
+		currency := "CNY"
+		if i == 128 {
+			currency = "USD"
+		}
+		order := client.PaymentOrder.Create().SetUserID(user.ID).SetUserEmail(user.Email).SetUserName("preview").
+			SetAmount(20).SetPayAmount(12.5).SetFeeRate(0).SetRechargeCode(number).SetOutTradeNo(number).
+			SetProviderSnapshot(map[string]any{"currency": currency}).SetPaymentType(payment.TypeAlipay).SetPaymentTradeNo("").
+			SetOrderType(payment.OrderTypeBalance).SetStatus(OrderStatusCompleted).SetExpiresAt(now).SetCreatedAt(created).
+			SetClientIP("127.0.0.1").SetSrcHost("local.example.test")
+		if i < 129 {
+			order.SetPaidAt(now)
+		} else if i == 129 {
+			order.SetPaidAt(created)
+		} else {
+			order.SetStatus(OrderStatusPending)
+		}
+		require.NoError(t, order.Exec(ctx))
+	}
+	stats, err := svc.GetTodayReceipts(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 129, stats.TodayCount)
+	require.Equal(t, CurrencyAmounts{"CNY": 1600, "USD": 12.5}, stats.TodayAmount)
+}
+
 func TestPaymentDashboardOrderAttentionAndDrilldown(t *testing.T) {
 	ctx := context.Background()
 	client := newPaymentOrderLifecycleTestClient(t)

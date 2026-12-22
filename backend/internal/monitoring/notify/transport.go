@@ -63,6 +63,7 @@ func FailureText(class string) string {
 }
 
 type Message struct {
+	privateCard            any
 	EmailVariables         map[string]string `json:"-"`
 	Title, Text, DetailURL string
 	Event                  domain.Incident
@@ -156,7 +157,11 @@ func (s *Sender) send(ctx context.Context, c domain.Channel, secrets map[string]
 			return Result{}, err
 		}
 		headers["Authorization"] = "Bearer " + token
-		card, _ := json.Marshal(feishuCard(m))
+		view := m.privateCard
+		if view == nil {
+			view = feishuCard(m)
+		}
+		card, _ := json.Marshal(view)
 		if previous != "" {
 			method = http.MethodPatch
 			endpoint = base + "/open-apis/im/v1/messages/" + url.PathEscape(previous)

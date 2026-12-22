@@ -30,32 +30,39 @@ var ticketPriorities = map[string]bool{"low": true, "normal": true, "high": true
 var statusLabels = map[string]string{"open": "待处理", "in_progress": "处理中", "waiting_user": "待回复", "resolved": "已解决", "closed": "已关闭"}
 
 type ticket struct {
-	ID            int64           `json:"id"`
-	UserID        int64           `json:"user_id"`
-	UserEmail     string          `json:"user_email"`
-	UserName      string          `json:"user_name"`
-	Subject       string          `json:"subject"`
-	Category      string          `json:"category"`
-	Priority      string          `json:"priority"`
-	Status        string          `json:"status"`
-	Origin        string          `json:"origin"`
-	CreatedAt     time.Time       `json:"created_at"`
-	UpdatedAt     time.Time       `json:"updated_at"`
-	EndedAt       *time.Time      `json:"ended_at"`
-	Unread        int             `json:"unread_count"`
-	QueuePosition int             `json:"queue_position"`
-	Messages      []ticketMessage `json:"messages,omitempty"`
+	ID              int64           `json:"id"`
+	UserID          int64           `json:"user_id"`
+	UserEmail       string          `json:"user_email"`
+	UserName        string          `json:"user_name"`
+	Subject         string          `json:"subject"`
+	Category        string          `json:"category"`
+	Priority        string          `json:"priority"`
+	Status          string          `json:"status"`
+	Origin          string          `json:"origin"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+	EndedAt         *time.Time      `json:"ended_at"`
+	Unread          int             `json:"unread_count"`
+	QueuePosition   int             `json:"queue_position"`
+	HumanTakeover   bool            `json:"human_takeover,omitempty"`
+	SupportRevision int64           `json:"support_revision,omitempty"`
+	Messages        []ticketMessage `json:"messages,omitempty"`
 }
 type ticketMessage struct {
-	ID         int64              `json:"id"`
-	AuthorID   int64              `json:"author_id"`
-	AuthorRole string             `json:"author_role"`
-	AuthorName string             `json:"author_name"`
-	Kind       string             `json:"kind"`
-	Content    string             `json:"content"`
-	EventType  string             `json:"event_type"`
-	CreatedAt  time.Time          `json:"created_at"`
-	Images     []ticketAttachment `json:"images"`
+	ID                int64              `json:"id"`
+	AuthorID          int64              `json:"author_id"`
+	AuthorRole        string             `json:"author_role"`
+	AuthorName        string             `json:"author_name"`
+	AuthorAgentID     string             `json:"author_agent_id"`
+	AuthorDisplayName string             `json:"author_display_name"`
+	ReplyMode         string             `json:"reply_mode,omitempty"`
+	ReviewedBy        int64              `json:"reviewed_by,omitempty"`
+	HasAvatarImage    bool               `json:"has_avatar_image"`
+	Kind              string             `json:"kind"`
+	Content           string             `json:"content"`
+	EventType         string             `json:"event_type"`
+	CreatedAt         time.Time          `json:"created_at"`
+	Images            []ticketAttachment `json:"images"`
 }
 type ticketAttachment struct {
 	ID       string `json:"id"`
@@ -77,18 +84,18 @@ type ticketPayload struct {
 	} `json:"images"`
 }
 
-const ticketColumns = "t.id,t.user_id,t.user_email,t.user_name,t.subject,t.category,t.priority,t.status,t.origin,t.created_at,t.updated_at,t.ended_at"
+const ticketColumns = "t.id,t.user_id,t.user_email,t.user_name,t.subject,t.category,t.priority,t.status,t.origin,t.created_at,t.updated_at,t.ended_at,t.human_takeover,t.support_revision"
 
 type rowScanner interface{ Scan(...any) error }
 
 func scanTicket(s rowScanner) (ticket, error) {
 	t := ticket{}
-	err := s.Scan(&t.ID, &t.UserID, &t.UserEmail, &t.UserName, &t.Subject, &t.Category, &t.Priority, &t.Status, &t.Origin, &t.CreatedAt, &t.UpdatedAt, &t.EndedAt, &t.Unread, &t.QueuePosition)
+	err := s.Scan(&t.ID, &t.UserID, &t.UserEmail, &t.UserName, &t.Subject, &t.Category, &t.Priority, &t.Status, &t.Origin, &t.CreatedAt, &t.UpdatedAt, &t.EndedAt, &t.HumanTakeover, &t.SupportRevision, &t.Unread, &t.QueuePosition)
 	return t, err
 }
 
 func (h *Handler) loadTicket(ctx context.Context, a actor, id int64) (ticket, error) {
-	return scanTicket(h.db.QueryRowContext(ctx, "SELECT "+ticketColumns+`,(SELECT count(*) FROM workspace_ticket_messages m WHERE m.ticket_id=t.id AND m.kind='message' AND m.author_role<>$3 AND m.created_at>COALESCE(CASE WHEN $2 THEN t.admin_last_read_at ELSE t.user_last_read_at END,'epoch'::timestamptz)),COALESCE((SELECT count(*) FROM workspace_tickets q WHERE q.status IN ('open','in_progress','waiting_user') AND (q.created_at,q.id)<=(t.created_at,t.id) AND t.status IN ('open','in_progress','waiting_user')),0) FROM workspace_tickets t WHERE t.id=$1 AND ($2 OR t.user_id=$4)`, id, a.Admin, actorRole(a), a.ID))
+	return scanTicket(h.db.QueryRowContext(ctx, "SELECT "+ticketColumns+`,(SELECT count(*) FROM workspace_ticket_messages m WHERE m.ticket_id=t.id AND m.kind='message' AND (($3='admin' AND m.author_role='user') OR ($3='user' AND m.author_role IN ('admin','ai_agent'))) AND m.created_at>COALESCE(CASE WHEN $2 THEN t.admin_last_read_at ELSE t.user_last_read_at END,'epoch'::timestamptz)),COALESCE((SELECT count(*) FROM workspace_tickets q WHERE q.status IN ('open','in_progress','waiting_user') AND (q.created_at,q.id)<=(t.created_at,t.id) AND t.status IN ('open','in_progress','waiting_user')),0) FROM workspace_tickets t WHERE t.id=$1 AND ($2 OR t.user_id=$4)`, id, a.Admin, actorRole(a), a.ID))
 }
 
 func actorRole(a actor) string {
@@ -101,7 +108,7 @@ func actorRole(a actor) string {
 func ticketListScope(a actor, status, search string, unreadOnly bool) (string, []any) {
 	where := ` WHERE ($1 OR t.user_id=$2) AND ($3='' OR t.status=$3)
  AND ($4='' OR t.subject ILIKE '%'||$4||'%' OR ($1 AND (t.user_email ILIKE '%'||$4||'%' OR t.user_name ILIKE '%'||$4||'%' OR t.user_id::text=$4 OR t.id::text=$4)))
- AND (NOT $5 OR EXISTS(SELECT 1 FROM workspace_ticket_messages unread WHERE unread.ticket_id=t.id AND unread.kind='message' AND unread.author_role<>$6 AND unread.created_at>COALESCE(CASE WHEN $1 THEN t.admin_last_read_at ELSE t.user_last_read_at END,'epoch'::timestamptz)))`
+ AND (NOT $5 OR EXISTS(SELECT 1 FROM workspace_ticket_messages unread WHERE unread.ticket_id=t.id AND unread.kind='message' AND (($6='admin' AND unread.author_role='user') OR ($6='user' AND unread.author_role IN ('admin','ai_agent'))) AND unread.created_at>COALESCE(CASE WHEN $1 THEN t.admin_last_read_at ELSE t.user_last_read_at END,'epoch'::timestamptz)))`
 	return where, []any{a.Admin, a.ID, status, search, unreadOnly, actorRole(a)}
 }
 
@@ -130,7 +137,7 @@ func (h *Handler) listTickets(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	rows, err := h.db.QueryContext(ctx, "SELECT "+ticketColumns+`,(SELECT count(*) FROM workspace_ticket_messages m WHERE m.ticket_id=t.id AND m.kind='message' AND m.author_role<>$6 AND m.created_at>COALESCE(CASE WHEN $1 THEN t.admin_last_read_at ELSE t.user_last_read_at END,'epoch'::timestamptz)),COALESCE((SELECT count(*) FROM workspace_tickets q WHERE q.status IN ('open','in_progress','waiting_user') AND (q.created_at,q.id)<=(t.created_at,t.id) AND t.status IN ('open','in_progress','waiting_user')),0)`+" FROM workspace_tickets t"+where+" ORDER BY t.updated_at DESC,t.id DESC LIMIT $7 OFFSET $8", append(args, size, (page-1)*size)...)
+	rows, err := h.db.QueryContext(ctx, "SELECT "+ticketColumns+`,(SELECT count(*) FROM workspace_ticket_messages m WHERE m.ticket_id=t.id AND m.kind='message' AND (($6='admin' AND m.author_role='user') OR ($6='user' AND m.author_role IN ('admin','ai_agent'))) AND m.created_at>COALESCE(CASE WHEN $1 THEN t.admin_last_read_at ELSE t.user_last_read_at END,'epoch'::timestamptz)),COALESCE((SELECT count(*) FROM workspace_tickets q WHERE q.status IN ('open','in_progress','waiting_user') AND (q.created_at,q.id)<=(t.created_at,t.id) AND t.status IN ('open','in_progress','waiting_user')),0)`+" FROM workspace_tickets t"+where+" ORDER BY t.updated_at DESC,t.id DESC LIMIT $7 OFFSET $8", append(args, size, (page-1)*size)...)
 	if err != nil {
 		fail(c, err)
 		return
@@ -143,13 +150,17 @@ func (h *Handler) listTickets(c *gin.Context) {
 			fail(c, e)
 			return
 		}
+		if !a.Admin {
+			t.HumanTakeover = false
+			t.SupportRevision = 0
+		}
 		items = append(items, t)
 	}
 	if err = rows.Err(); err != nil {
 		fail(c, err)
 		return
 	}
-	err = h.db.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE t.status IN ('open','in_progress','waiting_user')),count(*) FILTER(WHERE EXISTS(SELECT 1 FROM workspace_ticket_messages m WHERE m.ticket_id=t.id AND m.kind='message' AND m.author_role<>$3 AND m.created_at>COALESCE(CASE WHEN $1 THEN t.admin_last_read_at ELSE t.user_last_read_at END,'epoch'::timestamptz))),count(*) FILTER(WHERE t.status IN ('resolved','closed')) FROM workspace_tickets t WHERE $1 OR t.user_id=$2`, a.Admin, a.ID, actorRole(a)).Scan(&active, &unread, &ended)
+	err = h.db.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE t.status IN ('open','in_progress','waiting_user')),count(*) FILTER(WHERE EXISTS(SELECT 1 FROM workspace_ticket_messages m WHERE m.ticket_id=t.id AND m.kind='message' AND (($3='admin' AND m.author_role='user') OR ($3='user' AND m.author_role IN ('admin','ai_agent'))) AND m.created_at>COALESCE(CASE WHEN $1 THEN t.admin_last_read_at ELSE t.user_last_read_at END,'epoch'::timestamptz))),count(*) FILTER(WHERE t.status IN ('resolved','closed')) FROM workspace_tickets t WHERE $1 OR t.user_id=$2`, a.Admin, a.ID, actorRole(a)).Scan(&active, &unread, &ended)
 	if err != nil {
 		fail(c, err)
 		return
@@ -187,19 +198,34 @@ func (h *Handler) getTicket(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	rows, err := h.db.QueryContext(c.Request.Context(), "SELECT id,author_id,author_role,author_name,kind,content,event_type,created_at FROM workspace_ticket_messages WHERE ticket_id=$1 ORDER BY id", id)
+	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,author_id,author_role,author_name,author_agent_id,author_display_name,
+		CASE WHEN ai_source_id IS NULL THEN '' WHEN ai_reviewed_by IS NULL THEN 'auto' WHEN author_role='admin' THEN 'adopted' ELSE 'reviewed' END,COALESCE(ai_reviewed_by,0),author_avatar_id IS NOT NULL,kind,content,event_type,created_at
+		FROM workspace_ticket_messages WHERE ticket_id=$1 ORDER BY id`, id)
 	if err != nil {
 		fail(c, err)
 		return
+	}
+	if !a.Admin {
+		t.HumanTakeover = false
+		t.SupportRevision = 0
 	}
 	t.Messages = []ticketMessage{}
 	indices := map[int64]int{}
 	for rows.Next() {
 		m := ticketMessage{Images: []ticketAttachment{}}
-		if err = rows.Scan(&m.ID, &m.AuthorID, &m.AuthorRole, &m.AuthorName, &m.Kind, &m.Content, &m.EventType, &m.CreatedAt); err != nil {
+		if err = rows.Scan(&m.ID, &m.AuthorID, &m.AuthorRole, &m.AuthorName, &m.AuthorAgentID, &m.AuthorDisplayName,
+			&m.ReplyMode, &m.ReviewedBy, &m.HasAvatarImage, &m.Kind, &m.Content, &m.EventType, &m.CreatedAt); err != nil {
 			rows.Close()
 			fail(c, err)
 			return
+		}
+		if !a.Admin {
+			m.ReviewedBy = 0
+			m.ReplyMode = ""
+			if m.AuthorRole == "admin" {
+				m.AuthorAgentID = ""
+				m.AuthorName = m.AuthorDisplayName
+			}
 		}
 		indices[m.ID] = len(t.Messages)
 		t.Messages = append(t.Messages, m)
@@ -392,6 +418,7 @@ func (h *Handler) createTicket(c *gin.Context) {
 		return
 	}
 	h.notifyTicket(a, id, "新工单："+p.Subject, p.Content, "")
+	h.queueTicket(ctx, id, messageID)
 	response.Success(c, gin.H{"id": id})
 }
 
@@ -424,7 +451,8 @@ func (h *Handler) replyTicket(c *gin.Context) {
 	}
 	defer tx.Rollback()
 	var status, email, subject string
-	err = tx.QueryRowContext(ctx, "SELECT status,user_email,subject FROM workspace_tickets WHERE id=$1 AND ($2 OR user_id=$3) FOR UPDATE", id, a.Admin, a.ID).Scan(&status, &email, &subject)
+	var revision int64
+	err = tx.QueryRowContext(ctx, "SELECT status,user_email,subject,support_revision FROM workspace_tickets WHERE id=$1 AND ($2 OR user_id=$3) FOR UPDATE", id, a.Admin, a.ID).Scan(&status, &email, &subject, &revision)
 	if err != nil {
 		fail(c, err)
 		return
@@ -441,12 +469,16 @@ func (h *Handler) replyTicket(c *gin.Context) {
 		next = "open"
 	}
 	var messageID int64
-	err = tx.QueryRowContext(ctx, "INSERT INTO workspace_ticket_messages(ticket_id,author_id,author_role,author_name,content) VALUES($1,$2,$3,$4,$5) RETURNING id", id, a.ID, actorRole(a), a.Name, p.Content).Scan(&messageID)
+	if a.Admin {
+		messageID, a.Name, err = writeHumanMessage(ctx, tx, id, a, p.Content)
+	} else {
+		err = tx.QueryRowContext(ctx, "INSERT INTO workspace_ticket_messages(ticket_id,author_id,author_role,author_name,content) VALUES($1,$2,'user',$3,$4) RETURNING id", id, a.ID, a.Name, p.Content).Scan(&messageID)
+	}
 	if err == nil {
 		err = storeTicketImages(ctx, tx, id, messageID, images)
 	}
 	if err == nil {
-		_, err = tx.ExecContext(ctx, "UPDATE workspace_tickets SET status=$2,updated_at=NOW(),ended_at=CASE WHEN $2 IN ('open','in_progress','waiting_user') THEN NULL ELSE ended_at END WHERE id=$1", id, next)
+		err = updateAfterReply(ctx, tx, id, next, a.Admin)
 	}
 	if err == nil {
 		err = tx.Commit()
@@ -455,7 +487,11 @@ func (h *Handler) replyTicket(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	h.assistant.ForgetTicket(ctx, id, revision+1)
 	h.notifyTicket(a, id, "工单回复："+subject, p.Content, email)
+	if !a.Admin {
+		h.queueTicket(ctx, id, messageID)
+	}
 	response.Success(c, gin.H{"id": id, "status": next})
 }
 
@@ -489,13 +525,14 @@ func (h *Handler) changeTicketStatus(c *gin.Context) {
 	}
 	defer tx.Rollback()
 	var old, email, subject string
-	err = tx.QueryRowContext(ctx, "SELECT status,user_email,subject FROM workspace_tickets WHERE id=$1 AND ($2 OR user_id=$3) FOR UPDATE", id, a.Admin, a.ID).Scan(&old, &email, &subject)
+	var revision int64
+	err = tx.QueryRowContext(ctx, "SELECT status,user_email,subject,support_revision FROM workspace_tickets WHERE id=$1 AND ($2 OR user_id=$3) FOR UPDATE", id, a.Admin, a.ID).Scan(&old, &email, &subject, &revision)
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	if old != p.Status {
-		_, err = tx.ExecContext(ctx, "UPDATE workspace_tickets SET status=$2,updated_at=NOW(),ended_at=CASE WHEN $2 IN ('resolved','closed') THEN NOW() ELSE NULL END WHERE id=$1", id, p.Status)
+		_, err = tx.ExecContext(ctx, "UPDATE workspace_tickets SET status=$2,support_revision=support_revision+1,updated_at=NOW(),ended_at=CASE WHEN $2 IN ('resolved','closed') THEN NOW() ELSE NULL END WHERE id=$1", id, p.Status)
 		if err == nil {
 			_, err = tx.ExecContext(ctx, "INSERT INTO workspace_ticket_messages(ticket_id,author_id,author_role,author_name,kind,content,event_type) VALUES($1,$2,'system',$3,'event',$4,'status_changed')", id, a.ID, a.Name, "状态更新为："+statusLabels[p.Status])
 		}
@@ -508,6 +545,7 @@ func (h *Handler) changeTicketStatus(c *gin.Context) {
 		return
 	}
 	if old != p.Status {
+		h.assistant.ForgetTicket(ctx, id, revision+1)
 		h.notifyTicket(a, id, "状态更新："+subject, statusLabels[p.Status], email)
 	}
 	response.Success(c, gin.H{"id": id, "status": p.Status})

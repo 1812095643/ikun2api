@@ -203,6 +203,7 @@ type FailoverState struct {
 	LastFailoverErr       *service.UpstreamFailoverError
 	ForceCacheBilling     bool
 	hasBoundSession       bool
+	claudeOAuthBudget     bool
 	// boundAccountID 是请求开始时粘性会话绑定的账号（无绑定为 0），
 	// 供 ForceCacheBillingFor 判断最终服务账号是否就是原绑定账号。
 	boundAccountID int64
@@ -284,6 +285,23 @@ func (s *FailoverState) allExclusionsAreProfitVetoed() bool {
 	return true
 }
 
+// Claude OAuth 最多沿用一次既有的备用调度机会；后续即使选中其他类型也不能重置预算。
+func (s *FailoverState) handleAccountFailure(ctx context.Context, gateway TempUnscheduler, account *service.Account, failure *service.UpstreamFailoverError) FailoverAction {
+	if ctx != nil && ctx.Err() != nil {
+		return FailoverCanceled
+	}
+	if service.IsClaudeOAuthSchedulingAccount(account) {
+		s.claudeOAuthBudget = true
+		s.MaxSwitches = min(s.MaxSwitches, 1)
+	}
+	if s.claudeOAuthBudget && s.SwitchCount >= s.MaxSwitches && s.LastFailoverErr != nil &&
+		s.LastFailoverErr.StatusCode == http.StatusTooManyRequests && failure != nil && failure.StatusCode >= 500 {
+		// 备用线路不可用，保留首个额度响应及服务端等待时间，不能改报网关 503。
+		return FailoverExhausted
+	}
+	return s.HandleFailoverError(ctx, gateway, account.ID, account.Platform, account.GetPoolModeRetryCount(), failure)
+}
+
 // HandleFailoverError 处理 UpstreamFailoverError，返回下一步动作。
 // 包含：缓存计费判断、同账号重试、临时封禁、切换计数、Antigravity 延时。
 func (s *FailoverState) HandleFailoverError(
@@ -306,7 +324,7 @@ func (s *FailoverState) HandleFailoverError(
 
 	// 同账号重试不算切换账号，粘性会话仅在实际切换时强制缓存计费。
 	retryCount := s.SameAccountRetryCount[accountID]
-	sameAccountRetry := sameAccountRetryAllowed(failoverErr, retryCount, retryLimit)
+	sameAccountRetry := !s.claudeOAuthBudget && sameAccountRetryAllowed(failoverErr, retryCount, retryLimit)
 	if needForceCacheBilling(s.hasBoundSession, failoverErr, sameAccountRetry) {
 		s.ForceCacheBilling = true
 	}
@@ -332,7 +350,7 @@ func (s *FailoverState) HandleFailoverError(
 	}
 
 	// 同账号重试用尽，执行临时封禁
-	if failoverErr.RetryableOnSameAccount {
+	if !s.claudeOAuthBudget && failoverErr.RetryableOnSameAccount {
 		gatewayService.TempUnscheduleRetryableError(ctx, accountID, failoverErr)
 	}
 
@@ -379,7 +397,7 @@ func (s *FailoverState) HandleSelectionExhausted(ctx context.Context) FailoverAc
 		return FailoverCanceled
 	}
 
-	if s.LastFailoverErr != nil && s.LastFailoverErr.Reason != service.ClaudeWebAccountFailoverReason &&
+	if !s.claudeOAuthBudget && s.LastFailoverErr != nil && s.LastFailoverErr.Reason != service.ClaudeWebAccountFailoverReason &&
 		s.LastFailoverErr.StatusCode == http.StatusServiceUnavailable &&
 		s.SwitchCount <= s.MaxSwitches {
 

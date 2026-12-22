@@ -2,21 +2,21 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PlazaModel } from '@/api/modelPlaza'
+import { plazaCapabilityKeys, plazaDisplayTags } from '@/utils/modelPlazaMetadata'
 
-const props = defineProps<{ metadata?: PlazaModel['metadata'] }>()
+const props = defineProps<{ metadata?: PlazaModel['metadata']; language?: 'zh' | 'en' }>()
 const { t, locale } = useI18n()
-const chinese = computed(() => locale.value.startsWith('zh'))
+const chinese = computed(() => (props.language ?? locale.value).startsWith('zh'))
 const description = computed(() => chinese.value ? props.metadata?.description_zh || props.metadata?.description_en : props.metadata?.description_en || props.metadata?.description_zh)
-const tags = computed(() => chinese.value ? props.metadata?.tags_zh ?? props.metadata?.tags_en ?? [] : props.metadata?.tags_en ?? props.metadata?.tags_zh ?? [])
-const capabilities = computed(() => (props.metadata?.capabilities ?? []).filter(value =>
-  ['vision', 'audio_input', 'audio_output', 'tools', 'reasoning', 'json', 'cache'].includes(value)))
+const tags = computed(() => plazaDisplayTags(props.metadata, props.language ?? locale.value))
+const capabilities = computed(() => (props.metadata?.capabilities ?? []).filter(value => plazaCapabilityKeys.includes(value)))
 function tokens(value: number) {
   return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 }).format(value)
 }
 </script>
 
 <template>
-  <div v-if="metadata" class="space-y-2" data-testid="model-capabilities">
+  <div v-if="metadata" class="min-w-0 space-y-2 [overflow-wrap:anywhere]" data-testid="model-capabilities">
     <p v-if="metadata.vendor || description" class="capability-description text-xs leading-relaxed text-gray-600 dark:text-dark-300">
       <span v-if="metadata.vendor" class="capability-vendor font-medium text-gray-800 dark:text-dark-100">{{ metadata.vendor }}</span>
       <span v-if="metadata.vendor && description" aria-hidden="true"> · </span>{{ description }}

@@ -78,7 +78,7 @@ func (s *Store) ChannelSecret(ctx context.Context, id string, cipher Cipher) (do
 	var c domain.Channel
 	var raw []byte
 	var encrypted string
-	err := s.db.QueryRowContext(ctx, `SELECT id,kind,name,enabled,settings,secret_ciphertext,revision FROM ops_monitor_channels WHERE id=$1`, id).Scan(&c.ID, &c.Kind, &c.Name, &c.Enabled, &raw, &encrypted, &c.Revision)
+	err := s.db.QueryRowContext(ctx, `SELECT id,kind,name,enabled,settings,secret_ciphertext,revision,updated_at FROM ops_monitor_channels WHERE id=$1`, id).Scan(&c.ID, &c.Kind, &c.Name, &c.Enabled, &raw, &encrypted, &c.Revision, &c.UpdatedAt)
 	if err != nil {
 		return c, nil, err
 	}
@@ -102,6 +102,9 @@ func (s *Store) ChannelSecret(ctx context.Context, id string, cipher Cipher) (do
 }
 
 func (s *Store) SaveChannel(ctx context.Context, input domain.ChannelInput, actor string, cipher Cipher) error {
+	if input.ID == "system-smtp" {
+		return errors.New("系统邮件由原邮件规则维护，请另建邮件渠道")
+	}
 	if err := input.Channel.Validate(); err != nil {
 		return err
 	}
@@ -117,6 +120,10 @@ func (s *Store) SaveChannel(ctx context.Context, input domain.ChannelInput, acto
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, ConfigLock); err != nil {
+		return err
+	}
+	// 串行化同一机器人的测试、发送与轮换，阻止发送过程中换成另一个接收端。
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(70931,hashtext($1))", input.ID); err != nil {
 		return err
 	}
 	var kind, encrypted string
@@ -181,6 +188,20 @@ func (s *Store) SaveChannel(ctx context.Context, input domain.ChannelInput, acto
 	} else {
 		encrypted = ""
 	}
+	if input.Kind == "wecom_bot" && (len(input.Targets) > 0 || input.Settings["allow_reports"] != "") {
+		return errors.New("企业微信智能机器人仅供本人私聊，群通知请使用企业微信群机器人")
+	}
+	if input.AssistantIM() {
+		var count int
+		var duplicate bool
+		if err = tx.QueryRowContext(ctx, `SELECT count(*),COALESCE(bool_or(kind=$2 AND settings->>'app_id'=$3),false)
+			FROM ops_monitor_channels WHERE id<>$1 AND enabled AND settings->>'assistant_im'='true'`, input.ID, input.Kind, input.Settings["app_id"]).Scan(&count, &duplicate); err != nil {
+			return err
+		}
+		if duplicate || count >= 8 {
+			return errors.New("同一应用只可接入一次，全站最多同时连接 8 个对话机器人")
+		}
+	}
 	settings, _ := json.Marshal(input.Settings)
 	if string(settings) == "null" {
 		settings = []byte("{}")
@@ -235,11 +256,46 @@ func (s *Store) SaveChannel(ctx context.Context, input domain.ChannelInput, acto
 		kept = append(kept, id)
 	}
 	rawIDs, _ := json.Marshal(kept)
+	if err = protectRecipients(ctx, tx, input.ID, string(rawIDs)); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM ops_monitor_targets WHERE channel_id=$1 AND id NOT IN(SELECT jsonb_array_elements_text($2::jsonb))`, input.ID, string(rawIDs)); err != nil {
 		return err
 	}
 	audit, _ := json.Marshal(map[string]any{"action": "channel.save", "channel_id": input.ID, "kind": input.Kind, "enabled": input.Enabled, "credential_changed": len(input.Secrets) > 0 || len(input.ClearSecrets) > 0, "targets": len(input.Targets)})
 	if _, err = tx.ExecContext(ctx, `INSERT INTO ops_monitor_mutations(id,actor,body,created) VALUES($1,$2,$3,$4)`, uuid.NewString(), actor, string(audit), time.Now().UnixMilli()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) DeleteChannel(ctx context.Context, id, actor string, revision int) error {
+	if id == "" || id == "system-smtp" || actor == "" || revision <= 0 {
+		return errors.New("请选择可移除的通知渠道")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", ConfigLock); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(70931,hashtext($1))", id); err != nil {
+		return err
+	}
+	if err = protectRecipients(ctx, tx, id, "[]"); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "DELETE FROM ops_monitor_channels WHERE id=$1 AND revision=$2 AND NOT enabled", id, revision)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrConflict
+	}
+	audit, _ := json.Marshal(map[string]string{"action": "channel.delete", "channel_id": id})
+	if _, err = tx.ExecContext(ctx, "INSERT INTO ops_monitor_mutations(id,actor,body,created) VALUES($1,$2,$3,$4)", uuid.NewString(), actor, string(audit), time.Now().UnixMilli()); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -122,6 +122,6 @@ type QueueHealth struct {
 
 func (s *Store) QueueHealth(ctx context.Context) (QueueHealth, error) {
 	var h QueueHealth
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE state IN ('pending','leased')),count(*) FILTER(WHERE state='uncertain'),count(*) FILTER(WHERE state='dead'),min(next_attempt) FILTER(WHERE state IN ('pending','leased')) FROM ops_monitor_notification_outbox WHERE state IN ('pending','leased','uncertain','dead')`).Scan(&h.Pending, &h.Uncertain, &h.NeedsAttention, &h.OldestPendingMS)
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE state IN ('pending','leased')),count(*) FILTER(WHERE state='uncertain'),count(*) FILTER(WHERE state='dead'),min(next_attempt) FILTER(WHERE state IN ('pending','leased')) FROM ops_monitor_notification_outbox WHERE kind NOT IN ('agent_report','agent_summary') AND state IN ('pending','leased','uncertain','dead')`).Scan(&h.Pending, &h.Uncertain, &h.NeedsAttention, &h.OldestPendingMS)
 	return h, err
 }

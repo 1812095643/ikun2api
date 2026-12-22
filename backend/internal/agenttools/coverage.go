@@ -23,17 +23,19 @@ func Coverage() []PageCoverage {
 		manual             []string
 		manualRoutes       []string
 	}{
+		{"assistant", "AI 助理", "/admin/ai-assistant", nil, []string{"人物与模型设置、记忆、审批和任务授权仅允许管理员本人操作"}, nil},
 		{"dashboard", "仪表盘", "/admin/dashboard", nil, []string{"批量回填聚合数据"}, nil},
 		{"ops", "运维监控", "/admin/ops", []string{"/admin/connections", "/admin/audit-logs"}, []string{"修改监控阈值和全局开关", "清理系统日志", "处理需要改变系统状态的事件", "QPS WebSocket 实时流仅在运维页面查看"}, []string{"GET /admin/ops/ws/qps"}},
 		{"users", "用户管理", "/admin/users", nil, []string{"创建用户", "改密码、角色或身份绑定", "批量禁用和余额变更"}, nil},
 		{"teams", "团队管理", "/admin/teams", nil, []string{"团队余额、成员移除、解散团队"}, nil},
 		{"groups", "分组管理", "/admin/groups", nil, []string{"创建、删除和批量修改分组", "直接发布倍率和路由变更"}, nil},
-		{"accounts", "账号管理", "/admin/accounts", nil, []string{"导入、导出、查看或修改凭据", "重登、OAuth 授权和批量删除"}, []string{"GET /admin/accounts/data", "GET /admin/accounts/:id/codex-ticket-invalidations/:event_id"}},
+		{"accounts", "账号管理", "/admin/accounts", nil, []string{"导入、导出、查看或修改凭据", "重登、OAuth 授权和批量删除", "已停用的打票历史、事件、失效记录及节奏设置不提供工具"}, []string{"GET /admin/accounts/data", "GET /admin/accounts/:id/codex-ticket-invalidations/:event_id"}},
 		{"account_vault", "资料与重登", "/admin/account-vault", nil, []string{"查看字段原文、导入含密资料、导出和删除", "执行重登和应用令牌"}, nil},
 		{"account_warmup", "账号自动化", "/admin/accounts?panel=automation", []string{"/admin/account-warmup"}, []string{"修改自动化规则并立即运行"}, nil},
 		{"pool", "实时号池", "/admin/pool", nil, []string{"改变号池展示和调度设置"}, nil},
 		{"channels", "渠道管理", "/admin/channels/pricing", []string{"/admin/channels"}, []string{"创建、删除和修改渠道凭据", "直接覆盖渠道价格"}, nil},
 		{"channel_pricing", "渠道定价", "/admin/channels/pricing", nil, []string{"同步上游价格和批量修改价格需审批"}, nil},
+		{"model_metadata", "模型元数据", "/admin/channels/metadata", nil, []string{"查看、编辑及恢复模型广场元数据仅限管理员在页面操作"}, []string{"GET /admin/channels/model-metadata"}},
 		{"channel_monitor", "渠道监控", "/admin/channels/monitor", nil, []string{"修改监控总开关和采集配置"}, nil},
 		{"subscriptions", "订阅管理", "/admin/subscriptions", []string{"/admin/orders/plans"}, []string{"发放、暂停、撤销或恢复订阅"}, nil},
 		{"payments", "订单管理", "/admin/orders", nil, []string{"退款、补发、支付渠道密钥和订单状态变更"}, nil},
@@ -55,8 +57,8 @@ func Coverage() []PageCoverage {
 		{"plugins", "插件管理", "/admin/plugins", nil, []string{"上传、启用、禁用、安装和修改插件配置"}, []string{"GET /admin/plugins/:id/config"}},
 		{"compliance", "合规确认", "/admin/compliance", nil, []string{"代表管理员接受部署合规承诺"}, nil},
 		{"usage", "用量记录", "/admin/usage", nil, []string{"创建和取消清理任务"}, nil},
-		{"settings", "系统设置", "/admin/settings", nil, []string{"SMTP、机器人、密钥、网关、功能开关和备份配置全部保留页面人工操作"}, []string{"GET /admin/settings", "GET /admin/settings/admin-api-key", "GET /admin/settings/beta-policy", "GET /admin/settings/claude-telemetry", "GET /admin/settings/email-templates", "GET /admin/settings/email-templates/:event/:locale", "GET /admin/settings/openai-images-oauth-unavailable-cooldown", "GET /admin/settings/overload-cooldown", "GET /admin/settings/panel-rate-limit", "GET /admin/settings/rate-limit-429-cooldown", "GET /admin/settings/rectifier", "GET /admin/settings/registration-email-blacklist", "GET /admin/settings/stream-timeout", "GET /admin/settings/web-search-emulation"}},
-		{"tickets", "工单管理", "/admin/tickets", nil, []string{"自动回复、关闭工单、删除附件和通知用户"}, nil},
+		{"settings", "系统设置", "/admin/settings", nil, []string{"SMTP、机器人、密钥、网关、功能开关和备份配置全部保留页面人工操作"}, []string{"GET /admin/settings", "GET /admin/settings/notifications/channels", "GET /admin/settings/admin-api-key", "GET /admin/settings/beta-policy", "GET /admin/settings/claude-telemetry", "GET /admin/settings/email-templates", "GET /admin/settings/email-templates/:event/:locale", "GET /admin/settings/openai-images-oauth-unavailable-cooldown", "GET /admin/settings/overload-cooldown", "GET /admin/settings/panel-rate-limit", "GET /admin/settings/rate-limit-429-cooldown", "GET /admin/settings/rectifier", "GET /admin/settings/registration-email-blacklist", "GET /admin/settings/stream-timeout", "GET /admin/settings/web-search-emulation"}},
+		{"tickets", "工单管理", "/admin/tickets", nil, []string{"工单坐席配置、知识审核、人工接手和审稿发送", "关闭工单、删除附件和通知用户；坐席自动回复不属于群聊工具"}, nil},
 		{"upstream_balances", "上游余额", "/admin/upstream-balances", nil, []string{"修改余额来源、监控和刷新策略"}, nil},
 	}
 	byPage := map[string][]string{}

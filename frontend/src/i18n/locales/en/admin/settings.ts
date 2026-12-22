@@ -65,6 +65,8 @@ export default {
         webTools: 'Web tools',
         paymentProviders: 'Payment providers',
         rechargeBonus: 'Recharge offers',
+        notificationChannels: 'Notification channels',
+        channelsHint: 'Manage alert destinations, assistant reports and private chat apps. Group webhooks are send-only. Email uses site SMTP. Changes require two-factor verification.',
         notificationRules: 'Notification rules',
       },
       modelTrace: {

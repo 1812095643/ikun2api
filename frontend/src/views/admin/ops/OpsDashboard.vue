@@ -894,6 +894,14 @@ onMounted(async () => {
   navigationReady.value = route.name === 'AdminOps'
 })
 
+watch([opsReady, opsEnabled, () => route.query.open_notifications], ([ready, enabled, show]) => {
+  if (!ready || !enabled || show !== '1') return
+  openSettings('monitor')
+  const query = { ...route.query }
+  delete query.open_notifications
+  void router.replace({ query })
+}, { immediate: true })
+
 const needsMonitoring = computed(() => navigationReady.value && opsEnabled.value && activeTab.value !== 'audit')
 let initializingMonitoring = false
 watch(needsMonitoring, async enabled => {

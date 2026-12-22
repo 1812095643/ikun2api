@@ -48,6 +48,27 @@ export default {
 
     // Channel Management
     channels: {
+      metadata: {
+        search: '搜索模型 ID、厂商、标签或简介',
+        allVendors: '全部厂商', filter: '筛选模型', all: '全部模型', linked: '广场关联', incomplete: '待补录',
+        builtin: '内置', automatic: '自动识别', custom: '自定义', missing: '待补录',
+        model: '模型', vendor: '厂商', features: '能力与标签', source: '来源', groups: '{count} 个分组',
+        unlinked: '未关联', results: '共 {count} 个模型', copy: '复制为新模型', create: '新增模型',
+        edit: '编辑元数据', complete: '补录资料', empty: '没有匹配的模型', open: '在模型广场查看',
+        loadError: '未能加载模型目录，请刷新重试', saveError: '未能保存资料，请重试',
+        saved: '已保存模型元数据', resetDone: '已恢复默认资料', removed: '已移除自定义资料',
+        required: '请输入模型 ID', nameHint: '填写客户端使用的完整模型 ID',
+        vendorHint: '选择或输入厂商', duplicate: '该模型已在列表中', goEdit: '直接编辑',
+        fillMissing: '补齐空白项', filled: '已保留当前模型识别到的规格，仅填入空白项。核对后保存。',
+        preview: '广场预览', previewHint: '填写资料后，这里会实时预览广场中的介绍和规格。',
+        scope: '仅更新同一模型 ID 的展示资料，不改变定价、可用分组或网关能力。',
+        linkedHint: '关联分组', notPublished: '尚未关联分组。配置渠道或分组可用模型后，广场会自动引用此资料。',
+        capabilities: '模型能力', description: '模型简介', descriptionHint: '简要说明用途和特点，未填写时回退到另一种语言',
+        tags: '展示标签', tagsHint: '输入后按回车或逗号分隔', protocolHint: '选择或输入参考协议',
+        reset: '恢复默认', remove: '移除资料', resetConfirm: '清除自定义字段，恢复当前默认资料？',
+        removeConfirm: '移除此模型的自定义资料？不会删除渠道或停用模型。',
+        unspecified: '未标注', invalidLimit: '请填写 1 到 10 亿之间的整数，或留空。'
+      },
       title: '渠道管理',
       description: '管理渠道和自定义模型定价',
       searchChannels: '搜索渠道...',

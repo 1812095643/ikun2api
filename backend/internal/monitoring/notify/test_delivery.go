@@ -10,7 +10,12 @@ import (
 )
 
 // 仅管理员明确点“测试”时调用；记录实际平台回执，不向事件列表伪造故障。
-func (w *Worker) Test(ctx context.Context, channelID, targetID string) (string, error) {
+func (w *Center) Test(ctx context.Context, channelID, targetID string) (string, error) {
+	release, ok, err := w.Store.LockChannel(ctx, channelID)
+	if err != nil || !ok {
+		return "dead", &Failure{Class: "busy"}
+	}
+	defer release()
 	t, err := w.Store.Target(ctx, targetID)
 	if err != nil || t.ChannelID != channelID {
 		return "dead", &Failure{Class: "target", Permanent: true}
@@ -20,11 +25,6 @@ func (w *Worker) Test(ctx context.Context, channelID, targetID string) (string, 
 		return "dead", &Failure{Class: "credentials", Permanent: true}
 	}
 	defer clear(secrets)
-	release, ok, err := w.Store.LockChannel(ctx, channelID)
-	if err != nil || !ok {
-		return "dead", &Failure{Class: "busy"}
-	}
-	defer release()
 	cfg, err := w.Store.Config(ctx)
 	if err != nil {
 		return "dead", err

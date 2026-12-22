@@ -411,7 +411,10 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 		upstreamDetail = truncateString(string(body), maxBytes)
 	}
 	setOpsUpstreamError(c, resp.StatusCode, upstreamMsg, upstreamDetail)
+	scope, reason := claudeRequestError(c, account, resp, body)
 	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+		Scope:              scope,
+		Reason:             reason,
 		ProxyID:            opsUpstreamProxyID(account),
 		ProxyName:          opsUpstreamProxyName(account),
 		Platform:           account.Platform,
@@ -435,6 +438,9 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 		}
 	}
 	if shouldDisable {
+		if IsClaudeOAuthSchedulingAccount(account) {
+			return nil, claudeOAuthFailure(account, resp.StatusCode, resp.Header, body, firstRequestedModel(requestedModel))
+		}
 		return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: body}
 	}
 

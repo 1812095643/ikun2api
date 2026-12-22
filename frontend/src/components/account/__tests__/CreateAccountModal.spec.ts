@@ -47,6 +47,8 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
       create: createAccountMock,
+      generateAuthUrl: vi.fn().mockResolvedValue({ session_id: 'test-session' }),
+      exchangeCode: vi.fn().mockResolvedValue({}),
       probeUpstreamBilling: probeUpstreamBillingMock,
       previewUpstreamGroup,
       syncUpstreamModels: syncUpstreamModelsMock,
@@ -96,8 +98,8 @@ const OAuthAuthorizationFlowStub = defineComponent({
     showCodexPatOption: Boolean,
     initialInputMethod: String,
   },
-  data: () => ({ inputMethod: 'manual' }),
-  emits: ['import-codex-session', 'import-codex-pat', 'validate-refresh-token'],
+  data: () => ({ inputMethod: 'manual', authCode: 'test-code' }),
+  emits: ['import-codex-session', 'import-codex-pat', 'validate-refresh-token', 'generate-url', 'cookie-auth'],
   template: `
     <div>
       <button data-testid="import-codex-session" @click="$emit('import-codex-session', 'session-json')">session</button>
@@ -172,6 +174,37 @@ async function selectButtonByText(wrapper: ReturnType<typeof mountModal>, text: 
   expect(button).toBeDefined()
   await button?.trigger('click')
 }
+
+describe('新增 Claude 账号的会话数量控制', () => {
+  it.each(['单个', '批量'])('%s创建时只打开开关即可保存默认值', async (mode) => {
+    createAccountMock.mockReset().mockResolvedValue({ id: 42, platform: 'anthropic', type: 'oauth' })
+    const wrapper = mountModal()
+    await wrapper.get('[data-tour="account-form-name"]').setValue('Claude')
+    await wrapper.get('[aria-label="admin.accounts.quotaControl.sessionLimit.label"]').trigger('click')
+    const inputs = wrapper.findAll<HTMLInputElement>('input[placeholder*="quotaControl.sessionLimit."]')
+    expect(inputs.map(input => input.element.value)).toEqual(['3', '5'])
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const flow = wrapper.getComponent(OAuthAuthorizationFlowStub)
+    if (mode === '单个') {
+      flow.vm.$emit('generate-url')
+      await flushPromises()
+      await selectButtonByText(wrapper, 'admin.accounts.oauth.completeAuth')
+    } else {
+      flow.vm.$emit('cookie-auth', 'first\nsecond')
+    }
+    await flushPromises()
+    expect(createAccountMock).toHaveBeenCalledTimes(mode === '单个' ? 1 : 2)
+    for (const [payload] of createAccountMock.mock.calls) {
+      expect(payload.extra).toMatchObject({
+        max_sessions: 3, session_idle_timeout_minutes: 5,
+        base_rpm: 10, rpm_strategy: 'tiered', rpm_sticky_buffer: 1,
+        claude_429_threshold: 2, claude_429_window_minutes: 5, claude_429_cooldown_minutes: 5
+      })
+    }
+    wrapper.unmount()
+  })
+})
 
 describe('账号类型说明', () => {
   it('在选项下方显示认证方式和凭据格式', async () => {

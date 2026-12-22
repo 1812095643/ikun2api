@@ -230,6 +230,9 @@ func (s *Store) SaveConfig(ctx context.Context, c domain.Config, expected int) e
 	if version > 0 && c.Site != old.Site {
 		return errors.New("site identity cannot change on an existing state database")
 	}
+	if err = checkDestinations(ctx, tx, &c, old); err != nil {
+		return err
+	}
 	// 阈值和规则调整后，下一轮立即用最新额度重新评估。
 	if _, err = tx.ExecContext(ctx, `DELETE FROM ops_monitor_rule_state WHERE key LIKE 'quota-snapshot:%'`); err != nil {
 		return err
@@ -242,7 +245,7 @@ func (s *Store) SaveConfig(ctx context.Context, c domain.Config, expected int) e
 	c.Rules = ruleCopy
 	for id, r := range c.Rules {
 		r.Version = old.Rule(id).Version
-		if changed {
+		if changed || id == "U04" && rateChanged(old.Rule(id), r) {
 			r.Version++
 		}
 		c.Rules[id] = r
@@ -272,11 +275,11 @@ func (s *Store) SaveConfig(ctx context.Context, c domain.Config, expected int) e
 			return e
 		}
 		touched := false
-		if changed {
+		if changed || i.Rule == "U04" && rateChanged(old.Rule(i.Rule), c.Rule(i.Rule)) {
 			i.Status = "superseded"
 			touched = true
 		}
-		if old.Shadow && !c.Shadow || old.Owner(i.Rule, i.Scope, i.GroupID, i.Model) != c.Owner(i.Rule, i.Scope, i.GroupID, i.Model) {
+		if old.Shadow && !c.Shadow || !old.Rule(i.Rule).Ordinary() && c.Rule(i.Rule).Ordinary() || old.Owner(i.Rule, i.Scope, i.GroupID, i.Model) != c.Owner(i.Rule, i.Scope, i.GroupID, i.Model) {
 			i.LastNotified = time.Time{}
 			i.NotifiedCount = 0
 			touched = true
@@ -420,6 +423,28 @@ func (s *Store) SaveFinding(ctx context.Context, i domain.Incident, ds []domain.
 			d.State = "pending"
 		}
 		d.Payload = i
+		if d.Kind == domain.ReportJob {
+			d.Payload = reportEvidence(i)
+			// 只允许投递到事件确认时已授权的连接版本。凭据轮换、停用或换人后禁止追发。
+			for id := range d.Report.TargetRevisions {
+				var rev int
+				e := tx.QueryRowContext(ctx, `SELECT c.revision FROM ops_monitor_channels c JOIN ops_monitor_targets t ON c.id=t.channel_id WHERE t.id=$1 AND c.enabled AND t.enabled AND c.settings->>'allow_reports'='true'`, id).Scan(&rev)
+				if e == nil {
+					d.Report.TargetRevisions[id] = rev
+				} else if !errors.Is(e, sql.ErrNoRows) {
+					return e
+				}
+			}
+			// 过载只丢弃新增的 AI 任务，不能连带阻断首次告警。
+			var busy bool
+			if err = tx.QueryRowContext(ctx, "SELECT count(*)>=128 FROM (SELECT 1 FROM ops_monitor_notification_outbox WHERE state IN ('report_pending','report_leased') LIMIT 128) q").Scan(&busy); err != nil {
+				return err
+			}
+			if busy {
+				d.State = "suppressed"
+				d.ErrorClass = "busy"
+			}
+		}
 		b, err = json.Marshal(d)
 		if err != nil {
 			return err
@@ -436,6 +461,9 @@ func (s *Store) EvidenceExists(ctx context.Context, id, key string) (bool, error
 	return n > 0, err
 }
 func (s *Store) Lease(ctx context.Context, now time.Time, duration time.Duration) (*domain.Delivery, error) {
+	return s.lease(ctx, now, duration, "", "")
+}
+func (s *Store) lease(ctx context.Context, now time.Time, duration time.Duration, kind, agent string) (*domain.Delivery, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -446,7 +474,16 @@ func (s *Store) Lease(ctx context.Context, now time.Time, duration time.Duration
 	var attempts int
 	var priorState string
 	var sendStarted int64
-	err = tx.QueryRowContext(ctx, `SELECT o.body,o.attempts,o.state,o.send_started_at FROM ops_monitor_notification_outbox o WHERE o.state IN ('pending','leased') AND o.next_attempt<=$1 AND o.lease_until<=$2 AND NOT EXISTS(SELECT 1 FROM ops_monitor_notification_outbox older WHERE older.incident_id=o.incident_id AND older.channel=o.channel AND older.target=o.target AND older.revision<o.revision AND older.state IN ('pending','leased')) ORDER BY o.next_attempt,o.revision LIMIT 1 FOR UPDATE OF o SKIP LOCKED`, now.UnixMilli(), now.UnixMilli()).Scan(&b, &attempts, &priorState, &sendStarted)
+	query := `SELECT o.body,o.attempts,o.state,o.send_started_at FROM ops_monitor_notification_outbox o WHERE o.state IN ('pending','leased') AND o.next_attempt<=$1 AND o.lease_until<=$1 AND NOT EXISTS(SELECT 1 FROM ops_monitor_notification_outbox older WHERE older.incident_id=o.incident_id AND older.channel=o.channel AND older.target=o.target AND older.revision<o.revision AND older.state IN ('pending','leased'))`
+	args := []any{now.UnixMilli()}
+	leased := "leased"
+	if kind != "" {
+		query = `SELECT o.body,o.attempts,o.state,o.send_started_at FROM ops_monitor_notification_outbox o WHERE o.state IN ('report_pending','report_leased') AND o.next_attempt<=$1 AND o.lease_until<=$1 AND o.kind=$2 AND ($3='' OR o.target=$3)
+  AND NOT EXISTS(SELECT 1 FROM ops_monitor_notification_outbox older WHERE older.incident_id=o.incident_id AND older.channel=o.channel AND older.target=o.target AND older.revision<o.revision AND older.state IN ('report_pending','report_leased'))`
+		args = append(args, kind, agent)
+		leased = "report_leased"
+	}
+	err = tx.QueryRowContext(ctx, query+" ORDER BY o.next_attempt,o.revision LIMIT 1 FOR UPDATE OF o SKIP LOCKED", args...).Scan(&b, &attempts, &priorState, &sendStarted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -457,11 +494,11 @@ func (s *Store) Lease(ctx context.Context, now time.Time, duration time.Duration
 		return nil, err
 	}
 	d.Attempts = attempts + 1
-	d.RecoveredLease = priorState == "leased" && sendStarted > 0
-	d.State = "leased"
+	d.RecoveredLease = priorState == leased && sendStarted > 0
+	d.State = leased
 	d.LeaseUntil = now.Add(duration)
 	d.LeaseToken = uuid.NewString()
-	if _, err = tx.ExecContext(ctx, "UPDATE ops_monitor_notification_outbox SET state='leased',lease_until=$1,lease_token=$2,attempts=$3 WHERE id=$4", d.LeaseUntil.UnixMilli(), d.LeaseToken, d.Attempts, d.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE ops_monitor_notification_outbox SET state=$5,lease_until=$1,lease_token=$2,attempts=$3 WHERE id=$4", d.LeaseUntil.UnixMilli(), d.LeaseToken, d.Attempts, d.ID, leased); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -479,7 +516,7 @@ func (s *Store) CompleteDelivery(ctx context.Context, d domain.Delivery, fallbac
 	if err != nil {
 		return err
 	}
-	r, err := tx.ExecContext(ctx, "UPDATE ops_monitor_notification_outbox SET state=$1,next_attempt=$2,lease_until=0,send_started_at=0,body=$3 WHERE id=$4 AND lease_token=$5 AND state='leased'", d.State, d.NextAttempt.UnixMilli(), string(b), d.ID, d.LeaseToken)
+	r, err := tx.ExecContext(ctx, "UPDATE ops_monitor_notification_outbox SET state=$1,next_attempt=$2,lease_until=0,send_started_at=0,body=$3 WHERE id=$4 AND lease_token=$5 AND state IN ('leased','report_leased')", d.State, d.NextAttempt.UnixMilli(), string(b), d.ID, d.LeaseToken)
 	if err != nil {
 		return err
 	}
@@ -487,7 +524,7 @@ func (s *Store) CompleteDelivery(ctx context.Context, d domain.Delivery, fallbac
 	if n == 0 {
 		return errors.New("expired delivery lease")
 	}
-	if d.State == "accepted" && d.MessageID != "" {
+	if d.Report == nil && d.State == "accepted" && d.MessageID != "" {
 		_, err = tx.ExecContext(ctx, "INSERT INTO ops_monitor_message_map VALUES($1,$2,$3,$4,$5) ON CONFLICT(incident_id,channel,target) DO UPDATE SET message_id=excluded.message_id,revision=excluded.revision WHERE excluded.revision>=ops_monitor_message_map.revision", d.IncidentID, d.Channel, d.Target, d.MessageID, d.Revision)
 		if err != nil {
 			return err
@@ -558,6 +595,7 @@ func (s *Store) Retain(ctx context.Context, now time.Time) error {
 		sql string
 		cut time.Time
 	}{
+		{"DELETE FROM ops_monitor_notification_outbox WHERE kind IN ('agent_report','agent_summary') AND next_attempt<$1", now.Add(-7 * 24 * time.Hour)},
 		{"DELETE FROM ops_monitor_rule_state WHERE key LIKE 'quota-snapshot:%' AND (body->>'at')::bigint<$1", now.Add(-3 * 24 * time.Hour)},
 		{"DELETE FROM ops_monitor_observations WHERE occurred<$1 AND seq<=COALESCE((SELECT (body->>'sequence')::bigint FROM ops_monitor_rule_state WHERE key='evaluation'),0)", now.Add(-3 * 24 * time.Hour)},
 		{"DELETE FROM ops_monitor_incident_transitions WHERE created<$1 AND NOT EXISTS (SELECT 1 FROM ops_monitor_incidents i WHERE i.id=ops_monitor_incident_transitions.incident_id AND i.body->>'status' NOT IN ('resolved','closed','superseded'))", history},

@@ -5,7 +5,7 @@ import { SearchOutlined } from '@ant-design/icons-vue'
 import AntSelect from 'ant-design-vue/es/select'
 import { addPinyinSearchText, normalizeSettingsSearchText, rankSettingsSearch, type SettingsSearchDocument } from './settingsSearch'
 
-const props = defineProps<{ getDocuments: () => SettingsSearchDocument[] }>()
+const props = defineProps<{ getDocuments: () => SettingsSearchDocument[]; inputId?: string }>()
 const emit = defineEmits<{ select: [result: SettingsSearchDocument] }>()
 const { t } = useI18n()
 const query = ref('')
@@ -13,6 +13,7 @@ const open = ref(false)
 const documents = shallowRef<SettingsSearchDocument[]>([])
 const dictionary = shallowRef<typeof import('pinyin-pro')['pinyin']>()
 const select = ref<{ blur: () => void }>()
+const inputId = computed(() => props.inputId || 'settings-search-input')
 const pinyinCache = new Map<string, string>()
 let dictionaryLoad: Promise<unknown> | undefined
 const hasLatinQuery = (value: string) => /[a-z]{2}/.test(normalizeSettingsSearchText(value).replace(/ /g, ''))
@@ -61,8 +62,8 @@ function selectResult(value: unknown) {
 
 <template>
   <div class="settings-search" @keydown.enter.prevent>
-    <label for="settings-search-input" class="sr-only">{{ t('admin.settings.workspace.search') }}</label>
-    <AntSelect ref="select" id="settings-search-input" class="w-full" :value="[]" :search-value="query" :open="open" show-search
+    <label :for="inputId" class="sr-only">{{ t('admin.settings.workspace.search') }}</label>
+    <AntSelect ref="select" :id="inputId" class="w-full" :value="[]" :search-value="query" :open="open" show-search
       :filter-option="false" :options="options" :placeholder="t('admin.settings.workspace.search')"
       :aria-label="t('admin.settings.workspace.search')" :not-found-content="t(query.trim() ? 'admin.settings.workspace.noResults' : 'admin.settings.workspace.searchHint')"
       :dropdown-match-select-width="false" popup-class-name="settings-search-popup" placement="bottomRight"

@@ -65,6 +65,7 @@ func (h *Handler) deleteTicket(c *gin.Context) {
 		fail(c, notFound())
 		return
 	}
+	h.assistant.ForgetTicket(c.Request.Context(), id, 1<<63-1)
 	response.Success(c, gin.H{"deleted": deleted})
 }
 

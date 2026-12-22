@@ -25,7 +25,8 @@ type navigationStatus struct {
 }
 
 const navigationTicketsSQL = `SELECT count(*) FROM workspace_ticket_messages m JOIN workspace_tickets t ON t.id=m.ticket_id
-	WHERE ($1 OR t.user_id=$2) AND m.kind='message' AND m.author_role<>$3
+	WHERE ($1 OR t.user_id=$2) AND m.kind='message'
+	AND (($3='admin' AND m.author_role='user') OR ($3='user' AND m.author_role IN ('admin','ai_agent')))
 	AND m.created_at>COALESCE(CASE WHEN $1 THEN t.admin_last_read_at ELSE t.user_last_read_at END,'epoch'::timestamptz)`
 
 func navigationActivityKey(id int64, status string) string {

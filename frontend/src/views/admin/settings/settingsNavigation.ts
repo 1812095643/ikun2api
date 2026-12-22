@@ -76,6 +76,7 @@ export const settingsGroups: Record<SettingsTab, SettingsGroup[]> = {
   email: [{ entries: [
     ['smtp', 'smtp.title', 'smtp.description'],
     ['test-email', 'testEmail.title', 'testEmail.description'],
+    ['channels', 'workspace.notificationChannels', 'workspace.channelsHint'],
     ['notifications', 'workspace.notificationRules', 'subscriptionExpiryNotify.title', 'balanceNotify.title', 'quotaNotify.title'],
     ['email-templates', 'emailTemplates.title', 'emailTemplates.description'],
   ] }],
@@ -99,6 +100,9 @@ export const settingsSearchFields: Record<string, FieldSearchEntry[]> = {
     ['codex-probe-template', 'gatewayForwarding.codexProbeTemplate', 'gatewayForwarding.codexProbeTemplateDesc', '打票', '降智', '探测模板', 'JSONL'],
     ['codex-modeltrace', 'modelTrace.title', 'modelTrace.description', '模型指纹', '指纹同步', 'fingerprint sync'],
     ['codex-auto-degradation-models', 'gatewayForwarding.codexAutoDegradationModels', 'gatewayForwarding.codexAutoDegradationModelsDesc', '指纹', 'fingerprint', 'ModelTrace'],
+  ],
+  channels: [
+    ['settings-notification-channels', 'workspace.notificationChannels', 'workspace.channelsHint', 'Webhook', '飞书', '钉钉', '企业微信', 'Telegram', 'Lark', 'QQ', '机器人', '主动汇报'],
   ],
   smtp: [
     ['settings-smtp-host', 'smtp.host', 'smtp.description', 'SMTP Host', '发信服务器', '邮件服务器'],

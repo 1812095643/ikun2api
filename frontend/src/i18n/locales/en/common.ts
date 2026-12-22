@@ -257,6 +257,7 @@ export default {
     },
   },
   nav: {
+    aiAssistant: 'AI Assistant',
     userGroups: {
       workspace: 'Workspace', onlineTools: 'Online AI tools', status: 'Status monitoring', accountServices: 'Account services',
       tools: 'AI tools', billing: 'Billing & quota', account: 'Services & account',
@@ -327,6 +328,7 @@ export default {
     paymentPlans: 'Plans',
     channelManagement: 'Channels',
     channelPricing: 'Channel Pricing',
+    modelMetadata: 'Model metadata',
     channelMonitor: 'Channel Monitor',
     channelStatus: 'Channel Status',
     riskControl: 'Risk Control',

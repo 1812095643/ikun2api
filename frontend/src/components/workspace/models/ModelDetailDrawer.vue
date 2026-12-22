@@ -4,6 +4,7 @@ import { useChatModels } from '@/composables/workspace/chat/useChatModels'
 import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 import { useRouter } from 'vue-router'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
+import { useAuthStore } from '@/stores/auth'
 import { useI18n } from 'vue-i18n'
 import { CloseOutlined, CopyOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
@@ -14,6 +15,7 @@ import { useClipboard } from '@/composables/useClipboard'
 import type { ModelEntry } from '@/composables/workspace/useModelSquare'
 import type { ModelPlazaCurrency } from '@/utils/modelPlazaPricing'
 import { platformLabel } from '@/utils/platformColors'
+import { plazaDisplayTags } from '@/utils/modelPlazaMetadata'
 import ModelOfferPricing from './ModelOfferPricing.vue'
 import { modelGatewayProtocols } from './modelGatewayProtocols'
 
@@ -22,6 +24,7 @@ const emit = defineEmits<{ close: []; chat: [groupId: number] }>()
 const { t, locale } = useI18n()
 const router = useRouter()
 const { menuVisible } = useMenuVisibility()
+const auth = useAuthStore()
 const { copyToClipboard } = useClipboard()
 const chatModels = useChatModels(() => !!props.entry)
 const selectedId = shallowRef<number>()
@@ -65,20 +68,14 @@ const offer = computed(() => props.entry?.offers.find(item => item.group.id === 
 const metadata = computed(() => offer.value?.model.metadata ?? props.entry?.offers.find(item => item.model.metadata)?.model.metadata)
 const description = computed(() => locale.value.startsWith('zh')
   ? metadata.value?.description_zh || metadata.value?.description_en : metadata.value?.description_en || metadata.value?.description_zh)
-const tags = computed(() => (locale.value.startsWith('zh')
-  ? metadata.value?.tags_zh ?? metadata.value?.tags_en
-  : metadata.value?.tags_en ?? metadata.value?.tags_zh) ?? [])
+const tags = computed(() => plazaDisplayTags(metadata.value, locale.value))
 const isDeprecation = (tag: string) => ['已弃用', 'deprecated'].includes(tag.trim().toLowerCase())
 const deprecated = computed(() => tags.value.some(isDeprecation))
 const capabilities = computed(() => {
   const meta = metadata.value
   if (!meta) return []
   const labels = (meta.capabilities ?? []).map(key => t('modelPlaza.capabilities.' + key)).filter(label => !label.startsWith('modelPlaza.'))
-  const aliases = new Set((meta.capabilities ?? []).flatMap(key => ({
-    tools: ['工具', 'tool', 'tools', 'function calling'], reasoning: ['推理', 'reasoning'],
-    vision: ['视觉', 'vision'], cache: ['缓存', 'cache', 'caching'],
-  } as Record<string, string[]>)[key] ?? []))
-  return [...new Set([...labels, ...tags.value.filter(tag => !isDeprecation(tag) && !aliases.has(tag.trim().toLowerCase()))])]
+  return [...new Set([...labels, ...tags.value.filter(tag => !isDeprecation(tag))])]
 })
 const endpoints = computed(() => offer.value ? modelGatewayProtocols(offer.value) : [])
 const context = computed(() => metadata.value?.context_window || metadata.value?.catalog_context)
@@ -93,6 +90,10 @@ const formatTokens = (value: number) => new Intl.NumberFormat(locale.value).form
       :aria-labelledby="titleId" tabindex="-1" @keydown.tab="containTab">
       <header class="detail-header">
         <h2 :id="titleId">{{ entry.name }}</h2>
+          <AntButton v-if="auth.isAdmin && !auth.isSimpleMode && menuVisible('/admin/channels/metadata')" type="link" size="small"
+            class="metadata-link" @click="router.push({ path: '/admin/channels/metadata', query: { model: entry.name } })">
+            {{ t('admin.channels.metadata.edit') }}
+          </AntButton>
         <AntButton class="model-icon-button" type="text" :aria-label="t('common.close')" @click="emit('close')">
           <template #icon><CloseOutlined /></template>
         </AntButton>
@@ -186,6 +187,7 @@ const formatTokens = (value: number) => new Intl.NumberFormat(locale.value).form
 .model-detail { display: flex; flex-direction: column; height: 100%; color: var(--ws-text); outline: none; }
 .detail-header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--ws-line); }
 .detail-header h2 { min-width: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.detail-header .metadata-link { flex: none; margin-inline-start: auto; font-size: 13px; border-color: transparent; box-shadow: none; }
 .detail-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 18px 20px; }
 .model-icon-button { display: inline-grid; place-items: center; flex-shrink: 0; }
 .model-icon-button :deep(.anticon) { display: flex; }

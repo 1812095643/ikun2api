@@ -13,6 +13,7 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/pkg/response"
 	"github.com/MACOS-DO/sub4api/internal/service"
 
+	"github.com/MACOS-DO/sub4api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -96,6 +97,15 @@ func (h *SettingHandler) SetAliyunCaptchaService(aliyunCaptchaService *service.A
 func (h *SettingHandler) SetStepUpDeps(totpService *service.TotpService, userService *service.UserService) {
 	h.totpService = totpService
 	h.userService = userService
+}
+
+// 站级通知凭据绑定必须二次验证，不受普通敏感操作开关影响。
+func (h *SettingHandler) RequireChannelVerification(c *gin.Context) {
+	if h == nil || h.totpService == nil || h.userService == nil {
+		c.AbortWithStatusJSON(503, gin.H{"message": "二次验证服务尚未就绪"})
+		return
+	}
+	middleware.EnforceStepUpAlways(c, h.totpService, h.userService)
 }
 
 // GetSettings 获取所有系统设置

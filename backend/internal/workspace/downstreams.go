@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MACOS-DO/sub4api/internal/agenttools"
 	"github.com/MACOS-DO/sub4api/internal/pkg/response"
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -124,7 +125,12 @@ func (h *Handler) applyDownstream(ctx context.Context, actorID int64, req downst
 	raw, _ := json.Marshal(req)
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
-	tx, err := h.db.BeginTx(ctx, nil)
+	expected, assistant := agenttools.ExpectedDiscount(ctx)
+	var opts *sql.TxOptions
+	if assistant {
+		opts = &sql.TxOptions{Isolation: sql.LevelSerializable}
+	}
+	tx, err := h.db.BeginTx(ctx, opts)
 	if err != nil {
 		return 0, err
 	}
@@ -192,6 +198,9 @@ func (h *Handler) applyDownstream(ctx context.Context, actorID int64, req downst
 	}
 	if count != len(req.UserIDs) || !eligible {
 		return 0, badRequest("部分用户身份已变化，请刷新后重新选择")
+	}
+	if assistant && !expected.Matches(ctx, tx, req.UserIDs, req.GroupRates) {
+		return 0, &requestError{409, "专属倍率已变化，请重新预览"}
 	}
 	users := pq.Array(req.UserIDs)
 	if _, err = tx.ExecContext(ctx, `UPDATE users SET is_downstream=COALESCE($2,is_downstream),downstream_recharge_only=COALESCE($3,downstream_recharge_only),updated_at=NOW() WHERE id=ANY($1)`, users, req.IsDownstream, req.RechargeOnly); err != nil {

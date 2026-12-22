@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, shallowRef, useId, watch } from 'vue'
+import { computed, onMounted, reactive, shallowRef, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ReloadOutlined, PlusOutlined, CustomerServiceOutlined, BellOutlined, DeleteOutlined, InfoCircleOutlined, SearchOutlined } from '@ant-design/icons-vue'
+import { ReloadOutlined, PlusOutlined, CustomerServiceOutlined, BellOutlined, DeleteOutlined, InfoCircleOutlined, SearchOutlined, RobotOutlined } from '@ant-design/icons-vue'
 import AntAlert from 'ant-design-vue/es/alert'
 import AntButton from 'ant-design-vue/es/button'
 import AntInput from 'ant-design-vue/es/input'
@@ -20,6 +20,8 @@ import TicketList from './TicketList.vue'
 import TicketComposer from './TicketComposer.vue'
 import TicketConversation from './TicketConversation.vue'
 import TicketNotificationDialog from './TicketNotificationDialog.vue'
+import TicketAssistantDrawer from './TicketAssistantDrawer.vue'
+import { assistant, type TicketSeatSettings } from '@/api/admin/assistant'
 
 const props = defineProps<{ admin: boolean }>()
 const { locale, t } = useI18n()
@@ -53,6 +55,8 @@ const draft = reactive({ subject: '', category: 'general', priority: 'normal' })
 const deleteImage = shallowRef<{ ticketId: number; image: TicketImage }>()
 const notifying = shallowRef(false)
 const deleteTarget = shallowRef<{ id: number; subject: string }>()
+const aiDrawerOpen = shallowRef(false)
+const aiSettings = shallowRef<TicketSeatSettings | null>(null)
 const quota = computed(() => result.value?.quota)
 const route = useRoute()
 const subsiteRequest = computed(() => !props.admin && !selected.value && route.query?.intent === 'subsite')
@@ -87,6 +91,21 @@ const unreadOptions = [
   { value: 'unread', label: '未读' },
 ]
 
+async function loadAISeat() {
+  if (!props.admin) return
+  try {
+    aiSettings.value = await assistant.supportSettings()
+  } catch {
+    aiSettings.value = null
+  }
+}
+onMounted(() => { void loadAISeat() })
+
+function refreshAfterReply() {
+  void loadDetail()
+  void loadList()
+}
+
 async function beginCreate() {
   if (busy.value || !quota.value?.can_create) return
   if (selected.value) await back()
@@ -101,6 +120,7 @@ function setUnread(value: string | number) {
 }
 
 function refreshTickets() {
+  void loadAISeat()
   void loadList()
   if (selected.value) void loadDetail()
 }
@@ -174,6 +194,9 @@ async function notificationSent(id: number) {
           <AntButton v-if="admin" :disabled="busy" @click="notifying = true">
             <template #icon><BellOutlined aria-hidden="true" /></template>通知用户
           </AntButton>
+          <AntButton v-if="admin" :disabled="busy" @click="aiDrawerOpen = true">
+            <template #icon><RobotOutlined aria-hidden="true" /></template>AI 坐席<span v-if="aiSettings?.enabled && aiSettings.assigned.ready" class="ikun-ticket-stat-dot" />
+          </AntButton>
           <AntButton v-if="admin && result?.stats.ended" danger :disabled="busy"
             @click="deleteTarget = { id: 0, subject: '' }">
             <template #icon><DeleteOutlined aria-hidden="true" /></template>清理已结束（{{ result.stats.ended }}）
@@ -234,7 +257,8 @@ async function notificationSent(id: number) {
         </div>
         <TicketConversation v-else-if="detail" :key="detail.id" :ticket="detail" :admin="admin" :busy="busy"
           :viewer-id="auth.user?.id" :submit="reply" @back="back" @status="changeStatus" @remove-image="confirmImageRemoval"
-          @remove="deleteTarget = { id: detail.id, subject: detail.subject }" />
+          @remove="deleteTarget = { id: detail.id, subject: detail.subject }" :seat="aiSettings"
+          @seat-changed="refreshAfterReply" />
         <div v-else class="ikun-ticket-placeholder">
           <AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="admin ? '选择工单查看沟通记录' : '选择一张工单查看沟通记录'" />
         </div>
@@ -244,6 +268,7 @@ async function notificationSent(id: number) {
 
     <SupportContactsDialog v-if="!admin" :open="supportContactsOpen" @close="supportContactsOpen = false" />
     <TicketNotificationDialog v-if="admin && notifying" @close="notifying = false" @sent="notificationSent" />
+    <TicketAssistantDrawer v-if="admin && aiDrawerOpen" @close="aiDrawerOpen = false" @saved="aiDrawerOpen = false; loadAISeat()" />
 
     <AntModal v-if="deleteImage" :open="true" title="删除已阅图片" :width="420" :get-container="false" centered
       :confirm-loading="busy" ok-text="删除图片" cancel-text="保留图片"
@@ -287,6 +312,7 @@ async function notificationSent(id: number) {
 .ikun-ticket-page :deep(.ant-btn) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .ikun-ticket-page :deep(.ant-btn :is(.ant-btn-icon, .anticon)) { display: inline-flex; flex: none; align-items: center; justify-content: center; margin-inline: 0; line-height: 1; }
 .ikun-ticket-page :deep(.ant-btn .anticon > svg) { display: block; }
+.ikun-ticket-page :deep(.ant-btn:is(.ant-btn-text, .ant-btn-link)) { border-color: transparent; box-shadow: none; }
 .ikun-ticket-page :deep(.ant-btn > :is(.ant-btn-icon, .anticon) + span) { margin-inline-start: 0; }
 .ikun-ticket-quota-inline { display: inline-flex; min-width: 0; align-items: center; gap: 4px; color: var(--ikun-muted); font-size: 11px; }
 .ikun-ticket-quota-inline.is-full { color: #ad6800; }

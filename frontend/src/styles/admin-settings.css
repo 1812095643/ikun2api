@@ -95,6 +95,8 @@
 .settings-index-heading { padding: 5px 8px 2px; color: var(--ikun-muted); font-size: 12px; }
 .settings-workspace-index .ant-btn { display: flex; height: auto; min-height: 32px; align-items: center; justify-content: flex-start; padding: 4px 8px; text-align: start; white-space: normal; }
 .settings-mobile-index.ant-select { display: none; }
+.settings-mobile-controls { display: none; }
+.settings-workspace-index .settings-search { width: 100%; margin-block-end: 6px; }
 
 .system-settings-panel,
 .system-settings-section { display: grid; gap: var(--settings-gap); min-width: 0; }
@@ -209,6 +211,8 @@
 }
 
 @container (max-width: 999px) {
+  /* 深链首次滚动早于工具栏尺寸回调，双行工具栏按实际布局预留空间。 */
+  .system-settings-section { scroll-margin-block-start: calc(var(--settings-top) + var(--settings-toolbar-height, 90px) + var(--settings-gap)); }
   .settings-workspace-toolbar { grid-template-columns: minmax(0, 1fr); }
   .settings-workspace-actions { justify-self: end; }
 }
@@ -216,14 +220,20 @@
 @container (max-width: 760px) {
   .settings-workspace-grid { grid-template-columns: minmax(0, 1fr); }
   .settings-workspace-index { display: none; }
-  .settings-mobile-index.ant-select {
+  .settings-mobile-controls {
     position: sticky;
     inset-block-start: calc(var(--settings-top) + var(--settings-toolbar-height, 98px) + 6px);
     z-index: 15;
+    display: grid;
+    min-width: 0;
+    gap: 6px;
+  }
+  .settings-search-mobile { width: 100%; }
+  .settings-mobile-index.ant-select {
     display: block;
     width: 100%;
   }
-  .system-settings-section { scroll-margin-block-start: calc(var(--settings-top) + var(--settings-toolbar-height, 98px) + 50px); }
+  .system-settings-section { scroll-margin-block-start: calc(var(--settings-top) + var(--settings-toolbar-height, 98px) + 98px); }
 }
 
 @container (max-width: 560px) {

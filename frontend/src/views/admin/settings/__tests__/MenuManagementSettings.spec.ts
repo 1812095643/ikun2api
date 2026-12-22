@@ -67,7 +67,7 @@ describe('menu management', () => {
     expect(groups.map(group => group.attributes('data-menu-group'))).toEqual(['section:user-fixed', 'workspace', 'tools', 'status', 'account'])
     const menuPaths = (id: string) => wrapper.findAll(`[data-menu-parent="${id}"]`).map(item => item.attributes('data-menu-path'))
     expect(menuPaths('section:user-fixed')).toEqual(['/dashboard', '/model-square'])
-    expect(menuPaths('workspace')).toEqual(['/keys', '/usage', '/teams', '/settings/mcp'])
+    expect(menuPaths('workspace')).toEqual(['/keys', '/usage', '/teams'])
     expect(menuPaths('tools')).toEqual(['/chat', '/image-studio', '/batch-image', '/news'])
     expect(menuPaths('status')).toEqual(['/available-channels', '/monitor', '/pool', '/reset-monitor'])
     expect(menuPaths('account')).toEqual(['/purchase', '/orders', '/tickets', '/affiliate', '/lottery', '/profile'])

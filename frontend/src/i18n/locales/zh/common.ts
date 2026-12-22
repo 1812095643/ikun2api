@@ -257,6 +257,7 @@ export default {
     },
   },
   nav: {
+    aiAssistant: 'AI 助理',
     userGroups: {
       workspace: '工作台', onlineTools: '在线AI工具', status: '状态监控', accountServices: '账户服务',
       tools: 'AI 工具', billing: '计费与额度', account: '服务与账户',
@@ -327,6 +328,7 @@ export default {
     paymentPlans: '订阅套餐',
     channelManagement: '渠道管理',
     channelPricing: '渠道定价',
+    modelMetadata: '模型元数据',
     channelMonitor: '渠道监控',
     channelStatus: '渠道状态',
     riskControl: '风控中心',

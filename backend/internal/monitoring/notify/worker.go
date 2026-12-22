@@ -16,14 +16,27 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/monitoring/store"
 )
 
+// Center 是站级发送入口，不依赖运维采集或助理的启停。
+type Center struct {
+	Store           *store.Store
+	Sender          *Sender
+	Cipher          store.Cipher
+	ChannelChanging func(context.Context, string, func() error) error
+	DetailsURL      func(context.Context) string
+	SiteName        func(context.Context) string
+}
+
+func (c *Center) ChangeChannel(ctx context.Context, id string, change func() error) error {
+	if c != nil && c.ChannelChanging != nil {
+		return c.ChannelChanging(ctx, id, change)
+	}
+	return change()
+}
+
 type Worker struct {
-	Store         *store.Store
-	Sender        *Sender
-	Cipher        store.Cipher
+	*Center
 	Accepted      func(context.Context, domain.Incident)
 	LegacyAllowed func(context.Context, domain.Incident, domain.Target) (bool, error)
-	DetailsURL    func(context.Context) string
-	SiteName      func(context.Context) string
 }
 
 func (w *Worker) Tick(ctx context.Context, now time.Time) error {
@@ -86,7 +99,7 @@ func (w *Worker) Tick(ctx context.Context, now time.Time) error {
 		if cfg.Shadow {
 			return w.finish(ctx, d, "shadow", "", now, cfg)
 		}
-		if !cfg.Rule(i.Rule).Enabled || cfg.Owner(i.Rule, i.Scope, i.GroupID, i.Model) != "monitor" {
+		if !cfg.Rule(i.Rule).Ordinary() || !cfg.Rule(i.Rule).Enabled || cfg.Owner(i.Rule, i.Scope, i.GroupID, i.Model) != "monitor" {
 			return w.finish(ctx, d, "suppressed", "disabled", now, cfg)
 		}
 		allowed := false
@@ -224,6 +237,9 @@ func BuildMessage(cfg domain.Config, i domain.Incident, kind string, mentionAll 
 		status = "已确认"
 	}
 	text := fmt.Sprintf("状态：%s\n平台：%s · 分组：%d\n模型：%s\n影响：%d 个请求 · %d 个账号 · %d 位用户\n最近发生：%s", status, i.Platform, i.GroupID, i.Model, i.RequestCount, i.AccountCount, i.UserCount, i.LastSeen.In(time.FixedZone("CST", 8*3600)).Format("01-02 15:04:05 (UTC+8)"))
+	if i.Rate != nil {
+		text = fmt.Sprintf("状态：%s\n账号 #%d · 近 %d 分钟 %d 次请求，%d 次异常，错误率 %.2f%%\n统计截止：%s", status, i.Rate.Account, i.Rate.Minutes, i.Rate.Requests, i.Rate.Failed, i.Rate.Percent(), i.Rate.End.In(time.FixedZone("CST", 8*3600)).Format("01-02 15:04 (UTC+8)"))
+	}
 	detail := ""
 	if domain.ValidHTTPS(cfg.DetailBaseURL) {
 		u, _ := url.Parse(cfg.DetailBaseURL)
@@ -232,7 +248,7 @@ func BuildMessage(cfg domain.Config, i domain.Incident, kind string, mentionAll 
 		u.Fragment = ""
 		detail = u.String()
 	}
-	safeEvent := domain.Incident{LegacyEventID: i.LegacyEventID, ID: i.ID, Rule: i.Rule, Revision: i.Revision, Status: i.Status, Severity: i.Severity, Platform: i.Platform, GroupID: i.GroupID, Model: i.Model, RequestCount: i.RequestCount, AccountCount: i.AccountCount, UserCount: i.UserCount, FirstSeen: i.FirstSeen, LastSeen: i.LastSeen, Explanation: domain.Explanation{Conclusion: title}}
+	safeEvent := domain.Incident{Rate: i.Rate, LegacyEventID: i.LegacyEventID, ID: i.ID, Rule: i.Rule, Revision: i.Revision, Status: i.Status, Severity: i.Severity, Platform: i.Platform, GroupID: i.GroupID, Model: i.Model, RequestCount: i.RequestCount, AccountCount: i.AccountCount, UserCount: i.UserCount, FirstSeen: i.FirstSeen, LastSeen: i.LastSeen, Explanation: domain.Explanation{Conclusion: title}}
 	siteName := cfg.SiteName
 	if siteName == "" {
 		siteName = cfg.Site

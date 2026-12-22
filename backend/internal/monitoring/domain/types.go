@@ -120,6 +120,7 @@ type Explanation struct {
 	Advice     []string `json:"advice"`
 }
 type Finding struct {
+	Rate              *RateEvidence    `json:"rate,omitempty"`
 	Platform          string           `json:"platform,omitempty"`
 	RelatedSamples    []IncidentSample `json:"related_samples,omitempty"`
 	GroupID           int64            `json:"group_id,omitempty"`
@@ -160,6 +161,10 @@ type IncidentSample struct {
 	At               time.Time `json:"at"`
 }
 type Incident struct {
+	Rate              *RateEvidence     `json:"rate,omitempty"`
+	ReportedAt        *time.Time        `json:"reported_at,omitempty"`
+	ReportedSeverity  string            `json:"reported_severity,omitempty"`
+	RecoveryReported  bool              `json:"recovery_reported,omitempty"`
 	GroupName         string            `json:"group_name,omitempty"`
 	SampleAccountName string            `json:"sample_account_name,omitempty"`
 	LastControlAt     time.Time         `json:"last_control_at,omitempty"`
@@ -220,6 +225,7 @@ type IncidentTransition struct {
 	PreviousStatus string    `json:"previous_status,omitempty"`
 }
 type Delivery struct {
+	Report            *Report   `json:"report,omitempty"`
 	TargetName        string    `json:"target_name,omitempty"`
 	ChannelName       string    `json:"channel_name,omitempty"`
 	RecoveredLease    bool      `json:"-"`
@@ -256,9 +262,15 @@ type Profile struct {
 func DefaultProfile() Profile { return Profile{10, 30, 30, 60, 30, 60, 0} }
 
 type RuleConfig struct {
-	Enabled bool   `json:"enabled"`
-	Owner   string `json:"notification_owner"`
-	Version int    `json:"version"`
+	Mode          string        `json:"mode,omitempty"`
+	Report        *ReportPolicy `json:"report,omitempty"`
+	MinRequests   int           `json:"min_requests,omitempty"`
+	ErrorPercent  int           `json:"error_percent,omitempty"`
+	WindowMinutes int           `json:"window_minutes,omitempty"`
+	HoldMinutes   int           `json:"hold_minutes,omitempty"`
+	Enabled       bool          `json:"enabled"`
+	Owner         string        `json:"notification_owner"`
+	Version       int           `json:"version"`
 }
 type OwnerOverride struct {
 	Rule    string `json:"rule_id"`
@@ -326,6 +338,9 @@ type Member struct {
 func (c Config) Rule(id string) RuleConfig {
 	if r, ok := c.Rules[id]; ok {
 		return r
+	}
+	if id == "U04" {
+		return RuleConfig{Version: 1, Owner: "monitor", MinRequests: 20, ErrorPercent: 20, WindowMinutes: 5, HoldMinutes: 1}
 	}
 	return RuleConfig{Enabled: true, Owner: "legacy", Version: 1}
 }

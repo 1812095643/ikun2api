@@ -93,7 +93,7 @@ func TestValidRefundAndLateCancellationNotVPN(t *testing.T) {
 	}
 }
 func TestCatalogHasAllApprovedRules(t *testing.T) {
-	if len(Catalog) != 28 {
+	if len(Catalog) != 29 {
 		t.Fatal(len(Catalog))
 	}
 	seen := map[string]bool{}

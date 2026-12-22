@@ -226,6 +226,60 @@ func newTestFailoverErr(statusCode int, retryable, forceBilling bool) *service.U
 // NewFailoverState 测试
 // ---------------------------------------------------------------------------
 
+func TestClaudeOAuthRequestBudget(t *testing.T) {
+	ctx := context.Background()
+	account := &service.Account{ID: 1, Platform: service.PlatformAnthropic, Type: service.AccountTypeOAuth}
+	original := &service.UpstreamFailoverError{StatusCode: 429, ResponseBody: []byte("quota"), NextAccountAction: service.NextAccountRetry}
+	state := NewFailoverState(8, false)
+	require.Equal(t, FailoverContinue, state.handleAccountFailure(ctx, nil, account, original))
+	require.Contains(t, state.FailedAccountIDs, account.ID)
+	require.Equal(t, FailoverExhausted, state.HandleSelectionExhausted(ctx))
+	account.ID++
+	require.Equal(t, FailoverExhausted, state.handleAccountFailure(ctx, nil, account, &service.UpstreamFailoverError{StatusCode: 503}))
+	require.Same(t, original, state.LastFailoverErr)
+	require.Equal(t, 1, state.SwitchCount)
+	state = NewFailoverState(8, false)
+	require.Equal(t, FailoverExhausted, state.handleAccountFailure(ctx, nil, account, &service.UpstreamFailoverError{
+		StatusCode: 429, NextAccountAction: service.NextAccountStop,
+	}))
+	require.Zero(t, state.SwitchCount)
+	state = NewFailoverState(8, false)
+	require.Equal(t, FailoverContinue, state.handleAccountFailure(ctx, nil, account, &service.UpstreamFailoverError{StatusCode: 503}))
+	require.Equal(t, FailoverExhausted, state.HandleSelectionExhausted(ctx))
+	account.ID++
+	require.Equal(t, FailoverExhausted, state.handleAccountFailure(ctx, nil, account, original))
+	require.Equal(t, 1, state.SwitchCount)
+}
+
+func TestClaudeOAuthExhaustedPreserves429AndRetryHints(t *testing.T) {
+	h := &GatewayHandler{}
+	for _, path := range []string{"messages", "chat/completions", "responses"} {
+		t.Run(path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest("POST", "/v1/"+path, nil)
+			e := &service.UpstreamFailoverError{
+				StatusCode: 429, Reason: "claude_rate_limit", ClientMessage: "上游暂时限流，请稍后再试。",
+				ResponseHeaders:    http.Header{"X-Should-Retry": {"false"}, "X-Internal": {"private"}},
+				UpstreamRetryAfter: 85 * time.Second,
+			}
+			switch path {
+			case "messages":
+				h.handleFailoverExhausted(c, e, service.PlatformAnthropic, false)
+			case "chat/completions":
+				h.handleCCFailoverExhausted(c, e, false)
+			case "responses":
+				h.handleResponsesFailoverExhausted(c, e, false)
+			}
+			require.Equal(t, 429, rec.Code)
+			require.Contains(t, rec.Body.String(), e.ClientMessage)
+			require.Equal(t, "85", rec.Header().Get("Retry-After"))
+			require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
+			require.Empty(t, rec.Header().Get("X-Internal"))
+		})
+	}
+}
+
 func TestNewFailoverState(t *testing.T) {
 	t.Run("初始化字段正确", func(t *testing.T) {
 		fs := NewFailoverState(5, true)

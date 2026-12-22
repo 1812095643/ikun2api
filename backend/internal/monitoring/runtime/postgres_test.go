@@ -191,6 +191,14 @@ func TestEmbeddedMonitorPostgres(t *testing.T) {
 	require.NotEqual(t, more.Items[0].ID, next.Items[0].ID)
 	input.Revision = 2
 	input.Targets = nil
+	require.ErrorContains(t, s.SaveChannel(ctx, input, "test-admin", cipher), "关联规则")
+	cfg.Policies = nil
+	cfg.RequestID = uuid.NewString()
+	require.NoError(t, manager.Configure(ctx, cfg, cfg.Version))
+	cfg, err = s.Config(ctx)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, "UPDATE ops_monitor_notification_outbox SET state='suppressed' WHERE target=$1 AND state='pending'", tid)
+	require.NoError(t, err)
 	require.NoError(t, s.SaveChannel(ctx, input, "test-admin", cipher))
 	_, err = s.Target(ctx, tid)
 	require.Error(t, err)
@@ -219,7 +227,7 @@ func TestEmbeddedMonitorPostgres(t *testing.T) {
 	serverURL, err := url.Parse(server.URL)
 	require.NoError(t, err)
 	var mails atomic.Int32
-	worker := notify.Worker{Store: s, Cipher: cipher, Sender: &notify.Sender{Client: &http.Client{Transport: localNotificationTransport{serverURL}}, Email: func(context.Context, string, notify.Message) error { mails.Add(1); return nil }}}
+	worker := notify.Worker{Center: &notify.Center{Store: s, Cipher: cipher, Sender: &notify.Sender{Client: &http.Client{Transport: localNotificationTransport{serverURL}}, Email: func(context.Context, string, notify.Message) error { mails.Add(1); return nil }}}}
 	incident := domain.Incident{ID: uuid.NewString(), Fingerprint: uuid.NewString(), Rule: "S01", RuleVersion: cfg.Rule("S01").Version, Revision: 1, Status: "firing", Severity: "P1", FirstSeen: now, LastSeen: now, Quality: domain.Fresh}
 	job := domain.Delivery{ID: uuid.NewString(), IncidentID: incident.ID, Revision: 1, Channel: cid, Target: botTarget, Kind: "firing", State: "pending", NextAttempt: now, FallbackTargetIDs: []string{mailTarget}}
 	require.NoError(t, s.SaveIncident(ctx, incident, []domain.Delivery{job}))

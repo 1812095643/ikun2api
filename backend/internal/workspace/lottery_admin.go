@@ -127,6 +127,10 @@ func (h *Handler) lotteryTransition(c *gin.Context, action string) {
 		fail(c, err)
 		return
 	}
+	if revision := c.GetHeader("If-Match"); revision != "" && (item.Status != "draft" || !lotterySignatureOK(revision, lotteryRevision(item))) {
+		fail(c, &requestError{409, "活动已变化，请重新预览"})
+		return
+	}
 	if (action == "publish" && item.Status == "open") || (action == "cancel" && item.Status == "cancelled") {
 		response.Success(c, gin.H{"status": item.Status})
 		return

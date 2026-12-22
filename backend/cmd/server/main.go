@@ -260,6 +260,8 @@ func runMainServer(rt *graceful.Runtime) {
 		log.Fatalf("Failed to initialize application: %v", err)
 	}
 	defer app.Cleanup()
+	app.Assistant.Start(app.Server.Handler)
+	defer app.Assistant.Close()
 	if app.Workspace != nil {
 		defer app.Workspace.Stop()
 	}
@@ -305,9 +307,11 @@ func runMainServer(rt *graceful.Runtime) {
 	}
 	log.Printf("Server started on %s (pid=%d, boot_id=%s)", listenAddr, os.Getpid(), sysutil.BootID())
 
-	var stopBackground func()
-	if app.Lifecycle != nil {
-		stopBackground = app.Lifecycle.StopBackground
+	stopBackground := func() {
+		app.Assistant.Close()
+		if app.Lifecycle != nil && app.Lifecycle.StopBackground != nil {
+			app.Lifecycle.StopBackground()
+		}
 	}
 
 	select {

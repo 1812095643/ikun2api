@@ -12,7 +12,6 @@
             </AntButton>
           </nav>
           <div class="settings-workspace-actions">
-            <SettingsSearch :get-documents="getSettingsSearchDocuments" @select="jumpToSettingsResult" />
             <AntButton v-if="activeTab !== 'backup'" type="primary" html-type="submit" :loading="saving" :disabled="loadFailed">
               <template #icon><SaveOutlined aria-hidden="true" /></template>{{ t('admin.settings.saveSettings') }}
             </AntButton>
@@ -25,6 +24,8 @@
 
         <div class="settings-workspace-grid">
           <nav class="settings-workspace-index" :aria-label="t('admin.settings.workspace.inCategory')">
+            <SettingsSearch class="settings-search-sidebar" input-id="settings-search-sidebar"
+              :get-documents="getSettingsSearchDocuments" @select="jumpToSettingsResult" />
             <div v-for="(group, index) in currentGroups" :key="index" class="settings-index-group">
               <span v-if="group.label" class="settings-index-heading">{{ t('admin.settings.' + group.label) }}</span>
               <AntButton v-for="[id, label] in group.entries" :id="'settings-index-' + id" :key="id" type="text"
@@ -33,8 +34,12 @@
               </AntButton>
             </div>
           </nav>
-          <AntSelect class="settings-mobile-index" :value="currentSection" :options="currentEntries"
-            :aria-label="t('admin.settings.workspace.inCategory')" @change="jumpToSettingsSection" />
+          <div class="settings-mobile-controls">
+            <SettingsSearch class="settings-search-mobile" input-id="settings-search-mobile"
+              :get-documents="getSettingsSearchDocuments" @select="jumpToSettingsResult" />
+            <AntSelect class="settings-mobile-index" :value="currentSection" :options="currentEntries"
+              :aria-label="t('admin.settings.workspace.inCategory')" @change="jumpToSettingsSection" />
+          </div>
           <div class="settings-workspace-content">
             <div v-show="activeTab === 'general'" id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" class="system-settings-panel">
               <section id="settings-section-identity" class="system-settings-section" tabindex="-1">
@@ -6618,6 +6623,7 @@
                     <h2>{{ t('admin.settings.workspace.productSwitches') }}</h2>
                   </div>
                   <div class="settings-feature-list">
+                    <AssistantSwitch v-if="activeTab === 'features'" />
                     <SettingsFeatureRow id="channel-monitor-master" v-model="form.channel_monitor_enabled"
                       :title="t('admin.settings.features.channelMonitor.title')"
                       :description="t('admin.settings.features.channelMonitor.description')"
@@ -7348,6 +7354,10 @@
                 </AntCard>
               </section>
 
+              <section id="settings-section-channels" class="system-settings-section" tabindex="-1">
+                <NotificationChannels v-if="activeTab === 'email'" />
+              </section>
+
               <section id="settings-section-notifications" class="system-settings-section" tabindex="-1">
                 <AntCard class="settings-ant-card" :bordered="false">
                   <div
@@ -7630,6 +7640,7 @@ import AntSwitch from "ant-design-vue/es/switch";
 import type { Dayjs } from "dayjs";
 import { routeLocationKey, routerKey } from "vue-router";
 import BusinessDrawer from "@/components/admin/business/BusinessDrawer.vue";
+import AssistantSwitch from "@/components/admin/assistant/AssistantSwitch.vue";
 import SettingsFeatureRow from "./settings/SettingsFeatureRow.vue";
 import SettingsQuotaTable from "./settings/SettingsQuotaTable.vue";
 import SettingsSearch from "./settings/SettingsSearch.vue";
@@ -7638,6 +7649,7 @@ import { readSettingsSectionFields, type SettingsSearchDocument } from "./settin
 import OpenAIRequestTimezoneField from "@/components/account/OpenAIRequestTimezoneField.vue";
 import { DEFAULT_SITE_NAME } from '@/utils/branding'
 import type { UserMenuGroup } from "@/components/layout/userSidebarGroups";
+import NotificationChannels from "./settings/NotificationChannels.vue";
 import MenuManagementSettings from "./settings/MenuManagementSettings.vue";
 import CodexTicketCadenceSettings from '@/components/admin/account/CodexTicketCadenceSettings.vue'
 import { CODEX_TICKET_ENABLED } from '@/utils/featureFlags'
@@ -7772,7 +7784,8 @@ const activeField = ref<string>();
 let highlightedSetting: HTMLElement | undefined;
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 const settingsToolbar = ref<HTMLElement>();
-const { height: settingsToolbarHeight } = useElementSize(settingsToolbar);
+// 直接定位通知渠道时需计入工具栏的内边距和边框，避免标题、操作按钮被遮住。
+const { height: settingsToolbarHeight } = useElementSize(settingsToolbar, undefined, { box: "border-box" });
 const codexTicketCadenceRef = ref<InstanceType<typeof CodexTicketCadenceSettings> | null>(null);
 const currentGroups = computed(() => settingsGroups[activeTab.value].map(group => ({
   ...group,

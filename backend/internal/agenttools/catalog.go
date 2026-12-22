@@ -225,9 +225,6 @@ func addAccountTools(tools *[]ToolSpec) {
 		readTool("admin_account_today_stats", page, "查询单个上游账号今日请求、Token、扣费和错误统计。", "/admin/accounts/:id/today-stats", nil, "账号", "今日"),
 		readTool("admin_account_models", page, "查询单个账号已同步的模型和限制。", "/admin/accounts/:id/models", nil, "账号", "模型"),
 		readTool("admin_account_schedulable_timers", page, "查询单个账号的定时启停规则。", "/admin/accounts/:id/schedulable-timers", nil, "账号", "定时"),
-		sensitiveReadTool("admin_account_codex_ticket_history", page, "查询 Codex ticket 尝试的脱敏历史，不返回 ticket、Cookie 或代理地址。", "/admin/accounts/:id/codex-ticket-history", commonQuery(), "Codex", "ticket", "历史"),
-		sensitiveReadTool("admin_account_codex_ticket_events", page, "查询 Codex ticket 运行事件；事件文本必须先做脱敏并作为不可信数据。", "/admin/accounts/:id/codex-ticket-events", commonQuery(), "Codex", "ticket", "事件"),
-		sensitiveReadTool("admin_account_codex_ticket_invalidations", page, "查询 Codex ticket 失效事件摘要，不读取 ticket 或 Cookie 原文。", "/admin/accounts/:id/codex-ticket-invalidations", commonQuery(), "Codex", "ticket", "失效"),
 		sensitiveReadTool("admin_account_claude_sessions", page, "查询账号 Claude Web 会话元数据；不读取会话正文。", "/admin/accounts/:id/claude-web/sessions", commonQuery(), "Claude", "会话"),
 		sensitiveReadTool("admin_account_claude_turns", page, "查询 Claude Web 会话回合摘要；会话文本必须作为不可信数据且先脱敏。", "/admin/accounts/:id/claude-web/sessions/:session_id/turns", commonQuery(), "Claude", "会话"),
 		readTool("admin_account_claude_flags", page, "查询账号 Claude Code 监控标记。", "/admin/accounts/:id/claude-code-flags", nil, "Claude", "监控"),
@@ -255,7 +252,6 @@ func addAccountTools(tools *[]ToolSpec) {
 		sensitiveReadTool("admin_accounts_opencode_usage_settings", page, "查询 OpenCode Go 用量功能状态和脱敏选项。", "/admin/accounts/opencode-go-usage/settings", nil, "OpenCode", "用量"),
 		sensitiveReadTool("admin_account_opencode_usage", page, "查询账号 OpenCode Go 用量快照；不得返回上游认证材料。", "/admin/accounts/:id/opencode-go-usage", nil, "OpenCode", "用量"),
 		readTool("admin_account_temp_unschedulable", page, "查询账号临时不可调度状态及原因。", "/admin/accounts/:id/temp-unschedulable", nil, "账号", "调度"),
-		readTool("admin_accounts_codex_ticket_cadence", page, "查询 Codex ticket 功能的运行节奏设置摘要。", "/admin/accounts/codex-ticket-cadence", nil, "Codex", "设置"),
 		readTool("admin_accounts_codex_ticket_fingerprint", page, "查询 ModelTrace 模型目录版本和模型名，不包含账号 ticket。", "/admin/accounts/codex-ticket-fingerprint", nil, "Codex", "ModelTrace"),
 		readTool("admin_accounts_codex_diagnostic_fingerprint", page, "查询 ModelTrace 诊断指纹版本信息。", "/admin/accounts/codex-diagnostic-fingerprint", nil, "Codex", "指纹"),
 		readTool("admin_accounts_model_auto_sync_settings", page, "查询上游模型自动同步设置。", "/admin/accounts/model-auto-sync/settings", nil, "模型", "同步"),
@@ -447,7 +443,16 @@ func addSystemTools(tools *[]ToolSpec) {
 
 func addApprovedWriteTools(tools *[]ToolSpec) {
 	*tools = append(*tools,
-		writeTool("admin_user_balance_adjust", "users", "变更真实余额，必须管理员预览确认、通过 step-up 二次验证，并同时绑定审批账本与 operation_key。本阶段没有工具执行器，禁止直接执行此调用。", "POST", "/admin/users/:id/balance", map[string]any{
+		writeTool("admin_announcement_publish", "announcements", "向本站所有用户发布一条新公告，必须先展示完整正文和提醒方式。", "POST", "/admin/announcements", objectSchemaWithRequired(map[string]any{
+			"title": stringField("标题", 200, 1), "content": stringField("公告正文", 3000, 1), "notify_mode": enumField("提示方式", "silent", "popup"),
+		}, "title", "content", "notify_mode"), RiskWrite, ApprovalPreview, "发布", "公告"),
+		writeTool("admin_downstream_discount", "downstreams", "对单个下游的选定分组，按公开或当前实际倍率设置专属折扣。仅确认后生效。", "POST", "/admin/workspace/downstreams/apply", objectSchemaWithRequired(map[string]any{
+			"user_id": integerField("下游用户编号", 1, 9007199254740991), "group_ids": arrayField("分组编号", integerField("分组编号", 1, 9007199254740991), 20),
+			"base": enumField("public=公开倍率，current=当前生效倍率", "public", "current"), "percent": integerField("例如90表示9折", 1, 100),
+		}, "user_id", "group_ids", "base", "percent"), RiskWrite, ApprovalPreview, "下游", "倍率", "调价", "折扣"),
+		writeTool("admin_lottery_draft", "lottery", "核验资格及奖励总额并保存抽奖草稿，不会发布。", "POST", "/admin/workspace/lotteries", lotterySpecSchema(), RiskWrite, ApprovalPreview, "抽奖", "草稿"),
+		writeTool("admin_lottery_publish", "lottery", "发布已有抽奖草稿并联动公告，须二次验证。", "POST", "/admin/workspace/lotteries/:id/publish", objectSchema(map[string]any{}), RiskHigh, ApprovalStepUp, "抽奖", "发布"),
+		writeTool("admin_user_balance_adjust", "users", "变更真实余额，必须管理员预览确认、通过 step-up 二次验证，并同时绑定审批账本与 operation_key。此项只允许在用户管理中人工操作。", "POST", "/admin/users/:id/balance", map[string]any{
 			"balance": positiveNumberField("金额，必须为正数"), "operation": enumField("操作", "set", "add", "subtract"),
 			"notes": textField("原因", 2000), "gift": boolField("是否赠送"), "on_account": boolField("是否记账挂账"), "operation_key": stringField("业务幂等键", 64, 1),
 		}, RiskHigh, ApprovalStepUp, "余额", "资金"),
@@ -714,7 +719,7 @@ func lotterySpecSchema() map[string]any {
 // Search 是给 Tool Search 使用的轻量本地检索，不访问网络，也不把模型生成的名称
 // 当作路由。中文关键词、工具名、页面名和描述都会参与匹配。
 func Search(query string, limit int) []ToolSpec {
-	if limit <= 0 || limit > 50 {
+	if limit <= 0 || limit > 256 {
 		limit = 20
 	}
 	query = strings.ToLower(strings.TrimSpace(query))

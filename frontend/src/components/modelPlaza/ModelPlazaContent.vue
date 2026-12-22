@@ -74,6 +74,7 @@ import PlazaCurrencyToggle from './PlazaCurrencyToggle.vue'
 import { useModelPlazaCurrency } from '@/composables/useModelPlazaCurrency'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
+import { matchesPlazaMetadata } from '@/utils/modelPlazaMetadata'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
@@ -143,11 +144,11 @@ const filteredGroups = computed(() => {
   if (selectedRate.value !== 'all') {
     groups = groups.filter((g) => effectiveRate(g) === selectedRate.value)
   }
-  // 模型名搜索:分组内只留命中的模型,整组无命中则隐藏该分组。
+  // 与工作台共享模型名及展示资料搜索，整组无命中时隐藏该分组。
   const q = searchQuery.value.trim().toLowerCase()
   if (q) {
     groups = groups
-      .map((g) => ({ ...g, models: g.models.filter((m) => m.name.toLowerCase().includes(q)) }))
+      .map((g) => ({ ...g, models: g.models.filter((m) => matchesPlazaMetadata(m.name, m.metadata, q)) }))
       .filter((g) => g.models.length > 0)
   }
   // 专属倍率会改变生效值,不能只依赖后端按默认倍率的排序。

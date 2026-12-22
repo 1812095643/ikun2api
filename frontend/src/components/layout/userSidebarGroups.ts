@@ -18,7 +18,7 @@ export function isFixedUserMenuPath(path: string) {
 }
 
 export const defaultUserMenuGroups: readonly DefaultUserMenuGroup[] = [
-  { id: 'workspace', items: ['/keys', '/usage', '/teams', '/settings/mcp'] },
+  { id: 'workspace', items: ['/keys', '/usage', '/teams'] },
   { id: 'tools', labelKey: 'onlineTools', items: ['/chat', '/image-studio', '/batch-image', '/news'] },
   { id: 'status', items: ['/available-channels', '/monitor', '/pool', '/reset-monitor'] },
   { id: 'account', labelKey: 'accountServices', items: ['/purchase', '/orders', '/tickets', '/affiliate', '/lottery', '/profile'] },
@@ -26,7 +26,7 @@ export const defaultUserMenuGroups: readonly DefaultUserMenuGroup[] = [
 
 export const legacyUserMenuGroups: readonly DefaultUserMenuGroup[] = [
   { id: 'workspace', items: ['/dashboard', '/keys', '/usage', '/teams', '/pool'] },
-  { id: 'tools', items: ['/chat', '/model-square', '/image-studio', '/batch-image', '/available-channels', '/monitor', '/reset-monitor', '/settings/mcp'] },
+  { id: 'tools', items: ['/chat', '/model-square', '/image-studio', '/batch-image', '/available-channels', '/monitor', '/reset-monitor'] },
   { id: 'billing', items: ['/purchase', '/orders', '/affiliate'] },
   { id: 'account', items: ['/tickets', '/news', '/lottery', '/profile'] },
 ]

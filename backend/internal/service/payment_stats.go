@@ -21,6 +21,37 @@ func (s *PaymentService) GetDashboardStats(ctx context.Context, days int) (*Dash
 	return s.GetDashboardAnalytics(ctx, PaymentDashboardQuery{Days: days})
 }
 
+// GetTodayReceipts 只读取今日已收款的必要字段，不加载付款人、排行榜及前一天明细。
+// 分批取数限制单次驻留内存，超时不返回不完整的金额。
+func (s *PaymentService) GetTodayReceipts(ctx context.Context) (*DashboardStats, error) {
+	start, end, err := paymentDashboardRange(time.Now(), PaymentDashboardQuery{Days: 1})
+	if err != nil {
+		return nil, err
+	}
+	stats := &DashboardStats{TodayAmount: CurrencyAmounts{}}
+	const batch = 128
+	var last int64
+	for {
+		orders, err := s.entClient.PaymentOrder.Query().
+			Where(paymentorder.PaidAtGTE(start), paymentorder.PaidAtLT(end), paymentorder.IDGT(last)).
+			Order(dbent.Asc(paymentorder.FieldID)).Limit(batch).
+			Select(paymentorder.FieldID, paymentorder.FieldPayAmount, paymentorder.FieldProviderSnapshot).All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, order := range orders {
+			stats.TodayAmount[PaymentOrderCurrency(order)] += order.PayAmount
+			stats.TodayCount++
+			last = order.ID
+		}
+		if len(orders) < batch {
+			break
+		}
+	}
+	roundCurrencyAmounts(stats.TodayAmount)
+	return stats, nil
+}
+
 type PaymentDashboardQuery struct {
 	Days      int
 	StartDate string

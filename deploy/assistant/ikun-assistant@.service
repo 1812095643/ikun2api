@@ -1,0 +1,52 @@
+[Unit]
+Description=IKUN2api Pi Worker %i
+ConditionPathIsMountPoint=/var/lib/ikun-assistant
+ConditionPathIsDirectory=/var/lib/ikun-assistant/ipc/%i
+ConditionFileIsExecutable=/var/lib/ikun-assistant/rootfs/usr/local/bin/node
+After=local-fs.target systemd-tmpfiles-setup.service
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=ikun-%i
+Group=ikun2api
+UMask=0007
+RootDirectory=/var/lib/ikun-assistant/rootfs
+WorkingDirectory=/opt/assistant
+BindPaths=/var/lib/ikun-assistant/ipc/%i:/run/assistant
+MountAPIVFS=yes
+ProtectSystem=strict
+ReadWritePaths=+/run/assistant
+ProtectHome=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectProc=invisible
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=~@mount @reboot @swap @raw-io @privileged @debug
+CPUQuota=50%
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=24
+LimitNOFILE=128
+LimitCORE=0
+StandardOutput=null
+StandardError=null
+ExecStart=/usr/local/bin/node --max-old-space-size=128 --disable-proto=throw worker.mjs
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

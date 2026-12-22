@@ -7,6 +7,7 @@ defineProps<{
   title: string
   description: string
   detail?: string
+  disabled?: boolean
   switchLabel?: string
   to?: RouteLocationRaw
   linkText?: string
@@ -21,7 +22,7 @@ const enabled = defineModel<boolean>({ required: true })
       <p :id="`${id}-description`">{{ description }}<template v-if="detail"> {{ detail }}</template></p>
       <RouterLink v-if="to && linkText" :to="to">{{ linkText }} <span aria-hidden="true">→</span></RouterLink>
     </div>
-    <AntSwitch :id="id" v-model:checked="enabled" :aria-label="switchLabel || title" :aria-describedby="`${id}-description`" />
+    <AntSwitch :id="id" :disabled="disabled" v-model:checked="enabled" :aria-label="switchLabel || title" :aria-describedby="`${id}-description`" />
   </div>
 </template>
 

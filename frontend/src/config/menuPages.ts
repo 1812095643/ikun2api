@@ -22,14 +22,13 @@ export const menuPageGroups = [
     ['/purchase', '充值与订阅', 'Recharge & subscriptions'],
     ['/orders', '账单管理', 'Billing'],
     ['/affiliate', '邀请好友', 'Referrals'],
-    ['/settings/mcp', 'MCP 连接', 'MCP connection'],
   ]) },
   { id: 'admin', zh: '管理员端', en: 'Admin pages', pages: pages([
     ['/admin/dashboard', '仪表盘', 'Dashboard'], ['/admin/ops', '运维监控', 'Operations'],
     ['/admin/receivables', '记账收款', 'Receivables'], ['/admin/downstreams', '下游管理', 'Resellers'],
     ['/admin/users', '用户管理', 'Users'], ['/admin/teams', '团队管理', 'Team management'], ['/admin/groups', '分组管理', 'Groups'],
     ['/admin/channels', '渠道管理', 'Channels'], ['/admin/channels/pricing', '渠道定价', 'Channel pricing'],
-    ['/admin/channels/monitor', '渠道监控', 'Channel monitor'],
+    ['/admin/channels/metadata', '模型元数据', 'Model metadata'], ['/admin/channels/monitor', '渠道监控', 'Channel monitor'],
     ['/admin/subscriptions', '订阅管理', 'Subscriptions'], ['/admin/accounts', '账号管理', 'Accounts'],
     ['/admin/account-vault', '资料与重登', 'Account vault & relogin'],
     ['/admin/pool', '实时号池', 'Live account pool'],
@@ -43,6 +42,7 @@ export const menuPageGroups = [
     ['/admin/orders', '订单管理', 'Orders'], ['/admin/orders/dashboard', '支付概览', 'Payment overview'],
     ['/admin/business-report', '经营报表', 'Business report'],
     ['/admin/orders/invoices', '发票管理', 'Invoices'], ['/admin/usage', '用量记录', 'Usage'],
+    ['/admin/ai-assistant', 'AI 助理', 'AI Assistant'],
     ['/admin/settings', '系统设置', 'System settings'],
   ]) },
 ] as const

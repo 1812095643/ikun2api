@@ -5,7 +5,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"testing"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
@@ -293,7 +292,7 @@ func TestSettingService_GetPublicSettings_PaymentBalanceDisabledStrictTrue(t *te
 	}
 }
 
-func TestSettingService_GetPublicSettings_MCPEnabledFollowsExplicitPublicURL(t *testing.T) {
+func TestSettingService_GetPublicSettings_NoManagementMCP(t *testing.T) {
 	for _, tc := range []struct {
 		publicURL, frontendURL string
 		want                   bool
@@ -307,11 +306,11 @@ func TestSettingService_GetPublicSettings_MCPEnabledFollowsExplicitPublicURL(t *
 		cfg.Server.FrontendURL = tc.frontendURL
 		settings, err := NewSettingService(&settingPublicRepoStub{values: map[string]string{}}, cfg).GetPublicSettings(context.Background())
 		require.NoError(t, err)
-		require.Equal(t, tc.want, settings.MCPEnabled, tc)
+		require.NotNil(t, settings)
 		payload, err := NewSettingService(&settingPublicRepoStub{values: map[string]string{}}, cfg).GetPublicSettingsForInjection(context.Background())
 		require.NoError(t, err)
 		encoded, err := json.Marshal(payload)
 		require.NoError(t, err)
-		require.Contains(t, string(encoded), fmt.Sprintf(`"mcp_enabled":%t`, tc.want))
+		require.NotContains(t, string(encoded), "mcp_enabled")
 	}
 }

@@ -20,7 +20,7 @@ func (s *Store) InsertTestDelivery(ctx context.Context, d domain.Delivery) error
 }
 
 func (s *Store) ReturnLease(ctx context.Context, d domain.Delivery, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE ops_monitor_notification_outbox SET state='pending',lease_until=0,attempts=GREATEST(attempts-1,0),next_attempt=$1 WHERE id=$2 AND lease_token=$3 AND state='leased'`, now.Add(2*time.Second).UnixMilli(), d.ID, d.LeaseToken)
+	_, err := s.db.ExecContext(ctx, `UPDATE ops_monitor_notification_outbox SET state=CASE WHEN state='report_leased' THEN 'report_pending' ELSE 'pending' END,lease_until=0,attempts=GREATEST(attempts-1,0),next_attempt=$1 WHERE id=$2 AND lease_token=$3 AND state IN ('leased','report_leased')`, now.Add(2*time.Second).UnixMilli(), d.ID, d.LeaseToken)
 	return err
 }
 
@@ -145,7 +145,7 @@ func (s *Store) DeliveryPage(ctx context.Context, incident, channel, state strin
 }
 
 func (s *Store) MarkDeliverySending(ctx context.Context, d domain.Delivery, now time.Time) error {
-	r, err := s.db.ExecContext(ctx, `UPDATE ops_monitor_notification_outbox SET send_started_at=$1 WHERE id=$2 AND state='leased' AND lease_token=$3 AND lease_until>$1`, now.UnixMilli(), d.ID, d.LeaseToken)
+	r, err := s.db.ExecContext(ctx, `UPDATE ops_monitor_notification_outbox SET send_started_at=$1 WHERE id=$2 AND state IN ('leased','report_leased') AND lease_token=$3 AND lease_until>$1`, now.UnixMilli(), d.ID, d.LeaseToken)
 	if err != nil {
 		return err
 	}

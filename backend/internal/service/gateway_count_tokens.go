@@ -227,6 +227,11 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 		}
 	}
 
+	if paused := s.claudeModelPaused(ctx, account, reqModel); paused != nil {
+		paused.WriteClaudeRetryHints(c)
+		s.countTokensError(c, paused.StatusCode, "rate_limit_error", paused.ClientMessage)
+		return paused
+	}
 	// 获取凭证
 	ctx, token, tokenType, err := s.accessForUpstream(ctx, account)
 	if err != nil {
@@ -273,12 +278,12 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 	}
 
 	// 检测 thinking block 签名错误（400）并重试一次（过滤 thinking blocks）
-	if resp.StatusCode == 400 && s.shouldRectifySignatureError(ctx, account, respBody, reqModel) {
+	if resp.StatusCode == 400 && !claudeRetryForbidden(account, resp.Header) && s.shouldRectifySignatureError(ctx, account, respBody, reqModel) {
 		logger.LegacyPrintf("service.gateway", "Account %d: detected thinking block signature error on count_tokens, retrying with filtered thinking blocks", account.ID)
 
 		filteredBody := FilterThinkingBlocksForRetry(body, reqModel)
 		retryReq, retryWireBody, buildErr := s.buildCountTokensRequest(ctx, c, account, filteredBody, token, tokenType, reqModel, shouldMimicClaudeCode)
-		if buildErr == nil {
+		if buildErr == nil && (!IsClaudeOAuthSchedulingAccount(account) || !bytes.Equal(filteredBody, body)) {
 			retryResp, retryErr := s.doClaudeUpstreamRequest(ctx, retryReq, proxyURL, account, s.tlsFPProfileService.ResolveTLSProfile(account))
 			if retryErr == nil {
 				if retryResp.StatusCode < 400 {
@@ -309,6 +314,9 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 	if resp.StatusCode >= 400 {
 		// 标记账号状态（429/529等）；传入实际发往上游的模型，临时不可调度规则才能按模型隔离
 		s.rateLimitService.HandleUpstreamError(ctx, account, resp.StatusCode, resp.Header, respBody, reqModel)
+		if IsClaudeOAuthSchedulingAccount(account) {
+			claudeOAuthFailure(account, resp.StatusCode, resp.Header, respBody, reqModel).WriteClaudeRetryHints(c)
+		}
 
 		upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
 		upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)

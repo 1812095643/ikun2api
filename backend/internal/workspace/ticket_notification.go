@@ -85,6 +85,8 @@ func (h *Handler) createTicketNotification(c *gin.Context) {
 		return
 	}
 	if !duplicate {
+		a.Name = "支持团队"
+		_ = h.db.QueryRowContext(c.Request.Context(), "SELECT author_display_name FROM workspace_ticket_messages WHERE ticket_id=$1 ORDER BY id LIMIT 1", id).Scan(&a.Name)
 		h.notifyTicket(a, id, "管理员通知："+p.Subject, p.Content, email)
 	}
 	response.Success(c, gin.H{"id": id, "already_sent": duplicate})
@@ -142,10 +144,10 @@ func (h *Handler) storeTicketNotification(ctx context.Context, a actor, p ticket
 	}
 	var id, messageID int64
 	// 通知由管理员发起，用户保持未读；不写每日提单名额，用户仍可正常提交自己的问题。
-	err = tx.QueryRowContext(ctx, `INSERT INTO workspace_tickets(user_id,user_email,user_name,subject,category,priority,status,origin,admin_last_read_at)
-		VALUES($1,$2,$3,$4,$5,$6,'waiting_user','admin',clock_timestamp()) RETURNING id`, p.UserID, email, name, p.Subject, p.Category, p.Priority).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO workspace_tickets(user_id,user_email,user_name,subject,category,priority,status,origin,admin_last_read_at,human_takeover)
+		VALUES($1,$2,$3,$4,$5,$6,'waiting_user','admin',clock_timestamp(),TRUE) RETURNING id`, p.UserID, email, name, p.Subject, p.Category, p.Priority).Scan(&id)
 	if err == nil {
-		err = tx.QueryRowContext(ctx, `INSERT INTO workspace_ticket_messages(ticket_id,author_id,author_role,author_name,content) VALUES($1,$2,'admin',$3,$4) RETURNING id`, id, a.ID, a.Name, p.Content).Scan(&messageID)
+		messageID, _, err = writeHumanMessage(ctx, tx, id, a, p.Content)
 	}
 	if err == nil {
 		err = storeTicketImages(ctx, tx, id, messageID, images)

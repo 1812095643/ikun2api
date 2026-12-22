@@ -298,8 +298,6 @@ export interface PublicSettings {
   affiliate_promo_template?: string
   allow_user_view_error_requests?: boolean
   usage_output_rate_mode?: 'generation' | 'total'
-  /** True when the deployment configures MCP_PUBLIC_URL; MCP is disabled otherwise. */
-  mcp_enabled?: boolean
 }
 
 export interface AuthResponse {

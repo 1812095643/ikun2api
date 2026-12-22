@@ -39,23 +39,19 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 
 describe('original version badge and rollback panel', () => {
-  it('displays the local version while the release check is still pending', async () => {
+  it('keeps the sidebar entry hidden until an update is confirmed', async () => {
     api.checkUpdates.mockReturnValueOnce(new Promise(() => {}))
     api.getVersion.mockResolvedValueOnce({ version: '1.7.5' })
     const wrapper = render()
     await flushPromises()
-    expect(wrapper.text()).toContain('v1.7.5')
+    expect(wrapper.find('.version-entry').exists()).toBe(false)
   })
 
-  it('omits the view-release link while retaining rollback on the latest version', async () => {
+  it('hides the version entry when already up to date', async () => {
     api.checkUpdates.mockResolvedValue({ ...release, latest_version: '1.3.40', has_update: false })
     const wrapper = render()
     await flushPromises()
-    await wrapper.get('button').trigger('click')
-    expect(wrapper.text()).not.toContain('查看发布')
-    expect(wrapper.find(`a[href="${release.release_info.html_url}"]`).exists()).toBe(false)
-    expect(wrapper.text()).toContain('版本回退')
-    expect(wrapper.find('button[title="刷新"]').exists()).toBe(true)
+    expect(wrapper.find('.version-entry').exists()).toBe(false)
   })
 
   it('checks on mount and shows the original amber update indicator', async () => {
@@ -72,7 +68,7 @@ describe('original version badge and rollback panel', () => {
   })
 
   it('loads recent rollback choices and sends the chosen version', async () => {
-    api.checkUpdates.mockResolvedValue({ ...release, latest_version: '1.3.40', has_update: false })
+    api.checkUpdates.mockResolvedValue({ ...release, latest_version: '1.3.41', has_update: true })
     api.rollback.mockResolvedValue({ need_restart: true })
     const wrapper = render()
     await flushPromises()
@@ -90,7 +86,7 @@ describe('original version badge and rollback panel', () => {
   })
 
   it('reports an incompatible rollback without restarting', async () => {
-    api.checkUpdates.mockResolvedValue({ ...release, latest_version: '1.3.40', has_update: false })
+    api.checkUpdates.mockResolvedValue({ ...release, latest_version: '1.3.41', has_update: true })
     api.rollback.mockRejectedValue({ response: { data: { message: '目标版本不兼容当前账本' } } })
     const wrapper = render()
     await flushPromises()

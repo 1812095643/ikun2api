@@ -50,6 +50,9 @@ func (c Config) Validate() error {
 		}
 	}
 	for id, r := range c.Rules {
+		if err := r.validateRouting(id); err != nil {
+			return err
+		}
 		if !safeCode.MatchString(id) || r.Version < 1 || (r.Owner != "legacy" && r.Owner != "monitor") {
 			return errors.New("invalid rule configuration")
 		}

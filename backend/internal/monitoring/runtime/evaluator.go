@@ -43,7 +43,7 @@ func (e *Evaluator) Poll(ctx context.Context) (result error) {
 	if err != nil {
 		return err
 	}
-	window, truncated, err := e.Store.Window(ctx, now.Add(-20*time.Minute), 20000)
+	window, truncated, err := e.Store.Window(ctx, now.Truncate(time.Minute).Add(-20*time.Minute), 20000)
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func (e *Evaluator) Poll(ctx context.Context) (result error) {
 		if f.Healthy && !complete {
 			continue
 		}
-		if truncated && (f.Rule == "L03" || f.Rule == "C01" || f.Rule == "S02" || f.Rule == "R01" && strings.Contains(f.EvidenceID, "switch_ratio")) {
+		if truncated && (f.Rule == "U04" || f.Rule == "L03" || f.Rule == "C01" || f.Rule == "S02" || f.Rule == "R01" && strings.Contains(f.EvidenceID, "switch_ratio")) {
 			continue
 		}
 		if err = e.Manager.Apply(ctx, f, cfg, now); err != nil {

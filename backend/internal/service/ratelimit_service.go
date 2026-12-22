@@ -20,6 +20,7 @@ import (
 
 // RateLimitService 处理限流和过载状态管理
 type RateLimitService struct {
+	claudeGuard           claudeOAuthProtection
 	accountRepo           AccountRepository
 	usageRepo             UsageLogRepository
 	cfg                   *config.Config
@@ -378,6 +379,12 @@ func recordClaudeAccessRejection(ctx context.Context, repo AccountRepository, in
 // 返回是否应该停止该账号的调度
 func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Account, statusCode int, headers http.Header, responseBody []byte, requestedModel ...string) (shouldDisable bool) {
 	ctx = withTempUnschedulableModel(ctx, requestedModel)
+	// 参数、工具、历史、内容拒绝和未知 400 都不能据此封号或触发宽泛的停调规则。
+	if IsClaudeOAuthSchedulingAccount(account) &&
+		((statusCode == http.StatusBadRequest && claude400Reason(responseBody) != "claude_account_rejected") ||
+			(statusCode == http.StatusForbidden && claude400Reason(responseBody) == "claude_policy_rejected")) {
+		return false
+	}
 	if statusCode == http.StatusTooManyRequests {
 		// A later failed state write must not inherit an earlier attempt's receipt.
 		recordOpsAccountLimit(ctx, account.ID, false)
@@ -433,6 +440,9 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 	// otherwise a broad "rate limit" keyword rule can shorten a multi-hour
 	// cooldown to a local temporary pause.
 	if statusCode == http.StatusTooManyRequests && account.Platform == PlatformAnthropic {
+		if IsClaudeOAuthSchedulingAccount(account) {
+			return s.handleClaudeOAuth429(ctx, account, headers, responseBody, firstRequestedModel(requestedModel))
+		}
 		// 429 也携带最新用量；在窗口限流分支提前返回前保留耗尽时的周额度。
 		s.samplePassiveUsageFromHeaders(ctx, account, headers)
 		// Fable may be rejected because the organization has no usage credits for
@@ -1610,7 +1620,7 @@ func isAnthropic5hRejected(headers http.Header) bool {
 }
 
 func isAnthropicWindowRejected(headers http.Header, window string) bool {
-	return strings.EqualFold(strings.TrimSpace(headers.Get("anthropic-ratelimit-unified-"+window+"-status")), "rejected")
+	return strings.EqualFold(strings.TrimSpace(getHeaderRaw(headers, "anthropic-ratelimit-unified-"+window+"-status")), "rejected")
 }
 
 func parseAnthropicWindowReset(headers http.Header, window string, now time.Time) (time.Time, bool) {
@@ -1618,7 +1628,7 @@ func parseAnthropicWindowReset(headers http.Header, window string, now time.Time
 	if window == "5h" {
 		maxAge = 6 * time.Hour
 	}
-	return parseAnthropicResetTimestamp(headers.Get("anthropic-ratelimit-unified-"+window+"-reset"), now, maxAge)
+	return parseAnthropicResetTimestamp(getHeaderRaw(headers, "anthropic-ratelimit-unified-"+window+"-reset"), now, maxAge)
 }
 
 // parseAnthropicResetTimestamp 解析 Anthropic reset 头的 Unix 时间戳（自动识别毫秒），
@@ -1819,7 +1829,7 @@ func selectAnthropicFableWindowLimit(headers http.Header, now time.Time) *anthro
 // anthropic-ratelimit-unified-reset header with the same sanity checks as the
 // per-window variant (7d scale).
 func parseAnthropicAggregateReset(headers http.Header, now time.Time) (time.Time, bool) {
-	return parseAnthropicResetTimestamp(headers.Get("anthropic-ratelimit-unified-reset"), now, 8*24*time.Hour)
+	return parseAnthropicResetTimestamp(getHeaderRaw(headers, "anthropic-ratelimit-unified-reset"), now, 8*24*time.Hour)
 }
 
 // persistAnthropicFableWindowLimit marks the Fable model family as rate limited
@@ -1920,12 +1930,12 @@ func isAnthropicWindowExceeded(headers http.Header, window string) bool {
 	prefix := "anthropic-ratelimit-unified-" + window + "-"
 
 	// Check surpassed-threshold first (most explicit signal)
-	if st := headers.Get(prefix + "surpassed-threshold"); strings.EqualFold(st, "true") {
+	if st := getHeaderRaw(headers, prefix+"surpassed-threshold"); strings.EqualFold(st, "true") {
 		return true
 	}
 
 	// Fall back to utilization >= 1.0
-	if utilStr := headers.Get(prefix + "utilization"); utilStr != "" {
+	if utilStr := getHeaderRaw(headers, prefix+"utilization"); utilStr != "" {
 		if util, err := strconv.ParseFloat(utilStr, 64); err == nil && util >= 1.0-1e-9 {
 			// Use a small epsilon to handle floating point: treat 0.9999999... as >= 1.0
 			return true

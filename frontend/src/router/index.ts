@@ -309,29 +309,6 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/settings/mcp',
-    name: 'MCP',
-    component: () => import('@/views/user/MCPView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'MCP Connection',
-      titleKey: 'mcp.title',
-      descriptionKey: 'mcp.description'
-    }
-  },
-  {
-    path: '/oauth/mcp/authorize',
-    name: 'MCPOAuthAuthorize',
-    component: () => import('@/views/auth/MCPOAuthAuthorizeView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'Authorize MCP Application',
-      titleKey: 'mcp.consentTitle'
-    }
-  },
-  {
     path: '/profile',
     name: 'Profile',
     component: () => import('@/views/user/ProfileView.vue'),
@@ -549,6 +526,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/channels/metadata',
+    name: 'AdminModelMetadata',
+    component: () => import('@/views/admin/ModelMetadataView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: '模型元数据', titleKey: 'nav.modelMetadata' }
+  },
+  {
     path: '/admin/channels/monitor',
     name: 'AdminChannelMonitor',
     component: () => import('@/views/admin/ChannelMonitorView.vue'),
@@ -659,6 +642,12 @@ const routes: RouteRecordRaw[] = [
     path: '/admin/promo-codes',
     name: 'AdminPromoCodes',
     redirect: to => ({ name: 'AdminRedeem', query: { ...to.query, tab: 'promo' }, hash: to.hash })
+  },
+  {
+    path: '/admin/ai-assistant',
+    name: 'AdminAssistant',
+    component: () => import('@/views/admin/AssistantView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'AI 助理', titleKey: 'nav.aiAssistant' }
   },
   {
     path: '/admin/settings',

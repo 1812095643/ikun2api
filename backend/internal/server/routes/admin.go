@@ -3,6 +3,7 @@ package routes
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/agenttools"
 	"github.com/MACOS-DO/sub4api/internal/handler"
@@ -36,34 +37,48 @@ func RegisterAdminRoutes(
 	// 受限密钥的账户操作走独立资源校验，普通管理员保持原处理器。
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	{
-		// 第一阶段只提供白名单工具目录和覆盖清单；实际执行由后续协调器
-		// 在服务端重新校验身份、对象权限、审批版本和幂等账本。
+		registerAdminAssistant(admin, h.Assistant, h.Workspace)
 		admin.GET("/ai-assistant/tools", func(c *gin.Context) {
 			c.Header("Cache-Control", "private, no-store")
-			if !requireAgentToolJWT(c) {
+			if !assistantHTTPJWT(c) {
 				return
 			}
 			limit, _ := strconv.Atoi(c.Query("limit"))
 			if limit <= 0 {
-				limit = 20
-			}
-			if limit > 50 {
 				limit = 50
 			}
+			if limit > 256 {
+				limit = 256
+			}
 			query := c.Query("q")
+			page := c.Query("page")
+			if len(page) > 64 {
+				c.JSON(400, gin.H{"message": "页面筛选内容过长"})
+				return
+			}
 			if len(query) > 512 {
 				c.JSON(400, gin.H{"code": "AGENT_TOOL_QUERY_TOO_LONG", "message": "工具搜索内容不能超过 512 字节"})
 				return
 			}
+			type entry struct {
+				agenttools.ToolSpec
+				Available bool `json:"available"`
+			}
+			entries := []entry{}
+			for _, tool := range agenttools.Search(query, limit) {
+				if page != "" && tool.Page != page {
+					continue
+				}
+				entries = append(entries, entry{tool, h.Assistant != nil && h.Assistant.CanUse(tool)})
+			}
 			c.JSON(200, gin.H{
-				"query":    query,
-				"tools":    agenttools.Search(query, limit),
+				"query": query, "page": page, "tools": entries,
 				"coverage": agenttools.Coverage(),
 			})
 		})
 		admin.GET("/ai-assistant/tools/:name", func(c *gin.Context) {
 			c.Header("Cache-Control", "private, no-store")
-			if !requireAgentToolJWT(c) {
+			if !assistantHTTPJWT(c) {
 				return
 			}
 			tool, ok := agenttools.Find(c.Param("name"))
@@ -185,8 +200,17 @@ func RegisterAdminRoutes(
 
 func requireAgentToolJWT(c *gin.Context) bool {
 	method := c.GetString("auth_method")
-	if method != service.AuditAuthMethodJWT {
-		c.JSON(403, gin.H{"code": "AGENT_TOOL_JWT_REQUIRED", "message": "AI 助理工具目录只允许管理员网页登录会话访问"})
+	subject, hasSubject := middleware.GetAuthSubjectFromContext(c)
+	role, hasRole := middleware.GetUserRoleFromContext(c)
+	sessionID := c.GetString(middleware.ContextKeySessionID)
+	sessionManagedValue, _ := c.Get(string(middleware.ContextKeySessionManaged))
+	sessionManaged, _ := sessionManagedValue.(bool)
+	sessionTokenVersionValue, hasSessionTokenVersion := c.Get(string(middleware.ContextKeySessionTokenVersion))
+	sessionTokenVersion, validSessionTokenVersion := sessionTokenVersionValue.(int64)
+	sessionExpiresAtValue, hasSessionExpiresAt := c.Get(string(middleware.ContextKeySessionExpiresAt))
+	sessionExpiresAt, validSessionExpiresAt := sessionExpiresAtValue.(time.Time)
+	if method != service.AuditAuthMethodJWT || !hasSubject || subject.UserID <= 0 || !hasRole || role != service.RoleAdmin || sessionID == "" || !sessionManaged || !hasSessionTokenVersion || !validSessionTokenVersion || sessionTokenVersion < 0 || !hasSessionExpiresAt || !validSessionExpiresAt || !sessionExpiresAt.After(time.Now()) {
+		c.JSON(403, gin.H{"code": "AGENT_TOOL_SESSION_REQUIRED", "message": "AI 助理仅允许有效的管理员网页登录会话访问"})
 		c.Abort()
 		return false
 	}
@@ -297,11 +321,14 @@ func registerOpsRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		ops.GET("/incidents/:id/:records", h.Admin.Ops.ListMonitorIncidentRecords)
 		ops.POST("/incidents/:id/control", h.Admin.Ops.ControlMonitorIncident)
 		ops.GET("/monitor/config", h.Admin.Ops.GetMonitorConfig)
-		ops.PUT("/monitor/config", h.Admin.Ops.UpdateMonitorConfig)
+		ops.PUT("/monitor/config", func(c *gin.Context) {
+			if assistantHTTPJWT(c) {
+				h.Admin.Ops.UpdateMonitorConfig(c)
+			}
+		})
 		ops.GET("/monitor/health", h.Admin.Ops.GetMonitorHealth)
-		ops.GET("/notifications/channels", h.Admin.Ops.ListNotificationChannels)
-		ops.PUT("/notifications/channels/:id", h.Admin.Ops.SaveNotificationChannel)
-		ops.POST("/notifications/channels/:id/test", h.Admin.Ops.TestNotificationChannel)
+		// 兼容旧的只读目录，不再允许通过运维入口管理或测试凭据。
+		ops.GET("/notifications/channels", h.Admin.Ops.NotificationChannelSummary)
 		ops.GET("/notifications/deliveries", h.Admin.Ops.ListNotificationDeliveries)
 		// Alerts (rules + events)
 		ops.GET("/alert-rules", h.Admin.Ops.ListAlertRules)
@@ -718,6 +745,16 @@ func registerPromoCodeRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAuth middleware.StepUpAuthMiddleware) {
 	adminSettings := admin.Group("/settings")
 	registerScopedAdminKeyRoutes(adminSettings, h, stepUpAuth)
+	channels := adminSettings.Group("/notifications/channels", func(c *gin.Context) {
+		c.Header("Cache-Control", "private, no-store")
+		if !assistantHTTPJWT(c) {
+			return
+		}
+	})
+	channels.GET("", h.Admin.Ops.ListNotificationChannels)
+	channels.PUT("/:id", h.Admin.Setting.RequireChannelVerification, h.Admin.Ops.SaveNotificationChannel)
+	channels.DELETE("/:id", h.Admin.Setting.RequireChannelVerification, h.Admin.Ops.DeleteNotificationChannel)
+	channels.POST("/:id/test", h.Admin.Ops.TestNotificationChannel)
 	{
 		adminSettings.GET("", h.Admin.Setting.GetSettings)
 		adminSettings.PUT("", h.Admin.Setting.UpdateSettings)
@@ -960,6 +997,9 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	{
 		channels.GET("", h.Admin.Channel.List)
 		channels.GET("/model-pricing", h.Admin.Channel.GetModelDefaultPricing)
+		channels.GET("/model-metadata", h.ModelPlaza.ListMetadata)
+		channels.PUT("/model-metadata", h.ModelPlaza.SaveMetadata)
+		channels.DELETE("/model-metadata", h.ModelPlaza.ResetMetadata)
 		channels.GET("/pricing/sync-models", h.Admin.Channel.SyncPricingModels)
 		channels.POST("/pricing/reference-prices", h.Admin.Channel.ReferencePrices)
 		channels.GET("/:id", h.Admin.Channel.GetByID)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/MACOS-DO/sub4api/ent"
+	"github.com/MACOS-DO/sub4api/internal/adminassistant"
 	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/handler"
 	"github.com/MACOS-DO/sub4api/internal/payment"
@@ -34,6 +35,7 @@ type AppLifecycle struct {
 }
 
 type Application struct {
+	Assistant     *adminassistant.Runtime
 	Settings      *service.SettingService
 	Workspace     *workspace.Handler
 	Server        *http.Server
@@ -69,7 +71,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		provideCleanupFromLifecycle,
 
 		// Application struct
-		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "Workspace", "Lifecycle", "Cleanup", "Settings"),
+		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "Workspace", "Lifecycle", "Cleanup", "Settings", "Assistant"),
 	)
 	return nil, nil
 }

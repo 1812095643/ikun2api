@@ -278,8 +278,8 @@ func TestHandleUpstreamError_AnthropicAccountWindowStillWinsOver7dOi(t *testing.
 	require.Equal(t, anthropicFableRateLimitKey, repo.lastModelRateLimitScope)
 }
 
-func TestHandleUpstreamError_Anthropic429Without7dOiKeepsLegacyBehavior(t *testing.T) {
-	// 无 7d_oi 头、5h/7d 均未超限的 429：保持旧行为（按较早 reset 标记账号限流）。
+func TestHandleUpstreamError_Anthropic429AllowedWindowsAreNotExhausted(t *testing.T) {
+	// 两个窗口均明确允许时，只有 reset 时间不能当作账号额度用尽。
 	now := time.Now()
 	reset5h := now.Add(2 * time.Hour).Truncate(time.Second)
 	reset7d := now.Add(80 * time.Hour).Truncate(time.Second)
@@ -300,6 +300,12 @@ func TestHandleUpstreamError_Anthropic429Without7dOiKeepsLegacyBehavior(t *testi
 
 	require.Zero(t, repo.modelRateLimitCalls, "no 7d_oi signal → no model rate limit")
 	require.Equal(t, 1, repo.rateLimitCalls)
-	require.Equal(t, reset5h, repo.lastRateLimitReset, "legacy path picks the sooner reset")
+	require.WithinDuration(t, now.Add(5*time.Second), repo.lastRateLimitReset, time.Second)
+	require.Zero(t, repo.sessionWindowCalls)
+
+	// 非 OAuth 保留原先的窗口选择行为。
+	account.Type = AccountTypeSetupToken
+	svc.HandleUpstreamError(context.Background(), account, http.StatusTooManyRequests, headers, nil, "claude-fable-5")
+	require.Equal(t, reset5h, repo.lastRateLimitReset)
 	require.Equal(t, 1, repo.sessionWindowCalls)
 }

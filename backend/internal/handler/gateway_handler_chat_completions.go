@@ -632,7 +632,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 					return
 				}
 				streamStarted = streamStarted || webHeartbeatOnly
-				action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
+				action := fs.handleAccountFailure(c.Request.Context(), h.gatewayService, account, failoverErr)
 				switch action {
 				case FailoverContinue:
 					if failoverErr.Reason == service.ClaudeWebAccountFailoverReason {
@@ -711,6 +711,15 @@ func (h *GatewayHandler) chatCompletionsErrorResponse(c *gin.Context, status int
 
 // handleCCFailoverExhausted writes a failover-exhausted error in CC format.
 func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
+	if lastErr != nil && lastErr.StatusCode == http.StatusTooManyRequests && lastErr.ClientMessage != "" && strings.HasPrefix(string(lastErr.Reason), "claude_") {
+		lastErr.WriteClaudeRetryHints(c)
+		if streamStarted {
+			h.handleStreamingAwareError(c, lastErr.StatusCode, "rate_limit_error", lastErr.ClientMessage, true)
+		} else {
+			h.chatCompletionsErrorResponse(c, lastErr.StatusCode, "rate_limit_error", lastErr.ClientMessage)
+		}
+		return
+	}
 	if lastErr != nil && lastErr.Reason == service.ClaudeWebAccountFailoverReason {
 		status, kind, message := h.claudeWebFailoverError(c, lastErr, "server_error")
 		if streamStarted {
@@ -725,6 +734,7 @@ func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *serv
 	}
 	if lastErr != nil {
 		applyRateLimitRetryAfter(c, lastErr, h.cfg)
+		lastErr.WriteClaudeRetryHints(c)
 	}
 	if lastErr != nil && lastErr.IsCredentialFailure() {
 		status, message := credentialFailoverClientResponse(lastErr)

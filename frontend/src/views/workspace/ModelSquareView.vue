@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, watch, computed, shallowRef } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue'
 import AntAlert from 'ant-design-vue/es/alert'
@@ -36,6 +37,7 @@ function rememberCatalog(groupId: number) {
   window.history.replaceState({ ...window.history.state, chatReturnCatalog: catalog }, '')
 }
 const savedCatalog = window.history.state?.chatReturnCatalog
+const requestedModel = useRoute().query.model
 if (savedCatalog) {
   window.history.replaceState({ ...window.history.state, chatReturnCatalog: null }, '')
   search.value = savedCatalog.search
@@ -50,6 +52,13 @@ if (savedCatalog) {
     if (container && container.scrollHeight > container.clientHeight) container.scrollTop = savedCatalog.top
     else window.scrollTo(0, savedCatalog.top)
     if (entry) openEntry(entry, savedCatalog.groupId)
+  }, { once: true })
+} else if (typeof requestedModel === 'string' && requestedModel) {
+  // 管理目录的链接只定位当前用户本来就能看到的报价，不绕过分组可见性。
+  search.value = requestedModel
+  watch(data, () => {
+    const entry = entries.value.find(item => item.name.toLowerCase() === requestedModel.toLowerCase())
+    if (entry) openEntry(entry)
   }, { once: true })
 }
 const billingFilters: readonly ModelBillingFilter[] = ['all', 'usage', 'per_request']

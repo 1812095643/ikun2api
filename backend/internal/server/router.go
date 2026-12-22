@@ -133,6 +133,7 @@ func registerRoutes(
 	routes.RegisterUserRoutes(v1, h, jwtAuth, auditLog, settingService, panelRateLimiter)
 	routes.RegisterTeamRoutes(v1, h, jwtAuth, optionalJWTAuth, auditLog, settingService, panelRateLimiter)
 	if h.Workspace != nil {
+		h.Workspace.ConfigureAISupport(h.Assistant)
 		h.Workspace.Register(v1, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), gin.HandlerFunc(auditLog), middleware2.BackendModeUserGuard(settingService), panelRateLimiter.Global(), gin.HandlerFunc(stepUpAuth))
 		chat := handler.NewWebChatHandler(h, subscriptionService, redisClient, cfg, settingService)
 		chatRoutes := v1.Group("/workspace/chat", gin.HandlerFunc(jwtAuth), middleware2.BackendModeUserGuard(settingService), panelRateLimiter.Global())
@@ -143,11 +144,34 @@ func registerRoutes(
 	}
 	// Legacy public model-plaza entry is retired; /workspace/models uses the shared pricing service.
 	routes.RegisterAdminRoutes(v1, h, adminAuth, auditLog, stepUpAuth, settingService, panelRateLimiter)
-	routes.RegisterMCPRoutes(v1, h, auditLog, stepUpAuth, settingService, panelRateLimiter, cfg.CORS.AllowedOrigins, redisClient)
-	routes.RegisterMCPOAuthRoutes(r, v1, h, redisClient)
 	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
 	routes.RegisterPaymentRoutes(v1, h.Payment, h.PaymentWebhook, h.Admin.Payment, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter, redisClient)
 	routes.RegisterInvoiceRoutes(v1, h.Invoices, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter)
 
+	if h.Assistant != nil {
+		if opsService != nil {
+			monitoring := func() bool { return false }
+			if opsService.Monitor() != nil {
+				monitoring = opsService.Monitor().Enabled
+			}
+			h.Assistant.ConfigureReports(opsService.Notifications(), monitoring)
+			if center := opsService.Notifications(); center != nil {
+				center.ChannelChanging = h.Assistant.ChangeIMChannel
+			}
+		}
+		private := gin.New()
+		private.RedirectTrailingSlash = false
+		private.RedirectFixedPath = false
+		group := private.Group("/api/v1")
+		guard := middleware2.AdminAuthMiddleware(h.Assistant.BusinessGuard)
+		deny := func(c *gin.Context) { c.AbortWithStatus(403) }
+		routes.RegisterAdminRoutes(group, h, guard, auditLog, stepUpAuth, settingService, panelRateLimiter)
+		if h.Workspace != nil {
+			h.Workspace.RegisterAdmin(group, gin.HandlerFunc(guard), gin.HandlerFunc(auditLog), panelRateLimiter.Global(), gin.HandlerFunc(stepUpAuth))
+		}
+		routes.RegisterPaymentRoutes(group, h.Payment, h.PaymentWebhook, h.Admin.Payment, deny, guard, auditLog, settingService, panelRateLimiter, redisClient)
+		routes.RegisterInvoiceRoutes(group, h.Invoices, deny, guard, auditLog, settingService, panelRateLimiter)
+		h.Assistant.BindBusiness(private)
+	}
 	handler.RegisterPageRoutes(v1, cfg.Pricing.DataDir, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), settingService)
 }

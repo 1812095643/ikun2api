@@ -583,7 +583,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						h.handleFailoverExhausted(c, failoverErr, service.PlatformGemini, true)
 						return
 					}
-					action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
+					action := fs.handleAccountFailure(c.Request.Context(), h.gatewayService, account, failoverErr)
 					switch action {
 					case FailoverContinue:
 						if h.gatewayService.ShouldClearStickyAccount(account, reqModel) {
@@ -628,7 +628,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			// RPM 计数递增（Forward 成功后）
 			// 注意：TOCTOU 竞态是已知且可接受的设计权衡，与 WindowCost 一致的 soft-limit 模式。
 			// 在高并发下可能短暂超出 RPM 限制，但不会导致请求失败。
-			if account.SupportsAnthropicSchedulingControls() && account.GetBaseRPM() > 0 {
+			if account.SupportsAnthropicSchedulingControls() && !service.IsClaudeOAuthSchedulingAccount(account) && account.GetBaseRPM() > 0 {
 				if err := h.gatewayService.IncrementAccountRPM(c.Request.Context(), account.ID); err != nil {
 					reqLog.Warn("gateway.rpm_increment_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 				}
@@ -1391,7 +1391,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						return
 					}
 					streamStarted = streamStarted || webHeartbeatOnly
-					action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
+					action := fs.handleAccountFailure(c.Request.Context(), h.gatewayService, account, failoverErr)
 					switch action {
 					case FailoverContinue:
 						if h.gatewayService.ShouldClearStickyAccount(account, schedReqModel) {
@@ -1450,7 +1450,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			// RPM 计数递增（Forward 成功后）
 			// 注意：TOCTOU 竞态是已知且可接受的设计权衡，与 WindowCost 一致的 soft-limit 模式。
 			// 在高并发下可能短暂超出 RPM 限制，但不会导致请求失败。
-			if account.SupportsAnthropicSchedulingControls() && account.GetBaseRPM() > 0 {
+			if account.SupportsAnthropicSchedulingControls() && !service.IsClaudeOAuthSchedulingAccount(account) && account.GetBaseRPM() > 0 {
 				if err := h.gatewayService.IncrementAccountRPM(c.Request.Context(), account.ID); err != nil {
 					reqLog.Warn("gateway.rpm_increment_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 				}
@@ -2414,6 +2414,7 @@ func (h *GatewayHandler) handleConcurrencyError(c *gin.Context, err error, slotT
 }
 
 func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, platform string, streamStarted bool) {
+	failoverErr.WriteClaudeRetryHints(c)
 	statusCode := failoverErr.StatusCode
 	if failoverErr.Reason == service.ClaudeWebAccountFailoverReason {
 		status, kind, message := h.claudeWebFailoverError(c, failoverErr, "api_error")
@@ -2457,6 +2458,12 @@ func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *se
 
 	// 使用默认的错误映射
 	status, errType, errMsg := h.mapUpstreamError(statusCode)
+	if statusCode == http.StatusTooManyRequests && failoverErr.ClientMessage != "" && strings.HasPrefix(string(failoverErr.Reason), "claude_") {
+		errMsg = failoverErr.ClientMessage
+	}
+	if statusCode == http.StatusBadRequest && failoverErr.Scope == service.GatewayFailureScopeRequest && strings.HasPrefix(string(failoverErr.Reason), "claude_") {
+		status, errType, errMsg = statusCode, "invalid_request_error", "上游未接受此请求，请检查请求参数。"
+	}
 	h.handleStreamingAwareError(c, status, errType, errMsg, streamStarted)
 }
 

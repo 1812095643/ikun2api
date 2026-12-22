@@ -146,6 +146,7 @@ docs/*
 !docs/kedaya-smart-routing.md
 !docs/ADMIN_ACCOUNT_TOOLS.md
 !docs/agent-resource-safety.md
+!docs/AI_SUPPORT_KNOWLEDGE.zh-CN.md
 !docs/moego-json-batching.md
 !docs/admin-api-keys.md
 !docs/mcp.md

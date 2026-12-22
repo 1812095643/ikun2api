@@ -87,7 +87,8 @@ func TestTicketNotificationAtomicCreationAndIdempotency(t *testing.T) {
 			mock.ExpectQuery("SELECT user_id,payload_hash,ticket_id.*FOR UPDATE").WithArgs(int64(1), p.RequestKey).WillReturnRows(sqlmock.NewRows([]string{"user_id", "hash", "ticket_id"}).AddRow(8, storedHash, prior))
 			if inserted == 1 {
 				mock.ExpectQuery("INSERT INTO workspace_tickets.*").WithArgs(int64(8), "owner@example.test", "owner", p.Subject, "general", "normal").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(42))
-				message := mock.ExpectQuery("INSERT INTO workspace_ticket_messages").WithArgs(int64(42), int64(1), "支持团队", p.Content)
+				mock.ExpectQuery("SELECT CASE WHEN s.admin_identity_mode").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"name", "avatar"}).AddRow("支持团队", nil))
+				message := mock.ExpectQuery("INSERT INTO workspace_ticket_messages").WithArgs(int64(42), int64(1), "admin", "支持团队", "", nil, nil, nil, nil, nil, p.Content)
 				if scenario == "message_failure" {
 					message.WillReturnError(errors.New("storage unavailable"))
 				} else {

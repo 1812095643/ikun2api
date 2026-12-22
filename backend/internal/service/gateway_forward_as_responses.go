@@ -149,6 +149,9 @@ func (s *GatewayService) forwardAsResponsesWithoutHostedWebSearch(
 	anthropicBody = enforceCacheControlLimit(anthropicBody)
 
 	// 8. Get access token
+	if paused := s.claudeModelPaused(ctx, account, mappedModel); paused != nil {
+		return nil, paused
+	}
 	ctx, token, tokenType, err := s.accessForUpstream(ctx, account)
 	if err != nil {
 		return nil, fmt.Errorf("get access token: %w", err)
@@ -180,7 +183,7 @@ func (s *GatewayService) forwardAsResponsesWithoutHostedWebSearch(
 				UpstreamURL: safeUpstreamURL(upstreamReq.URL.String()),
 			})
 		}
-		if resp.StatusCode == http.StatusUnauthorized && !retriedRotatedToken {
+		if resp.StatusCode == http.StatusUnauthorized && !retriedRotatedToken && !claudeRetryForbidden(account, resp.Header) {
 			if rotated := s.rotatedClaudeCredential(ctx, account, token); rotated != nil {
 				_ = resp.Body.Close()
 				token = rotated.GetCredential("access_token")
@@ -201,6 +204,9 @@ func (s *GatewayService) forwardAsResponsesWithoutHostedWebSearch(
 	// 12. Handle error response with failover
 	if resp.StatusCode >= 400 {
 		respBody, _ := s.readUpstreamErrorBody(resp)
+		if IsClaudeOAuthSchedulingAccount(account) && s.shouldFailoverUpstreamError(resp.StatusCode) {
+			return nil, s.handleClaudeOAuthFailure(ctx, c, account, resp.StatusCode, resp.Header, respBody, mappedModel, "failover")
+		}
 		_ = resp.Body.Close()
 		resp.Body = io.NopCloser(bytes.NewReader(respBody))
 
@@ -214,8 +220,11 @@ func (s *GatewayService) forwardAsResponsesWithoutHostedWebSearch(
 		if !safeguardHit && s.rateLimitService != nil {
 			shouldDisable = s.rateLimitService.HandleUpstreamError(ctx, account, resp.StatusCode, resp.Header, respBody, mappedModel)
 		}
+		scope, reason := claudeRequestError(c, account, resp, respBody)
 		if !safeguardHit && (shouldDisable || s.shouldFailoverUpstreamError(resp.StatusCode)) {
 			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+				Scope:              scope,
+				Reason:             reason,
 				ProxyID:            opsUpstreamProxyID(account),
 				ProxyName:          opsUpstreamProxyName(account),
 				Platform:           account.Platform,
@@ -226,6 +235,9 @@ func (s *GatewayService) forwardAsResponsesWithoutHostedWebSearch(
 				Kind:               "failover",
 				Message:            upstreamMsg,
 			})
+			if IsClaudeOAuthSchedulingAccount(account) {
+				return nil, claudeOAuthFailure(account, resp.StatusCode, resp.Header, respBody, mappedModel)
+			}
 			return nil, &UpstreamFailoverError{
 				StatusCode:             resp.StatusCode,
 				ResponseBody:           respBody,
@@ -238,6 +250,8 @@ func (s *GatewayService) forwardAsResponsesWithoutHostedWebSearch(
 		// migrated base URL) to the client. Configured passthrough rules win.
 		setOpsUpstreamError(c, resp.StatusCode, upstreamMsg, "")
 		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+			Scope:              scope,
+			Reason:             reason,
 			ProxyID:            opsUpstreamProxyID(account),
 			ProxyName:          opsUpstreamProxyName(account),
 			Platform:           account.Platform,

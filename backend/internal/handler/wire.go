@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"github.com/MACOS-DO/sub4api/internal/adminassistant"
 	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/handler/admin"
 	"github.com/MACOS-DO/sub4api/internal/securityaudit"
@@ -204,12 +205,12 @@ func ProvideAdminSettingHandler(settingService *service.SettingService, emailSer
 
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
+	assistant *adminassistant.Runtime,
 	teamHandlers *TeamHandlers,
 	invoiceHandler *InvoiceHandler,
 	workspaceHandler *workspace.Handler,
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
-	mcpOAuthHandler *MCPOAuthHandler,
 	apiKeyHandler *APIKeyHandler,
 	usageHandler *UsageHandler,
 	redeemHandler *RedeemHandler,
@@ -234,12 +235,12 @@ func ProvideHandlers(
 	_ *service.OpenAIQuotaAutoResetService,
 ) *Handlers {
 	return &Handlers{
+		Assistant:        assistant,
 		Teams:            teamHandlers,
 		Invoices:         invoiceHandler,
 		Workspace:        workspaceHandler,
 		Auth:             authHandler,
 		User:             userHandler,
-		MCPOAuth:         mcpOAuthHandler,
 		APIKey:           apiKeyHandler,
 		Usage:            usageHandler,
 		Redeem:           redeemHandler,
@@ -264,11 +265,11 @@ func ProvideHandlers(
 
 // ProviderSet is the Wire provider set for all handlers
 var ProviderSet = wire.NewSet(
+	adminassistant.Open,
 	ProvideWorkspaceHandler,
 	// Top-level handlers
 	NewAuthHandler,
 	ProvideUserHandler,
-	NewMCPOAuthHandler,
 	NewAPIKeyHandler,
 	ProvideTeamHandlers,
 	NewInvoiceHandler,

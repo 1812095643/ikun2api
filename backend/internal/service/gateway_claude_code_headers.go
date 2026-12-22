@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -55,5 +56,11 @@ func (s *GatewayService) applyClaudeCodeControlHeaders(ctx context.Context, req 
 // Responses retain their original headers/status. Session control state is not
 // persisted at account scope, including on errors and retries.
 func (s *GatewayService) doClaudeUpstreamRequest(ctx context.Context, req *http.Request, proxyURL string, account *Account, profile *tlsfingerprint.Profile) (*http.Response, error) {
+	// RPM 保护按实际发送尝试计数，包含被拒绝、兼容接口和整流重发，不再只计成功响应。
+	if IsClaudeOAuthSchedulingAccount(account) && account.GetBaseRPM() > 0 {
+		if err := s.IncrementAccountRPM(ctx, account.ID); err != nil {
+			slog.Warn("Claude RPM 计数暂不可用", "account_id", account.ID, "error", err)
+		}
+	}
 	return s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, profile)
 }

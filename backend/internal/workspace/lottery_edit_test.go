@@ -179,7 +179,7 @@ func TestTicketInboxScopePreservesOwnerAndParameterizedSearch(t *testing.T) {
 	for _, admin := range []bool{false, true} {
 		text := "9' OR TRUE --"
 		where, args := ticketListScope(actor{ID: 8, Admin: admin}, "open", text, true)
-		if !strings.Contains(where, "($1 OR t.user_id=$2)") || !strings.Contains(where, "unread.author_role<>$6") || strings.Contains(where, text) || len(args) != 6 || args[1] != int64(8) || args[3] != text || args[4] != true {
+		if !strings.Contains(where, "($1 OR t.user_id=$2)") || !strings.Contains(where, "unread.author_role='user'") || !strings.Contains(where, "unread.author_role IN ('admin','ai_agent')") || strings.Contains(where, text) || len(args) != 6 || args[1] != int64(8) || args[3] != text || args[4] != true {
 			t.Fatalf("unsafe inbox scope: %s %#v", where, args)
 		}
 		expected := "user"

@@ -280,8 +280,55 @@ func (h *OpsHandler) GetMonitorHealth(c *gin.Context) {
 	response.Success(c, data)
 }
 
+func (h *OpsHandler) requireCenter(c *gin.Context) *notify.Center {
+	n := h.opsService.Notifications()
+	if n == nil {
+		response.Error(c, 503, "通知服务暂不可用")
+	}
+	return n
+}
+
+// 旧目录只给已授权的只读工具提供状态，不返回凭据、地址、路由或绑定。
+func (h *OpsHandler) NotificationChannelSummary(c *gin.Context) {
+	n := h.requireCenter(c)
+	if n == nil {
+		return
+	}
+	channels, err := n.Store.Channels(c.Request.Context())
+	if err != nil {
+		response.Error(c, 500, "通知渠道暂时无法读取")
+		return
+	}
+	result := make([]gin.H, 0, len(channels))
+	for _, ch := range channels {
+		result = append(result, gin.H{"kind": ch.Kind, "enabled": ch.Enabled, "state": ch.LastState})
+	}
+	response.Success(c, gin.H{"channels": result})
+}
+
+func (h *OpsHandler) DeleteNotificationChannel(c *gin.Context) {
+	n := h.requireCenter(c)
+	if n == nil {
+		return
+	}
+	rev, err := strconv.Atoi(c.Query("revision"))
+	if err != nil {
+		response.BadRequest(c, "请刷新后重新选择渠道")
+		return
+	}
+	err = n.ChangeChannel(c.Request.Context(), c.Param("id"), func() error {
+		return n.Store.DeleteChannel(c.Request.Context(), c.Param("id"), monitorActor(c), rev)
+	})
+	if err != nil {
+		monitorWriteError(c, err)
+		return
+	}
+	middleware.SetAuditAction(c, "settings.notification.channel.delete")
+	response.Success(c, gin.H{"deleted": true})
+}
+
 func (h *OpsHandler) ListNotificationChannels(c *gin.Context) {
-	n := h.requireMonitor(c)
+	n := h.requireCenter(c)
 	if n == nil {
 		return
 	}
@@ -295,11 +342,29 @@ func (h *OpsHandler) ListNotificationChannels(c *gin.Context) {
 		response.Error(c, 500, "接收对象暂时无法读取")
 		return
 	}
-	response.Success(c, gin.H{"channels": channels, "targets": targets, "kinds": domain.ChannelKinds})
+	cfg, err := n.Store.Config(c.Request.Context())
+	if err != nil {
+		response.Error(c, 500, "渠道引用暂时无法读取")
+		return
+	}
+	usage := map[string][]string{}
+	for _, p := range cfg.Policies {
+		for _, id := range append(p.TargetIDs, p.FallbackTargetIDs...) {
+			usage[id] = append(usage[id], "运维 · "+p.Name)
+		}
+	}
+	for id, r := range cfg.Rules {
+		if r.Reporting() && r.Report != nil {
+			for _, tid := range r.Report.Targets {
+				usage[tid] = append(usage[tid], "助理 · "+id)
+			}
+		}
+	}
+	response.Success(c, gin.H{"channels": channels, "targets": targets, "kinds": domain.ChannelKinds, "usage": usage})
 }
 
 func (h *OpsHandler) SaveNotificationChannel(c *gin.Context) {
-	n := h.requireMonitor(c)
+	n := h.requireCenter(c)
 	if n == nil {
 		return
 	}
@@ -323,16 +388,18 @@ func (h *OpsHandler) SaveNotificationChannel(c *gin.Context) {
 			return
 		}
 	}
-	if err := n.Store.SaveChannel(c.Request.Context(), input, actor, n.Worker.Cipher); err != nil {
+	if err := n.ChangeChannel(c.Request.Context(), input.ID, func() error {
+		return n.Store.SaveChannel(c.Request.Context(), input, actor, n.Cipher)
+	}); err != nil {
 		monitorWriteError(c, err)
 		return
 	}
-	middleware.SetAuditAction(c, "ops.notification.channel.save")
+	middleware.SetAuditAction(c, "settings.notification.channel.save")
 	h.ListNotificationChannels(c)
 }
 
 func (h *OpsHandler) TestNotificationChannel(c *gin.Context) {
-	n := h.requireMonitor(c)
+	n := h.requireCenter(c)
 	if n == nil {
 		return
 	}
@@ -351,8 +418,8 @@ func (h *OpsHandler) TestNotificationChannel(c *gin.Context) {
 		response.Error(c, 500, "操作暂时无法登记，请重试")
 		return
 	}
-	result, err := n.Worker.Test(c.Request.Context(), c.Param("id"), input.TargetID)
-	middleware.SetAuditAction(c, "ops.notification.test")
+	result, err := n.Test(c.Request.Context(), c.Param("id"), input.TargetID)
+	middleware.SetAuditAction(c, "settings.notification.test")
 	if err != nil {
 		var f *notify.Failure
 		if errors.As(err, &f) {

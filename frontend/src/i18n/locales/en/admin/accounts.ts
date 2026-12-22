@@ -1494,6 +1494,18 @@ export default {
           idleTimeoutPlaceholder: '5',
           idleTimeoutHint: 'Sessions will be released after idle timeout'
         },
+        claudeProtection: {
+          title: 'Standard 429 cooldown',
+          hint: 'Each distinct request counts once. Exhausted 5-hour and 7-day quotas follow upstream resets. A Fable 5.1 credit rejection pauses only that model across Claude OAuth accounts for 30 minutes. Parameter errors do not switch accounts.',
+          window: 'Window (minutes)',
+          threshold: 'Request threshold',
+          cooldown: 'Cooldown (minutes)',
+          recommend: 'Restore RPM & cooldown defaults',
+          summary: 'Pause this account for {cooldown} minutes after {threshold} distinct rate-limited requests in {window} minutes. No account switch. Resumes automatically.',
+          rpmHint: 'Local protection based on upstream attempts.',
+          bufferHint: 'Extra requests reserved for existing sessions above the base RPM.',
+          auto: 'Automatic by account capacity'
+        },
         rpmLimit: {
           label: 'RPM Limit',
           hint: 'Limit requests per minute to protect upstream accounts',

@@ -50,6 +50,7 @@ func Evaluate(rows []domain.Observation, now time.Time, cfg domain.Config, prior
 		e.request(o)
 		e.system(o)
 	}
+	e.accountRates()
 	e.pools()
 	e.latency()
 	e.stalls()

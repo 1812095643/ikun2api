@@ -48,6 +48,27 @@ export default {
 
     // Channel Management
     channels: {
+      metadata: {
+        search: 'Search ID, vendor, tags or description',
+        allVendors: 'All vendors', filter: 'Filter models', all: 'All models', linked: 'In catalog', incomplete: 'Needs details',
+        builtin: 'Built-in', automatic: 'Detected', custom: 'Custom', missing: 'Missing',
+        model: 'Model', vendor: 'Vendor', features: 'Capabilities & tags', source: 'Source', groups: '{count} groups',
+        unlinked: 'Unlinked', results: '{count} models', copy: 'Duplicate as new', create: 'Add model',
+        edit: 'Edit metadata', complete: 'Add details', empty: 'No matching models', open: 'View in model square',
+        loadError: 'Could not load the catalog. Please refresh.', saveError: 'Could not save details. Please try again.',
+        saved: 'Model metadata saved', resetDone: 'Defaults restored', removed: 'Custom metadata removed',
+        required: 'Enter a model ID', nameHint: 'Exact model ID used by clients',
+        vendorHint: 'Select or enter a vendor', duplicate: 'This model already exists', goEdit: 'Edit existing',
+        fillMissing: 'Fill empty fields', filled: 'Detected specifications were preserved. Review the filled fields before saving.',
+        preview: 'Catalog preview', previewHint: 'Preview the description and specifications here as you type.',
+        scope: 'Only changes the display of this model ID. Pricing, access and gateway capabilities are unaffected.',
+        linkedHint: 'Linked groups', notPublished: 'No linked groups. These details appear once the model is available in a channel or group.',
+        capabilities: 'Capabilities', description: 'Description', descriptionHint: 'Purpose and highlights. Falls back to the other language if empty.',
+        tags: 'Tags', tagsHint: 'Press Enter or use a comma', protocolHint: 'Select or enter reference protocols',
+        reset: 'Restore defaults', remove: 'Remove details', resetConfirm: 'Clear custom fields and restore current defaults?',
+        removeConfirm: 'Remove custom details? Channels and model availability will not change.',
+        unspecified: 'Not set', invalidLimit: 'Enter a whole number from 1 to 1 billion or leave blank.'
+      },
       workspace: {
         search: 'Search channels, models or mappings',
         results: '{count} channels',
