@@ -1,3 +1,4 @@
+import { buildGatewayUrl } from '@/api/url'
 import { computed, onUnmounted, shallowRef } from 'vue'
 import { getUpdateStatus, checkUpdates, performUpdate, rollback as rollbackAPI, restartService, getVersion, SYSTEM_UPDATE_WAIT_MS, type VersionInfo } from '@/api/admin/system'
 
@@ -12,7 +13,8 @@ export function useSystemUpdate(options: { autoRestart?: boolean } = { autoResta
   const error = shallowRef('')
   const needRestart = shallowRef(false)
   let disposed = false
-  onUnmounted(() => { disposed = true })
+  let probe: AbortController | undefined
+  onUnmounted(() => { disposed = true; probe?.abort() })
   const busy = computed(() => phase.value !== 'idle' && phase.value !== 'failed')
   const taskPhases = ['draining', 'interrupting', 'downloading', 'validating', 'backing_up', 'restarting']
   function taskPhase(value: string): UpdatePhase {
@@ -49,12 +51,18 @@ export function useSystemUpdate(options: { autoRestart?: boolean } = { autoResta
     phase.value = 'restarting'; error.value = ''
     const deadline = Date.now() + RESTART_WAIT_MS
     try {
-      try { await restartService() } catch (e) {
+      let previousBootId: string | undefined
+      try { previousBootId = (await restartService())?.boot_id } catch (e) {
         // 重启可能先关闭连接，再由反代返回网关错误。
         if (!isConnectionInterrupted(e)) throw e
       }
+      const started = Date.now()
+      const shortDeadline = started + 40_000
+      let firstProbe = true
       while (!disposed && Date.now() < deadline) {
-        await waitForPoll(deadline)
+        const interval = previousBootId ? (firstProbe ? 600 : 500) : (firstProbe ? 8000 : POLL_INTERVAL_MS)
+        firstProbe = false
+        await new Promise(resolve => setTimeout(resolve, Math.min(interval, deadline - Date.now())))
         if (disposed) return
         let status: Awaited<ReturnType<typeof getUpdateStatus>>
         try {
@@ -68,6 +76,20 @@ export function useSystemUpdate(options: { autoRestart?: boolean } = { autoResta
           throw new Error(status.error || '重启未完成，请检查恢复快照。')
         }
         if (!status.active && status.phase === 'idle') {
+          // 蓝绿切换期间旧进程仍可响应，必须确认新进程已接管。
+          probe = new AbortController()
+          const timeout = setTimeout(() => probe?.abort(), 2000)
+          try {
+            const health = await fetch(buildGatewayUrl('/health'), { cache: 'no-store', signal: probe.signal })
+            if (!health.ok || (await health.json()).status !== 'ok') continue
+            const bootId = health.headers.get('X-Sub2API-Boot-ID')
+            // 旧版本健康检查可能不返回启动标识，仍须通过上面的升级状态和 JSON 校验。
+            if (previousBootId && bootId === previousBootId && Date.now() < shortDeadline) continue
+          } catch { continue } finally {
+            clearTimeout(timeout)
+            probe = undefined
+          }
+          if (disposed) return
           window.location.reload()
           return
         }

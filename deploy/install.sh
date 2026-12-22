@@ -447,8 +447,9 @@ download_and_extract() {
 
     mkdir -p "$INSTALL_DIR"
 
-    install -m 0755 "$TEMP_DIR/ikun2api" "$INSTALL_DIR/.ikun2api.new"
-    mv -f "$INSTALL_DIR/.ikun2api.new" "$INSTALL_DIR/ikun2api"
+    local staged_bin="$INSTALL_DIR/.ikun2api.new.$$"
+    install -m 0755 "$TEMP_DIR/ikun2api" "$staged_bin"
+    mv -f "$staged_bin" "$INSTALL_DIR/ikun2api"
     chmod +x "$INSTALL_DIR/ikun2api"
 
     if [ -d "$TEMP_DIR/deploy" ]; then
@@ -630,11 +631,6 @@ upgrade() {
     CURRENT_VERSION=$("$INSTALL_DIR/ikun2api" --version 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' || echo "unknown")
     print_info "$(msg 'current_version'): $CURRENT_VERSION"
 
-    if systemctl is-active --quiet ikun2api; then
-        print_info "$(msg 'stopping_service')"
-        systemctl stop ikun2api
-    fi
-
     cp "$INSTALL_DIR/ikun2api" "$INSTALL_DIR/ikun2api.backup"
     print_info "$(msg 'backup_created'): $INSTALL_DIR/ikun2api.backup"
 
@@ -644,7 +640,7 @@ upgrade() {
     chown "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR/ikun2api"
 
     print_info "$(msg 'starting_service')"
-    systemctl start ikun2api
+    systemctl restart ikun2api
 
     print_success "$(msg 'upgrade_complete')"
 }
@@ -671,11 +667,6 @@ install_version() {
         exit 0
     fi
 
-    if systemctl is-active --quiet ikun2api; then
-        print_info "$(msg 'stopping_service')"
-        systemctl stop ikun2api
-    fi
-
     if [ -f "$INSTALL_DIR/ikun2api" ]; then
         local backup_name
         if [ "$current_version" != "unknown" ] && [ "$current_version" != "not_installed" ]; then
@@ -694,7 +685,7 @@ install_version() {
     chown "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR/ikun2api"
 
     print_info "$(msg 'starting_service')"
-    if systemctl start ikun2api; then
+    if systemctl restart ikun2api; then
         print_success "$(msg 'service_started')"
     else
         print_error "$(msg 'service_start_failed')"

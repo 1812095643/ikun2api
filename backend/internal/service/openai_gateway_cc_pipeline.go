@@ -126,6 +126,12 @@ func (s *OpenAIGatewayService) failoverOpenAIUpstreamHTTPError(
 	upstreamMsg string,
 	upstreamModel string,
 ) *UpstreamFailoverError {
+	if hit, _, _ := detectOpenAICyberPolicy(respBody); hit {
+		return nil
+	}
+	if isClaudeSafeguardForAccount(account, resp.StatusCode, respBody, upstreamModel) {
+		return nil
+	}
 	shouldFailover := s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMsg, respBody)
 	tempUnscheduled := false
 	if c != nil && account != nil && account.Platform != PlatformGrok && !shouldFailover && !IsResponseCommitted(c) && s.rateLimitService != nil {
@@ -233,6 +239,7 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	if !preserveBody {
 		body = ensureDeepSeekChatReasoningPlaceholders(account, body)
 		// AI Studio 会拒绝缺少 Gemini thought signature 的工具回执。
+		body = clampDeepSeekChatTemperature(account, body)
 		body = ensureGeminiChatThoughtSignatures(account, body)
 	}
 	// Ollama Cloud 请求期定价预检（raw CC 出站）：未定价模型在任何上游 I/O 之前
@@ -356,6 +363,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 		if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
 			observer.ObserveOpenAI([]byte(payload), "")
 		}
+		MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
 
 		if u := extractCCStreamUsage(payload); u != nil {
 			st.Usage = *u
@@ -467,6 +475,7 @@ func (s *OpenAIGatewayService) readCCUpstreamJSONResponse(
 	if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
 		observer.ObserveOpenAI(respBody, "")
 	}
+	MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, resp.Header.Get("x-request-id"))
 
 	usage := OpenAIUsage{}
 	if parsed, ok := extractOpenAIUsageFromJSONBytes(respBody); ok {

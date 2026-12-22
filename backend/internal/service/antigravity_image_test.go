@@ -28,6 +28,12 @@ func TestIsImageGenerationModel_GeminiFlashLiteImage(t *testing.T) {
 	require.False(t, isImageGenerationModel("gemini-3.1-flash-lite"))
 }
 
+func TestIsImageGenerationModel_GeminiNanoBanana3(t *testing.T) {
+	require.True(t, isImageGenerationModel("gemini-nano-banana-3"))
+	require.True(t, isImageGenerationModel("models/gemini-nano-banana-3"))
+	require.True(t, isImageGenerationModel("gemini-nano-banana-3-preview"))
+}
+
 // TestIsImageGenerationModel_RegularModel 测试普通模型不被识别为图片模型
 func TestIsImageGenerationModel_RegularModel(t *testing.T) {
 	require.False(t, isImageGenerationModel("claude-3-opus"))
@@ -51,7 +57,7 @@ func TestIsImageGenerationModel_NanoBananaVersions(t *testing.T) {
 	for _, model := range []string{"gemini-nano-banana-2.1", "gemini-nano-banana-3", "models/gemini-nano-banana-3", " GEMINI-NANO-BANANA-3 "} {
 		require.True(t, isImageGenerationModel(model), model)
 	}
-	for _, model := range []string{"gemini-nano-banana-", "gemini-nano-banana-3-preview", "gemini-nano-banana-2..1", "custom-gemini-nano-banana-3"} {
+	for _, model := range []string{"gemini-nano-banana-", "gemini-nano-banana-3x-preview", "gemini-nano-banana-2..1", "custom-gemini-nano-banana-3"} {
 		require.False(t, isImageGenerationModel(model), model)
 	}
 }
@@ -70,6 +76,24 @@ func TestExtractImageSize_ValidSizes(t *testing.T) {
 
 	// 4K
 	body = []byte(`{"generationConfig":{"imageConfig":{"imageSize":"4K"}}}`)
+	require.Equal(t, "4K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
+
+	// 8K
+	body = []byte(`{"generationConfig":{"imageConfig":{"imageSize":"8K"}}}`)
+	require.Equal(t, "8K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
+
+	// snake_case & resolution (Interactions API)
+	body = []byte(`{"generation_config":{"image_config":{"image_size":"8k"}}}`)
+	require.Equal(t, "8K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
+
+	body = []byte(`{"generation_config":{"image_config":{"resolution":"8K"}}}`)
+	require.Equal(t, "8K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
+
+	// response_format object & array (Interactions API ImageResponseFormat)
+	body = []byte(`{"response_format":{"type":"image","image_size":"8K"}}`)
+	require.Equal(t, "8K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
+
+	body = []byte(`{"response_format":[{"type":"text"},{"type":"image","imageSize":"4K"}]}`)
 	require.Equal(t, "4K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
 }
 
@@ -131,7 +155,7 @@ func TestExtractImageSize_InvalidSize(t *testing.T) {
 	body := []byte(`{"generationConfig":{"imageConfig":{"imageSize":"3K"}}}`)
 	require.Equal(t, "2K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
 
-	body = []byte(`{"generationConfig":{"imageConfig":{"imageSize":"8K"}}}`)
+	body = []byte(`{"generationConfig":{"imageConfig":{"imageSize":"16K"}}}`)
 	require.Equal(t, "2K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
 
 	body = []byte(`{"generationConfig":{"imageConfig":{"imageSize":"invalid"}}}`)

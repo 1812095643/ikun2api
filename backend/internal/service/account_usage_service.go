@@ -1870,7 +1870,10 @@ func (s *AccountUsageService) fetchOAuthUsageRaw(ctx context.Context, account *A
 	// 尝试获取缓存的 Fingerprint（包含 User-Agent 等信息）
 	if s.identityCache != nil {
 		if fp, err := s.identityCache.GetFingerprint(ctx, account.ID); err == nil && fp != nil {
-			opts.Fingerprint = fp
+			// 用量查询不能转发旧缓存中未经当前配置确认的客户端标识，也不回写账号身份。
+			if fp.UserAgent == defaultFingerprint().UserAgent {
+				opts.Fingerprint = fp
+			}
 		}
 	}
 

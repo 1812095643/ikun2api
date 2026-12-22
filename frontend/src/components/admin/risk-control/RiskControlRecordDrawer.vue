@@ -27,7 +27,7 @@ const {
         {{ engineLabel(inputDetailRow.engine_meta.engine) }} · {{ inputDetailRow.engine_meta.model || '-' }} · {{ inputDetailRow.engine_meta.rules_version || '-' }}
         <span v-if="inputDetailRow.engine_meta.skipped_images"> · {{ t('admin.riskControl.skippedImages', { count: inputDetailRow.engine_meta.skipped_images }) }}</span>
       </template>
-      <template v-else>{{ ['cyber_policy', 'image_safety', 'keyword_block', 'hash_block'].includes(inputDetailRow.action) ? '-' : t('admin.riskControl.legacyAuditSource') }}</template>
+      <template v-else>{{ ['cyber_policy', 'claude_safeguard', 'image_safety', 'openai_safety', 'keyword_block', 'hash_block'].includes(inputDetailRow.action) ? '-' : t('admin.riskControl.legacyAuditSource') }}</template>
     </div>
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <div class="rounded-lg border border-gray-100 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800/70">
@@ -71,6 +71,10 @@ const {
         </span>
       </div>
       <pre class="audit-code mt-3">{{ inputSummaryText(inputDetailRow) }}</pre>
+      <div v-if="inputDetailRow.input_excerpt && inputDetailRow.error" data-test="input-detail-upstream-error" class="mt-4">
+        <p class="input-label">{{ t('admin.riskControl.inputDetailUpstreamError') }}</p>
+        <pre class="audit-code mt-2">{{ inputDetailRow.error }}</pre>
+      </div>
     </div>
   </div>
 

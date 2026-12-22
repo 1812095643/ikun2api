@@ -133,6 +133,9 @@ func writeOpenAICompactSSEFailureEvent(c *gin.Context, statusCode int, opsErrTyp
 
 // writeOpenAIResponsesErrorJSON preserves early HTTP errors, but never appends
 // JSON to an SSE response already committed by a transport heartbeat.
+func writeOpenAICompactSSERequestScopedFailureEvent(c *gin.Context, statusCode int, opsErrType, code, message string) {
+	writeOpenAIResponsesSSEFailureEvent(c, statusCode, gin.H{"code": code, "message": message}, opsErrType, true)
+}
 func writeOpenAIResponsesErrorJSON(c *gin.Context, statusCode int, envelope gin.H) {
 	if StopOpenAICompactSSEKeepaliveCommitted(c) {
 		errorBody, _ := envelope["error"].(gin.H)
@@ -160,7 +163,8 @@ func writeOpenAIResponsesSSEFailure(c *gin.Context, statusCode int, errorBody gi
 	writeOpenAIResponsesSSEFailureEvent(c, statusCode, errorBody, "")
 }
 
-func writeOpenAIResponsesSSEFailureEvent(c *gin.Context, statusCode int, errorBody gin.H, opsErrType string) {
+func writeOpenAIResponsesSSEFailureEvent(c *gin.Context, statusCode int, errorBody gin.H, opsErrType string, scoped ...bool) {
+	requestScoped := len(scoped) > 0 && scoped[0]
 	if c == nil {
 		return
 	}
@@ -189,7 +193,17 @@ func writeOpenAIResponsesSSEFailureEvent(c *gin.Context, statusCode int, errorBo
 		errorBody["message"] = message
 	}
 	MarkResponseCommitted(c)
-	MarkOpsStreamError(c, opsErrType, message, statusCode)
+	if requestScoped {
+		MarkOpsStreamErrorValue(c, OpsStreamError{
+			ErrType:        opsErrType,
+			Code:           code,
+			Message:        message,
+			IntendedStatus: statusCode,
+			RequestScoped:  true,
+		})
+	} else {
+		MarkOpsStreamError(c, opsErrType, message, statusCode)
+	}
 	model := ""
 	if c.Request != nil {
 		ctx := c.Request.Context()

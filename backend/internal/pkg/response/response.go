@@ -23,11 +23,12 @@ type Response struct {
 
 // PaginatedData 分页数据格式（匹配前端期望）
 type PaginatedData struct {
-	Items    any   `json:"items"`
-	Total    int64 `json:"total"`
-	Page     int   `json:"page"`
-	PageSize int   `json:"page_size"`
-	Pages    int   `json:"pages"`
+	Items             any   `json:"items"`
+	Total             int64 `json:"total"`
+	Page              int   `json:"page"`
+	PageSize          int   `json:"page_size"`
+	Pages             int   `json:"pages"`
+	TotalIsLowerBound bool  `json:"total_is_lower_bound,omitempty"`
 }
 
 // Success 返回成功响应
@@ -126,7 +127,7 @@ func Paginated(c *gin.Context, items any, total int64, page, pageSize int) {
 	Success(c, NewPaginatedData(items, total, page, pageSize))
 }
 
-// NewPaginatedData 供附带筛选策略的列表复用统一分页结构。
+// NewPaginatedData builds the standard pagination fields for list responses.
 func NewPaginatedData(items any, total int64, page, pageSize int) PaginatedData {
 	pages := int(math.Ceil(float64(total) / float64(pageSize)))
 	if pages < 1 {

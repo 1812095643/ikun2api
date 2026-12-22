@@ -10,6 +10,7 @@ const props = defineProps<{
   page: number
   pageSize: number
   total: number
+  totalIsLowerBound?: boolean
   itemCount?: number
   loading?: boolean
   fixedSize?: boolean
@@ -33,6 +34,7 @@ function change(page: number, size: number) {
 <template>
   <footer v-if="total > 0" class="usage-pagination">
     <span>{{ itemCount == null ? t('usage.recordCount', { count: total }) : t('usage.pageRecordCount', { count: itemCount }) }}</span>
+    <span v-if="totalIsLowerBound">{{ t('pagination.pageOfAtLeast', { page, total: Math.ceil(total / pageSize) }) }}</span>
     <AntPagination
       :current="page" :page-size="pageSize" :total="total" :disabled="loading"
       :page-size-options="pageSizes" :show-size-changer="!compact && !fixedSize"

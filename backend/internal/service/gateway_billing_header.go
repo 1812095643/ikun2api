@@ -7,7 +7,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 // ccVersionInBillingRe matches the semver part of cc_version (X.Y.Z).
@@ -48,14 +47,18 @@ func effectiveRequestBillingUserAgent(mimicUserAgent, clientUserAgent, tokenType
 	}
 	return ""
 }
-func syncBillingHeaderVersion(body []byte, userAgent string, c *gin.Context) []byte {
+func syncBillingHeaderVersion(body []byte, userAgent string, contexts ...*gin.Context) []byte {
+	var c *gin.Context
+	if len(contexts) > 0 {
+		c = contexts[0]
+	}
 	version := ExtractCLIVersion(userAgent)
 	if version == "" {
 		return body
 	}
 
-	systemResult := gjson.GetBytes(body, "system")
-	if !systemResult.Exists() || !systemResult.IsArray() {
+	systemResult := parseRawJSONView(body).Get("system")
+	if !systemResult.IsArray() {
 		return body
 	}
 
@@ -71,26 +74,34 @@ func syncBillingHeaderVersion(body []byte, userAgent string, c *gin.Context) []b
 	// The fingerprint depends only on the original messages and version, so it
 	// is the same for every billing block. Compute it lazily, at most once.
 	fingerprintedReplacement := ""
-	idx := 0
+	var edits []jsonSpanEdit
 	systemResult.ForEach(func(_, item gjson.Result) bool {
 		text := item.Get("text")
-		if text.Exists() && text.Type == gjson.String &&
-			strings.HasPrefix(text.String(), "x-anthropic-billing-header") {
+		if !text.Exists() || text.Type != gjson.String {
+			return true
+		}
+		rawText := text.String()
+		if !strings.HasPrefix(rawText, "x-anthropic-billing-header") {
+			return true
+		}
+		newText := rawText
+		if version != "" {
 			if fingerprintedReplacement == "" {
 				fingerprintedReplacement = replacement + "." + computeClaudeCodeFingerprintFromText(firstText, version)
 			}
-			newText := ccVersionWithFingerprintInBillingRe.ReplaceAllString(text.String(), fingerprintedReplacement)
+			newText = ccVersionWithFingerprintInBillingRe.ReplaceAllString(newText, fingerprintedReplacement)
 			newText = ccVersionInBillingRe.ReplaceAllString(newText, replacement)
-			if newText != text.String() {
-				if updated, err := sjson.SetBytes(body, fmt.Sprintf("system.%d.text", idx), newText); err == nil {
-					body = updated
-				}
+		}
+		if newText != rawText {
+			if edit, ok := newJSONSpanEdit(text, string(appendSJSONString(nil, newText))); ok {
+				edits = append(edits, edit)
 			}
 		}
-		idx++
 		return true
 	})
-
+	if out, ok := applyJSONSpanEdits(body, edits); ok {
+		return out
+	}
 	return body
 }
 

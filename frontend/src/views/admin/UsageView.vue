@@ -51,7 +51,7 @@
           <UsageTable flat :data="usageLogs" :loading="loading" :columns="visibleColumns" server-side-sort
             default-sort-key="created_at" default-sort-order="desc" @sort="handleSort" @userClick="handleUserClick"
             @user-action="handleUserAction" @ipGeoBatchFailed="handleIpGeoBatchFailed" />
-          <UsagePagination :page="pagination.page" :total="pagination.total" :item-count="usageLogs.length"
+          <UsagePagination :total-is-lower-bound="pagination.totalIsLowerBound" :page="pagination.page" :total="pagination.total" :item-count="usageLogs.length"
             :page-size="pagination.page_size" :loading="loading" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
         </div>
         <div v-show="activeTab === 'errors'">
@@ -214,7 +214,7 @@ const getLast24HoursRangeDates = (): { start: string; end: string } => {
 const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start); const endDate = ref(defaultRange.end)
 const filters = ref<AdminUsageQueryParams>({ user_id: undefined, model: undefined, group_id: undefined, request_type: undefined, native_compaction_v2: null, billing_type: null, start_date: startDate.value, end_date: endDate.value })
-const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0 })
+const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0, totalIsLowerBound: false })
 const sortState = reactive({
   sort_by: 'created_at',
   sort_order: 'desc' as 'asc' | 'desc'
@@ -312,7 +312,11 @@ const loadLogs = async () => {
       buildUsageListParams(pagination.page, pagination.page_size, false),
       { signal: c.signal }
     )
-    if(!c.signal.aborted) { usageLogs.value = res.items; pagination.total = res.total }
+    if (!c.signal.aborted) {
+      usageLogs.value = res.items
+      pagination.total = res.total
+      pagination.totalIsLowerBound = res.total_is_lower_bound === true
+    }
   } catch (error: any) { if(error?.name !== 'AbortError') console.error('Failed to load usage logs:', error) } finally { if(abortController === c) loading.value = false }
 }
 const loadStats = async (force = false) => {

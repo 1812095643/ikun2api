@@ -3,8 +3,18 @@
 package service
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -185,4 +195,144 @@ func TestUpdateServiceRollbackToVersionAcceptsVPrefix(t *testing.T) {
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrRollbackVersionNotAllowed)
 	require.Contains(t, err.Error(), "no compatible release found")
+}
+
+type downloadableGitHubClientStub struct {
+	updateServiceGitHubClientStub
+	archiveBytes []byte
+	archiveName  string
+}
+
+func (s *downloadableGitHubClientStub) DownloadFile(_ context.Context, _, dest string, _ int64) error {
+	return os.WriteFile(dest, s.archiveBytes, 0o600)
+}
+
+func (s *downloadableGitHubClientStub) FetchChecksumFile(context.Context, string) ([]byte, error) {
+	sum := sha256.Sum256(s.archiveBytes)
+	return []byte(fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), s.archiveName)), nil
+}
+
+func buildTarGzWithBinary(t *testing.T, name string, payload []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gzw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gzw)
+	require.NoError(t, tw.WriteHeader(&tar.Header{
+		Name:     name,
+		Mode:     0o755,
+		Size:     int64(len(payload)),
+		Typeflag: tar.TypeReg,
+	}))
+	_, err := tw.Write(payload)
+	require.NoError(t, err)
+	require.NoError(t, tw.Close())
+	require.NoError(t, gzw.Close())
+	return buf.Bytes()
+}
+
+func buildZipWithBinary(t *testing.T, name string, payload []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create(name)
+	require.NoError(t, err)
+	_, err = w.Write(payload)
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	return buf.Bytes()
+}
+
+func TestUpdateServiceExtractBinarySupportsTarGzAndZip(t *testing.T) {
+	svc := NewUpdateService(&updateServiceCacheStub{}, &updateServiceGitHubClientStub{}, "0.1.0", "release")
+	dir := t.TempDir()
+
+	t.Run("tar.gz extraction", func(t *testing.T) {
+		archivePath := filepath.Join(dir, "ikun2api_linux_amd64.tar.gz")
+		require.NoError(t, os.WriteFile(archivePath, buildTarGzWithBinary(t, "ikun2api", []byte("tar-binary")), 0o600))
+		dest := filepath.Join(dir, "out-tar")
+		require.NoError(t, svc.extractBinary(archivePath, dest))
+		got, err := os.ReadFile(dest)
+		require.NoError(t, err)
+		require.Equal(t, []byte("tar-binary"), got)
+	})
+
+	t.Run("windows zip extraction", func(t *testing.T) {
+		archivePath := filepath.Join(dir, "ikun2api_windows_amd64.zip")
+		require.NoError(t, os.WriteFile(archivePath, buildZipWithBinary(t, "ikun2api.exe", []byte("zip-binary")), 0o600))
+		dest := filepath.Join(dir, "out-zip.exe")
+		require.NoError(t, svc.extractBinary(archivePath, dest))
+		got, err := os.ReadFile(dest)
+		require.NoError(t, err)
+		require.Equal(t, []byte("zip-binary"), got)
+	})
+
+	t.Run("zip path traversal rejected", func(t *testing.T) {
+		archivePath := filepath.Join(dir, "evil.zip")
+		require.NoError(t, os.WriteFile(archivePath, buildZipWithBinary(t, "../ikun2api", []byte("evil")), 0o600))
+		dest := filepath.Join(dir, "out-evil")
+		require.ErrorContains(t, svc.extractBinary(archivePath, dest), "path traversal")
+	})
+}
+
+func TestUpdateServicePerformUpdateRejectsUnverifiedBinaryAndPreservesCurrent(t *testing.T) {
+	t.Setenv("IKUN_SUPERVISED_CHILD", "1")
+	dir := t.TempDir()
+	exePath := filepath.Join(dir, "ikun2api")
+	originalBytes := []byte("original-valid-binary")
+	require.NoError(t, os.WriteFile(exePath, originalBytes, 0o755))
+
+	archiveName := fmt.Sprintf("ikun2api_0.2.0_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+	badPayload := []byte("corrupted-or-wrong-arch-payload-that-is-not-a-valid-executable-at-all")
+	archiveBytes := buildTarGzWithBinary(t, "ikun2api", badPayload)
+
+	gh := &downloadableGitHubClientStub{
+		archiveBytes: archiveBytes,
+		archiveName:  archiveName,
+		updateServiceGitHubClientStub: updateServiceGitHubClientStub{
+			release: &GitHubRelease{
+				TagName: "v0.2.0",
+				Assets: []GitHubAsset{
+					{Name: archiveName, BrowserDownloadURL: "https://github.com/1812095643/ikun2api/releases/download/v0.2.0/" + archiveName},
+					{Name: "checksums.txt", BrowserDownloadURL: "https://github.com/1812095643/ikun2api/releases/download/v0.2.0/checksums.txt"},
+				},
+			},
+		},
+	}
+
+	svc := NewUpdateService(&updateServiceCacheStub{}, gh, "0.1.0", "release")
+	svc.executablePathFn = func() (string, error) { return exePath, nil }
+	// Use real production verifier: badPayload is neither ELF/Mach-O/PE nor runnable.
+	err := svc.PerformUpdate(context.Background())
+	require.Error(t, err)
+	candidate := filepath.Join(dir, "candidate")
+	require.NoError(t, svc.extractBinary(func() string {
+		archive := filepath.Join(dir, archiveName)
+		require.NoError(t, os.WriteFile(archive, archiveBytes, 0600))
+		return archive
+	}(), candidate))
+	require.Error(t, svc.verifyBinary(context.Background(), candidate))
+
+	// Original binary must remain completely untouched and no stale backup created.
+	afterBytes, readErr := os.ReadFile(exePath)
+	require.NoError(t, readErr)
+	require.Equal(t, originalBytes, afterBytes)
+	_, backupErr := os.Stat(exePath + ".backup")
+	require.True(t, os.IsNotExist(backupErr))
+}
+
+func TestUpdateServiceCanonicalExePathAndRollbackGuard(t *testing.T) {
+	svc := NewUpdateService(&updateServiceCacheStub{}, &updateServiceGitHubClientStub{}, "2.0.10", "release")
+	dir := t.TempDir()
+	current := filepath.Join(dir, "ikun2api")
+	require.NoError(t, os.WriteFile(current, []byte("current"), 0755))
+	require.NoError(t, os.WriteFile(current+".backup", []byte("stale"), 0755))
+	svc.executablePathFn = func() (string, error) { return current, nil }
+	path, err := svc.resolveExecutablePath()
+	require.NoError(t, err)
+	require.Equal(t, current, path)
+	// 本站有数据库迁移与升级日志，不能脱离兼容快照直接换回旧程序。
+	require.ErrorContains(t, svc.Rollback(), "local binary rollback is disabled")
+	got, err := os.ReadFile(current)
+	require.NoError(t, err)
+	require.Equal(t, "current", string(got))
 }

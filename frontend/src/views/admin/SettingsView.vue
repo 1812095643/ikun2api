@@ -675,7 +675,7 @@
                         </p>
                       </div>
                       <AntSwitch
-                        v-model:checked="form.totp_enabled"
+                        v-model:checked="form.totp_enabled" data-testid="totp-toggle"
                         :disabled="!form.totp_encryption_key_configured"
                      />
                     </div>
@@ -751,7 +751,7 @@
                           {{ t("admin.settings.security.stepUpHint") }}
                         </p>
                       </div>
-                      <AntSwitch v-model:checked="form.step_up_enabled" />
+                      <AntSwitch v-model:checked="form.step_up_enabled" data-testid="step-up-toggle" />
                     </div>
 
                     <!-- 会话 IP/UA 绑定 -->
@@ -6114,6 +6114,7 @@
                                 { value: 'tavily', label: 'Tavily' },
                                 { value: 'exa', label: 'Exa' },
                                 { value: 'deepseek', label: 'DeepSeek Search / Fetch' },
+                          { value: 'searchapi', label: 'SearchApi' },
                               ]"
                               class="w-36"
                               @click.stop
@@ -9944,6 +9945,22 @@ const codexProbeTemplatePlaceholders = [
   { token: '{{MODELTRACE_PROMPT}}', label: 'admin.settings.gatewayForwarding.codexProbeChallenge' },
 ];
 
+// Other tabs can save this form too. Only send a security switch if the
+// operator changed it since the last successful load or save in this view.
+const securitySwitchKeys = [
+  "totp_enabled",
+  "passkey_enabled",
+  "session_binding_enabled",
+  "step_up_enabled",
+] as const;
+const savedSecuritySwitches = new Map<(typeof securitySwitchKeys)[number], boolean>();
+
+function rememberSecuritySwitches() {
+  for (const key of securitySwitchKeys) {
+    savedSecuritySwitches.set(key, form[key]);
+  }
+}
+
 async function loadSettings() {
   loading.value = true;
   loadFailed.value = false;
@@ -10113,6 +10130,8 @@ async function loadSettings() {
         }));
       openaiFastPolicyLoaded.value = true;
     }
+
+    rememberSecuritySwitches();
 
     // Load web search emulation config separately
     await loadWebSearchConfig();
@@ -10433,15 +10452,11 @@ async function saveSettings() {
       promo_code_enabled: form.promo_code_enabled,
       invitation_code_enabled: form.invitation_code_enabled,
       password_reset_enabled: form.password_reset_enabled,
-      totp_enabled: form.totp_enabled,
-      passkey_enabled: form.passkey_enabled,
-      session_binding_enabled: form.session_binding_enabled,
       claude_web_enabled: form.claude_web_enabled,
       claude_web_simulate_cache: form.claude_web_simulate_cache,
       claude_web_cache_percent: form.claude_web_cache_percent,
       claude_web_idle_cleanup_enabled: form.claude_web_idle_cleanup_enabled,
       claude_web_idle_timeout_minutes: form.claude_web_idle_timeout_minutes,
-      step_up_enabled: form.step_up_enabled,
       login_agreement_enabled: form.login_agreement_enabled,
       login_agreement_mode: form.login_agreement_mode,
       login_agreement_updated_at: form.login_agreement_updated_at,
@@ -10792,6 +10807,12 @@ async function saveSettings() {
     );
     appendAuthSourceDefaultsToUpdateRequest(payload, authSourceDefaults);
 
+    for (const [key, saved] of savedSecuritySwitches) {
+      if (form[key] !== saved) {
+        payload[key] = form[key];
+      }
+    }
+
     const updated = await settingsStepUp.run(() =>
       adminAPI.settings.updateSettings(payload),
     );
@@ -10805,6 +10826,7 @@ async function saveSettings() {
     }
     savedWebChat = form.web_chat;
     savedChannelMonitorEnabled = form.channel_monitor_enabled;
+    rememberSecuritySwitches();
     if (updated.openai_oauth_scheduling_rate_multiplier === null) {
       form.openai_oauth_scheduling_rate_multiplier = null;
     }

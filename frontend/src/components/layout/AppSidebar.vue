@@ -215,6 +215,14 @@ const invoiceSmtpBadge = computed<NavigationBadge | undefined>(() => {
   return { count: 0, dot: true, label: t('nav.invoiceSmtpMissingHint') }
 })
 
+// 简易模式不显示管理员的个人区，两种布局仍使用相同的渠道入口和开关。
+function channelNavItems(): NavItem[] {
+  return [
+    { path: '/available-channels', label: t('nav.availableChannels'), icon: ApiOutlined, featureFlag: flagAvailableChannels },
+    { path: '/monitor', label: t('nav.channelStatus'), icon: LineChartOutlined, featureFlag: flagChannelMonitor },
+  ]
+}
+
 // buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
 // withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
 //
@@ -246,8 +254,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/tickets', label: '我的工单', icon: CustomerServiceOutlined },
     { path: '/profile', label: t('nav.profile'), icon: UserOutlined },
     { path: '/lottery', label: '幸运抽奖', icon: GiftOutlined },
-    { path: '/available-channels', label: t('nav.availableChannels'), icon: ApiOutlined, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
-    { path: '/monitor', label: t('nav.channelStatus'), icon: LineChartOutlined, featureFlag: flagChannelMonitor },
+    ...channelNavItems(),
     { path: '/purchase', label: purchaseNavLabel.value, icon: WalletOutlined, hideInSimpleMode: true },
     { path: '/orders', label: t('nav.billingManagement'), icon: OrderedListOutlined, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: ShareAltOutlined, hideInSimpleMode: true, featureFlag: flagAffiliate },
@@ -302,6 +309,9 @@ const adminTourTargets: Record<string, string> = {
 
 // 新增父项只用于折叠；实际页面路径仍独立管理显隐，不挂到已有父项的显隐开关上。
 const adminNavItems = computed((): NavItem[] => {
+  const monitor: NavItem = {
+    path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: LineChartOutlined, featureFlag: flagChannelMonitor
+  }
   const baseItems: NavItem[] = [
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardOutlined },
     { path: '/admin/ops', label: t('nav.ops'), icon: LineChartOutlined, featureFlag: flagOpsWorkspace },
@@ -378,6 +388,8 @@ const adminNavItems = computed((): NavItem[] => {
 
   // 简单模式下保留 API 密钥入口
   if (authStore.isSimpleMode) {
+    if (flagChannelMonitor() && !filtered.some(item => item.path === monitor.path || item.children?.some(child => child.path === monitor.path))) filtered.push(monitor)
+    filtered.push(...filterAvailableNavItems(channelNavItems(), true))
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyOutlined })
     if (flagMCP()) filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })
   }

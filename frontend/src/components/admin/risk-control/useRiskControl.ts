@@ -1013,6 +1013,8 @@ function useRiskControl(active: Readonly<Ref<boolean>>, recordsVisible: Readonly
 
   function resultLabel(row: ContentModerationLog): string {
     if (row.action === 'cyber_policy') return t('admin.riskControl.action.cyberPolicy')
+    if (row.action === 'claude_safeguard') return t('admin.riskControl.action.claudeSafeguard')
+    if (row.action === 'openai_safety') return t('admin.riskControl.action.openaiSafety')
     if (row.action === 'image_safety') return t('admin.riskControl.action.imageSafety')
     if (row.action === 'keyword_block') return t('admin.riskControl.action.keywordBlock')
     if (row.action === 'hash_block') return t('admin.riskControl.result.blocked')
@@ -1023,9 +1025,9 @@ function useRiskControl(active: Readonly<Ref<boolean>>, recordsVisible: Readonly
   }
 
   function resultColor(row: ContentModerationLog): string {
-    if (['block', 'keyword_block', 'hash_block', 'cyber_policy'].includes(row.action)) return 'error'
+    if (['block', 'keyword_block', 'hash_block', 'cyber_policy', 'claude_safeguard'].includes(row.action)) return 'error'
     // 上游图片安全拒绝仅记录命中，不算审核出错。
-    if (row.action === 'image_safety') return 'warning'
+    if (row.action === 'image_safety' || row.action === 'openai_safety') return 'warning'
     if (row.action === 'error' || row.error) return 'warning'
     return row.flagged ? 'warning' : 'success'
   }

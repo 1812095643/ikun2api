@@ -13,15 +13,19 @@ import type { UserSubscription, SubscriptionProgress } from '@/types'
  */
 export interface SubscriptionSummary {
   active_count: number
+  total_used_usd: number
   subscriptions: Array<{
     id: number
+    group_id: number
     group_name: string
     status: string
-    daily_progress: number | null
-    weekly_progress: number | null
-    monthly_progress: number | null
-    expires_at: string | null
-    days_remaining: number | null
+    daily_used_usd?: number
+    daily_limit_usd?: number
+    weekly_used_usd?: number
+    weekly_limit_usd?: number
+    monthly_used_usd?: number
+    monthly_limit_usd?: number
+    expires_at?: string
   }>
 }
 
@@ -46,11 +50,14 @@ function universalProgressAdapter(x: UniversalSubscription): UserSubscription {
   group: { id: 0, name: x.name, platform: 'composite', subscription_type: 'subscription', rate_multiplier: 1, daily_limit_usd: x.daily_limit_usd, weekly_limit_usd: x.weekly_limit_usd, monthly_limit_usd: x.monthly_limit_usd } as Group }
 }
 
-/**
- * Get progress for all user's active subscriptions
- */
-export async function getSubscriptionsProgress(): Promise<SubscriptionProgress[]> {
-  const response = await apiClient.get<SubscriptionProgress[]>('/subscriptions/progress')
+export interface SubscriptionProgressInfo {
+  subscription: UserSubscription
+  progress: SubscriptionProgress
+}
+
+/** Get the active subscriptions and progress calculated from the same snapshot. */
+export async function getSubscriptionsProgress(): Promise<SubscriptionProgressInfo[]> {
+  const response = await apiClient.get<SubscriptionProgressInfo[]>('/subscriptions/progress')
   return response.data
 }
 

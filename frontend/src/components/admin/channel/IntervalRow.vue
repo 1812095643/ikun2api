@@ -3,7 +3,7 @@
     <div class="interval-fields">
       <label v-if="mode !== 'token'">
         <span>{{ t(mode === 'image' || mode === 'video' ? 'admin.channels.form.resolution' : 'admin.channels.form.tierLabel') }}</span>
-        <AntInput :value="interval.tier_label" :placeholder="mode === 'image' ? '1K / 2K / 4K' : undefined"
+        <AntInput :value="interval.tier_label" :placeholder="mode === 'image' ? '1K / 2K / 4K / 8K' : undefined"
           @update:value="emitField('tier_label', $event)" />
       </label>
       <label>

@@ -346,3 +346,49 @@ func TestBuildCodexUsageProgressFromExtra_ZerosExpiredWindow(t *testing.T) {
 		}
 	})
 }
+
+type stubClaudeUsageFetcher struct {
+	lastOpts *ClaudeUsageFetchOptions
+}
+
+func (s *stubClaudeUsageFetcher) FetchUsage(context.Context, string, string) (*ClaudeUsageResponse, error) {
+	return &ClaudeUsageResponse{}, nil
+}
+
+func (s *stubClaudeUsageFetcher) FetchUsageWithOptions(_ context.Context, opts *ClaudeUsageFetchOptions) (*ClaudeUsageResponse, error) {
+	s.lastOpts = opts
+	return &ClaudeUsageResponse{}, nil
+}
+
+func TestFetchOAuthUsageRawSanitizesPoisonedThirdPartyFingerprint(t *testing.T) {
+	const desktop3pUA = "claude-cli/2.1.330 (external, claude-desktop-3p, agent-sdk/0.3.330)"
+	cache := &stubIdentityCache{fingerprint: &Fingerprint{
+		UserAgent: desktop3pUA,
+		ClientID:  "cid-1",
+		UpdatedAt: time.Now().Unix(),
+	}}
+	fetcher := &stubClaudeUsageFetcher{}
+	svc := &AccountUsageService{
+		usageFetcher:  fetcher,
+		identityCache: cache,
+	}
+	account := &Account{
+		ID:          1,
+		Platform:    PlatformAnthropic,
+		Type:        AccountTypeOAuth,
+		Credentials: map[string]any{"access_token": "tok"},
+	}
+
+	if _, err := svc.fetchOAuthUsageRaw(context.Background(), account); err != nil {
+		t.Fatalf("fetchOAuthUsageRaw failed: %v", err)
+	}
+	if fetcher.lastOpts == nil || fetcher.lastOpts.Fingerprint != nil {
+		t.Fatal("不能把旧缓存里的第三方客户端标识带入用量查询")
+	}
+	if cache.fingerprint.UserAgent != desktop3pUA {
+		t.Fatal("只读用量查询不应修改共享缓存对象")
+	}
+	if cache.setCalls != 0 {
+		t.Fatalf("expected usage fetch not to write cache, got %d writes", cache.setCalls)
+	}
+}

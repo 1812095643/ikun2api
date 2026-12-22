@@ -2013,11 +2013,11 @@
         <p id="codex-image-bridge-help" class="input-hint">{{ codexImageToolHint }}</p>
       </div>
 
-      <div v-if="account?.platform === 'openai' && account.type === 'oauth' && !isSparkShadow" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+      <div v-if="account?.platform === 'openai' && (account.type === 'oauth' || account.type === 'apikey') && !isSparkShadow" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div class="min-w-0">
             <label class="input-label mb-0" for="edit-codex-video-read-bridge">{{ t('admin.accounts.openai.codexVideoReadBridge') }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.openai.codexVideoReadBridgeDesc') }}</p>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ account.type === 'apikey' ? t('admin.accounts.openai.codexVideoReadBridgeApiKeyDesc') : t('admin.accounts.openai.codexVideoReadBridgeDesc') }}</p>
           </div>
           <AntSelect id="edit-codex-video-read-bridge" data-testid="edit-codex-video-read-bridge-select"
             v-model:value="codexVideoReadBridgeMode" :options="codexVideoReadBridgeModeOptions" class="w-full sm:w-60 sm:shrink-0" />
@@ -3443,7 +3443,7 @@ const codexVideoReadBridgeModeOptions = computed(() => [
   { value: 'inherit' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeInherit') },
   { value: 'enabled' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeEnabled') },
   { value: 'disabled' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeDisabled') },
-])
+].filter(option => props.account?.type !== 'apikey' || option.value !== 'inherit'))
 type AnthropicAPIKeyAuthScheme = 'x_api_key' | 'authorization_bearer'
 const anthropicPassthroughEnabled = ref(false)
 const anthropicAPIKeyAuthScheme = ref<AnthropicAPIKeyAuthScheme>('x_api_key')
@@ -3986,7 +3986,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         openAIResponsesMode.value = 'auto'
       }
     }
-    codexVideoReadBridgeMode.value = 'inherit'
+    codexVideoReadBridgeMode.value = newAccount.type === 'apikey' ? 'disabled' : 'inherit'
     const nestedVideoExtra = extra?.openai && typeof extra.openai === 'object' && !Array.isArray(extra.openai)
       ? extra.openai as Record<string, unknown>
       : undefined
@@ -3997,7 +3997,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         : typeof nestedVideoExtra?.codex_video_read_bridge === 'boolean'
           ? nestedVideoExtra.codex_video_read_bridge
           : nestedVideoExtra?.codex_video_read_bridge_enabled
-    if (newAccount.type === 'oauth' && extra?.codex_video_read_bridge !== null && typeof savedVideoBridge === 'boolean') {
+    if ((newAccount.type === 'oauth' || newAccount.type === 'apikey') && extra?.codex_video_read_bridge !== null && typeof savedVideoBridge === 'boolean') {
       codexVideoReadBridgeMode.value = savedVideoBridge ? 'enabled' : 'disabled'
     }
 
@@ -4256,7 +4256,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     // Load model mappings and detect mode
     loadModelRestrictionFromMapping(credentials.model_mapping as Record<string, unknown> | undefined)
     if (
-      newAccount.platform === 'ollama_cloud' &&
+      (newAccount.platform === 'ollama_cloud' || newAccount.platform === 'typesafe') &&
       allowedModels.value.length === 0 &&
       modelMappings.value.length === 0 &&
       Array.isArray((newAccount.extra as Record<string, unknown> | undefined)?.allowed_models)
@@ -5643,7 +5643,7 @@ const prepareSubmission = async () => {
       } else {
         delete newExtra.openai_responses_flatten_namespaces
       }
-      if (props.account.type === 'oauth' && !isSparkShadow.value) {
+      if ((props.account.type === 'oauth' || props.account.type === 'apikey') && !isSparkShadow.value) {
         delete newExtra.codex_video_read_bridge_enabled
         if (newExtra.openai && typeof newExtra.openai === 'object' && !Array.isArray(newExtra.openai)) {
           const openaiExtra = { ...(newExtra.openai as Record<string, unknown>) }
@@ -5653,7 +5653,7 @@ const prepareSubmission = async () => {
           else delete newExtra.openai
         }
         if (codexVideoReadBridgeMode.value === 'enabled') newExtra.codex_video_read_bridge = true
-        else if (codexVideoReadBridgeMode.value === 'disabled') newExtra.codex_video_read_bridge = false
+        else if (props.account.type === 'oauth' && codexVideoReadBridgeMode.value === 'disabled') newExtra.codex_video_read_bridge = false
         else delete newExtra.codex_video_read_bridge
       }
 
@@ -5825,7 +5825,10 @@ const prepareSubmission = async () => {
         delete newExtra.upstream_billing_probe_enabled
         delete newExtra.upstream_billing_rate_sync_enabled
         delete newExtra.upstream_billing_group_sync_enabled
-        if (props.account.platform === 'ollama_cloud' && !isOpenAIModelRestrictionDisabled.value) {
+        if (
+          (props.account.platform === 'ollama_cloud' || props.account.platform === 'typesafe') &&
+          !isOpenAIModelRestrictionDisabled.value
+        ) {
           // 编辑弹窗统一通过 credentials.model_mapping 维护模型限制；清理历史 extra.allowed_models，
           // 防止清空模型保存后被旧 extra.allowed_models 静默复活或绕过空清单拒绝。
           delete newExtra.allowed_models

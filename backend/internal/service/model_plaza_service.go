@@ -370,7 +370,7 @@ func (s *ModelPlazaService) plazaImageDisplayPricing(ctx context.Context, m *Pla
 	if !forcePerImage && (p == nil || p.BillingMode != BillingModeImage) {
 		return p
 	}
-	if !forcePerImage && s.billingService == nil && g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil {
+	if !forcePerImage && s.billingService == nil && g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil && g.ImagePrice8K == nil {
 		return p
 	}
 	var resolved *ResolvedPricing
@@ -382,7 +382,22 @@ func (s *ModelPlazaService) plazaImageDisplayPricing(ctx context.Context, m *Pla
 		out.ReasoningEffortMultipliers = reasoningEffortMultipliersFromPricing(p)
 	}
 	groupConfig := imagePriceConfigFromAPIKey(&APIKey{Group: g})
-	for i, tier := range []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K} {
+	for i, tier := range []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K, ImageBillingSize8K} {
+		if tier == ImageBillingSize8K && g.ImagePrice8K == nil {
+			// 8K 仅展示显式定价，不能把普通按次兜底价当成新的分辨率档。
+			explicit := false
+			if p != nil {
+				for _, interval := range p.Intervals {
+					if interval.TierLabel == tier && interval.PerRequestPrice != nil {
+						explicit = true
+						break
+					}
+				}
+			}
+			if !explicit {
+				continue
+			}
+		}
 		price := g.GetImagePrice(tier)
 		if price == nil && resolved != nil && s.billingService != nil {
 			cost, err := s.billingService.CalculateCostUnified(CostInput{

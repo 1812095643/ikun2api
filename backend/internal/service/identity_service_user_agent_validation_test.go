@@ -57,7 +57,7 @@ func headersWithUA(ua string) http.Header {
 }
 
 func TestClaudeIdentityRequestHeadersCannotMutateProfile(t *testing.T) {
-	for _, ua := range []string{"", "curl/8.10.1", "claude-cli/2.1.220 (external, cli)", "claude-cli/2.999.999 (external, cli)", "claude-cli/999.0.0-local", "claude-cli/2.1.299 (external, cli)"} {
+	for _, ua := range []string{"", "curl/8.10.1", "claude-cli/2.1.330 (external, claude-desktop-3p)", "claude-cli/2.1.220 (external, cli)", "claude-cli/2.999.999 (external, cli)", "claude-cli/999.0.0-local", "claude-cli/2.1.299 (external, cli)"} {
 		t.Run(ua, func(t *testing.T) {
 			cache := &stubIdentityCache{}
 			svc := newTestIdentityService(cache)
@@ -99,3 +99,5 @@ func TestClaudeIdentityMigratesWholeProfilePreservingDevice(t *testing.T) {
 		})
 	}
 }
+
+// 第三方标记 UA（如 claude-desktop-3p）在首次创建、版本升级与存量缓存读取三条路径上均不得持久化。
