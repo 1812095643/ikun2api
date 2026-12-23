@@ -67,16 +67,6 @@ async function copyShare(action: 'link' | 'code' | 'promo') {
   <section class="affiliate-surface affiliate-share" :aria-labelledby="fieldId + '-title'">
     <header class="affiliate-section-head">
       <h2 :id="fieldId + '-title'">{{ t('affiliate.shareTitle') }}</h2>
-      <div class="affiliate-share-actions">
-        <AntButton class="affiliate-copy-button" :disabled="!inviteLink" @click="posterOpen = true">
-          <template #icon><QrcodeOutlined aria-hidden="true" /></template>{{ t('affiliate.poster.title') }}
-        </AntButton>
-        <AntButton class="affiliate-copy-button" :class="{ 'is-copied': copiedAction === 'promo' }"
-          :disabled="!inviteLink" data-test="affiliate-copy-promo" @click="copyShare('promo')">
-          <template #icon><component :is="copiedAction === 'promo' ? CheckOutlined : CopyOutlined" aria-hidden="true" /></template>
-          {{ t('affiliate.copyPromo') }}
-        </AntButton>
-      </div>
     </header>
     <div class="affiliate-share-grid">
       <div class="affiliate-copy-fields">
@@ -100,6 +90,16 @@ async function copyShare(action: 'link' | 'code' | 'promo') {
               <template #icon><component :is="copiedAction === 'code' ? CheckOutlined : CopyOutlined" aria-hidden="true" /></template>
               {{ t('affiliate.copyCode') }}
             </AntButton>
+            <div class="affiliate-share-actions">
+              <AntButton class="affiliate-copy-button" :disabled="!inviteLink" @click="posterOpen = true">
+                <template #icon><QrcodeOutlined aria-hidden="true" /></template>{{ t('affiliate.poster.title') }}
+              </AntButton>
+              <AntButton class="affiliate-copy-button" :class="{ 'is-copied': copiedAction === 'promo' }"
+                :disabled="!inviteLink" data-test="affiliate-copy-promo" @click="copyShare('promo')">
+                <template #icon><component :is="copiedAction === 'promo' ? CheckOutlined : CopyOutlined" aria-hidden="true" /></template>
+                {{ t('affiliate.copyPromo') }}
+              </AntButton>
+            </div>
           </div>
         </div>
       </div>
@@ -133,7 +133,7 @@ async function copyShare(action: 'link' | 'code' | 'promo') {
 .affiliate-share {
   container-type: inline-size;
 }
-.affiliate-share-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.affiliate-share-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .affiliate-share-grid {
   display: grid;
@@ -153,7 +153,7 @@ async function copyShare(action: 'link' | 'code' | 'promo') {
   flex-wrap: wrap;
   gap: 8px;
 }
-.affiliate-link-group { width: min(100%, max(17rem, calc(100% - 9rem))); min-width: 0; }
+.affiliate-link-group { width: 100%; min-width: 0; }
 .affiliate-link-group :deep(.ant-input) { min-width: 0; text-overflow: ellipsis; }
 .affiliate-code {
   max-width: 100%;
@@ -198,12 +198,17 @@ async function copyShare(action: 'link' | 'code' | 'promo') {
 .affiliate-howto li > span { min-width: 0; overflow-wrap: anywhere; }
 .affiliate-howto p { margin: 8px 0 0; }
 
-@container (width < 700px) {
-  .affiliate-share-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .affiliate-link-group { width: 100%; }
+@container (width < 960px) {
+  .affiliate-code-actions .affiliate-copy-button { padding-inline: 10px; }
 }
 
-@container (width < 410px) {
-  .affiliate-copy-button.ant-btn { padding-inline: 10px; }
+@container (width < 800px) {
+  .affiliate-share-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+}
+
+@container (width < 560px) {
+  .affiliate-share-actions { width: 100%; }
+  .affiliate-share-actions .affiliate-copy-button { flex: 1 0 auto; }
+  .affiliate-copy-button.ant-btn { padding-inline: 8px; }
 }
 </style>

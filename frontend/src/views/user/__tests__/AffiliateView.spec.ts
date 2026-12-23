@@ -107,7 +107,7 @@ describe('AffiliateView', () => {
     await wrapper.get('[data-test="affiliate-copy-code"]').trigger('click')
     await wrapper.get('[data-test="affiliate-copy-link"]').trigger('click')
     await flushPromises()
-    const promo = wrapper.get('.affiliate-share > header [data-test="affiliate-copy-promo"]')
+    const promo = wrapper.get('.affiliate-code-actions [data-test="affiliate-copy-promo"]')
     await promo.trigger('click')
     await flushPromises()
 
