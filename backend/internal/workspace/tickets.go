@@ -596,7 +596,7 @@ func (h *Handler) ticketImage(c *gin.Context) {
 	}
 	var raw []byte
 	var mime string
-	err = h.db.QueryRowContext(c.Request.Context(), "SELECT i.data,i.mime_type FROM workspace_ticket_images i JOIN workspace_tickets t ON t.id=i.ticket_id WHERE i.ticket_id=$1 AND i.id=$2 AND i.data IS NOT NULL AND ($3 OR t.user_id=$4)", id, c.Param("image"), a.Admin, a.ID).Scan(&raw, &mime)
+	err = h.db.QueryRowContext(c.Request.Context(), "SELECT i.data,i.mime_type FROM workspace_ticket_images i JOIN workspace_tickets t ON t.id=i.ticket_id WHERE i.ticket_id=$1 AND i.id=$2 AND i.deleted_at IS NULL AND i.data IS NOT NULL AND ($3 OR t.user_id=$4)", id, c.Param("image"), a.Admin, a.ID).Scan(&raw, &mime)
 	if err != nil {
 		fail(c, err)
 		return

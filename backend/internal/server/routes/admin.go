@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/MACOS-DO/sub4api/internal/adminassistant"
 	"github.com/MACOS-DO/sub4api/internal/agenttools"
 	"github.com/MACOS-DO/sub4api/internal/handler"
 	"github.com/MACOS-DO/sub4api/internal/pkg/response"
@@ -47,8 +48,8 @@ func RegisterAdminRoutes(
 			if limit <= 0 {
 				limit = 50
 			}
-			if limit > 256 {
-				limit = 256
+			if limit > 512 {
+				limit = 512
 			}
 			query := c.Query("q")
 			page := c.Query("page")
@@ -65,10 +66,7 @@ func RegisterAdminRoutes(
 				Available bool `json:"available"`
 			}
 			entries := []entry{}
-			for _, tool := range agenttools.Search(query, limit) {
-				if page != "" && tool.Page != page {
-					continue
-				}
+			for _, tool := range agenttools.SearchPage(query, page, limit) {
 				entries = append(entries, entry{tool, h.Assistant != nil && h.Assistant.CanUse(tool)})
 			}
 			c.JSON(200, gin.H{
@@ -100,7 +98,7 @@ func RegisterAdminRoutes(
 		registerAdminTeamRoutes(admin, h, stepUpAuth, panelRateLimiter)
 
 		// 分组管理
-		registerGroupRoutes(admin, h)
+		registerGroupRoutes(admin, h, settingService)
 
 		// 账号管理
 		registerAccountRoutes(admin, h, stepUpAuth)
@@ -178,7 +176,7 @@ func RegisterAdminRoutes(
 		registerScheduledTestRoutes(admin, h)
 
 		// 渠道管理
-		registerChannelRoutes(admin, h)
+		registerChannelRoutes(admin, h, stepUpAuth)
 
 		// 渠道监控
 		registerChannelMonitorV2Routes(admin, h, settingService)
@@ -215,6 +213,20 @@ func requireAgentToolJWT(c *gin.Context) bool {
 		return false
 	}
 	return true
+}
+
+func agentAwareStepUp(stepUpAuth middleware.StepUpAuthMiddleware) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if adminassistant.ApprovedCatalogPrice(c) {
+			c.Next()
+			return
+		}
+		if stepUpAuth == nil {
+			c.AbortWithStatus(403)
+			return
+		}
+		gin.HandlerFunc(stepUpAuth)(c)
+	}
 }
 
 func registerBusinessReportRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
@@ -461,12 +473,14 @@ func registerUserManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	}
 }
 
-func registerGroupRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+func registerGroupRoutes(admin *gin.RouterGroup, h *handler.Handlers, settings *service.SettingService) {
 	groups := admin.Group("/groups")
 	groups.Use(h.Admin.Group.ScopedAdminKeyGroupModels)
 	{
 		groups.GET("", h.Admin.Group.List)
 		groups.GET("/all", h.Admin.Group.GetAll)
+		groups.GET("/key-recommendations", h.Admin.Group.GetKeyRecommendations(settings))
+		groups.PUT("/key-recommendations", h.Admin.Group.UpdateKeyRecommendations(settings))
 		groups.GET("/usage-summary", h.Admin.Group.GetUsageSummary)
 		groups.GET("/capacity-summary", h.Admin.Group.GetCapacitySummary)
 		groups.GET("/live-capability", h.Admin.Group.GetLiveCapability)
@@ -507,6 +521,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.GET("/opencode-go-usage/settings", h.Admin.Account.GetOpenCodeGoUsageSettings)
 		accounts.PUT("/opencode-go-usage/settings", h.Admin.Account.UpdateOpenCodeGoUsageSettings)
 		accounts.GET("/:id", h.Admin.Account.GetByID)
+		accounts.GET("/:id/claude-rate-limit-settings", h.Admin.Account.GetClaudeOAuthProtection)
 		// 新版暂停打票，相关管理入口保留源码但不注册。
 		if service.CodexTicketFeatureEnabled {
 			accounts.GET("/codex-ticket-cadence", h.Admin.Account.GetCodexTicketCadence)
@@ -757,6 +772,8 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 	channels.POST("/:id/test", h.Admin.Ops.TestNotificationChannel)
 	{
 		adminSettings.GET("", h.Admin.Setting.GetSettings)
+		adminSettings.GET("/assistant-summary", h.Admin.Setting.AssistantSummary)
+		adminSettings.GET("/setup-assistant-status", h.Admin.Setting.SetupAssistantStatus)
 		adminSettings.PUT("", h.Admin.Setting.UpdateSettings)
 		adminSettings.PUT("/support-contacts", h.Admin.Setting.UpdateSupportContacts)
 		adminSettings.POST("/test-smtp", h.Admin.Setting.TestSMTPConnection)
@@ -992,13 +1009,14 @@ func registerPluginRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAut
 	}
 }
 
-func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAuth middleware.StepUpAuthMiddleware) {
 	channels := admin.Group("/channels")
 	{
 		channels.GET("", h.Admin.Channel.List)
 		channels.GET("/model-pricing", h.Admin.Channel.GetModelDefaultPricing)
 		channels.GET("/model-metadata", h.ModelPlaza.ListMetadata)
 		channels.PUT("/model-metadata", h.ModelPlaza.SaveMetadata)
+		channels.PUT("/model-catalog-price", agentAwareStepUp(stepUpAuth), h.ModelPlaza.SaveCatalogPrice)
 		channels.DELETE("/model-metadata", h.ModelPlaza.ResetMetadata)
 		channels.GET("/pricing/sync-models", h.Admin.Channel.SyncPricingModels)
 		channels.POST("/pricing/reference-prices", h.Admin.Channel.ReferencePrices)

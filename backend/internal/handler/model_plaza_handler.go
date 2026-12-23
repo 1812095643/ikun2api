@@ -64,9 +64,10 @@ type modelPlazaTimePricingPeriod struct {
 // modelPlazaTimePricing 计费会生效的分时倍率（仅倍率 ≠ 1 的时段）。
 // WeekdaysOnly 为 true 时时段仅周一至周五生效，周末整天按标准价计费。
 type modelPlazaTimePricing struct {
-	Timezone     string                        `json:"timezone"`
-	WeekdaysOnly bool                          `json:"weekdays_only,omitempty"`
-	Periods      []modelPlazaTimePricingPeriod `json:"periods"`
+	ExcludeChinaHolidays bool                          `json:"exclude_china_holidays,omitempty"`
+	Timezone             string                        `json:"timezone"`
+	WeekdaysOnly         bool                          `json:"weekdays_only,omitempty"`
+	Periods              []modelPlazaTimePricingPeriod `json:"periods"`
 }
 
 // modelPlazaModel 广场模型条目：展示基价（白名单形态）+ 官方参考价。
@@ -81,6 +82,7 @@ type modelPlazaModel struct {
 	LongContextBasis string `json:"long_context_basis,omitempty"`
 	// TimePricing 分时倍率时段，落在时段内的请求整单乘倍率；无分时省略。
 	TimePricing *modelPlazaTimePricing      `json:"time_pricing,omitempty"`
+	ShortReply  *service.ShortReplyPricing  `json:"short_context_reply,omitempty"`
 	Metadata    *service.PlazaModelMetadata `json:"metadata,omitempty"`
 }
 
@@ -287,6 +289,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 			OfficialPricing:   toModelPlazaOfficialPricing(m.OfficialPricing),
 			LongContextBasis:  string(m.LongContextBasis),
 			TimePricing:       toModelPlazaTimePricing(m.TimePricing),
+			ShortReply:        m.ShortReply,
 			Metadata:          m.Metadata,
 		})
 	}
@@ -334,7 +337,7 @@ func toModelPlazaTimePricing(p *service.TimePricingSchedule) *modelPlazaTimePric
 			Multiplier: period.Multiplier,
 		})
 	}
-	return &modelPlazaTimePricing{Timezone: p.Timezone, WeekdaysOnly: p.WeekdaysOnly, Periods: periods}
+	return &modelPlazaTimePricing{Timezone: p.Timezone, WeekdaysOnly: p.WeekdaysOnly, ExcludeChinaHolidays: p.ExcludeChinaHolidays, Periods: periods}
 }
 
 // toModelPlazaOfficialPricing 转换官方参考价；nil 透传（前端显示 "-"）。

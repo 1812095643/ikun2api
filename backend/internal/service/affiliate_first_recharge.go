@@ -109,20 +109,24 @@ func (s *AffiliateService) firstRechargeRepo() affiliateFirstRechargeRepository 
 }
 
 func (s *AffiliateService) GetFirstRechargeCampaign(ctx context.Context) (AffiliateFirstRechargeCampaign, error) {
+	if s == nil || s.settingService == nil || s.settingService.settingRepo == nil {
+		return parseFirstRechargeCampaign("")
+	}
+	raw, err := s.settingService.settingRepo.GetValue(ctx, settingAffiliateFirstRecharge)
+	if err != nil && !errors.Is(err, ErrSettingNotFound) {
+		return AffiliateFirstRechargeCampaign{}, err
+	}
+	return parseFirstRechargeCampaign(raw)
+}
+
+func parseFirstRechargeCampaign(raw string) (AffiliateFirstRechargeCampaign, error) {
 	cfg := AffiliateFirstRechargeCampaign{
 		AffiliateFirstRechargeOffer: AffiliateFirstRechargeOffer{PayPercent: 90, FirstRebatePercent: 10},
 		AllInviters:                 true,
 		InviterIDs:                  []int64{},
 	}
-	if s == nil || s.settingService == nil || s.settingService.settingRepo == nil {
+	if strings.TrimSpace(raw) == "" {
 		return cfg, nil
-	}
-	raw, err := s.settingService.settingRepo.GetValue(ctx, settingAffiliateFirstRecharge)
-	if errors.Is(err, ErrSettingNotFound) || (err == nil && strings.TrimSpace(raw) == "") {
-		return cfg, nil
-	}
-	if err != nil {
-		return cfg, err
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(raw), &fields); err != nil || fields == nil {
@@ -148,6 +152,10 @@ func (s *AffiliateService) GetFirstRechargeCampaign(ctx context.Context) (Affili
 		return cfg, fmt.Errorf("invalid stored first recharge campaign")
 	}
 	return cfg, nil
+}
+
+func (cfg AffiliateFirstRechargeCampaign) Valid() bool {
+	return validFirstRechargeCampaign(cfg)
 }
 
 func validFirstRechargeCampaign(cfg AffiliateFirstRechargeCampaign) bool {
@@ -209,7 +217,7 @@ func (s *AffiliateService) UpdateFirstRechargeCampaign(ctx context.Context, cfg 
 	if err != nil {
 		return err
 	}
-	return s.settingService.settingRepo.Set(ctx, settingAffiliateFirstRecharge, string(raw))
+	return s.saveAffiliateSettings(ctx, map[string]string{settingAffiliateFirstRecharge: string(raw)})
 }
 
 func (s *AffiliateService) firstRechargeCampaignForInviter(ctx context.Context, inviterID int64) (*AffiliateFirstRechargeCampaign, error) {

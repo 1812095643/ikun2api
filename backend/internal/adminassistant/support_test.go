@@ -126,6 +126,32 @@ func TestTicketQueuePiAndApprovalPostgres(t *testing.T) {
 	require.Equal(t, "manual", manual.State)
 	require.EqualValues(t, 2, rounds.Load())
 	require.EqualValues(t, 2, sends.Load())
+	// 纯截图由坐席自行识别；重复投递只能产生一条无需人工审核的知识库原文。
+	exec("UPDATE workspace_ai_support_settings SET agent_id='zhengxiatou',revision=revision+1")
+	exec("INSERT INTO workspace_ai_support_knowledge(slot,title,keywords,content,status,auto_reply_allowed) VALUES(3,'限流','429','请稍后重试。','published',true)")
+	var ticketID, sourceID int64
+	require.NoError(t, db.QueryRow("INSERT INTO workspace_tickets(user_id,subject) VALUES(8,'模型咨询') RETURNING id").Scan(&ticketID))
+	require.NoError(t, db.QueryRow("INSERT INTO workspace_ticket_messages(ticket_id,author_id,author_role) VALUES($1,8,'user') RETURNING id", ticketID).Scan(&sourceID))
+	data := supportJPEG(t, 8)
+	exec(`INSERT INTO workspace_ticket_images(id,ticket_id,message_id,filename,width,height,size_bytes,data)
+ VALUES($1,$2,$3,'ticket.jpg',8,8,$4,$5)`, fmt.Sprintf("%032x", sourceID), ticketID, sourceID, len(data), data)
+	w.gateway = http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rounds.Add(1)
+		raw, _ := io.ReadAll(req.Body)
+		if !strings.Contains(string(raw), "data:image/jpeg;base64,") || strings.Contains(string(raw), `"tools"`) {
+			t.Error("工单坐席应自动读取截图且不能获得业务工具")
+		}
+		rw.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(rw, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", `{"issues":["429"]}`)
+	})
+	require.NoError(t, r.QueueTicket(ctx, ticketID, sourceID, true))
+	require.NoError(t, r.QueueTicket(ctx, ticketID, sourceID, true))
+	w.workTicket("")
+	w.workTicket("")
+	require.EqualValues(t, 3, rounds.Load())
+	require.EqualValues(t, 3, sends.Load())
+	require.NoError(t, db.QueryRow("SELECT content FROM workspace_ticket_messages WHERE ticket_id=$1 AND ai_source_id=$2 AND ai_reviewed_by IS NULL", ticketID, sourceID).Scan(&body))
+	require.Equal(t, "请稍后重试。", body)
 	var count int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM admin_ai_task_authorizations").Scan(&count))
 	require.Zero(t, count)

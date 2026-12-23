@@ -85,6 +85,9 @@
                 </button>
               </span>
               <!-- 时段徽章紧跟模型名,其余徽章排在后面,空间不足时先换行的是它们 -->
+              <small v-if="m.short_context_reply" class="text-gray-500 dark:text-dark-300">
+                {{ t('modelPlaza.table.shortReplyRule', { ...m.short_context_reply }) }}
+              </small>
               <span
                 v-if="period"
                 class="inline-flex items-center whitespace-nowrap rounded-md bg-gray-100 px-1 py-0.5 font-mono text-[10px] font-medium text-gray-500 dark:bg-dark-700/70 dark:text-dark-300"
@@ -545,6 +548,7 @@ function timePricingRowHint(m: PlazaModel): string {
     ? 'modelPlaza.table.timePricingRowHintWeekdays'
     : 'modelPlaza.table.timePricingRowHint'
   let hint = t(key, { timezone: m.time_pricing?.timezone })
+  if (m.time_pricing?.exclude_china_holidays) hint += ' · ' + t('modelPlaza.table.holidayOffPeak')
   if (props.peakWindow) {
     hint += t('modelPlaza.table.timePricingRowHintPeak', {
       window: props.peakWindow,

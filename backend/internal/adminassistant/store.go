@@ -40,6 +40,14 @@ func openStore(ctx context.Context, dir string) (*store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &store{db: db, dir: dir}
+	// 校验实际生效的页大小和页数上限，避免已有库或不同 SQLite 构建放大容量。
+	var pageSize, maxPages int64
+	if db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize) != nil ||
+		db.QueryRowContext(ctx, "PRAGMA max_page_count").Scan(&maxPages) != nil ||
+		pageSize <= 0 || maxPages <= 0 || maxPages > (1<<30)/pageSize {
+		_ = db.Close()
+		return nil, ErrCapacity
+	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, schema); err != nil {
 			return err
@@ -332,6 +340,9 @@ func (s *store) dispatch(ctx context.Context, owner Session, cid string, req Dis
 	hash := sha256.Sum256(data)
 	var task Task
 	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if err := requireAssistantEnabled(ctx, tx); err != nil {
+			return err
+		}
 		if _, err := conversation(ctx, tx, owner.UserID, cid); err != nil {
 			return err
 		}

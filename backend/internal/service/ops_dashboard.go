@@ -59,6 +59,12 @@ func (s *OpsService) GetDashboardOverview(ctx context.Context, filter *OpsDashbo
 		log.Printf("[Ops] GetLatestSystemMetrics failed: %v", err)
 	}
 
+	if traffic, err := s.opsRepo.GetNetworkTraffic(ctx, filter.StartTime, filter.EndTime); err == nil {
+		overview.NetworkTraffic = traffic
+	} else {
+		log.Printf("[Ops] GetNetworkTraffic failed: %v", err)
+	}
+
 	if heartbeats, err := s.opsRepo.ListJobHeartbeats(ctx); err == nil {
 		overview.JobHeartbeats = heartbeats
 	} else {

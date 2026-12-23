@@ -415,6 +415,7 @@ func TestUpstreamBillingProbeAdaptiveOllamaCloudUsesChatProtocolBaseURL(t *testi
 
 func TestUpstreamBillingProbeSyncsResolvedRateForAllAPIKeyPlatforms(t *testing.T) {
 	for _, platform := range []string{
+		PlatformQwen,
 		PlatformOpenAI,
 		PlatformAnthropic,
 		PlatformGemini,

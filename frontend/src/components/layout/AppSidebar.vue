@@ -156,7 +156,8 @@ function navigationLabel(item: Pick<NavItem, 'path' | 'label'>, badge = notices.
 const desktop = computed(() => props.desktop)
 const sidebarCollapsed = computed(() => desktop.value && appStore.sidebarCollapsed)
 const mobileOpen = computed(() => !desktop.value && appStore.mobileOpen)
-const isAdmin = computed(() => authStore.isAdmin)
+// 管理员重播时只切换菜单布局，不改变账号权限或站点的功能开关。
+const isAdmin = computed(() => authStore.isAdmin && !onboardingStore.userPreview)
 const showAssistant = computed(() => isAdmin.value && menuVisible('/admin/ai-assistant'))
 const assistantLabel = computed(() => resolveMenuLabel('/admin/ai-assistant', t('nav.aiAssistant'), menuLabels.value))
 const showPinnedSettings = computed(() => isAdmin.value && menuVisible('/admin/settings'))
@@ -274,7 +275,7 @@ function finalizeNav(items: NavItem[]): NavItem[] {
 // User navigation items (for regular users)
 const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(true)))
 const pinnedModelSquare = computed(() => {
-  if (isAdmin.value || !authStore.isAuthenticated || appStore.backendModeEnabled) return undefined
+  if (isAdmin.value || !authStore.isAuthenticated || (appStore.backendModeEnabled && !authStore.isAdmin)) return undefined
   return userNavItems.value.find(item => item.path === FIXED_USER_MENU.modelSquare)
 })
 const modelSquareBadge = computed(() => notices.badge(FIXED_USER_MENU.modelSquare))
@@ -282,7 +283,7 @@ const modelSquareBadge = computed(() => notices.badge(FIXED_USER_MENU.modelSquar
 // Personal navigation items (for admin's "My Account" section, without Dashboard).
 // Admins access 可用渠道 from this section just like regular users — there is no
 // separate admin entry, since the page is purely a user-facing view.
-const personalNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(onboardingStore.userPreview)))
+const personalNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(false)))
 
 // Custom menu items filtered by visibility
 const customMenuItemsForUser = computed(() => {
@@ -291,6 +292,11 @@ const customMenuItemsForUser = computed(() => {
     .filter((item) => item.visibility === 'user' && !nativeMenuIDs.has(item.id) && menuVisible(`/custom/${item.id}`))
     .sort((a, b) => a.sort_order - b.sort_order)
 })
+
+// 引导与菜单使用同一份可见项，折叠分组和移动抽屉未挂载时也不会漏页。
+watch(userNavItems, items => {
+  onboardingStore.userPages = items.map(({ path, label, external }) => ({ path, label, external }))
+}, { immediate: true })
 
 const customMenuItemsForAdmin = computed(() => {
   return adminSettingsStore.customMenuItems
@@ -424,7 +430,7 @@ const userGroupIcons: Record<string, Component> = {
 }
 
 const accountNav = computed<NavItem[]>(() => {
-  if (!isAdmin.value && appStore.backendModeEnabled) return []
+  if (!authStore.isAdmin && appStore.backendModeEnabled) return []
   const layout = appStore.cachedPublicSettings?.user_menu_layout
   const defaults = isAdmin.value ? legacyUserMenuGroups : userMenuDefaults(layout)
   const items = isAdmin.value
@@ -463,7 +469,7 @@ const routeSection = computed<SidebarSection>(() => isAdmin.value &&
 const selected = computed(() => locatePage(routeSection.value === 'admin' ? adminNavItems.value : accountNav.value))
 const sidebarSections = computed(() => {
   const sections: { key: SidebarSection; items: NavItem[] }[] = []
-  if (isAdmin.value && !(hasPersonalNavigation.value && onboardingStore.userPreview)) {
+  if (isAdmin.value) {
     sections.push({ key: 'admin', items: adminNavItems.value })
   }
   if (!isAdmin.value || hasPersonalNavigation.value) {
@@ -479,6 +485,7 @@ function getOpenKeys(section: SidebarSection, items: NavItem[]): string[] {
     return flyoutOpen.value?.section === section ? flyoutOpen.value.keys : []
   }
   const groups = items.filter(item => item.children?.length).map(groupKey)
+  if (onboardingStore.userPreview && section === 'personal') return groups
   return inlineOpenOverrides.value[section] ?? (isAdmin.value ? [] : groups)
 }
 
@@ -608,7 +615,7 @@ watch(prefetchMenuPaths, (paths) => prefetchRoutePaths(router, paths), { immedia
 
 // Fetch admin settings (for feature-gated nav items like Ops).
 watch(
-  isAdmin,
+  () => authStore.isAdmin,
   (v) => {
     if (v) {
       adminSettingsStore.fetch()
@@ -619,7 +626,7 @@ watch(
 
 onMounted(() => {
   void refreshBatchImageAccess()
-  if (isAdmin.value) {
+  if (authStore.isAdmin) {
     adminSettingsStore.fetch()
   }
   // Restore sidebar scroll position after route change re-mounts the component

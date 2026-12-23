@@ -935,6 +935,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(wrapper.text()).not.toContain('OpenAI BPS')
     await wrapper.get('[data-testid="platform-button-qwen"]').trigger('click')
     expect(wrapper.find('[data-tour="account-form-type"]').exists()).toBe(false)
+    expect(wrapper.getComponent(ModelWhitelistSelectorStub).props('syncCredentials')).toMatchObject({ platform: 'qwen', api_key: '' })
     expect(wrapper.find('[data-testid="generic-account-mode"]').exists()).toBe(false)
     expect(wrapper.get<HTMLInputElement>('[data-testid="create-account-base-url"]').element.value).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1')
     await wrapper.get('#create-account-name').setValue('千问')
@@ -960,6 +961,45 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     for (const protocol of ['responses', 'chat_completions', 'anthropic']) {
       expect(wrapper.get<HTMLInputElement>(`[data-testid="cn-adaptive-base-url-${protocol}"]`).element.value).toBe('https://relay.example/v1')
     }
+    wrapper.unmount()
+  })
+
+  it('千问 Messages 模式预览模型时使用同地域的兼容端点', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-testid="platform-button-qwen"]').trigger('click')
+    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.apiProtocol.anthropic')
+    await wrapper.get('[data-testid="create-account-base-url"]').setValue('https://dashscope-intl.aliyuncs.com/apps/anthropic')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-qwen')
+    expect(wrapper.getComponent(ModelWhitelistSelectorStub).props('syncCredentials')).toMatchObject({
+      platform: 'qwen', type: 'apikey', base_url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', api_key: 'sk-qwen'
+    })
+    wrapper.unmount()
+  })
+
+  it('千问中转创建时可同时启用透传和倍率同步，不提交手工倍率', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-testid="platform-button-qwen"]').trigger('click')
+    await wrapper.get('#create-account-name').setValue('千问中转')
+    await wrapper.get('[data-testid="create-account-base-url"]').setValue('https://relay.example/v1')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-qwen')
+    const policy = wrapper.get('.account-policy-grid')
+    const probe = policy.get('[data-testid="upstream-billing-auto-probe"]')
+    const sync = policy.get('[data-testid="upstream-billing-rate-sync"]')
+    expect(sync.attributes('aria-checked')).toBe('false')
+    await probe.trigger('click')
+    await sync.trigger('click')
+    expect(probe.attributes('aria-checked')).toBe('true')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="account-rate-multiplier"]').element.disabled).toBe(true)
+    await wrapper.get('[data-testid="create-cn-passthrough"]').trigger('click')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const payload = createAccountMock.mock.calls[0]?.[0]
+    expect(payload).toMatchObject({
+      platform: 'qwen', credentials: { base_url: 'https://relay.example/v1', api_protocol: 'responses' },
+      upstream_billing_probe_enabled: true, upstream_billing_rate_sync_enabled: true,
+      upstream_billing_group_sync_enabled: false, extra: { cn_passthrough: true }
+    })
+    expect(payload).not.toHaveProperty('rate_multiplier')
     wrapper.unmount()
   })
 

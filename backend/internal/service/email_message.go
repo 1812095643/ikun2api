@@ -34,6 +34,10 @@ func buildSMTPMessage(config *SMTPConfig, to, subject, body string) (smtpMessage
 }
 
 func buildSMTPMessageWithAttachment(config *SMTPConfig, to, subject, body string, file *emailAttachment) (smtpMessage, error) {
+	return buildSMTPMessageWithPart(config, to, subject, body, file, "")
+}
+
+func buildSMTPMessageWithPart(config *SMTPConfig, to, subject, body string, file *emailAttachment, contentID string) (smtpMessage, error) {
 	if config == nil {
 		return smtpMessage{}, errors.New("missing SMTP configuration")
 	}
@@ -77,7 +81,7 @@ func buildSMTPMessageWithAttachment(config *SMTPConfig, to, subject, body string
 		if err := writeEmailBody(&message, body); err != nil {
 			return smtpMessage{}, err
 		}
-	} else if err := writeEmailAttachment(&message, body, *file); err != nil {
+	} else if err := writeEmailAttachment(&message, body, *file, contentID); err != nil {
 		return smtpMessage{}, err
 	}
 
@@ -96,9 +100,18 @@ func writeEmailBody(w io.Writer, body string) error {
 	return encoder.Close()
 }
 
-func writeEmailAttachment(message *bytes.Buffer, body string, file emailAttachment) error {
+func writeEmailAttachment(message *bytes.Buffer, body string, file emailAttachment, contentID string) error {
+	// 内嵌站点图与 HTML 组成 related，发票等普通附件仍保持 mixed。
+	mediaType, disposition := "multipart/mixed", "attachment"
+	if contentID != "" {
+		mediaType, disposition = "multipart/related", "inline"
+	}
 	mixed := multipart.NewWriter(message)
-	fmt.Fprintf(message, "Content-Type: %s\r\n\r\n", mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": mixed.Boundary()}))
+	params := map[string]string{"boundary": mixed.Boundary()}
+	if contentID != "" {
+		params["type"] = "text/html"
+	}
+	fmt.Fprintf(message, "Content-Type: %s\r\n\r\n", mime.FormatMediaType(mediaType, params))
 	bodyPart, err := mixed.CreatePart(textproto.MIMEHeader{
 		"Content-Type": {"text/html; charset=UTF-8"}, "Content-Transfer-Encoding": {"quoted-printable"},
 	})
@@ -108,10 +121,14 @@ func writeEmailAttachment(message *bytes.Buffer, body string, file emailAttachme
 	if err := writeEmailBody(bodyPart, body); err != nil {
 		return err
 	}
-	attachment, err := mixed.CreatePart(textproto.MIMEHeader{
+	header := textproto.MIMEHeader{
 		"Content-Type": {file.contentType}, "Content-Transfer-Encoding": {"base64"},
-		"Content-Disposition": {mime.FormatMediaType("attachment", map[string]string{"filename": file.filename})},
-	})
+		"Content-Disposition": {mime.FormatMediaType(disposition, map[string]string{"filename": file.filename})},
+	}
+	if contentID != "" {
+		header.Set("Content-ID", "<"+contentID+">")
+	}
+	attachment, err := mixed.CreatePart(header)
 	if err != nil {
 		return err
 	}

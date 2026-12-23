@@ -94,6 +94,11 @@ UPDATE report_cards SET state='failed',detail='服务重启，汇报已中断' W
 CREATE TABLE IF NOT EXISTS report_cutoffs (scope TEXT PRIMARY KEY, changed INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_switch (singleton INTEGER PRIMARY KEY CHECK(singleton=1),enabled INTEGER NOT NULL);
 INSERT OR IGNORE INTO assistant_switch VALUES(1,0);
+CREATE TABLE IF NOT EXISTS runtime_limits (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    slots INTEGER NOT NULL CHECK(slots BETWEEN 1 AND 2),
+    retention_days INTEGER NOT NULL CHECK(retention_days BETWEEN 1 AND 90)
+);
 CREATE TABLE IF NOT EXISTS avatars (
  id TEXT PRIMARY KEY,owner INTEGER NOT NULL,image BLOB NOT NULL,created INTEGER NOT NULL
 );

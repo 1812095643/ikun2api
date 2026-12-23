@@ -9,6 +9,10 @@
               <template #icon><ReloadOutlined /></template>
               {{ t("common.refresh") }}
             </AntButton>
+            <AntButton v-if="!authStore.isSimpleMode" @click="showRecommendations = true">
+              <template #icon><TagsOutlined /></template>
+              {{ t("admin.groups.keyPicks.title") }}
+            </AntButton>
             <AntButton v-if="!authStore.isSimpleMode" :loading="sortLoading" @click="openSortModal">
               <template #icon><SortAscendingOutlined /></template>
               {{ t("admin.groups.sortOrder") }}
@@ -207,6 +211,7 @@
       </template>
     </TablePageLayout>
 
+    <KeyRecommendationsDrawer v-if="showRecommendations && !authStore.isSimpleMode" @close="showRecommendations = false" />
     <GroupEditorDrawer :open="showCreateModal" mode="create" :submitting="submitting"
       :confirmation-open="showUnsupportedLiveConfirm" @close="closeCreateModal">
       <form
@@ -3240,7 +3245,7 @@ import { useRoute } from "vue-router";
 import {
   AppstoreOutlined, ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined, DollarOutlined,
   EditOutlined, HolderOutlined, LoadingOutlined, PlusOutlined, ReloadOutlined, SearchOutlined,
-  SortAscendingOutlined, SwapOutlined, ThunderboltOutlined, UndoOutlined,
+  SortAscendingOutlined, SwapOutlined, TagsOutlined, ThunderboltOutlined, UndoOutlined,
 } from "@ant-design/icons-vue";
 import AntBadge from "ant-design-vue/es/badge";
 import AntButton from "ant-design-vue/es/button";
@@ -3283,6 +3288,7 @@ import ClaudeWeeklyResetPriorityOption from "@/components/group/ClaudeWeeklyRese
 import HelpTooltip from "@/components/common/HelpTooltip.vue";
 import BaseDialog from "@/components/common/BaseDialog.vue";
 import GroupEditorDrawer from "@/components/admin/group/GroupEditorDrawer.vue";
+import KeyRecommendationsDrawer from "@/components/admin/group/KeyRecommendationsDrawer.vue";
 import GroupAccessFields from "@/components/admin/group/GroupAccessFields.vue";
 import GroupPricePreview from "@/components/admin/group/GroupPricePreview.vue";
 import AntInputNumber from "ant-design-vue/es/input-number";
@@ -3836,6 +3842,7 @@ let liveCapabilityRequest: Promise<{
   supported: boolean;
   reason?: string;
 }> | null = null;
+const showRecommendations = ref(false);
 const showSortModal = ref(false);
 const submitting = ref(false);
 const sortSubmitting = ref(false);

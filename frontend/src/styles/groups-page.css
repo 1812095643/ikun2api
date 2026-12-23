@@ -171,7 +171,12 @@
 @media (max-width: 767px) {
   .group-toolbar, .group-filters { padding: 10px; }
   .group-toolbar h2 { display: none; }
-  .group-toolbar-actions { display: grid; grid-template-columns: 1fr 1fr 1.12fr 1.4fr; width: 100%; gap: 6px; }
+  .group-toolbar-actions { display: grid; grid-template-columns: 1fr 1.45fr 1fr 1.25fr 1.3fr; width: 100%; gap: 6px; }
+  .group-toolbar-actions:has(> :last-child:nth-child(5)) :deep(.ant-btn) { font-size: 12px; }
+  @media (max-width: 380px) {
+    .group-toolbar-actions:has(> :last-child:nth-child(5)) { grid-template-columns: repeat(3, 1fr); }
+    .group-toolbar-actions:has(> :last-child:nth-child(5)) > :last-child { grid-column: span 2; }
+  }
   .group-toolbar-actions:has(> :last-child:nth-child(3)) { grid-template-columns: 1fr 1.15fr 1.4fr; }
   .group-toolbar-actions :deep(.ant-btn) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 100%; padding-inline: 2px; }
   .group-toolbar-actions :deep(.ant-btn > span + span) { margin: 0; }

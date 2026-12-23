@@ -117,6 +117,10 @@ func (m *opsRepoMock) GetLatestSystemMetrics(ctx context.Context, windowMinutes 
 	return &OpsSystemMetricsSnapshot{}, nil
 }
 
+func (m *opsRepoMock) GetNetworkTraffic(ctx context.Context, start, end time.Time) (*OpsNetworkTraffic, error) {
+	return nil, nil
+}
+
 func (m *opsRepoMock) UpsertJobHeartbeat(ctx context.Context, input *OpsUpsertJobHeartbeatInput) error {
 	return nil
 }

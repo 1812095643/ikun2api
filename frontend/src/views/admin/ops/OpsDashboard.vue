@@ -10,6 +10,7 @@
               <OpsDashboardHeader
                 v-else
                 :overview="overview"
+                :host-live="activeTab === 'overview' && visibility === 'visible' && adminSettingsStore.opsRealtimeMonitoringEnabled"
                 :platform="platform"
                 :group-id="groupId"
                 :time-range="timeRange"
@@ -140,7 +141,7 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
-import { useDebounceFn, useIntervalFn } from '@vueuse/core'
+import { useDebounceFn, useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -186,6 +187,7 @@ const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
 const adminSettingsStore = useAdminSettingsStore()
+const visibility = useDocumentVisibility()
 const { t } = useI18n()
 
 const opsEnabled = computed(() => adminSettingsStore.opsMonitoringEnabled)

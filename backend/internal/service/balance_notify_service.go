@@ -385,10 +385,7 @@ func (s *BalanceNotifyService) sendEmails(parent context.Context, recipients []s
 
 // sendBalanceLowEmails sends balance low notification to all recipients.
 func (s *BalanceNotifyService) sendBalanceLowEmails(parent context.Context, recipients []string, userID int64, userName, userEmail string, balance, threshold float64, siteName, rechargeURL, deductionKey string) {
-	displayName := userName
-	if displayName == "" {
-		displayName = userEmail
-	}
+	displayName := strings.TrimSpace(userName)
 	if s.notificationEmailService != nil {
 		fallbackRecipients := make([]string, 0, len(recipients))
 		for _, to := range recipients {
@@ -426,6 +423,9 @@ func (s *BalanceNotifyService) sendBalanceLowEmails(parent context.Context, reci
 		recipients = fallbackRecipients
 	}
 	subject := fmt.Sprintf("[%s] 余额不足提醒 / Balance Low Alert", sanitizeEmailHeader(siteName))
+	if displayName == "" {
+		displayName = defaultEmailRecipientName(notificationEmailLocaleChinese)
+	}
 	body := s.buildBalanceLowEmailBody(html.EscapeString(displayName), balance, threshold, html.EscapeString(siteName), rechargeURL)
 	s.sendEmails(parent, recipients, subject, body, "user_email", userEmail, "balance", balance)
 }
@@ -457,7 +457,6 @@ func (s *BalanceNotifyService) sendQuotaAlertEmails(parent context.Context, admi
 			err := s.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 				Event:          NotificationEmailEventAccountQuotaAlert,
 				RecipientEmail: to,
-				RecipientName:  emailRecipientName(to),
 				SourceType:     "account_quota",
 				SourceID:       fmt.Sprintf("%d-%s", accountID, dim.name),
 				ReminderKey:    time.Now().UTC().Format("2006-01-02"),
@@ -513,7 +512,7 @@ const balanceLowEmailTemplate = `<!DOCTYPE html>
         .content { padding: 40px 30px; text-align: center; }
         .balance { font-size: 36px; font-weight: bold; color: #dc2626; margin: 20px 0; }
         .info { color: #666; font-size: 14px; line-height: 1.6; margin-top: 20px; }
-        .recharge-btn { display: inline-block; margin-top: 24px; padding: 12px 32px; background: linear-gradient(135deg, #f59e0b 0%%, #d97706 100%%); color: #fff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: bold; }
+        .recharge-btn { display: inline-block; margin-top: 24px; padding: 12px 32px; background-color: #1463D6; color: #fff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: bold; }
         .footer { background-color: #f8f9fa; padding: 20px; text-align: center; color: #999; font-size: 12px; }
     </style>
 </head>

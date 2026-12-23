@@ -14,6 +14,7 @@ import AntSelect from 'ant-design-vue/es/select'
 import AntTable, { type ColumnsType } from 'ant-design-vue/es/table'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ModelIcon from '@/components/common/ModelIcon.vue'
+import { displayPrices } from '@/components/admin/channel/catalogPrices'
 import ModelMetadataEditor from '@/components/admin/channel/ModelMetadataEditor.vue'
 import { listModelMetadata, type ModelMetadataItem, type PlazaMetadata } from '@/api/admin/modelMetadata'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
@@ -28,7 +29,8 @@ const router = useRouter()
 const route = useRoute()
 const { menuVisible } = useMenuVisibility()
 const mobile = useMediaQuery('(max-width: 760px)')
-const wide = useMediaQuery('(min-width: 1120px)')
+const compact = useMediaQuery('(max-width: 1050px)')
+const wide = useMediaQuery('(min-width: 1420px)')
 const items = shallowRef<ModelMetadataItem[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -41,10 +43,12 @@ const pageOptions = getConfiguredTablePageSizeOptions().map(String)
 const editor = shallowRef<{ row?: ModelMetadataItem; copy?: boolean; name?: string; template?: PlazaMetadata }>()
 let request: AbortController | undefined
 
-const vendors = computed(() => Array.from(new Set(items.value.map(row => row.metadata?.vendor).filter((v): v is string => !!v))).sort())
+const vendorName = (row: ModelMetadataItem) => row.metadata?.vendor || row.pricing.provider
+const vendors = computed(() => Array.from(new Set(items.value.map(vendorName).filter((v): v is string => !!v))).sort())
 const isIncomplete = (row: ModelMetadataItem) => !row.metadata?.vendor || !(row.metadata.description_zh || row.metadata.description_en)
 const criteria: Record<string, (row: ModelMetadataItem) => boolean> = {
-  all: () => true, linked: row => !!row.groups.length, incomplete: isIncomplete,
+  all: () => true, manual: row => row.pricing.source === 'manual', catalog: row => row.pricing.source === 'catalog',
+  unpriced: row => row.pricing.source === 'missing', linked: row => !!row.groups.length, incomplete: isIncomplete,
   custom: row => row.source === 'custom', builtin: row => row.source === 'builtin', automatic: row => row.source === 'automatic',
 }
 const options = computed(() => Object.entries(criteria).map(([value, matches]) => ({
@@ -54,23 +58,24 @@ const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
   return items.value.filter(row => {
     const m = row.metadata
-    if (!criteria[filter.value](row) || (vendor.value && vendor.value !== m?.vendor)) return false
-    return matchesPlazaMetadata(row.name, m, q) || row.groups.some(group => group.toLowerCase().includes(q))
+    if (!criteria[filter.value](row) || (vendor.value && vendor.value !== vendorName(row))) return false
+    return matchesPlazaMetadata(row.name, m, q) || row.pricing.provider?.toLowerCase().includes(q) || row.groups.some(group => group.toLowerCase().includes(q))
   })
 })
 const visible = computed(() => filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
-  .map(item => ({ ...item, item, chips: features(item), context: item.metadata?.context_window || item.metadata?.catalog_context,
+  .map(item => ({ ...item, item, rates: displayPrices(item.pricing.prices), chips: features(item), context: item.metadata?.context_window || item.metadata?.catalog_context,
     output: item.metadata?.max_output_tokens })))
 const columns = computed<ColumnsType<ModelMetadataItem>>(() => [
   { key: 'model', title: label('model') },
-  ...(wide.value ? [{ key: 'features', title: label('features'), width: '19%' }] : []),
+  { key: 'rates', title: label('rates'), width: mobile.value ? 102 : 128, align: 'right' },
+  ...(wide.value ? [{ key: 'features', title: label('features'), width: '15%' }] : []),
   ...(!mobile.value ? [
-    { key: 'context', title: t('modelPlaza.contextWindow'), width: 82, align: 'right' as const },
-    { key: 'output', title: t('modelPlaza.maxOutput'), width: 86, align: 'right' as const },
+    { key: 'cacheRates', title: label('cacheRates'), width: 120, align: 'right' as const },
+    ...(!compact.value ? [{ key: 'limits', title: label('limits'), width: 134, align: 'right' as const }] : []),
     { key: 'groups', title: t('modelPlaza.title'), width: 106, align: 'center' as const },
   ] : []),
-  { key: 'source', title: label('source'), width: mobile.value ? 80 : 92, align: 'center' },
-  { key: 'actions', title: t('common.actions'), width: mobile.value ? 74 : 116, align: 'center' },
+  ...(!mobile.value ? [{ key: 'source', title: label('priceSource'), width: 98, align: 'center' as const }] : []),
+  { key: 'actions', title: t('common.actions'), width: compact.value ? 74 : 116, align: 'center' },
 ])
 
 function features(row: ModelMetadataItem) {
@@ -106,6 +111,7 @@ async function load(openModel?: string) {
     if (current.signal.aborted) return
     // 优先列出站内在用的模型，未接入的内置目录保留供检索和复制。
     items.value = result.sort((a, b) => Number(!!b.groups.length) - Number(!!a.groups.length)
+      || Number(!!b.pricing.revision) - Number(!!a.pricing.revision)
       || Number(!!b.revision) - Number(!!a.revision)
       || a.name.localeCompare(b.name, 'en', { numeric: true }))
     if (openModel) {
@@ -163,24 +169,43 @@ onBeforeUnmount(() => request?.abort())
       </div>
       <AntAlert v-if="error" type="error" show-icon :message="error" class="channel-list-error" />
       <AntTable :columns="columns" :data-source="visible" :pagination="false" :loading="loading" size="small" row-key="name" table-layout="fixed">
+        <template #headerCell="{ column }">
+          <div v-if="column.key === 'rates' || column.key === 'cacheRates'" class="unit-heading">{{ column.title }}<small>USD / 1M</small></div>
+        </template>
         <template #bodyCell="{ column, record: row }">
           <button v-if="column.key === 'model'" class="metadata-model" :title="row.name" @click="edit(row.item)">
             <ModelIcon :model="row.name" size="26px" />
             <span class="identity">
               <strong>{{ row.name }}</strong>
-              <small>{{ row.metadata?.vendor || label('unspecified') }}</small>
-              <small v-if="mobile && (row.context || row.output)" :title="t('modelPlaza.contextWindow') + ' / ' + t('modelPlaza.maxOutput')">
+              <small>{{ vendorName(row.item) || label('unspecified') }} · {{ label(row.source) }}</small>
+              <small v-if="compact && (row.context || row.output)" :title="t('modelPlaza.contextWindow') + ' / ' + t('modelPlaza.maxOutput')">
                 {{ formatLimit(row.context) }} / {{ formatLimit(row.output) }} tokens
               </small>
             </span>
+            <ArrowUpOutlined v-if="mobile && row.groups.length && menuVisible('/model-square')" class="launch"
+              @click.stop="router.push({ path: '/model-square', query: { model: row.name } })" />
           </button>
           <div v-else-if="column.key === 'features'" class="feature-list" :title="row.chips.join(' · ')">
             <span v-for="tag in row.chips.slice(0, 2)" :key="tag">{{ tag }}</span>
             <small v-if="row.chips.length > 2">+{{ row.chips.length - 2 }}</small>
             <small v-else-if="!row.chips.length">—</small>
           </div>
-          <span v-else-if="column.key === 'context' || column.key === 'output'" class="amount"
-            :title="row[column.key]?.toLocaleString()">{{ formatLimit(row[column.key]) }}</span>
+          <button v-else-if="column.key === 'rates'" class="pair" @click="edit(row.item)">
+            <template v-if="row.rates.input_price != null || row.rates.output_price != null">
+              {{ row.rates.input_price ?? '—' }} <i>/</i> {{ row.rates.output_price ?? '—' }}
+              <small v-if="row.rates.peak_multiplier > 1">{{ label('peakPrice') }} {{ row.rates.peak_multiplier }}×</small>
+              <small v-if="row.rates.threshold">{{ label('contextTier') }} · {{ row.rates.second_threshold ? 3 : 2 }} {{ label('tiers') }}</small>
+            </template>
+            <small v-if="row.rates.image_price != null">{{ row.rates.image_price }} USD / {{ label('perImage') }}</small>
+            <small v-else-if="row.rates.input_price == null && row.rates.output_price == null">—</small>
+            <small v-if="mobile">{{ label(row.pricing.source === 'missing' ? 'unpriced' : row.pricing.source) }}</small>
+          </button>
+          <span v-else-if="column.key === 'cacheRates'" class="pair">
+            {{ row.rates.cache_read_price ?? '—' }} <i>/</i> {{ row.rates.cache_write_price ?? '—' }}
+          </span>
+          <span v-else-if="column.key === 'limits'" class="pair" :title="[row.context?.toLocaleString(),row.output?.toLocaleString()].join(' / ')">
+            {{ formatLimit(row.context) }} <i>/</i> {{ formatLimit(row.output) }}
+          </span>
           <template v-else-if="column.key === 'groups'">
             <button v-if="row.groups.length && menuVisible('/model-square')" type="button" class="plaza-link"
               :title="row.groups.join(' · ')" :aria-label="label('open') + ' ' + row.name"
@@ -190,15 +215,11 @@ onBeforeUnmount(() => request?.abort())
             <small v-else>{{ row.groups.length ? t('admin.channels.metadata.groups', { count: row.groups.length }) : label('unlinked') }}</small>
           </template>
           <template v-else-if="column.key === 'source'">
-            <span class="source" :data-source="row.source">{{ label(row.source) }}</span>
-            <button v-if="mobile && row.groups.length && menuVisible('/model-square')" type="button" class="plaza-link"
-              :aria-label="label('open') + ' ' + row.name" @click="router.push({ path: '/model-square', query: { model: row.name } })">
-              {{ t('admin.channels.metadata.groups', { count: row.groups.length }) }}
-            </button>
+            <span class="source" :data-source="row.pricing.source">{{ label(row.pricing.source === 'missing' ? 'unpriced' : row.pricing.source) }}</span>
           </template>
           <div v-else-if="column.key === 'actions'" class="metadata-actions">
             <AntButton type="text" size="small" :aria-label="label('edit') + ' ' + row.name" :title="label('edit')" @click="edit(row.item)">
-              <template #icon><EditOutlined /></template><span v-if="!mobile">{{ t('common.edit') }}</span>
+              <template #icon><EditOutlined /></template><span v-if="!compact">{{ t('common.edit') }}</span>
             </AntButton>
             <AntButton type="text" size="small" :aria-label="label('copy') + ' ' + row.name" :title="label('copy')" @click="edit(row.item, true)">
               <template #icon><CopyOutlined /></template>
@@ -223,6 +244,12 @@ onBeforeUnmount(() => request?.abort())
 </template>
 
 <style scoped>
+.unit-heading small, .pair small { display: block; font-size: 11px; line-height: 1.25; }
+.pair { font-variant-numeric: tabular-nums; line-height: 1.55; text-align: end; overflow-wrap: anywhere; }
+button.pair { font-weight: 550; color: var(--ikun-text); }
+button.pair:hover { color: var(--ikun-accent); }
+.pair i { color: var(--ikun-muted); opacity: .6; margin: 0 3px; font-style: normal; }
+
 .metadata-page .channel-filters { flex-basis: 470px; }
 .metadata-page .channel-filters .metadata-scope { flex-basis: 156px; }
 .metadata-page .channel-filters > .ant-input-affix-wrapper { max-width: 390px; }
@@ -243,9 +270,9 @@ onBeforeUnmount(() => request?.abort())
 .amount { font-variant-numeric: tabular-nums; }
 .source { justify-content: center; gap: 6px; font-size: 12px; }
 .source::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ikun-muted); opacity: .6; }
-.source[data-source=custom]::before { background: var(--ikun-accent); opacity: 1; }
+.source[data-source=manual]::before { background: var(--ikun-accent); opacity: 1; }
 .source[data-source=missing]::before { background: #db901d; opacity: 1; }
-.source[data-source=automatic]::before { background: #23a480; opacity: 1; }
+.source[data-source=catalog]::before { background: #23a480; opacity: 1; }
 .plaza-link { margin: auto; font-size: 12px; gap: 4px; }
 .plaza-link:hover { text-decoration: underline; }
 .launch { transform: rotate(45deg); }

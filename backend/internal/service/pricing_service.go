@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -24,6 +25,7 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/pkg/logger"
 	"github.com/MACOS-DO/sub4api/internal/pkg/openai"
 	"github.com/MACOS-DO/sub4api/internal/util/urlvalidator"
+	"github.com/MACOS-DO/sub4api/resources"
 	"go.uber.org/zap"
 )
 
@@ -286,6 +288,10 @@ type tokenPriceOverrides struct {
 // LiteLLMModelPricing LiteLLM价格数据结构
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
+	manual         *CatalogPrices
+	nominalCNY     bool
+	peakMultiplier float64
+	contextSteps
 	channelReferenceFields               channelReferenceFields
 	ContextWindow                        int64 `json:"context_window,omitempty"`
 	MaxInputTokens                       int64 `json:"max_input_tokens,omitempty"`
@@ -325,6 +331,8 @@ type LiteLLMModelPricing struct {
 	// 此类条目只可用于图片计费，token 计费必须回退到 fallback 或 fail-closed，
 	// 否则 token 流量会被按 $0 计费。零值（false）表示条目具备 token 价格。
 	TokenPricingAbsent bool `json:"-"`
+	// 保留文件中显式的零价，以区别没有提供该项的模型。
+	catalogInput, catalogOutput, catalogRead bool
 }
 
 // PricingRemoteClient 远程价格数据获取接口
@@ -335,6 +343,9 @@ type PricingRemoteClient interface {
 
 // LiteLLMRawEntry 用于解析原始JSON数据
 type LiteLLMRawEntry struct {
+	PricingBasis   string  `json:"pricing_basis"`
+	PeakMultiplier float64 `json:"peak_multiplier"`
+	contextSteps
 	ContextWindow                        int64    `json:"context_window"`
 	MaxInputTokens                       int64    `json:"max_input_tokens"`
 	MaxOutputTokens                      int64    `json:"max_output_tokens"`
@@ -372,8 +383,12 @@ type LiteLLMRawEntry struct {
 type PricingService struct {
 	cfg          *config.Config
 	remoteClient PricingRemoteClient
+	priceDB      *sql.DB
+	siteSync     sync.Mutex
+	siteVersion  int64
 	mu           sync.RWMutex
 	pricingData  map[string]*LiteLLMModelPricing
+	sitePrices   map[string]siteCatalogPrice
 	lastUpdated  time.Time
 	localHash    string
 	// fallback/override 文件在最近一次成功重建时的内容指纹，定时器据此判断是否
@@ -391,6 +406,7 @@ func NewPricingService(cfg *config.Config, remoteClient PricingRemoteClient) *Pr
 		cfg:          cfg,
 		remoteClient: remoteClient,
 		pricingData:  make(map[string]*LiteLLMModelPricing),
+		sitePrices:   make(map[string]siteCatalogPrice),
 		stopCh:       make(chan struct{}),
 	}
 	return s
@@ -792,6 +808,9 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 		}
 
 		pricing := &LiteLLMModelPricing{
+			nominalCNY:             entry.PricingBasis == "cny_nominal",
+			peakMultiplier:         entry.PeakMultiplier,
+			contextSteps:           entry.contextSteps,
 			channelReferenceFields: flatChannelReferenceFields(rawEntry, &entry),
 			ContextWindow:          entry.ContextWindow, MaxInputTokens: entry.MaxInputTokens, MaxOutputTokens: entry.MaxOutputTokens,
 			CacheCreationInputTokenCostAbove12hr: entry.CacheCreationInputTokenCostAbove12hr,
@@ -804,6 +823,9 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 			SupportsPromptCaching: entry.SupportsPromptCaching,
 			SupportsServiceTier:   entry.SupportsServiceTier,
 			TokenPricingAbsent:    entry.InputCostPerToken == nil && entry.OutputCostPerToken == nil,
+			catalogInput:          entry.InputCostPerToken != nil,
+			catalogOutput:         entry.OutputCostPerToken != nil,
+			catalogRead:           entry.CacheReadInputTokenCost != nil,
 		}
 
 		if entry.InputCostPerToken != nil {
@@ -868,6 +890,12 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 				lopsidedLadders = append(lopsidedLadders, fmt.Sprintf("%s(input x%.2f, output x%.2f)", modelName,
 					pricing.LongContextInputCostMultiplier, pricing.LongContextOutputCostMultiplier))
 			}
+		}
+		if pricing.LongContextInputTokenThreshold == 0 && entry.LongContextInputTokenThreshold != nil {
+			pricing.contextSteps = contextSteps{}
+		}
+		if !pricing.contextSteps.valid(pricing.LongContextInputTokenThreshold) || (entry.PeakMultiplier != 0 && (entry.PeakMultiplier < 1 || entry.PeakMultiplier > 1000)) {
+			return nil, fmt.Errorf("模型 %s 的长上下文阶梯配置不完整", modelName)
 		}
 		if orphans := orphanCacheTierFields(rawEntry); len(orphans) > 0 {
 			orphanCacheTiers = append(orphanCacheTiers, modelName+"("+strings.Join(orphans, ",")+")")
@@ -1191,7 +1219,10 @@ func (s *PricingService) loadPricingData(filePath string) error {
 	if err != nil {
 		return fmt.Errorf("read file failed: %w", err)
 	}
+	return s.loadPricingBytes(filePath, data)
+}
 
+func (s *PricingService) loadPricingBytes(filePath string, data []byte) error {
 	pricingData, customFilesHash, err := s.buildPricingData(data)
 	if err != nil {
 		return fmt.Errorf("parse pricing data: %w", err)
@@ -1226,7 +1257,7 @@ func (s *PricingService) mergeFallbackPricingData(data map[string]*LiteLLMModelP
 	if s == nil || s.cfg == nil || strings.TrimSpace(s.cfg.Pricing.FallbackFile) == "" {
 		return data
 	}
-	fallbackBody, err := os.ReadFile(s.cfg.Pricing.FallbackFile)
+	fallbackBody, err := readPricingFallback(s.cfg.Pricing.FallbackFile)
 	if err != nil {
 		logger.LegacyPrintf("service.pricing", "[Pricing] Fallback merge skipped: %v", err)
 		return data
@@ -1238,14 +1269,22 @@ func (s *PricingService) mergeFallbackPricingData(data map[string]*LiteLLMModelP
 	}
 	merged := 0
 	for modelName, pricing := range fallbackData {
-		if _, ok := data[modelName]; ok {
+		// 只有本地目录中明确标注的国产价卡按人民币数字计价。远程镜像是美元实价，
+		// 不能覆盖这批价卡；本地 override 已在解析时应用，后台手动价仍优先。
+		if current := data[modelName]; current != nil && !pricing.nominalCNY {
+			if current.ContextWindow == 0 && current.MaxInputTokens == pricing.MaxInputTokens {
+				current.ContextWindow = pricing.ContextWindow
+			}
+			if current.MaxOutputTokens == 0 {
+				current.MaxOutputTokens = pricing.MaxOutputTokens
+			}
 			continue
 		}
 		data[modelName] = pricing
 		merged++
 	}
 	if merged > 0 {
-		logger.LegacyPrintf("service.pricing", "[Pricing] Merged %d fallback-only models", merged)
+		logger.LegacyPrintf("service.pricing", "[Pricing] Merged %d local model cards", merged)
 	}
 	return data
 }
@@ -1278,18 +1317,21 @@ func warnDroppedLongContextLadders(old, next map[string]*LiteLLMModelPricing) {
 	logger.LegacyPrintf("service.pricing", "[Pricing] Long-context ladder dropped for %d model(s) after reload: %s (verify catalog/override data if unintended)", total, strings.Join(dropped, ", "))
 }
 
-// useFallbackPricing 使用回退价格文件
+// 只在默认资源文件缺失时使用内嵌副本，不替换显式指定的自定义文件。
+func readPricingFallback(path string) ([]byte, error) {
+	body, err := os.ReadFile(path)
+	if os.IsNotExist(err) && filepath.Clean(path) == filepath.Join("resources", "model-pricing", "model_prices_and_context_window.json") {
+		return resources.ModelPrices, nil
+	}
+	return body, err
+}
+
 func (s *PricingService) useFallbackPricing() error {
 	fallbackFile := s.cfg.Pricing.FallbackFile
-
-	if _, err := os.Stat(fallbackFile); os.IsNotExist(err) {
-		return fmt.Errorf("fallback file not found: %s", fallbackFile)
-	}
-
 	logger.LegacyPrintf("service.pricing", "[Pricing] Using fallback file: %s", fallbackFile)
 
 	// 复制到数据目录
-	data, err := os.ReadFile(fallbackFile)
+	data, err := readPricingFallback(fallbackFile)
 	if err != nil {
 		return fmt.Errorf("read fallback failed: %w", err)
 	}
@@ -1299,7 +1341,7 @@ func (s *PricingService) useFallbackPricing() error {
 		logger.LegacyPrintf("service.pricing", "[Pricing] Failed to copy fallback: %v", err)
 	}
 
-	return s.loadPricingData(fallbackFile)
+	return s.loadPricingBytes(fallbackFile, data)
 }
 
 // fetchRemoteHash 从远程获取哈希值
@@ -1350,6 +1392,9 @@ func (s *PricingService) GetModelPricing(modelName string) *LiteLLMModelPricing 
 	// 标准化模型名称（同时兼容 "models/xxx"、VertexAI 资源名等前缀）
 	modelLower := strings.ToLower(strings.TrimSpace(modelName))
 	lookupCandidates := s.buildModelLookupCandidates(modelLower)
+	if manual := s.siteCardLocked(modelLower, lookupCandidates); manual != nil {
+		return manual
+	}
 
 	// 1~3. 确定性识别（精确名 / 已知拼写变体 / 去掉日期版本后缀）
 	if pricing := s.lookupIdentifiedModelPricingLocked(lookupCandidates); pricing != nil {
@@ -1436,7 +1481,11 @@ func (s *PricingService) GetIdentifiedModelPricing(modelName string) *LiteLLMMod
 	if modelLower == "" {
 		return nil
 	}
-	return s.lookupIdentifiedModelPricingLocked(s.buildModelLookupCandidates(modelLower))
+	candidates := s.buildModelLookupCandidates(modelLower)
+	if manual := s.siteCardLocked(modelLower, candidates); manual != nil {
+		return manual
+	}
+	return s.lookupIdentifiedModelPricingLocked(candidates)
 }
 
 func (s *PricingService) buildModelLookupCandidates(modelLower string) []string {

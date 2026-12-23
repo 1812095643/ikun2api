@@ -24,7 +24,15 @@ func (r AffiliateOverrides) apply(base AffiliateFirstRechargeOffer) AffiliateFir
 	return base
 }
 
+type expectedRatesKey struct{}
+
+// 仅在协调器执行已批准的单用户变更时设置，外部表单不能指定旧值或绕过并发检查。
+func WithExpectedAffiliateRates(ctx context.Context, rates AffiliateOverrides) context.Context {
+	return context.WithValue(ctx, expectedRatesKey{}, rates)
+}
+
 type AffiliateSettingsChange struct {
+	Expected *AffiliateOverrides `json:"-"`
 	AffiliateOverrides
 	ClearFirst  bool    `json:"clear_first"`
 	ClearRepeat bool    `json:"clear_repeat"`
@@ -57,6 +65,12 @@ func (s *AffiliateService) AdminChangeAffiliateSettings(ctx context.Context, ids
 		((change.Code != nil || change.ResetCode) && len(ids) != 1) || (change.Code != nil && change.ResetCode) ||
 		(change.Code == nil && !change.ResetCode && change.First == nil && change.Repeat == nil && !change.ClearFirst && !change.ClearRepeat) {
 		return infraerrors.BadRequest("INVALID_AFFILIATE_UPDATE", "请指定要更新的首充或续充比例，清除专属比例时请勿同时填写数值。")
+	}
+	if expected, ok := ctx.Value(expectedRatesKey{}).(AffiliateOverrides); ok {
+		if len(ids) != 1 || change.Code != nil || change.ResetCode {
+			return infraerrors.BadRequest("INVALID_AFFILIATE_UPDATE", "专属返利仅支持单个邀请人。")
+		}
+		change.Expected = &expected
 	}
 	return s.repo.ChangeAffiliateSettings(ctx, ids, change)
 }

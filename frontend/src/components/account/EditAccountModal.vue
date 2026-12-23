@@ -986,7 +986,7 @@
         </div>
       </div>
 
-      <ClaudeModelAllowlistField v-if="customCnEndpointAccount || (hasClaudeSchedulingControls && !isClaudeWeb)"
+      <ClaudeModelAllowlistField v-if="hasCNRequestControls || (hasClaudeSchedulingControls && !isClaudeWeb)"
         v-model="claudeModelAllowlist" :key="account.id" :account-id="account.id" :platform="account.platform" />
 
       <GroupSelector
@@ -1094,16 +1094,9 @@
             }}
           </p>
         </div>
-        <AccountSettingRow v-if="account.type === 'apikey'" class="account-rate-sync"
-          :label="t('admin.accounts.upstreamBilling.syncRate')" :hint="t('admin.accounts.upstreamBilling.syncRateHint')">
-          <template #action>
-            <AntSwitch :checked="upstreamBillingRateSyncEnabled"
-              size="small"
-              data-testid="upstream-billing-rate-sync"
-              :aria-label="t('admin.accounts.upstreamBilling.syncRate')"
-              @update:checked="handleUpstreamBillingRateSyncChange(Boolean($event))" />
-          </template>
-        </AccountSettingRow>
+        <AccountUpstreamSettings v-if="account.type === 'apikey'" editing :platform="account.platform"
+          v-model:probe="upstreamBillingAutoProbeEnabled" v-model:rate-sync="upstreamBillingRateSyncEnabled"
+          v-model:group-sync="upstreamGroupSyncEnabled" />
       </div>
       <AccountExpiryField v-model="form.expires_at" v-model:auto-pause="autoPauseOnExpired"
         class="border-t border-gray-200 pt-4 dark:border-dark-600" />
@@ -1890,13 +1883,6 @@
         </div>
       </div>
 
-      <div v-if="customCnEndpointAccount" class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600">
-        <div>
-          <p id="edit-cn-passthrough-label" class="input-label mb-0">{{ t('admin.accounts.cnProviders.passthrough') }}</p>
-          <p class="input-hint">{{ t('admin.accounts.cnProviders.passthroughHint') }}</p>
-        </div>
-        <AntSwitch v-model:checked="editCnPassthroughEnabled" aria-labelledby="edit-cn-passthrough-label" data-testid="edit-cn-passthrough" />
-      </div>
       <!-- Intercept Warmup Requests (Anthropic/Antigravity) -->
       <div
         v-if="account?.platform === 'anthropic' || account?.platform === 'antigravity'"
@@ -1915,21 +1901,23 @@
         </div>
       </div>
 
-      <!-- OpenAI 自动透传开关（OAuth/API Key） -->
+      <!-- 透传统一放在高级设置，国产平台仍按账号白名单筛选。 -->
       <div
-        v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
+        v-if="hasCNRequestControls || (account.platform === 'openai' && (account.type === 'oauth' || account.type === 'setup-token' || account.type === 'apikey'))"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-4">
           <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.openai.oauthPassthrough') }}</label>
+            <label class="input-label mb-0">{{ t(hasCNRequestControls ? 'admin.accounts.cnProviders.passthrough' : 'admin.accounts.openai.oauthPassthrough') }}</label>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.openai.oauthPassthroughDesc') }}
+              {{ t(hasCNRequestControls ? 'admin.accounts.cnProviders.passthroughHint' : 'admin.accounts.openai.oauthPassthroughDesc') }}
             </p>
           </div>
-          <AntSwitch data-testid="edit-openai-passthrough-toggle" v-model:checked="openaiPassthroughEnabled" />
+          <AntSwitch v-if="hasCNRequestControls" data-testid="edit-cn-passthrough" v-model:checked="editCnPassthroughEnabled"
+            :aria-label="t('admin.accounts.cnProviders.passthrough')" />
+          <AntSwitch v-else data-testid="edit-openai-passthrough-toggle" v-model:checked="openaiPassthroughEnabled" />
         </div>
-        <label v-if="openaiPassthroughEnabled" class="mt-3 flex items-start gap-2">
+        <label v-if="account.platform === 'openai' && openaiPassthroughEnabled" class="mt-3 flex items-start gap-2">
           <AntCheckbox v-model:checked="openaiPassthroughModelFilterEnabled"
             data-testid="edit-openai-passthrough-model-filter" />
           <span class="text-sm">
@@ -2083,22 +2071,6 @@
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <OpenAIImageSizeTiersField v-model="openAIImageSizeTiers" />
-      </div>
-
-      <div
-        v-if="account?.type === 'apikey'"
-        class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
-      >
-        <div>
-          <label class="input-label mb-0">{{ t('admin.accounts.upstreamBilling.autoProbe') }}</label>
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            {{ t('admin.accounts.upstreamBilling.autoProbeHint') }}
-          </p>
-        </div>
-        <AntSwitch :checked="upstreamBillingAutoProbeEnabled"
-          data-testid="upstream-billing-auto-probe"
-          :aria-label="t('admin.accounts.upstreamBilling.autoProbe')"
-          @update:checked="handleUpstreamBillingAutoProbeChange(Boolean($event))" />
       </div>
 
       <OllamaCloudUsageSettings
@@ -2542,6 +2514,7 @@ import AntigravityQuotaAssessment from '@/components/account/AntigravityQuotaAss
 import OpenAIRequestCompressionField from '@/components/account/OpenAIRequestCompressionField.vue'
 import { readRequestCompression, setRequestCompression, supportsCustomRequestCompression, type OpenAIRequestCompression } from '@/utils/openaiRequestCompression'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
+import AccountUpstreamSettings from './AccountUpstreamSettings.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
 import {
   OPENAI_IMAGE_SIZE_TIERS,
@@ -2599,6 +2572,7 @@ import {
   defaultCNBaseUrl,
   switchCNBaseUrl,
   isCNProviderPlatform,
+  supportsCNRequestControls,
   HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY,
   HEADER_OVERRIDES_CREDENTIAL_KEY,
   type CnAccountMode,
@@ -2825,6 +2799,9 @@ const isCNApiKeyAccount = computed(
 )
 const customCnEndpointAccount = computed(
   () => isCNApiKeyAccount.value && isCNProviderPlatform(props.account?.platform ?? '')
+)
+const hasCNRequestControls = computed(
+  () => props.account?.type === 'apikey' && supportsCNRequestControls(props.account.platform)
 )
 // 前端没有专属界面、走通用表单的多协议供应商：模式 / 协议 / 默认端点来自 profile。
 const isGenericMultiProtocolAccount = computed(
@@ -3723,13 +3700,6 @@ const form = reactive({
   expires_at: null as number | null
 })
 
-const handleUpstreamBillingRateSyncChange = (enabled: boolean) => {
-  upstreamBillingRateSyncEnabled.value = enabled
-  if (enabled) {
-    upstreamBillingAutoProbeEnabled.value = true
-  }
-}
-
 const billingBaseUrl = computed(() => (
   isCNApiKeyAccount.value && editApiProtocol.value === 'adaptive'
     ? editAdaptiveBaseUrls.value.chat_completions
@@ -3748,14 +3718,6 @@ const upstreamGroupSource = computed(() => {
   }
   return null
 })
-
-const handleUpstreamBillingAutoProbeChange = (enabled: boolean) => {
-  upstreamBillingAutoProbeEnabled.value = enabled
-  if (!enabled) {
-    upstreamBillingRateSyncEnabled.value = false
-    upstreamGroupSyncEnabled.value = false
-  }
-}
 
 const statusOptions = computed(() => {
   const options = [
@@ -4889,7 +4851,7 @@ const persistGrokMediaEligibility = async (accountID: number, updatedAccount: Ac
 const submitUpdateAccount = async (accountID: number, updatePayload: Record<string, unknown>) => {
   submitting.value = true
   try {
-    if (customCnEndpointAccount.value && props.account) {
+    if (hasCNRequestControls.value && props.account) {
       const { enabled, models } = claudeModelAllowlist.value
       updatePayload.extra = {
         ...((updatePayload.extra as Record<string, unknown> | undefined) ?? props.account.extra),
@@ -4948,7 +4910,7 @@ const handleSubmit = async () => {
 
 const prepareSubmission = async () => {
   if (!props.account) return
-  if (customCnEndpointAccount.value && claudeModelAllowlist.value.enabled && !claudeModelAllowlist.value.models.length) {
+  if (hasCNRequestControls.value && claudeModelAllowlist.value.enabled && !claudeModelAllowlist.value.models.length) {
     appStore.showError(t('admin.accounts.cnProviders.emptyAllowlist'))
     return
   }

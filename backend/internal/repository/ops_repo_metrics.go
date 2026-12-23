@@ -66,6 +66,15 @@ INSERT INTO ops_system_metrics (
   memory_total_mb,
   memory_usage_percent,
 
+  disk_used_mb,
+  disk_total_mb,
+  disk_free_mb,
+  disk_usage_percent,
+  network_rx_bytes,
+  network_tx_bytes,
+  network_sample_start,
+  network_sample_end,
+
   db_ok,
   redis_ok,
 
@@ -86,10 +95,11 @@ INSERT INTO ops_system_metrics (
   $16,$17,$18,$19,$20,$21,
   $22,$23,$24,$25,$26,$27,
   $28,$29,$30,$31,
-  $32,$33,
-  $34,$35,
-  $36,$37,$38,
-  $39,$40
+  $32,$33,$34,$35,$36,$37,$38,$39,
+  $40,$41,
+  $42,$43,
+  $44,$45,$46,
+  $47,$48
 )`
 
 	_, err := r.db.ExecContext(
@@ -133,6 +143,15 @@ INSERT INTO ops_system_metrics (
 		opsNullMetricInt64(input.MemoryTotalMB),
 		opsNullFloat64(input.MemoryUsagePercent),
 
+		opsNullMetricInt64(input.DiskUsedMB),
+		opsNullMetricInt64(input.DiskTotalMB),
+		opsNullMetricInt64(input.DiskFreeMB),
+		opsNullFloat64(input.DiskUsagePercent),
+		opsNullMetricInt64(input.NetworkSample.RxBytes),
+		opsNullMetricInt64(input.NetworkSample.TxBytes),
+		opsNullTime(&input.NetworkSample.Start),
+		opsNullTime(&input.NetworkSample.End),
+
 		opsNullBool(input.DBOK),
 		opsNullBool(input.RedisOK),
 
@@ -168,6 +187,13 @@ SELECT
   memory_total_mb,
   memory_usage_percent,
 
+  disk_used_mb,
+  disk_total_mb,
+  disk_free_mb,
+  disk_usage_percent,
+  ROUND(network_rx_bytes / NULLIF(EXTRACT(EPOCH FROM network_sample_end - network_sample_start), 0))::bigint,
+  ROUND(network_tx_bytes / NULLIF(EXTRACT(EPOCH FROM network_sample_end - network_sample_start), 0))::bigint,
+
   db_ok,
   redis_ok,
 
@@ -185,7 +211,7 @@ FROM ops_system_metrics
 WHERE window_minutes = $1
   AND platform IS NULL
   AND group_id IS NULL
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id DESC
 LIMIT 1`
 
 	var out service.OpsSystemMetricsSnapshot
@@ -193,6 +219,9 @@ LIMIT 1`
 	var memUsed sql.NullInt64
 	var memTotal sql.NullInt64
 	var memPct sql.NullFloat64
+	var diskUsed, diskTotal, diskFree sql.NullInt64
+	var diskPct sql.NullFloat64
+	var networkRx, networkTx sql.NullInt64
 	var dbOK sql.NullBool
 	var redisOK sql.NullBool
 	var redisTotal sql.NullInt64
@@ -212,6 +241,12 @@ LIMIT 1`
 		&memUsed,
 		&memTotal,
 		&memPct,
+		&diskUsed,
+		&diskTotal,
+		&diskFree,
+		&diskPct,
+		&networkRx,
+		&networkTx,
 		&dbOK,
 		&redisOK,
 		&redisTotal,
@@ -242,6 +277,12 @@ LIMIT 1`
 		v := memPct.Float64
 		out.MemoryUsagePercent = &v
 	}
+	out.DiskUsedMB = nullableInt64Ptr(diskUsed)
+	out.DiskTotalMB = nullableInt64Ptr(diskTotal)
+	out.DiskFreeMB = nullableInt64Ptr(diskFree)
+	out.DiskUsagePercent = nullableFloat64Ptr(diskPct)
+	out.NetworkRxBPS = nullableInt64Ptr(networkRx)
+	out.NetworkTxBPS = nullableInt64Ptr(networkTx)
 	if dbOK.Valid {
 		v := dbOK.Bool
 		out.DBOK = &v
@@ -284,6 +325,48 @@ LIMIT 1`
 	}
 
 	return &out, nil
+}
+
+// 采集时间与分钟桶并不完全重合。按实际覆盖时长折算边界样本，
+// 同一时间段只计一次，避免多个实例交错写入或重启时重复计算。
+func (r *opsRepository) GetNetworkTraffic(ctx context.Context, start, end time.Time) (*service.OpsNetworkTraffic, error) {
+	if r == nil || r.db == nil {
+		return nil, fmt.Errorf("nil ops repository")
+	}
+	// 创建时间按采集开始时刻向下取整，跨分钟的样本也可能覆盖查询起点。
+	const query = `
+WITH samples AS (
+  SELECT network_rx_bytes, network_tx_bytes, network_sample_start, network_sample_end,
+         MAX(network_sample_end) OVER (
+           ORDER BY network_sample_start, network_sample_end, id
+           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+         ) AS previous_end
+  FROM ops_system_metrics
+  WHERE window_minutes = 1 AND platform IS NULL AND group_id IS NULL
+    AND created_at >= date_trunc('minute', $1::timestamptz) - interval '1 minute'
+    AND network_sample_end > $1 AND network_sample_start < $2
+    AND network_sample_end > network_sample_start
+    AND network_rx_bytes IS NOT NULL AND network_tx_bytes IS NOT NULL
+), intervals AS (
+  SELECT network_rx_bytes, network_tx_bytes,
+         EXTRACT(EPOCH FROM network_sample_end - network_sample_start) AS duration,
+         EXTRACT(EPOCH FROM LEAST(network_sample_end, $2) - GREATEST(network_sample_start, previous_end, $1)) AS covered
+  FROM samples
+)
+SELECT ROUND(SUM(network_rx_bytes * covered / duration))::bigint,
+       ROUND(SUM(network_tx_bytes * covered / duration))::bigint,
+       SUM(covered)
+FROM intervals WHERE covered > 0
+HAVING COUNT(*) > 0`
+	var traffic service.OpsNetworkTraffic
+	err := r.db.QueryRowContext(ctx, query, start, end).Scan(&traffic.RxBytes, &traffic.TxBytes, &traffic.CoveredSeconds)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &traffic, nil
 }
 
 func (r *opsRepository) UpsertJobHeartbeat(ctx context.Context, input *service.OpsUpsertJobHeartbeatInput) error {

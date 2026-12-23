@@ -245,18 +245,6 @@
             placeholder="sk-..." />
           <p class="input-hint">{{ t('admin.accounts.upstream.apiKeyHint') }}</p>
         </div>
-        <!-- 上游倍率自动探测：antigravity upstream 也是 API-key 账号 -->
-        <div class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600">
-          <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.upstreamBilling.autoProbe') }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.upstreamBilling.autoProbeHint') }}
-            </p>
-          </div>
-          <AntSwitch v-model:checked="upstreamBillingAutoProbeEnabled"
-            data-testid="upstream-billing-auto-probe-antigravity"
-            :aria-label="t('admin.accounts.upstreamBilling.autoProbe')" />
-        </div>
       </div>
 
       <!-- Vertex Service Account -->
@@ -463,21 +451,6 @@
             class="font-mono"
             :placeholder="apiKeyValuePlaceholder" />
           <p v-if="apiKeyHint" class="input-hint">{{ apiKeyHint }}</p>
-        </div>
-
-        <!-- 上游倍率自动探测：全部 API-key 平台可用（所在区块已限定 apikey 类型） -->
-        <div
-          class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
-        >
-          <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.upstreamBilling.autoProbe') }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.upstreamBilling.autoProbeHint') }}
-            </p>
-          </div>
-          <AntSwitch v-model:checked="upstreamBillingAutoProbeEnabled"
-            data-testid="upstream-billing-auto-probe"
-            :aria-label="t('admin.accounts.upstreamBilling.autoProbe')" />
         </div>
 
         <!-- Gemini API Key tier selection -->
@@ -983,10 +956,10 @@
       </div>
 
       <ClaudeModelAllowlistField
-        v-if="(isCNPlatform && form.type === 'apikey') || (form.platform === 'anthropic' && (form.type === 'oauth' || form.type === 'setup-token'))"
+        v-if="hasCNRequestControls || (form.platform === 'anthropic' && (form.type === 'oauth' || form.type === 'setup-token'))"
         v-model="claudeModelAllowlist"
         :platform="form.platform"
-        :sync-credentials="isCNPlatform ? cnAllowlistSyncCredentials : undefined"
+        :sync-credentials="hasCNRequestControls ? modelPreviewSource : undefined"
       />
 
       <GroupSelector
@@ -1071,9 +1044,13 @@
         </div>
         <div>
           <label class="input-label">{{ t('admin.accounts.billingRateMultiplier') }}</label>
-          <AntInput v-model:value.number="form.rate_multiplier" type="number" min="0" step="0.001" />
-          <p class="input-hint">{{ t('admin.accounts.billingRateMultiplierHint') }}</p>
+          <AntInput v-if="upstreamBillingRateSyncEnabled" value="1" disabled data-testid="account-rate-multiplier" />
+          <AntInput v-else v-model:value.number="form.rate_multiplier" type="number" min="0" step="0.001" data-testid="account-rate-multiplier" />
+          <p class="input-hint">{{ t(upstreamBillingRateSyncEnabled ? 'admin.accounts.upstreamBilling.initialRateHint' : 'admin.accounts.billingRateMultiplierHint') }}</p>
         </div>
+        <AccountUpstreamSettings v-if="form.type === 'apikey'" :platform="form.platform"
+          v-model:probe="upstreamBillingAutoProbeEnabled" v-model:rate-sync="upstreamBillingRateSyncEnabled"
+          v-model:group-sync="upstreamGroupSyncEnabled" />
       </div>
       <AccountExpiryField v-model="form.expires_at" v-model:auto-pause="autoPauseOnExpired"
         class="border-t border-gray-200 pt-4 dark:border-dark-600" />
@@ -1738,13 +1715,6 @@
         </div>
       </div>
 
-      <div v-if="isCNPlatform && form.type === 'apikey'" class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600">
-        <div>
-          <p id="create-cn-passthrough-label" class="input-label mb-0">{{ t('admin.accounts.cnProviders.passthrough') }}</p>
-          <p class="input-hint">{{ t('admin.accounts.cnProviders.passthroughHint') }}</p>
-        </div>
-        <AntSwitch v-model:checked="cnPassthroughEnabled" aria-labelledby="create-cn-passthrough-label" data-testid="create-cn-passthrough" />
-      </div>
       <!-- Intercept Warmup Requests (Anthropic/Antigravity) -->
       <div
         v-if="form.platform === 'anthropic' || form.platform === 'antigravity'"
@@ -1763,21 +1733,23 @@
         </div>
       </div>
 
-      <!-- OpenAI 自动透传开关（OAuth/API Key） -->
+      <!-- 透传统一放在高级设置，国产平台仍按账号白名单筛选。 -->
       <div
-        v-if="form.platform === 'openai'"
+        v-if="form.platform === 'openai' || hasCNRequestControls"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-4">
           <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.openai.oauthPassthrough') }}</label>
+            <label class="input-label mb-0">{{ t(hasCNRequestControls ? 'admin.accounts.cnProviders.passthrough' : 'admin.accounts.openai.oauthPassthrough') }}</label>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.openai.oauthPassthroughDesc') }}
+              {{ t(hasCNRequestControls ? 'admin.accounts.cnProviders.passthroughHint' : 'admin.accounts.openai.oauthPassthroughDesc') }}
             </p>
           </div>
-          <AntSwitch data-testid="create-openai-passthrough-toggle" v-model:checked="openaiPassthroughEnabled" />
+          <AntSwitch v-if="hasCNRequestControls" data-testid="create-cn-passthrough" v-model:checked="cnPassthroughEnabled"
+            :aria-label="t('admin.accounts.cnProviders.passthrough')" />
+          <AntSwitch v-else data-testid="create-openai-passthrough-toggle" v-model:checked="openaiPassthroughEnabled" />
         </div>
-        <label v-if="openaiPassthroughEnabled" class="mt-3 flex items-start gap-2">
+        <label v-if="form.platform === 'openai' && openaiPassthroughEnabled" class="mt-3 flex items-start gap-2">
           <AntCheckbox v-model:checked="openaiPassthroughModelFilterEnabled"
             data-testid="create-openai-passthrough-model-filter" />
           <span class="text-sm">
@@ -2473,6 +2445,7 @@ import OpenAIRequestTimezoneField from '@/components/account/OpenAIRequestTimezo
 import OpenAIRequestCompressionField from '@/components/account/OpenAIRequestCompressionField.vue'
 import { setRequestCompression, supportsCustomRequestCompression, type OpenAIRequestCompression } from '@/utils/openaiRequestCompression'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
+import AccountUpstreamSettings from './AccountUpstreamSettings.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
 import {
   OPENAI_IMAGE_SIZE_TIERS,
@@ -2513,6 +2486,7 @@ import {
   defaultOpenCodeProtocolRules,
   defaultProviderProtocolRules,
   isCNProviderPlatform,
+  supportsCNRequestControls,
   isHeaderOverrideCapable,
   isMultiProtocolApiKeyPlatform,
   parseOllamaMonthlyCreditUsd,
@@ -2819,9 +2793,7 @@ function setUpstreamGroupSync(enabled: boolean) {
   if (enabled) upstreamBillingAutoProbeEnabled.value = true
 }
 const upstreamBillingAutoProbeEnabled = ref(true)
-watch(upstreamBillingAutoProbeEnabled, (enabled) => {
-  if (!enabled) upstreamGroupSyncEnabled.value = false
-})
+const upstreamBillingRateSyncEnabled = ref(false)
 
 // ── 国产供应商（Kimi / Zhipu / DeepSeek）账号类型、API 协议与端点 ──
 // 多协议供应商（国产厂商与走通用表单的供应商）的接入模式；OpenCode 用 openCodeAccountMode。
@@ -2846,6 +2818,7 @@ const adaptiveBaseUrls = ref<Record<CnNativeApiProtocol, string>>({
   responses: ''
 })
 const isCNPlatform = computed(() => isCNProviderPlatform(form.platform))
+const hasCNRequestControls = computed(() => form.type === 'apikey' && supportsCNRequestControls(form.platform))
 const isOpenCodeGoPlatform = computed(() => form.platform === 'opencode_go')
 const isMultiProtocolPlatform = computed(() => isMultiProtocolApiKeyPlatform(form.platform))
 // 有专属界面的多协议供应商：国产厂商、OpenCode 与 Ollama Cloud（双额度模式 + 月度信用额度）。
@@ -3002,6 +2975,7 @@ function selectGenericMultiProtocolPlatform(platform: string) {
   form.platform = platform
   form.type = 'apikey'
   accountCategory.value = 'apikey'
+  if (platform === 'qwen') modelRestrictionMode.value = 'whitelist'
   apiProtocol.value = platform === 'qwen' ? defaultProviderApiProtocol(platform) : 'adaptive'
   accountMode.value = resolveProviderAccountMode(platform, undefined)
   apiKeyBaseUrl.value = defaultCNBaseUrl(platform, accountMode.value, apiProtocol.value)
@@ -3092,23 +3066,29 @@ const upstreamGroupSource = computed(() => {
     ? { platform: form.platform, base_url: baseURL, api_key: apiKey, proxy_id: form.proxy_id }
     : null
 })
-const cnAllowlistSyncCredentials = computed(() => upstreamGroupSource.value
-  ? { ...upstreamGroupSource.value, type: 'apikey' }
-  : undefined
-)
+const modelPreviewSource = computed(() => {
+  if (form.type !== 'apikey') return undefined
+  // 百炼的模型列表走兼容接口；保留原地域、业务空间与自定义中转地址。
+  const baseUrl = form.platform === 'qwen' && apiProtocol.value === 'anthropic'
+    ? qwenProtocolBaseUrl(previewBaseUrl.value, 'anthropic', 'chat_completions', adaptiveBaseUrls.value)
+    : previewBaseUrl.value
+  return {
+    platform: form.platform,
+    type: form.type,
+    base_url: baseUrl || undefined,
+    api_key: apiKeyValue.value.trim(),
+  }
+})
 
 const syncPreviewCredentials = computed(() => {
-  if (!apiKeyValue.value) return undefined
+  if (!modelPreviewSource.value?.api_key) return modelPreviewSource.value
   const modelMapping = buildModelMappingObject(
     modelRestrictionMode.value,
     allowedModels.value,
     modelMappings.value
   )
   return {
-    platform: form.platform,
-    type: form.type,
-    base_url: previewBaseUrl.value || undefined,
-    api_key: apiKeyValue.value,
+    ...modelPreviewSource.value,
     ...(modelMapping ? { model_mapping: modelMapping } : {})
   }
 })
@@ -3704,6 +3684,7 @@ watch(
     // Clear model-related settings
     claudeModelAllowlist.value = { enabled: false, models: [] }
     cnPassthroughEnabled.value = false
+    upstreamBillingRateSyncEnabled.value = false
     allowedModels.value = []
     upstreamModelsPreviewed.value = false
     modelMappings.value = []
@@ -3810,6 +3791,7 @@ watch(
 watch(
   [accountCategory, () => form.platform, () => form.type],
   ([category, platform]) => {
+    if (form.type !== 'apikey') upstreamBillingRateSyncEnabled.value = false
     if (platform === 'openai' && category !== 'oauth-based') {
       codexCLIOnlyEnabled.value = false
       codexCLIOnlyAppServerEnabled.value = false
@@ -4200,6 +4182,7 @@ const resetForm = () => {
   claudeModelAllowlist.value = { enabled: false, models: [] }
   cnPassthroughEnabled.value = false
   upstreamBillingAutoProbeEnabled.value = true
+  upstreamBillingRateSyncEnabled.value = false
   upstreamGroupSyncEnabled.value = false
   createSchedulingThresholdOverrideEnabled.value = false
   createSchedulingThresholdOverrideValue.value = 100
@@ -4471,6 +4454,10 @@ const buildWebSearchExtra = (base?: Record<string, unknown>): Record<string, unk
 }
 
 const doCreateAccount = async (payload: CreateAccountRequest) => {
+  if (payload.type === 'apikey' && upstreamBillingRateSyncEnabled.value) {
+    payload.upstream_billing_rate_sync_enabled = true
+    delete payload.rate_multiplier
+  }
   const canContinue = await ensureAntigravityMixedChannelConfirmed(async () => {
     await submitCreateAccount(payload)
   })
@@ -4877,7 +4864,7 @@ const prepareSubmission = async () => {
 
   form.credentials = credentials
   let extra = buildWebSearchExtra(buildAnthropicExtra(buildOpenAIExtra()))
-  if (isCNPlatform.value) {
+  if (hasCNRequestControls.value) {
     const { enabled, models } = claudeModelAllowlist.value
     if (enabled && !models.length) {
       appStore.showError(t('admin.accounts.cnProviders.emptyAllowlist'))

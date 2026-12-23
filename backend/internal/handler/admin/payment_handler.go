@@ -60,16 +60,17 @@ func (h *PaymentHandler) ListOrders(c *gin.Context) {
 		}
 	}
 	orders, total, err := h.paymentService.AdminListOrders(c.Request.Context(), userID, service.OrderListParams{
-		Page:        page,
-		PageSize:    pageSize,
-		Status:      c.Query("status"),
-		OrderType:   c.Query("order_type"),
-		PaymentType: c.Query("payment_type"),
-		Keyword:     c.Query("keyword"),
-		StartDate:   c.Query("start_date"),
-		EndDate:     c.Query("end_date"),
-		Timezone:    c.Query("timezone"),
-		DateScope:   c.Query("date_scope"),
+		Page:          page,
+		PageSize:      pageSize,
+		Status:        c.Query("status"),
+		OrderType:     c.Query("order_type"),
+		PaymentType:   c.Query("payment_type"),
+		Keyword:       c.Query("keyword"),
+		StartDate:     c.Query("start_date"),
+		EndDate:       c.Query("end_date"),
+		Timezone:      c.Query("timezone"),
+		DateScope:     c.Query("date_scope"),
+		EasyPayReview: c.Query("easypay_review") == "true",
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -108,6 +109,13 @@ func (h *PaymentHandler) ReviewEasyPayFirstRecharge(c *gin.Context) {
 	if err := c.ShouldBindJSON(&review); err != nil {
 		response.BadRequest(c, "请完整填写易支付核对信息。")
 		return
+	}
+	if c.GetString("auth_method") == "ai_assistant" {
+		review.ExpectedRevision = c.GetHeader("If-Match")
+		if review.ExpectedRevision == "" {
+			response.BadRequest(c, "请重新预览订单。")
+			return
+		}
 	}
 	if err := h.paymentService.ReviewEasyPayFirstRecharge(c.Request.Context(), oid, subject.UserID, review); err != nil {
 		response.ErrorFrom(c, err)

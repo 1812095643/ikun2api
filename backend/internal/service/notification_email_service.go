@@ -79,6 +79,7 @@ var (
 )
 
 type NotificationEmailService struct {
+	userRepo     UserRepository
 	settingRepo  SettingRepository
 	emailService *EmailService
 }
@@ -369,7 +370,12 @@ func (s *NotificationEmailService) PreviewTemplate(ctx context.Context, input No
 	for key, value := range input.Variables {
 		variables[key] = value
 	}
-	return renderNotificationEmail(normalizedEvent, subject, htmlBody, variables, nil)
+	preview, err := renderNotificationEmail(normalizedEvent, subject, htmlBody, variables, nil)
+	if err != nil {
+		return NotificationEmailPreview{}, err
+	}
+	preview.HTML, _ = resolveEmailLogo(ctx, s.settingRepo, preview.HTML, true)
+	return preview, nil
 }
 
 func (s *NotificationEmailService) Send(ctx context.Context, input NotificationEmailSendInput) error {
@@ -399,6 +405,10 @@ func (s *NotificationEmailService) Send(ctx context.Context, input NotificationE
 	tmpl, err := s.GetTemplate(ctx, normalizedEvent, locale)
 	if err != nil {
 		return notificationEmailTemplateErr(err)
+	}
+	// 不含称呼的运维告警和报表无需额外查询用户。
+	if strings.Contains(tmpl.HTML, "recipient_name") || strings.Contains(tmpl.Subject, "recipient_name") {
+		input.RecipientName = s.recipientName(ctx, input, locale)
 	}
 	variables := s.runtimeVariables(ctx, normalizedEvent, locale, input)
 	rendered, err := renderNotificationEmail(normalizedEvent, tmpl.Subject, tmpl.HTML, variables, input.RawHTMLVariables)
@@ -566,15 +576,40 @@ func (s *NotificationEmailService) runtimeVariables(ctx context.Context, event, 
 	}
 	variables["site_name"] = s.siteName(ctx)
 	variables["recipient_email"] = input.RecipientEmail
-	if strings.TrimSpace(input.RecipientName) != "" {
-		variables["recipient_name"] = input.RecipientName
-	}
+	variables["recipient_name"] = firstNonEmpty(strings.TrimSpace(input.RecipientName), defaultEmailRecipientName(locale))
 	if notificationEmailEventDefinitions[event].Optional {
 		if unsubscribeURL, err := s.buildUnsubscribeURL(ctx, input.RecipientEmail, event); err == nil {
 			variables["unsubscribe_url"] = unsubscribeURL
 		}
 	}
 	return variables
+}
+
+// 优先使用业务已获取的用户名。额外通知邮箱不一定是主邮箱，有用户 ID 时不按收件地址匹配其他账号。
+func (s *NotificationEmailService) recipientName(ctx context.Context, input NotificationEmailSendInput, locale string) string {
+	if name := strings.TrimSpace(input.RecipientName); name != "" && !strings.EqualFold(name, strings.TrimSpace(input.RecipientEmail)) {
+		return name
+	}
+	if s.userRepo != nil {
+		var user *User
+		var err error
+		if input.UserID > 0 {
+			user, err = s.userRepo.GetByID(ctx, input.UserID)
+		} else if email := strings.TrimSpace(input.RecipientEmail); email != "" {
+			user, err = s.userRepo.GetByEmail(ctx, email)
+		}
+		if err == nil && user != nil && strings.TrimSpace(user.Username) != "" {
+			return strings.TrimSpace(user.Username)
+		}
+	}
+	return defaultEmailRecipientName(locale)
+}
+
+func defaultEmailRecipientName(locale string) string {
+	if normalizeNotificationLocale(locale) == notificationEmailLocaleChinese {
+		return "亲爱的用户"
+	}
+	return "user"
 }
 
 func (s *NotificationEmailService) siteName(ctx context.Context) string {
@@ -906,7 +941,7 @@ func notificationEmailSampleVariables(locale string) map[string]string {
 	if normalizeNotificationLocale(locale) == notificationEmailLocaleChinese {
 		variables := map[string]string{
 			"site_name":           defaultSiteName,
-			"recipient_name":      "张三",
+			"recipient_name":      defaultEmailRecipientName(locale),
 			"recipient_email":     "user@example.com",
 			"verification_code":   "123456",
 			"reset_url":           "https://example.com/reset-password?token=preview",
@@ -953,7 +988,7 @@ func notificationEmailSampleVariables(locale string) map[string]string {
 	}
 	variables := map[string]string{
 		"site_name":           defaultSiteName,
-		"recipient_name":      "Alex",
+		"recipient_name":      defaultEmailRecipientName(locale),
 		"recipient_email":     "user@example.com",
 		"verification_code":   "123456",
 		"reset_url":           "https://example.com/reset-password?token=preview",
@@ -1163,26 +1198,18 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	NotificationEmailEventAuthVerifyCode: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Email verification code",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailBlue, "Email verification code", `
-<p>Hello {{recipient_name}},</p>
-<p>Use this code to verify your email address.</p>
-`+notificationEmailCode("{{verification_code}}", `This code expires in <strong>{{expires_in_minutes}}</strong> minutes.`)+`
-<p class="muted">Do not share this code. If you did not request it, you can ignore this email.</p>`),
+			HTML:    notificationEmailVerification(notificationEmailDefaultLocale, "Email verification code", "Verify your email address", "Use the one-time code below to verify your email address:"),
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 邮箱验证码",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailBlue, "邮箱验证码", `
-<p>{{recipient_name}}，您好：</p>
-<p>请使用下方验证码完成邮箱验证。</p>
-`+notificationEmailCode("{{verification_code}}", `验证码将在 <strong>{{expires_in_minutes}}</strong> 分钟后失效。`)+`
-<p class="muted">请勿将验证码告诉他人。如非本人操作，请忽略此邮件。</p>`),
+			HTML:    notificationEmailVerification(notificationEmailLocaleChinese, "邮箱验证码", "验证您的邮箱地址", "请使用下方一次性验证码完成邮箱验证："),
 		},
 	},
 	NotificationEmailEventAuthPasswordReset: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Password reset request",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailBlue, "Password reset", `
-<p>Hello {{recipient_name}},</p>
+			HTML: notificationEmailLetter(notificationEmailDefaultLocale, "Reset your password", "Use the link within {{expires_in_minutes}} minutes to set a new password.", `
+<p>Dear {{recipient_name}},</p>
 <p>We received a request to reset your password. Click the button below to set a new password.</p>
 <p><a class="button" `+emailButtonStyle+` href="{{reset_url}}">Reset password</a></p>
 <p>This link expires in <strong>{{expires_in_minutes}}</strong> minutes.</p>
@@ -1191,7 +1218,7 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 密码重置请求",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailBlue, "密码重置", `
+			HTML: notificationEmailLetter(notificationEmailLocaleChinese, "重置您的密码", "请在 {{expires_in_minutes}} 分钟内使用邮件中的链接设置新密码。", `
 <p>{{recipient_name}}，您好：</p>
 <p>我们收到了您的密码重置请求，请点击下方按钮设置新密码。</p>
 <p><a class="button" `+emailButtonStyle+` href="{{reset_url}}">重置密码</a></p>
@@ -1203,38 +1230,30 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	NotificationEmailEventNotificationEmailVerifyCode: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Notification email verification code",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailBlue, "Notification email verification", `
-<p>Hello {{recipient_name}},</p>
-<p>Use this code to add this address as a notification email.</p>
-`+notificationEmailCode("{{verification_code}}", `This code expires in <strong>{{expires_in_minutes}}</strong> minutes.`)+`
-<p class="muted">Do not share this code. If you did not request it, you can ignore this email.</p>`),
+			HTML:    notificationEmailVerification(notificationEmailDefaultLocale, "Notification email verification code", "Verify your notification email", "Use this one-time code to add this address as a notification email:"),
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 通知邮箱验证码",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailBlue, "通知邮箱验证", `
-<p>{{recipient_name}}，您好：</p>
-<p>您正在添加额外的通知邮箱，请输入以下验证码完成验证。</p>
-`+notificationEmailCode("{{verification_code}}", `验证码将在 <strong>{{expires_in_minutes}}</strong> 分钟后失效。`)+`
-<p class="muted">请勿将验证码告诉他人。如非本人操作，请忽略此邮件。</p>`),
+			HTML:    notificationEmailVerification(notificationEmailLocaleChinese, "通知邮箱验证码", "验证您的通知邮箱", "请使用下方一次性验证码完成通知邮箱验证："),
 		},
 	},
 	NotificationEmailEventSubscriptionPurchaseSuccess: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Subscription purchase successful",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailSuccess, "Subscription activated", `
-<p>Hello {{recipient_name}},</p>
+			HTML: notificationEmailLetter(notificationEmailDefaultLocale, "Your subscription is active", "Your subscription is active for {{subscription_days}} days. View your order details.", `
+<p>Dear {{recipient_name}},</p>
 <p>Your subscription for <strong>{{subscription_group}}</strong> has been activated for <strong>{{subscription_days}}</strong> days.</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
   <tr><td>Expiry time</td><td>{{expiry_time}}</td></tr>
   <tr><td>Order ID</td><td>{{order_id}}</td></tr>
 </table>`),
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 订阅购买成功",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailSuccess, "订阅已开通", `
+			HTML: notificationEmailLetter(notificationEmailLocaleChinese, "订阅已开通", "订阅有效期为 {{subscription_days}} 天，请查收到期时间与订单号。", `
 <p>{{recipient_name}}，您好：</p>
 <p>您的 <strong>{{subscription_group}}</strong> 订阅已成功开通，有效期 <strong>{{subscription_days}}</strong> 天。</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
   <tr><td>到期时间</td><td>{{expiry_time}}</td></tr>
   <tr><td>订单号</td><td>{{order_id}}</td></tr>
 </table>`),
@@ -1243,15 +1262,15 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	NotificationEmailEventSubscriptionExpiryReminder: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Subscription expires in {{days_remaining}} day(s)",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailWarning, "Subscription expiry reminder", `
-<p>Hello {{recipient_name}},</p>
+			HTML: notificationEmailLetter(notificationEmailDefaultLocale, "Your subscription is about to expire", "Your subscription ends on {{expiry_time}}.", `
+<p>Dear {{recipient_name}},</p>
 <p>Your <strong>{{subscription_group}}</strong> subscription will expire in <strong>{{days_remaining}}</strong> day(s).</p>
 <p>Expiry time: <strong>{{expiry_time}}</strong></p>
 <p class="muted"><a href="{{unsubscribe_url}}">Unsubscribe from optional subscription reminders</a></p>`),
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 订阅将在 {{days_remaining}} 天后到期",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailWarning, "订阅到期提醒", `
+			HTML: notificationEmailLetter(notificationEmailLocaleChinese, "订阅即将到期", "您的订阅将在 {{days_remaining}} 天后到期。", `
 <p>{{recipient_name}}，您好：</p>
 <p>您的 <strong>{{subscription_group}}</strong> 订阅将在 <strong>{{days_remaining}}</strong> 天后到期。</p>
 <p>到期时间：<strong>{{expiry_time}}</strong></p>
@@ -1261,8 +1280,8 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	NotificationEmailEventBalanceLow: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Low balance alert",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailWarning, "Low balance alert", `
-<p>Hello {{recipient_name}},</p>
+			HTML: notificationEmailLetter(notificationEmailDefaultLocale, "Your balance is running low", "Your balance has fallen below the alert threshold.", `
+<p>Dear {{recipient_name}},</p>
 <p>Your current balance is <strong>${{current_balance}}</strong>, below the configured alert threshold of <strong>${{threshold}}</strong>.</p>
 <p>Please recharge in time to avoid service interruption.</p>
 <p><a class="button" `+emailButtonStyle+` href="{{recharge_url}}">Recharge now</a></p>
@@ -1270,7 +1289,7 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 余额不足提醒",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailWarning, "余额不足提醒", `
+			HTML: notificationEmailLetter(notificationEmailLocaleChinese, "余额不足提醒", "您的余额已低于提醒阈值，请及时充值，以免服务中断。", `
 <p>{{recipient_name}}，您好：</p>
 <p>您当前余额为 <strong>${{current_balance}}</strong>，已低于提醒阈值 <strong>${{threshold}}</strong>。</p>
 <p>请及时充值以免服务中断。</p>
@@ -1281,20 +1300,20 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	NotificationEmailEventBalanceRechargeSuccess: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Balance recharge successful",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailSuccess, "Recharge successful", `
-<p>Hello {{recipient_name}},</p>
+			HTML: notificationEmailLetter(notificationEmailDefaultLocale, "Your recharge is complete", "Your payment has been credited. View your balance and order details.", `
+<p>Dear {{recipient_name}},</p>
 <p>Your balance recharge of <strong>${{recharge_amount}}</strong> has been completed.</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
   <tr><td>Current balance</td><td>${{current_balance}}</td></tr>
   <tr><td>Order ID</td><td>{{order_id}}</td></tr>
 </table>`),
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 余额充值成功",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailSuccess, "余额充值成功", `
+			HTML: notificationEmailLetter(notificationEmailLocaleChinese, "充值已到账", "本次充值已到账，请查收余额和订单明细。", `
 <p>{{recipient_name}}，您好：</p>
 <p>您的余额充值 <strong>${{recharge_amount}}</strong> 已完成。</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
   <tr><td>当前余额</td><td>${{current_balance}}</td></tr>
   <tr><td>订单号</td><td>{{order_id}}</td></tr>
 </table>`),
@@ -1303,9 +1322,9 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	NotificationEmailEventAccountQuotaAlert: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Account quota alert - {{account_name}}",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailAlert, "Account quota alert", `
+			HTML: notificationEmailLetter(notificationEmailDefaultLocale, "Account quota alert", "An upstream account has reached its quota alert threshold.", `
 <p>The upstream account <strong>{{account_name}}</strong> has crossed its configured quota alert threshold.</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="width:100%;border-collapse:collapse;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">
   <tr><td>Account ID</td><td>{{account_id}}</td></tr>
   <tr><td>Platform</td><td>{{platform}}</td></tr>
   <tr><td>Dimension</td><td>{{quota_dimension}}</td></tr>
@@ -1316,9 +1335,9 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 账号限额告警 - {{account_name}}",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailAlert, "账号限额告警", `
+			HTML: notificationEmailLetter(notificationEmailLocaleChinese, "账号限额告警", "上游账号已触发额度告警，请核对用量和剩余额度。", `
 <p>上游账号 <strong>{{account_name}}</strong> 已触发配置的额度告警阈值。</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="width:100%;border-collapse:collapse;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">
   <tr><td>账号 ID</td><td>{{account_id}}</td></tr>
   <tr><td>平台</td><td>{{platform}}</td></tr>
   <tr><td>维度</td><td>{{quota_dimension}}</td></tr>
@@ -1331,10 +1350,10 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	NotificationEmailEventContentModerationViolation: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Risk control notice",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailAlert, "Risk control notice", `
-<p>Hello {{recipient_name}},</p>
+			HTML: notificationEmailLetter(notificationEmailDefaultLocale, "Risk control notice", "An API request triggered a content moderation rule.", `
+<p>Dear {{recipient_name}},</p>
 <p>Your API request triggered the platform content moderation/risk-control policy.</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="width:100%;border-collapse:collapse;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">
   <tr><td>Triggered at</td><td>{{triggered_at}}</td></tr>
   <tr><td>Group</td><td>{{group_name}}</td></tr>
   <tr><td>Category / Score</td><td>{{moderation_category}} / {{moderation_score}}</td></tr>
@@ -1344,10 +1363,10 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 账户风控提醒",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailAlert, "账户风控提醒", `
+			HTML: notificationEmailLetter(notificationEmailLocaleChinese, "账户风控提醒", "您的 API 请求触发了内容审核规则，请查看详情。", `
 <p>{{recipient_name}}，您好：</p>
 <p>您的 API 请求触发了平台内容审核/风控策略。</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="width:100%;border-collapse:collapse;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">
   <tr><td>触发时间</td><td>{{triggered_at}}</td></tr>
   <tr><td>所属分组</td><td>{{group_name}}</td></tr>
   <tr><td>命中类别 / 分数</td><td>{{moderation_category}} / {{moderation_score}}</td></tr>
@@ -1359,10 +1378,10 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	NotificationEmailEventContentModerationDisabled: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Account disabled by risk control",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailAlert, "Account disabled", `
-<p>Hello {{recipient_name}},</p>
+			HTML: notificationEmailLetter(notificationEmailDefaultLocale, "Your account has been disabled", "Review the reason and contact the administrator if you need to appeal.", `
+<p>Dear {{recipient_name}},</p>
 <p>Your account has repeatedly triggered platform content moderation/risk-control rules and has been automatically disabled.</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="width:100%;border-collapse:collapse;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">
   <tr><td>Disabled at</td><td>{{triggered_at}}</td></tr>
   <tr><td>Group</td><td>{{group_name}}</td></tr>
   <tr><td>Category / Score</td><td>{{moderation_category}} / {{moderation_score}}</td></tr>
@@ -1372,10 +1391,10 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 账户已被禁用",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailAlert, "账户已被禁用", `
+			HTML: notificationEmailLetter(notificationEmailLocaleChinese, "账户已被禁用", "请查看禁用原因。如需申诉，请联系平台管理员。", `
 <p>{{recipient_name}}，您好：</p>
 <p>您的账户在统计周期内多次触发平台内容审核/风控规则，系统已自动禁用该账户。</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="width:100%;border-collapse:collapse;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">
   <tr><td>禁用时间</td><td>{{triggered_at}}</td></tr>
   <tr><td>所属分组</td><td>{{group_name}}</td></tr>
   <tr><td>命中类别 / 分数</td><td>{{moderation_category}} / {{moderation_score}}</td></tr>
@@ -1387,10 +1406,10 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	NotificationEmailEventCyberPolicyNotice: {
 		notificationEmailDefaultLocale: {
 			Subject: "[{{site_name}}] Cyber-security policy notice",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailAlert, "Cyber-security policy notice", `
-<p>Hello {{recipient_name}},</p>
+			HTML: notificationEmailLetter(notificationEmailDefaultLocale, "Cyber-security policy notice", "The upstream provider blocked a request under its security policy.", `
+<p>Dear {{recipient_name}},</p>
 <p>Your request was blocked by the upstream provider's cyber-security policy.</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">
   <tr><td style="width:32%;vertical-align:top;">Triggered at</td><td style="overflow-wrap:anywhere;word-break:break-word;">{{triggered_at}}</td></tr>
   <tr><td style="width:32%;vertical-align:top;">Model</td><td style="overflow-wrap:anywhere;word-break:break-word;">{{model}}</td></tr>
   <tr><td style="width:32%;vertical-align:top;">Group</td><td style="overflow-wrap:anywhere;word-break:break-word;">{{group_name}}</td></tr>
@@ -1400,10 +1419,10 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[{{site_name}}] 网络安全策略拦截提醒",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailAlert, "网络安全策略拦截提醒", `
+			HTML: notificationEmailLetter(notificationEmailLocaleChinese, "网络安全策略拦截提醒", "上游服务商拦截了一次请求，请查看触发时间和原因。", `
 <p>{{recipient_name}}，您好：</p>
 <p>您的请求被上游服务商的网络安全策略（cyber policy）拦截。</p>
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed;">
   <tr><td style="width:32%;vertical-align:top;">触发时间</td><td style="overflow-wrap:anywhere;word-break:break-word;">{{triggered_at}}</td></tr>
   <tr><td style="width:32%;vertical-align:top;">模型</td><td style="overflow-wrap:anywhere;word-break:break-word;">{{model}}</td></tr>
   <tr><td style="width:32%;vertical-align:top;">所属分组</td><td style="overflow-wrap:anywhere;word-break:break-word;">{{group_name}}</td></tr>
@@ -1415,8 +1434,8 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 	NotificationEmailEventOpsAlert: {
 		notificationEmailDefaultLocale: {
 			Subject: "[Ops Alert][{{severity}}] {{rule_name}}",
-			HTML: notificationEmailCard(notificationEmailDefaultLocale, emailWarning, "Ops alert", `
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
+			HTML: notificationEmailLetter(notificationEmailDefaultLocale, "Operations alert", "{{severity}} · {{rule_name}} · {{alert_status}}", `
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
   <tr><td>Rule</td><td>{{rule_name}}</td></tr>
   <tr><td>Severity</td><td>{{severity}}</td></tr>
   <tr><td>Status</td><td>{{alert_status}}</td></tr>
@@ -1427,8 +1446,8 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 		},
 		notificationEmailLocaleChinese: {
 			Subject: "[运维告警][{{severity}}] {{rule_name}}",
-			HTML: notificationEmailCard(notificationEmailLocaleChinese, emailWarning, "运维告警", `
-<table class="facts" width="100%" cellpadding="8" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
+			HTML: notificationEmailLetter(notificationEmailLocaleChinese, "运维告警", "{{severity}} · {{rule_name}} · {{alert_status}}", `
+<table class="facts" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;">
   <tr><td>规则</td><td>{{rule_name}}</td></tr>
   <tr><td>严重级别</td><td>{{severity}}</td></tr>
   <tr><td>状态</td><td>{{alert_status}}</td></tr>
@@ -1452,26 +1471,26 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 
 func notificationEmailOpsScheduledReportTemplate(locale string) string {
 	var content string
+	summary := "Operations report · {{report_start_time}} to {{report_end_time}} (UTC)"
 	if normalizeNotificationLocale(locale) == notificationEmailLocaleChinese {
+		summary = "运维报表 · {{report_start_time}} 至 {{report_end_time}} (UTC)"
 		content = `
-      <table class="meta" role="presentation">
-        <tr><td class="meta-label">报表</td><td>{{report_name}}</td></tr>
+      <table class="meta" role="presentation" width="100%" cellspacing="0" cellpadding="0">
         <tr><td class="meta-label">类型</td><td>{{report_type}}</td></tr>
         <tr><td class="meta-label">统计周期</td><td>{{report_start_time}} 至 {{report_end_time}} (UTC)</td></tr>
       </table>
 
       <div style="display: {{report_summary_display}};">
       <h2 class="section-title">请求概览</h2>
-      <table class="metric-grid" role="presentation"><tr>
-        <td class="metric-cell"><span class="metric-label">总请求数</span><span class="metric-value">{{report_total_requests}}</span></td>
-        <td class="metric-cell"><span class="metric-label">成功请求</span><span class="metric-value good">{{report_success_count}}</span></td>
-      </tr><tr>
-        <td class="metric-cell"><span class="metric-label">SLA 错误</span><span class="metric-value alert">{{report_sla_error_count}}</span></td>
-        <td class="metric-cell"><span class="metric-label">业务限流</span><span class="metric-value">{{report_business_limited_count}}</span></td>
-      </tr></table>
+      <table class="detail" role="presentation" width="100%" cellspacing="0" cellpadding="0">
+        <tr><td>总请求数</td><td>{{report_total_requests}}</td></tr>
+        <tr><td>成功请求</td><td>{{report_success_count}}</td></tr>
+        <tr><td>SLA 错误</td><td>{{report_sla_error_count}}</td></tr>
+        <tr><td>业务限流</td><td>{{report_business_limited_count}}</td></tr>
+      </table>
 
       <h2 class="section-title">可靠性</h2>
-      <table class="detail" role="presentation">
+      <table class="detail" role="presentation" width="100%" cellspacing="0" cellpadding="0">
         <tr><td>SLA</td><td>{{report_sla}}</td></tr>
         <tr><td>错误率</td><td>{{report_error_rate}}</td></tr>
         <tr><td>上游错误率（不含 429 / 529）</td><td>{{report_upstream_error_rate}}</td></tr>
@@ -1480,13 +1499,13 @@ func notificationEmailOpsScheduledReportTemplate(locale string) string {
       </table>
 
       <h2 class="section-title">延迟表现</h2>
-      <table class="detail" role="presentation">
+      <table class="detail" role="presentation" width="100%" cellspacing="0" cellpadding="0">
         <tr><td>请求延迟 p50 / p99</td><td>{{report_latency_p50}} / {{report_latency_p99}}</td></tr>
         <tr><td>首 Token 时间 p50 / p99</td><td>{{report_ttft_p50}} / {{report_ttft_p99}}</td></tr>
       </table>
 
       <h2 class="section-title">吞吐量</h2>
-      <table class="detail" role="presentation">
+      <table class="detail" role="presentation" width="100%" cellspacing="0" cellpadding="0">
         <tr><td>Token 消耗</td><td>{{report_tokens}}</td></tr>
         <tr><td>QPS（当前 / 峰值 / 平均）</td><td>{{report_qps_current}} / {{report_qps_peak}} / {{report_qps_avg}}</td></tr>
         <tr><td>TPS（当前 / 峰值 / 平均）</td><td>{{report_tps_current}} / {{report_tps_peak}} / {{report_tps_avg}}</td></tr>
@@ -1496,24 +1515,22 @@ func notificationEmailOpsScheduledReportTemplate(locale string) string {
       <div class="report-detail" style="display: {{report_detail_display}};">{{report_html}}</div>`
 	} else {
 		content = `
-      <table class="meta" role="presentation">
-        <tr><td class="meta-label">Report</td><td>{{report_name}}</td></tr>
+      <table class="meta" role="presentation" width="100%" cellspacing="0" cellpadding="0">
         <tr><td class="meta-label">Type</td><td>{{report_type}}</td></tr>
         <tr><td class="meta-label">Reporting period</td><td>{{report_start_time}} to {{report_end_time}} (UTC)</td></tr>
       </table>
 
       <div style="display: {{report_summary_display}};">
       <h2 class="section-title">Request Overview</h2>
-      <table class="metric-grid" role="presentation"><tr>
-        <td class="metric-cell"><span class="metric-label">Total Requests</span><span class="metric-value">{{report_total_requests}}</span></td>
-        <td class="metric-cell"><span class="metric-label">Successful Requests</span><span class="metric-value good">{{report_success_count}}</span></td>
-      </tr><tr>
-        <td class="metric-cell"><span class="metric-label">SLA Errors</span><span class="metric-value alert">{{report_sla_error_count}}</span></td>
-        <td class="metric-cell"><span class="metric-label">Business Limited</span><span class="metric-value">{{report_business_limited_count}}</span></td>
-      </tr></table>
+      <table class="detail" role="presentation" width="100%" cellspacing="0" cellpadding="0">
+        <tr><td>Total Requests</td><td>{{report_total_requests}}</td></tr>
+        <tr><td>Successful Requests</td><td>{{report_success_count}}</td></tr>
+        <tr><td>SLA Errors</td><td>{{report_sla_error_count}}</td></tr>
+        <tr><td>Business Limited</td><td>{{report_business_limited_count}}</td></tr>
+      </table>
 
       <h2 class="section-title">Reliability</h2>
-      <table class="detail" role="presentation">
+      <table class="detail" role="presentation" width="100%" cellspacing="0" cellpadding="0">
         <tr><td>SLA</td><td>{{report_sla}}</td></tr>
         <tr><td>Error Rate</td><td>{{report_error_rate}}</td></tr>
         <tr><td>Upstream Error Rate (excluding 429 / 529)</td><td>{{report_upstream_error_rate}}</td></tr>
@@ -1522,13 +1539,13 @@ func notificationEmailOpsScheduledReportTemplate(locale string) string {
       </table>
 
       <h2 class="section-title">Latency</h2>
-      <table class="detail" role="presentation">
+      <table class="detail" role="presentation" width="100%" cellspacing="0" cellpadding="0">
         <tr><td>Request Latency p50 / p99</td><td>{{report_latency_p50}} / {{report_latency_p99}}</td></tr>
         <tr><td>Time to First Token p50 / p99</td><td>{{report_ttft_p50}} / {{report_ttft_p99}}</td></tr>
       </table>
 
       <h2 class="section-title">Throughput</h2>
-      <table class="detail" role="presentation">
+      <table class="detail" role="presentation" width="100%" cellspacing="0" cellpadding="0">
         <tr><td>Tokens Consumed</td><td>{{report_tokens}}</td></tr>
         <tr><td>QPS (current / peak / average)</td><td>{{report_qps_current}} / {{report_qps_peak}} / {{report_qps_avg}}</td></tr>
         <tr><td>TPS (current / peak / average)</td><td>{{report_tps_current}} / {{report_tps_peak}} / {{report_tps_avg}}</td></tr>
@@ -1538,6 +1555,6 @@ func notificationEmailOpsScheduledReportTemplate(locale string) string {
       <div class="report-detail" style="display: {{report_detail_display}};">{{report_html}}</div>`
 	}
 	return notificationEmailFrame{
-		locale: normalizeNotificationLocale(locale), accent: emailBlue, title: "{{report_name}}", content: content, report: true,
+		locale: normalizeNotificationLocale(locale), summary: summary, title: "{{report_name}}", content: content, report: true,
 	}.render()
 }

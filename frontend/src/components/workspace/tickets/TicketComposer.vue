@@ -146,7 +146,7 @@ onBeforeUnmount(() => {
           <template #icon><PaperClipOutlined /></template>{{ processing ? '正在处理图片' : '添加图片' }}
         </AntButton>
       </AntUpload>
-      <span class="ikun-ticket-compose-hint">支持粘贴截图 · Ctrl + Enter 发送</span>
+      <span class="ikun-ticket-compose-hint" :class="{ 'has-images': images.length }">{{ images.length ? '截图可能由 AI 坐席读取，请遮挡密钥和个人信息' : '支持粘贴截图 · Ctrl + Enter 发送' }}</span>
       <AntButton type="primary" html-type="submit" :disabled="disabled || busy || processing || (!content.trim() && !images.length)" :loading="busy">
         <template #icon><SendOutlined /></template>{{ busy ? '正在发送' : submitLabel || '发送回复' }}
       </AntButton>
@@ -169,7 +169,8 @@ onBeforeUnmount(() => {
 .ikun-ticket-composer-images figure > .ant-btn { position: absolute; inset-block-start: -7px; inset-inline-end: -7px; z-index: 1; width: 26px; height: 26px; border-radius: 50%; background: var(--ikun-panel); }
 .ikun-ticket-composer-images figcaption { overflow: hidden; color: var(--ikun-muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 600px) {
-  .ikun-ticket-compose-hint { display: none; }
+  .ikun-ticket-compose-hint:not(.has-images) { display: none; }
+  .ikun-ticket-compose-hint.has-images { order: -1; flex-basis: 100%; }
   .ikun-ticket-composer-footer { gap: 6px; }
   .ikun-ticket-composer-footer :deep(.ant-btn) { padding-inline: 9px; }
 }

@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatMemorySizeMB } from '../opsFormatters'
+import { formatBitRate, formatMemorySizeMB, formatTrafficBytes } from '../opsFormatters'
+
+describe('网卡流量与带宽', () => {
+  it('区分无采样和真实零值', () => {
+    expect(formatTrafficBytes(null)).toBe('—')
+    expect(formatTrafficBytes(0, true)).toBe('0 B/s')
+    expect(formatTrafficBytes(0)).toBe('0 B')
+    expect(formatBitRate(undefined)).toBe('')
+  })
+
+  it('流量按容量换算，带宽另以十进制比特率显示', () => {
+    expect(formatTrafficBytes(1024 ** 3)).toBe('1 GB')
+    expect(formatTrafficBytes(1536, true)).toBe('1.5 KB/s')
+    expect(formatBitRate(125_000)).toBe('1 Mbps')
+    expect(formatBitRate(125_000_000)).toBe('1 Gbps')
+  })
+})
 
 describe('formatMemorySizeMB', () => {
   it('keeps capacities below one GiB in MB', () => {

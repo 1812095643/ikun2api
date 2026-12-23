@@ -134,7 +134,7 @@ async function change(action: 'save' | 'publish' | 'retract' | 'remove', item = 
             <div>{{ article.content }}</div>
           </div>
           <Checkbox v-model:checked="allowAuto" :disabled="!article.keywords.trim()">允许这条低风险问答自动发送</Checkbox>
-          <p>仅在坐席开启自动答复、用户整句唯一匹配问法时发送以上原文。未勾选时仅供起草。</p>
+          <p>自动答复只发送以上原文。可将截图里常见的错误码（如 429）单独列为问法，未勾选时仅供起草。</p>
         </template>
         <div class="row submit">
           <Button @click="open('list')">取消</Button>

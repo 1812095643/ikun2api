@@ -360,6 +360,11 @@ export function isCNProviderPlatform(platform: string): platform is CnProviderPl
   return platform === 'kimi' || platform === 'zhipu' || platform === 'deepseek' || platform === 'minimax'
 }
 
+// 千问只共用透传和独立白名单，保留百炼的协议、地域地址和账号模式。
+export function supportsCNRequestControls(platform: string): boolean {
+  return platform === 'qwen' || isCNProviderPlatform(platform)
+}
+
 /** 平台是否为多协议 API Key 供应商（平台清单中带 profile）。 */
 export function isMultiProtocolApiKeyPlatform(platform: string): boolean {
   return !!getProviderProfile(platform)

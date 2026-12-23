@@ -28,6 +28,51 @@ func httpMaxLotteryBody(c *gin.Context) io.ReadCloser {
 	return http.MaxBytesReader(c.Writer, c.Request.Body, 64*1024)
 }
 
+// 只在为已授权的草稿或发布操作生成审批卡时调用，不返回参与人、样例或中奖记录。
+func (h *Handler) reviewAssistantLottery(ctx context.Context, adminID, id int64, body []byte) (map[string]any, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if h.settings == nil {
+		return nil, "", notFound()
+	}
+	if ok, err := h.settings.IsAdminComplianceAcknowledged(ctx, adminID); err != nil || !ok {
+		return nil, "", notFound()
+	}
+	var spec lotterySpec
+	var revision string
+	if id != 0 {
+		key, err := h.lotteryKey(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		item, err := h.loadLottery(ctx, h.db, id, false, key)
+		if err != nil || item.Status != "draft" {
+			return nil, "", badRequest("请重新选择抽奖草稿。")
+		}
+		spec, revision = item.Spec, lotteryRevision(item)
+	} else if err := json.Unmarshal(body, &spec); err != nil {
+		return nil, "", err
+	}
+	if err := normalizeLotterySpec(&spec); err != nil {
+		return nil, "", err
+	}
+	count, _, err := h.lotteryPreview(ctx, spec)
+	if err != nil {
+		return nil, "", err
+	}
+	total, prizes := lotteryTotals(spec)
+	// 将规则规范成与审批账本读取时相同的 JSON 对象。
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return nil, "", err
+	}
+	var rules map[string]any
+	if err = json.Unmarshal(raw, &rules); err != nil {
+		return nil, "", err
+	}
+	return map[string]any{"eligible_count": count, "prize_total": total, "prize_count": prizes, "spec": rules}, revision, nil
+}
+
 func (h *Handler) previewLottery(c *gin.Context) {
 	var s lotterySpec
 	if err := lotteryBody(c, &s); err != nil {

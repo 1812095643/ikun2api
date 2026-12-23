@@ -62,6 +62,7 @@ export default {
         modelSync: 'Upstream model auto-sync',
         upstreamUsage: 'Upstream usage refresh',
         productSwitches: 'Site features',
+        aiAssistant: 'AI assistant',
         webTools: 'Web tools',
         paymentProviders: 'Payment providers',
         rechargeBonus: 'Recharge offers',

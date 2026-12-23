@@ -1041,6 +1041,33 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
+  it('千问编辑回显透传和白名单，倍率同步不覆盖模型配置或手工提交倍率', async () => {
+    const account = buildAccount()
+    account.platform = 'qwen'
+    account.credentials = { api_key: 'sk-qwen', base_url: 'https://relay.example/v1', model_mapping: { team: 'qwen3.6-plus' } }
+    account.extra = { cn_passthrough: true, model_allowlist: { enabled: true, models: ['team'] } }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    await flushPromises()
+    const passthrough = wrapper.get('[data-testid="edit-cn-passthrough"]')
+    expect(passthrough.attributes('aria-checked')).toBe('true')
+    expect(wrapper.getComponent(ClaudeModelAllowlistField).props('modelValue')).toEqual(account.extra.model_allowlist)
+    await passthrough.trigger('click')
+    const policy = wrapper.get('.account-policy-grid')
+    await policy.get('[data-testid="upstream-billing-rate-sync"]').trigger('click')
+    expect(policy.get('[data-testid="upstream-billing-auto-probe"]').attributes('aria-checked')).toBe('true')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    const payload = updateAccountMock.mock.calls[0]?.[1]
+    expect(payload).toMatchObject({
+      credentials: { base_url: account.credentials.base_url, model_mapping: account.credentials.model_mapping },
+      extra: { cn_passthrough: false, model_allowlist: account.extra.model_allowlist },
+      upstream_billing_probe_enabled: true, upstream_billing_rate_sync_enabled: true
+    })
+    expect(payload).not.toHaveProperty('rate_multiplier')
+    wrapper.unmount()
+  })
+
   it('keeps a saved Kimi relay across fixed protocol switches and does not reset its allowlist', async () => {
     const account = buildAccount()
     account.platform = 'kimi'

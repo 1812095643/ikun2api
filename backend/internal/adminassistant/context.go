@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -72,6 +73,10 @@ func (s *store) transcript(ctx context.Context, l lease, maxTextBytes int) ([]tr
 		if err != nil {
 			return err
 		}
+		// 工单里的文字及识图结果只能展示给管理员，不放回下一轮具有工具权限的上下文。
+		messages = slices.DeleteFunc(messages, func(m Message) bool {
+			return m.Agent != "" && (strings.HasPrefix(m.Text, ticketVisualPrefix) || strings.HasPrefix(m.Text, "admin_workspace_ticket"))
+		})
 		if len(original)+128 > maxTextBytes {
 			return ErrContext
 		}

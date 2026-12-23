@@ -62,6 +62,7 @@ export default {
         modelSync: '上游模型自动同步',
         upstreamUsage: '上游用量刷新',
         productSwitches: '站点功能',
+        aiAssistant: 'AI 助理',
         webTools: '网页工具',
         paymentProviders: '支付服务商',
         rechargeBonus: '充值优惠',

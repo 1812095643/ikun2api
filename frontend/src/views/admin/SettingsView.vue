@@ -23,7 +23,7 @@
         </AntAlert>
 
         <div class="settings-workspace-grid">
-          <nav class="settings-workspace-index" :aria-label="t('admin.settings.workspace.inCategory')">
+          <nav ref="settingsIndex" class="settings-workspace-index" :aria-label="t('admin.settings.workspace.inCategory')">
             <SettingsSearch class="settings-search-sidebar" input-id="settings-search-sidebar"
               :get-documents="getSettingsSearchDocuments" @select="jumpToSettingsResult" />
             <div v-for="(group, index) in currentGroups" :key="index" class="settings-index-group">
@@ -40,7 +40,7 @@
             <AntSelect class="settings-mobile-index" :value="currentSection" :options="currentEntries"
               :aria-label="t('admin.settings.workspace.inCategory')" @change="jumpToSettingsSection" />
           </div>
-          <div class="settings-workspace-content">
+          <div ref="settingsContent" class="settings-workspace-content">
             <div v-show="activeTab === 'general'" id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" class="system-settings-panel">
               <section id="settings-section-identity" class="system-settings-section" tabindex="-1">
                 <AntCard class="settings-ant-card" :bordered="false">
@@ -7622,7 +7622,7 @@
 
 <script setup lang="ts">
 import { ReloadOutlined, SaveOutlined } from "@ant-design/icons-vue";
-import { useElementSize, useIntervalFn } from "@vueuse/core";
+import { useElementSize, useEventListener, useIntervalFn, useResizeObserver } from "@vueuse/core";
 import AntAlert from "ant-design-vue/es/alert";
 import AntButton from "ant-design-vue/es/button";
 import AntCard from "ant-design-vue/es/card";
@@ -7794,7 +7794,63 @@ const currentGroups = computed(() => settingsGroups[activeTab.value].map(group =
 const currentEntries = computed(() => currentGroups.value.flatMap(group => group.entries.map(([id, label]) => ({
   value: id, label: settingsLabel(label),
 }))));
-const currentSection = computed(() => activeSection.value ?? currentEntries.value[0]?.value);
+// 手动滚动只更新可见位置，不触发路由跳转、搜索聚焦或修改浏览历史。
+const settingsIndex = ref<HTMLElement>();
+const settingsContent = ref<HTMLElement>();
+const visibleSection = ref<string>();
+const currentSection = computed(() => visibleSection.value ?? activeSection.value ?? currentEntries.value[0]?.value);
+let sectionFrame = 0;
+let jumpScrollY: number | undefined;
+
+function syncSettingsIndex() {
+  sectionFrame = 0;
+  if (!settingsContent.value || !settingsToolbar.value) return;
+  const entries = currentEntries.value;
+  // 点击短章节或居中搜索结果时，保留明确选择，直到管理员继续滚动。
+  if (jumpScrollY !== window.scrollY || !entries.some(entry => entry.value === activeSection.value)) {
+    jumpScrollY = undefined;
+    const atBottom = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+    const first = entries[0]?.value;
+    const firstSection = document.getElementById("settings-section-" + first);
+    // 复用锚点的滚动边距，计入吸顶栏和窄屏下的二级导航。
+    const top = firstSection && parseFloat(getComputedStyle(firstSection).scrollMarginTop) || settingsToolbar.value.getBoundingClientRect().bottom;
+    const readingLine = top + Math.min(112, (window.innerHeight - top) * 0.16);
+    let current = first;
+    for (const { value } of entries) {
+      const rect = document.getElementById("settings-section-" + value)?.getBoundingClientRect();
+      if (!rect?.height) continue;
+      if (!atBottom && (window.scrollY <= 0 || rect.top > readingLine)) break;
+      current = value;
+    }
+    visibleSection.value = current;
+  }
+
+  // 只滚动目录自身。对按钮调用 scrollIntoView 会连带把正文拉回去。
+  const nav = settingsIndex.value;
+  if (!nav || nav.scrollHeight <= nav.clientHeight) return;
+  const button = document.getElementById("settings-index-" + currentSection.value);
+  if (!button) return;
+  const item = button.getBoundingClientRect();
+  const box = nav.getBoundingClientRect();
+  if (item.top < box.top) nav.scrollTop += item.top - box.top;
+  else if (item.bottom > box.bottom) nav.scrollTop += item.bottom - box.bottom;
+}
+
+function scheduleSettingsIndex() {
+  if (!sectionFrame) sectionFrame = window.requestAnimationFrame(syncSettingsIndex);
+}
+
+useEventListener(window, "scroll", scheduleSettingsIndex, { passive: true });
+useEventListener(window, "resize", scheduleSettingsIndex);
+useResizeObserver(settingsContent, scheduleSettingsIndex);
+watch([activeTab, settingsContent], () => {
+  visibleSection.value = undefined;
+  jumpScrollY = undefined;
+  if (settingsIndex.value) settingsIndex.value.scrollTop = 0;
+  scheduleSettingsIndex();
+}, { flush: "post" });
+onBeforeUnmount(() => window.cancelAnimationFrame(sectionFrame));
+
 function settingsLabel(key: string) {
   return t(key.startsWith("admin.") ? key : "admin.settings." + key);
 }
@@ -7887,15 +7943,17 @@ async function scrollToSettingsSection(id: string, focus = false, field?: string
     target.setAttribute("data-settings-search-highlight", "");
     highlightedSetting = target;
     highlightTimer = setTimeout(clearSettingsHighlight, 2000);
-    return;
-  }
-  if (id === "identity") {
-    if (window.scrollY > 0) window.scrollTo({ top: 0 });
+  } else {
+    if (id === "identity") {
+      if (window.scrollY > 0) window.scrollTo({ top: 0 });
+    } else {
+      section.scrollIntoView?.({ block: "start" });
+    }
     if (focus) section.focus({ preventScroll: true });
-    return;
   }
-  section.scrollIntoView?.({ block: "start" });
-  if (focus) section.focus({ preventScroll: true });
+  visibleSection.value = undefined;
+  jumpScrollY = window.scrollY;
+  scheduleSettingsIndex();
 }
 
 function jumpToSettingsSection(value: unknown) {

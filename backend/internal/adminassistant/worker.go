@@ -13,6 +13,7 @@ import (
 )
 
 type worker struct {
+	busy    sync.Mutex // 群聊、坐席、汇报及审批后的单图识别共用同一槽。
 	r       *Runtime
 	name    string
 	dial    func(context.Context) (net.Conn, error)
@@ -26,11 +27,15 @@ func newWorker(r *Runtime, gateway http.Handler, name string) (*worker, error) {
 	if gateway == nil || !isAgent(name) && name != "shared" {
 		return nil, ErrWorker
 	}
+	w := &worker{r: r, name: name, gateway: gateway}
+	if r.builtin {
+		w.dial = dialBuiltin
+		return w, nil
+	}
 	path, err := socketPath(r.store.dir, name)
 	if err != nil {
 		return nil, err
 	}
-	w := &worker{r: r, name: name, gateway: gateway}
 	w.dial = func(ctx context.Context) (net.Conn, error) { return dialWorker(ctx, path) }
 	return w, nil
 }
@@ -44,10 +49,6 @@ func (w *worker) interrupt(task, agent string) {
 }
 
 func (w *worker) work() {
-	agent := w.name
-	if agent == "shared" {
-		agent = ""
-	}
 	var reportCheck time.Time
 	tick := time.NewTicker(400 * time.Millisecond)
 	defer tick.Stop()
@@ -60,19 +61,35 @@ func (w *worker) work() {
 		if w.r.disabled.Load() {
 			continue
 		}
-		l, err := w.r.store.claim(w.r.ctx, agent, w.r.slots)
-		if errors.Is(err, ErrNotFound) && w.r.reports != nil && time.Now().After(reportCheck) {
-			reportCheck = time.Now().Add(3 * time.Second)
-			if w.workReport(agent) {
-				continue
+		w.r.workGate.RLock()
+		slots := w.r.currentLimits().Slots
+		if slots == 2 || w.name != Zhengxiatou {
+			agent := w.name
+			if slots == 1 {
+				agent = ""
+			}
+			if w.busy.TryLock() {
+				w.poll(agent, slots, &reportCheck)
+				w.busy.Unlock()
 			}
 		}
-		if errors.Is(err, ErrNotFound) && w.r.deliver != nil {
-			// 先领取群聊任务，再用同一个执行槽处理工单。
-			w.workTicket(agent)
-		} else if err == nil && !l.terminal {
-			w.execute(l)
+		w.r.workGate.RUnlock()
+	}
+}
+
+func (w *worker) poll(agent string, slots int, reportCheck *time.Time) {
+	l, err := w.r.store.claim(w.r.ctx, agent, slots)
+	if errors.Is(err, ErrNotFound) && w.r.reports != nil && time.Now().After(*reportCheck) {
+		*reportCheck = time.Now().Add(3 * time.Second)
+		if w.workReport(agent) {
+			return
 		}
+	}
+	if errors.Is(err, ErrNotFound) && w.r.deliver != nil {
+		// 先领取群聊任务，再用同一个执行槽处理工单。
+		w.workTicket(agent)
+	} else if err == nil && !l.terminal {
+		w.execute(l)
 	}
 }
 
@@ -137,7 +154,7 @@ func (w *worker) execute(l lease) {
 }
 
 func publicError(err error) error {
-	for _, safe := range []error{ErrUnavailable, ErrInput, ErrNotFound, ErrConflict, ErrQueue, ErrPaused, ErrCapacity, ErrBudget, ErrLease, ErrSession, ErrModel, ErrNoKnowledge, ErrSteps, ErrContext, ErrWorker, ErrTimeout, ErrTool, ErrBusy, ErrLarge} {
+	for _, safe := range []error{ErrUnavailable, ErrInput, ErrNotFound, ErrConflict, ErrQueue, ErrPaused, ErrCapacity, ErrBudget, ErrLease, ErrSession, ErrModel, ErrNoKnowledge, ErrSteps, ErrContext, ErrWorker, ErrTimeout, ErrTool, ErrBusy, ErrLarge, errTicketVisualMissing, errVisionUnsupported, errSupportImageChanged, errSupportImageUnclear, errSupportRepeated} {
 		if errors.Is(err, safe) {
 			return safe
 		}

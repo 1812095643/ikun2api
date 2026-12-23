@@ -30,17 +30,19 @@ func decodeStrict(data []byte, target any) error {
 }
 
 type modelMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-	CallID  string `json:"tool_call_id,omitempty"`
-	Calls   []struct {
-		ID       string `json:"id"`
-		Type     string `json:"type"`
-		Function struct {
-			Name      string `json:"name"`
-			Arguments string `json:"arguments"`
-		} `json:"function"`
-	} `json:"tool_calls,omitempty"`
+	Role    string      `json:"role"`
+	Content string      `json:"content"`
+	CallID  string      `json:"tool_call_id,omitempty"`
+	Calls   []modelCall `json:"tool_calls,omitempty"`
+}
+
+type modelCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
 }
 
 type modelPayload struct {
@@ -50,11 +52,13 @@ type modelPayload struct {
 	StreamOptions struct {
 		Usage bool `json:"include_usage"`
 	} `json:"stream_options"`
-	Output int `json:"max_completion_tokens"`
-	Tools  []struct {
-		Type     string `json:"type"`
-		Function Tool   `json:"function"`
-	} `json:"tools,omitempty"`
+	Output int         `json:"max_completion_tokens"`
+	Tools  []modelTool `json:"tools,omitempty"`
+}
+
+type modelTool struct {
+	Type     string `json:"type"`
+	Function Tool   `json:"function"`
 }
 
 func sameJSON(a, b any) bool {
@@ -103,6 +107,9 @@ func verifiedPayload(request roundRequest, first roundResult) ([]byte, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil || len(raw) > maxRoundBody || len(raw)+request.Output+256 > request.Context {
 		return nil, ErrContext
+	}
+	if len(request.visual) > 0 {
+		return request.visual.attach(request, raw)
 	}
 	return raw, nil
 }
@@ -201,7 +208,15 @@ func exchange(ctx context.Context, conn net.Conn, gateway http.Handler, request 
 	// 单独记账 IPC 缓冲，网关请求仍由站内中间件绑定全站共享预算。
 	bufferCtx, release := workerBudget(ctx)
 	defer release()
-	if err := httputil.ReserveRequestBodyMemory(bufferCtx, 4*maxRoundBody); err != nil {
+	reserve := 4 * maxRoundBody
+	for _, pic := range request.visual {
+		if pic == nil {
+			return roundResult{}, ErrWorker
+		}
+		// 原图、内容段和最终网关请求共享现有内存限额；多图也不提高总预算。
+		reserve += len(pic.data) + 2*base64.StdEncoding.EncodedLen(len(pic.data)) + 4096
+	}
+	if err := httputil.ReserveRequestBodyMemory(bufferCtx, int64(reserve)); err != nil {
 		return roundResult{}, ErrBusy
 	}
 	secret := make([]byte, 32)

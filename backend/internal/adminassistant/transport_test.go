@@ -61,7 +61,14 @@ func launchPi(t *testing.T) func(context.Context) (net.Conn, error) {
 }
 
 func TestPiOffline(t *testing.T) {
-	dial := launchPi(t)
+	testOffline(t, launchPi(t))
+}
+
+func TestBuiltinOffline(t *testing.T) {
+	testOffline(t, dialBuiltin)
+}
+
+func testOffline(t *testing.T, dial func(context.Context) (net.Conn, error)) {
 	req := roundRequest{Prompt: profile(lease{}), Tools: roundTools(lease{}), Model: "offline", Context: 16384, Output: 1024, Messages: []transcriptLine{{Role: "user", Text: "查流水"}}}
 	var draft strings.Builder
 	delta := func(_ context.Context, s string) error { _, err := draft.WriteString(s); return err }
@@ -94,7 +101,14 @@ func TestPiOffline(t *testing.T) {
 }
 
 func TestPiCancelAndTruncation(t *testing.T) {
-	dial := launchPi(t)
+	testCancelAndTruncation(t, launchPi(t))
+}
+
+func TestBuiltinCancelAndTruncation(t *testing.T) {
+	testCancelAndTruncation(t, dialBuiltin)
+}
+
+func testCancelAndTruncation(t *testing.T, dial func(context.Context) (net.Conn, error)) {
 	req := roundRequest{Prompt: profile(lease{}), Tools: roundTools(lease{}), Model: "offline", Context: 16384, Output: 1024, Messages: []transcriptLine{{Role: "user", Text: "本地验证"}}}
 	access := func(context.Context) (string, error) { return "local-only", nil }
 	delta := func(context.Context, string) error { return nil }

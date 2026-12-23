@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net"
 	"os"
 	"runtime"
 	"strconv"
@@ -19,7 +20,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/shirou/gopsutil/v4/cpu"
+	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/mem"
+	gnet "github.com/shirou/gopsutil/v4/net"
 )
 
 const (
@@ -57,6 +60,7 @@ type OpsMetricsCollector struct {
 
 	lastCgroupCPUUsageNanos uint64
 	lastCgroupCPUSampleAt   time.Time
+	hostSampler             OpsHostSampler
 
 	stopCh    chan struct{}
 	startOnce sync.Once
@@ -177,6 +181,7 @@ func (c *OpsMetricsCollector) collectOnce() {
 	defer cancel()
 
 	if !c.isMonitoringEnabled(ctx) {
+		c.hostSampler = OpsHostSampler{}
 		return
 	}
 
@@ -341,6 +346,11 @@ func (c *OpsMetricsCollector) collectAndPersist(ctx context.Context) error {
 		MemoryUsedMB:       sys.memoryUsedMB,
 		MemoryTotalMB:      sys.memoryTotalMB,
 		MemoryUsagePercent: sys.memoryUsagePercent,
+		DiskUsedMB:         sys.disk.DiskUsedMB,
+		DiskTotalMB:        sys.disk.DiskTotalMB,
+		DiskFreeMB:         sys.disk.DiskFreeMB,
+		DiskUsagePercent:   sys.disk.DiskUsagePercent,
+		NetworkSample:      sys.networkSample,
 
 		DBOK:    boolPtr(dbOK),
 		RedisOK: boolPtr(redisOK),
@@ -595,6 +605,8 @@ type opsCollectedSystemStats struct {
 	memoryUsedMB       *int64
 	memoryTotalMB      *int64
 	memoryUsagePercent *float64
+	disk               OpsHostResources
+	networkSample      OpsNetworkSample
 }
 
 func (c *OpsMetricsCollector) collectSystemStats(ctx context.Context) (*opsCollectedSystemStats, error) {
@@ -630,8 +642,97 @@ func (c *OpsMetricsCollector) collectSystemStats(ctx context.Context) (*opsColle
 		}
 	}
 	out.memoryUsedMB, out.memoryTotalMB, out.memoryUsagePercent = resolveMemoryStats(cgroupUsed, cgroupTotal, cgroupOK, host)
-
+	out.disk = collectOpsDisk(ctx)
+	out.networkSample = c.hostSampler.collectNetworkSample(ctx)
 	return out, nil
+}
+
+func collectOpsDisk(ctx context.Context) OpsHostResources {
+	var out OpsHostResources
+	if usage, err := disk.UsageWithContext(ctx, config.ServiceDataDir()); err == nil && usage != nil && usage.Total > 0 {
+		used := int64(usage.Used / bytesPerMB)
+		// 保留块不计入普通进程可用容量，与 gopsutil 的使用率口径一致。
+		total := int64((usage.Used + usage.Free) / bytesPerMB)
+		free := int64(usage.Free / bytesPerMB)
+		percent := roundTo1DP(usage.UsedPercent)
+		out.DiskUsedMB = &used
+		out.DiskTotalMB = &total
+		out.DiskFreeMB = &free
+		out.DiskUsagePercent = &percent
+	}
+	return out
+}
+
+// 各采样循环独占基线。实时采样不能消耗定时入库的字节增量，也不能按网页连接重复累计。
+type OpsHostSampler struct {
+	lastNetwork         map[string]gnet.IOCountersStat
+	lastNetworkSampleAt time.Time
+}
+
+func (c *OpsHostSampler) Live(ctx context.Context, interval time.Duration) OpsHostResources {
+	out := collectOpsDisk(ctx)
+	sample := c.collectNetworkSample(ctx)
+	elapsed := sample.End.Sub(sample.Start)
+	if elapsed > 0 && elapsed <= 3*interval && sample.RxBytes != nil && sample.TxBytes != nil {
+		rx := int64(math.Round(float64(*sample.RxBytes) / elapsed.Seconds()))
+		tx := int64(math.Round(float64(*sample.TxBytes) / elapsed.Seconds()))
+		out.NetworkRxBPS, out.NetworkTxBPS = &rx, &tx
+	}
+	return out
+}
+
+func (c *OpsHostSampler) collectNetworkSample(ctx context.Context) OpsNetworkSample {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		c.lastNetwork = nil
+		return OpsNetworkSample{}
+	}
+	stats, err := gnet.IOCountersWithContext(ctx, true)
+	if err != nil {
+		c.lastNetwork = nil
+		return OpsNetworkSample{}
+	}
+	// 依据系统的网卡标记排除回环，不依赖不同平台和语言下的网卡名称。
+	active := make(map[string]bool, len(interfaces))
+	for _, nic := range interfaces {
+		active[nic.Name] = nic.Flags&net.FlagLoopback == 0 && nic.Flags&net.FlagUp != 0
+	}
+	current := make(map[string]gnet.IOCountersStat, len(stats))
+	for _, stat := range stats {
+		if active[stat.Name] {
+			current[stat.Name] = stat
+		}
+	}
+	return c.networkDelta(time.Now().UTC(), current)
+}
+
+func (c *OpsHostSampler) networkDelta(now time.Time, current map[string]gnet.IOCountersStat) OpsNetworkSample {
+	start, previous := c.lastNetworkSampleAt, c.lastNetwork
+	c.lastNetworkSampleAt, c.lastNetwork = now, current
+	if len(previous) == 0 || !now.After(start) || now.Sub(start) > 2*opsMetricsCollectorMaxInterval {
+		return OpsNetworkSample{}
+	}
+
+	// 逐网卡作差，热插拔或计数器重置时只跳过该网卡，不把累计值计入本期。
+	var rx, tx int64
+	var valid bool
+	for name, next := range current {
+		prev, ok := previous[name]
+		if !ok || next.BytesRecv < prev.BytesRecv || next.BytesSent < prev.BytesSent {
+			continue
+		}
+		dRx, dTx := next.BytesRecv-prev.BytesRecv, next.BytesSent-prev.BytesSent
+		if dRx > uint64(math.MaxInt64-rx) || dTx > uint64(math.MaxInt64-tx) {
+			return OpsNetworkSample{}
+		}
+		rx += int64(dRx)
+		tx += int64(dTx)
+		valid = true
+	}
+	if !valid {
+		return OpsNetworkSample{}
+	}
+	return OpsNetworkSample{Start: start, End: now, RxBytes: &rx, TxBytes: &tx}
 }
 
 // resolveMemoryStats picks a single, self-consistent (used, total, percent)

@@ -126,9 +126,51 @@ func TestAssistantRegistryMatchesRealAdminRoutes(t *testing.T) {
 		}
 		bound[route.Method+" "+route.Path] = true
 	}
+	covered := map[string]bool{}
+	for _, page := range agenttools.Coverage() {
+		for _, route := range page.ManualRoutes {
+			covered[strings.Replace(route, "GET /admin/", "GET /api/v1/admin/", 1)] = true
+		}
+	}
 	for _, s := range agenttools.Catalog() {
+		covered[s.Method+" "+s.Path] = true
 		if !bound[s.Method+" "+s.Path] {
 			t.Errorf("缺失业务路由 %s: %s %s", s.Name, s.Method, s.Path)
+		}
+	}
+	for route := range bound {
+		if strings.HasPrefix(route, "GET /api/v1/admin/") && !strings.HasPrefix(route, "GET /api/v1/admin/ai-assistant/") && !covered[route] {
+			t.Errorf("管理查询需要登记为工具或明确保留人工使用: %s", route)
+		}
+	}
+}
+
+func TestAgentAwareStepUpOnlyAcceptsServerVerifiedAssistantGrant(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	called := 0
+	stepUp := middleware.StepUpAuthMiddleware(func(c *gin.Context) {
+		called++
+		c.Next()
+	})
+	for _, test := range []struct {
+		name       string
+		method     string
+		grant      bool
+		wantCalled int
+	}{
+		{name: "forged assistant flag", method: "ai_assistant", grant: true, wantCalled: 1},
+		{name: "unverified assistant operation", method: "ai_assistant", grant: false, wantCalled: 2},
+		{name: "browser administrator", method: service.AuditAuthMethodJWT, grant: false, wantCalled: 3},
+	} {
+		router := gin.New()
+		router.GET("/", func(c *gin.Context) {
+			c.Set("auth_method", test.method)
+			c.Set("ai_step_up_granted", test.grant)
+		}, agentAwareStepUp(stepUp), func(c *gin.Context) { c.Status(204) })
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest("GET", "/", nil))
+		if recorder.Code != 204 || called != test.wantCalled {
+			t.Fatalf("%s 绕过二次验证边界不正确: status=%d called=%d want=%d", test.name, recorder.Code, called, test.wantCalled)
 		}
 	}
 }

@@ -74,7 +74,7 @@ const timeOptions = computed(() => [
     value: index,
   })),
 ])
-const hasRules = computed(() => peakWindow.value || periods.value.length || reasoning.value.length)
+const hasRules = computed(() => peakWindow.value || periods.value.length || reasoning.value.length || model.value.short_context_reply)
 </script>
 
 <template>
@@ -140,10 +140,12 @@ const hasRules = computed(() => peakWindow.value || periods.value.length || reas
     <details v-if="hasRules" class="pricing-rules">
       <summary>{{ t('modelPlaza.workspace.billingRules') }}</summary>
       <ul class="mt-2 space-y-1">
+        <li v-if="model.short_context_reply">{{ t('modelPlaza.table.shortReplyRule', { ...model.short_context_reply }) }}</li>
         <li v-if="peakWindow">{{ t('modelPlaza.detail.peakNote', { window: peakWindow, multiplier: group.peak_rate_multiplier }) }}</li>
         <li v-if="periods.length && model.time_pricing">
           {{ model.time_pricing.timezone }} · {{ t(model.time_pricing.weekdays_only ? 'modelPlaza.weekdayPricing' : 'modelPlaza.timePricing') }}：
           {{ periods.map(period => period.start_time.slice(0, 5) + '–' + period.end_time.slice(0, 5) + ' ×' + period.multiplier).join(' · ') }}
+          <span v-if="model.time_pricing.exclude_china_holidays"> · {{ t('modelPlaza.table.holidayOffPeak') }}</span>
         </li>
         <li v-if="reasoning.length">{{ t('modelPlaza.workspace.reasoningRate') }}：{{ reasoning.map(([level, value]) => level + ' ×' + value).join(' · ') }}</li>
       </ul>

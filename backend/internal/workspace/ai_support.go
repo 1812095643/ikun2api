@@ -31,6 +31,7 @@ func (h *Handler) ConfigureAISupport(r *adminassistant.Runtime) {
 	h.assistant = r
 	if r != nil {
 		r.ConfigureTicketSender(h.sendAssistantTicket)
+		r.ConfigureLotteryReview(h.reviewAssistantLottery)
 	}
 }
 

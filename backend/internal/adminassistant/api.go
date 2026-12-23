@@ -16,13 +16,16 @@ import (
 )
 
 type Status struct {
-	Ready   bool              `json:"ready"`
-	States  map[string]string `json:"states,omitempty"`
-	Enabled bool              `json:"enabled"`
-	Slots   int               `json:"slots"`
-	Running int               `json:"running"`
-	Waiting int               `json:"waiting"`
-	Paused  map[string]bool   `json:"paused,omitempty"`
+	Ready         bool              `json:"ready"`
+	States        map[string]string `json:"states,omitempty"`
+	Enabled       bool              `json:"enabled"`
+	Slots         int               `json:"slots"`
+	MaxSlots      int               `json:"max_slots"`
+	RetentionDays int               `json:"retention_days"`
+	Builtin       bool              `json:"builtin"`
+	Running       int               `json:"running"`
+	Waiting       int               `json:"waiting"`
+	Paused        map[string]bool   `json:"paused,omitempty"`
 }
 
 // Serve 只能由受管管理员会话路由调用。参数仅来自已验证的会话，不从 JSON 解释用户身份。
@@ -37,7 +40,7 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 	}
 	if r.disabled.Load() {
 		switch action {
-		case "im_list", "im_revoke", "status", "toggle", "get_config", "set_config", "avatar", "upload", "choices", "list", "snapshot", "receipts", "get_memory", "set_memory":
+		case "im_list", "im_revoke", "status", "toggle", "limits", "get_config", "set_config", "avatar", "upload", "choices", "list", "snapshot", "receipts", "get_memory", "set_memory":
 		default:
 			writeError(w, ErrUnavailable)
 			return
@@ -87,7 +90,9 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 		err = r.revokeIM(ctx, session.UserID, id)
 	case "status":
 		var s Status
-		s.Ready, s.Enabled, s.Slots = true, !r.disabled.Load(), r.slots
+		limits := r.currentLimits()
+		s.Ready, s.Enabled, s.Builtin = true, !r.disabled.Load(), r.builtin
+		s.Slots, s.MaxSlots, s.RetentionDays = limits.Slots, r.slots, limits.RetentionDays
 		s.Running, s.Waiting, s.Paused, err = r.store.status(ctx)
 		s.States = map[string]string{}
 		for _, id := range agents {
@@ -101,6 +106,11 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 			}
 		}
 		result = s
+	case "limits":
+		var in RuntimeLimits
+		if err = readInput(ctx, w, req, &in); err == nil {
+			err = r.setLimits(ctx, in)
+		}
 	case "toggle":
 		var in struct {
 			Enabled *bool `json:"enabled"`

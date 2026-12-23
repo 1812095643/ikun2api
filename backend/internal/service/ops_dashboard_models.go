@@ -29,6 +29,12 @@ type OpsPercentiles struct {
 	Max *int `json:"max_ms"`
 }
 
+type OpsNetworkTraffic struct {
+	RxBytes        int64   `json:"rx_bytes"`
+	TxBytes        int64   `json:"tx_bytes"`
+	CoveredSeconds float64 `json:"covered_seconds"`
+}
+
 type OpsDashboardOverview struct {
 	StartTime time.Time `json:"start_time"`
 	EndTime   time.Time `json:"end_time"`
@@ -41,6 +47,9 @@ type OpsDashboardOverview struct {
 
 	// Latest system-level snapshot (window=1m, global).
 	SystemMetrics *OpsSystemMetricsSnapshot `json:"system_metrics"`
+
+	// 网卡流量仅按时间统计，不能按业务平台或分组拆分。
+	NetworkTraffic *OpsNetworkTraffic `json:"network_traffic"`
 
 	// Background jobs health (heartbeats).
 	JobHeartbeats []*OpsJobHeartbeat `json:"job_heartbeats"`

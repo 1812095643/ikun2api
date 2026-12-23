@@ -17,6 +17,8 @@ func testStore(t *testing.T) (*store, Session, string) {
 	s, err := openStore(ctx, t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { s.db.Close() })
+	_, err = s.db.Exec("UPDATE assistant_switch SET enabled=1 WHERE singleton=1")
+	require.NoError(t, err)
 	user := Session{UserID: 1, ID: uuid.NewString(), Version: 1, ExpiresAt: time.Now().Add(time.Hour)}
 	cfg := ModelConfig{KeyID: 1, GroupID: 1, Model: "offline", ContextTokens: 16384, OutputTokens: 1024, MaxSteps: 30, DailyTokens: 32768, MonthlyTokens: 65536}
 	for _, a := range agents {

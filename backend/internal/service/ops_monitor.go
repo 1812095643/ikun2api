@@ -134,7 +134,7 @@ func (s *OpsService) monitorEmailSender(email *EmailService) notify.EmailSender 
 			sourceID = fmt.Sprint(m.Event.LegacyEventID)
 		}
 		if email.notificationEmailService != nil {
-			err := email.notificationEmailService.Send(ctx, NotificationEmailSendInput{Event: NotificationEmailEventOpsAlert, RecipientEmail: to, RecipientName: emailRecipientName(to), SourceType: sourceType, SourceID: sourceID, Variables: vars})
+			err := email.notificationEmailService.Send(ctx, NotificationEmailSendInput{Event: NotificationEmailEventOpsAlert, RecipientEmail: to, SourceType: sourceType, SourceID: sourceID, Variables: vars})
 			if err == nil {
 				return nil
 			}

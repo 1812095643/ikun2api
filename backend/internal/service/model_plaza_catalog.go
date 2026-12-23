@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -17,6 +18,7 @@ import (
 
 // ModelMetadataItem 按客户端模型 ID 汇总。仅管理端返回分组名和编辑版本。
 type ModelMetadataItem struct {
+	Pricing    CatalogPriceItem    `json:"pricing"`
 	Name       string              `json:"name"`
 	Metadata   *PlazaModelMetadata `json:"metadata"`
 	Source     string              `json:"source"`
@@ -152,6 +154,7 @@ func (s *ModelPlazaService) ListModelMetadata(ctx context.Context, listModels fu
 			item.Groups = append(item.Groups, group.Name)
 		}
 	}
+	s.addCatalogPrices(items)
 	out := make([]ModelMetadataItem, 0, len(items))
 	for key, item := range items {
 		base := s.plazaModelMetadata(item.Name)
@@ -210,12 +213,24 @@ func metadataDiff(m PlazaModelMetadata, base *PlazaModelMetadata) metadataPatch 
 	}
 }
 
-func validateMetadata(name string, m *PlazaModelMetadata) error {
+func validateMetadataName(name string) error {
 	bad := func(msg string) error { return apperrors.BadRequest("MODEL_METADATA_INVALID", msg) }
 	if name == "" || utf8.RuneCountInString(name) > 256 || strings.ContainsAny(name, "*?") ||
 		strings.IndexFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) >= 0 {
 		return bad("请填写完整的模型 ID，最多 256 个字符，不含空格和通配符")
 	}
+	return nil
+}
+
+func (m *PlazaModelMetadata) Validate(name string) error {
+	return validateMetadata(name, m)
+}
+
+func validateMetadata(name string, m *PlazaModelMetadata) error {
+	if err := validateMetadataName(name); err != nil {
+		return err
+	}
+	bad := func(msg string) error { return apperrors.BadRequest("MODEL_METADATA_INVALID", msg) }
 	m.Vendor = strings.TrimSpace(m.Vendor)
 	m.DescriptionZH = strings.TrimSpace(m.DescriptionZH)
 	m.DescriptionEN = strings.TrimSpace(m.DescriptionEN)
@@ -259,6 +274,14 @@ func validateMetadata(name string, m *PlazaModelMetadata) error {
 
 // 每个模型独立进行版本校验，避免不同管理员同时编辑时互相覆盖。
 func (s *ModelPlazaService) SaveModelMetadata(ctx context.Context, name, revision string, m PlazaModelMetadata) error {
+	return s.saveMetadata(ctx, s.db, name, revision, m, false)
+}
+
+type metadataWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func (s *ModelPlazaService) saveMetadata(ctx context.Context, db metadataWriter, name, revision string, m PlazaModelMetadata, withPrice bool) error {
 	name = strings.TrimSpace(name)
 	if err := validateMetadata(name, &m); err != nil {
 		return err
@@ -270,31 +293,37 @@ func (s *ModelPlazaService) SaveModelMetadata(ctx context.Context, name, revisio
 	}
 	if string(raw) == "{}" {
 		if revision == "" {
+			if withPrice {
+				return nil
+			}
 			return apperrors.BadRequest("MODEL_METADATA_UNCHANGED", "资料与默认配置相同，无需保存")
 		}
-		return s.ResetModelMetadata(ctx, name, revision)
+		return resetMetadata(ctx, db, name, revision)
 	}
 	key := metadataKey(name)
 	if revision == "" {
-		return s.writeModelMetadata(ctx, `INSERT INTO model_plaza_metadata (model_key, name, overrides, revision)
+		return writeModelMetadata(ctx, db, `INSERT INTO model_plaza_metadata (model_key, name, overrides, revision)
 			VALUES ($1, $2, $3, $4) ON CONFLICT (model_key) DO NOTHING`, key, name, string(raw), uuid.NewString())
 	}
 	if uuid.Validate(revision) != nil {
 		return apperrors.BadRequest("MODEL_METADATA_REVISION", "请刷新后重新编辑")
 	}
-	return s.writeModelMetadata(ctx, `UPDATE model_plaza_metadata SET overrides=$3, revision=$4, updated_at=NOW()
+	return writeModelMetadata(ctx, db, `UPDATE model_plaza_metadata SET overrides=$3, revision=$4, updated_at=NOW()
 		WHERE model_key=$1 AND revision=$2`, key, revision, string(raw), uuid.NewString())
 }
 
 func (s *ModelPlazaService) ResetModelMetadata(ctx context.Context, name, revision string) error {
+	return resetMetadata(ctx, s.db, name, revision)
+}
+func resetMetadata(ctx context.Context, db metadataWriter, name, revision string) error {
 	if metadataKey(name) == "" || uuid.Validate(revision) != nil {
 		return apperrors.BadRequest("MODEL_METADATA_REVISION", "请选择要恢复的自定义记录")
 	}
-	return s.writeModelMetadata(ctx, "DELETE FROM model_plaza_metadata WHERE model_key=$1 AND revision=$2", metadataKey(name), revision)
+	return writeModelMetadata(ctx, db, "DELETE FROM model_plaza_metadata WHERE model_key=$1 AND revision=$2", metadataKey(name), revision)
 }
 
-func (s *ModelPlazaService) writeModelMetadata(ctx context.Context, query string, args ...any) error {
-	result, err := s.db.ExecContext(ctx, query, args...)
+func writeModelMetadata(ctx context.Context, db metadataWriter, query string, args ...any) error {
+	result, err := db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("保存模型元数据: %w", err)
 	}

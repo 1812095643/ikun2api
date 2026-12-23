@@ -2,7 +2,7 @@
 import { computed, shallowRef } from 'vue'
 import { watchDebounced } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { AppstoreOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, TableOutlined } from '@ant-design/icons-vue'
+import { PlusOutlined, ReloadOutlined, SearchOutlined, TableOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
 import AntCheckbox from 'ant-design-vue/es/checkbox'
 import AntInput from 'ant-design-vue/es/input'
@@ -29,7 +29,6 @@ const emit = defineEmits<{
   search: []
   changeGroup: [value: string | number]
   changeStatus: [value: string]
-  viewGroups: []
   refresh: []
   toggleColumn: [key: string]
   create: []
@@ -68,10 +67,6 @@ watchDebounced(search, () => emit('search'), { debounce: 300 })
       </div>
 
       <div class="keys-toolbar-actions">
-        <AntButton aria-haspopup="dialog" data-tour="keys-group-catalog" @click="emit('viewGroups')">
-          <template #icon><AppstoreOutlined aria-hidden="true" /></template>
-          {{ t('keys.groupCatalog.action') }}
-        </AntButton>
         <AntButton :loading="loading" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="emit('refresh')">
           <template #icon><ReloadOutlined aria-hidden="true" /></template>
           {{ t('common.refresh') }}

@@ -36,6 +36,7 @@ type PlazaModel struct {
 	LongContextBasis ContextPricingBasis
 	// TimePricing 计费会生效的分时倍率时段；无分时为 nil。
 	TimePricing *TimePricingSchedule
+	ShortReply  *ShortReplyPricing
 	Metadata    *PlazaModelMetadata
 }
 
@@ -342,6 +343,7 @@ func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaMode
 				m.LongContextBasis = sched.Basis
 			}
 			m.TimePricing = sched.TimePricing
+			m.ShortReply = sched.ShortReply
 			return
 		}
 	}
@@ -538,15 +540,28 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 	if cached, ok := memo[modelName]; ok {
 		return cached
 	}
+	// 原价必须排除站点手动价，包括图片与阶梯。文件目录整表替换，可只读复用同一快照。
+	billing, resolver := s.billingService, s.resolver
+	if p := billing.pricingService; p != nil {
+		p.mu.RLock()
+		if len(p.sitePrices) > 0 {
+			catalog := &PricingService{cfg: p.cfg, pricingData: p.pricingData}
+			billing = &BillingService{cfg: billing.cfg, pricingService: catalog, fallbackPrices: billing.fallbackPrices}
+			if resolver != nil {
+				resolver = NewModelPricingResolver(nil, billing)
+			}
+		}
+		p.mu.RUnlock()
+	}
 	// 计费可按系列回退以兼容未知型号，但这种猜测不能标成模型原价。
 	// 明确识别不到的型号留空，让模型卡片沿用渠道价；不改变实际计费。
 	identifiedModel := normalizeModelNameForPricing(strings.ToLower(strings.TrimSpace(modelName)))
-	if !s.billingService.HasIdentifiedTokenPricing(identifiedModel) {
+	if !billing.HasIdentifiedTokenPricing(identifiedModel) {
 		memo[modelName] = nil
 		return nil
 	}
 	var result *PlazaOfficialPricing
-	if mp, err := s.billingService.GetModelPricing(modelName); err == nil && mp != nil {
+	if mp, err := billing.GetModelPricing(modelName); err == nil && mp != nil {
 		result = &PlazaOfficialPricing{
 			InputPrice:      nonZeroPtr(mp.InputPricePerToken),
 			OutputPrice:     nonZeroPtr(mp.OutputPricePerToken),
@@ -561,8 +576,8 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 			result.CacheWrite1hPrice = nonZeroPtr(mp.CacheCreation1hPrice)
 		}
 		result.CacheWrite12hPrice = mp.CacheCreation12hPricePerToken
-		if s.resolver != nil {
-			sched, schedErr := s.billingService.ResolveContextPricingSchedule(ctx, s.resolver, ContextPricingScheduleInput{Model: modelName})
+		if resolver != nil {
+			sched, schedErr := billing.ResolveContextPricingSchedule(ctx, resolver, ContextPricingScheduleInput{Model: modelName})
 			if schedErr == nil && sched != nil && len(sched.Tiers) > 1 {
 				result.Intervals = plazaIntervalsFromTiers(sched.Tiers)
 			}

@@ -539,7 +539,7 @@ func (s *PaymentService) sendBalanceRechargeSuccessNotification(ctx context.Cont
 	return s.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 		Event:          NotificationEmailEventBalanceRechargeSuccess,
 		RecipientEmail: o.UserEmail,
-		RecipientName:  firstNonEmpty(o.UserName, o.UserEmail),
+		RecipientName:  o.UserName,
 		UserID:         o.UserID,
 		SourceType:     "payment_order",
 		SourceID:       strconv.FormatInt(o.ID, 10),
@@ -588,7 +588,7 @@ func (s *PaymentService) sendSubscriptionPurchaseSuccessNotification(ctx context
 	return s.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 		Event:          NotificationEmailEventSubscriptionPurchaseSuccess,
 		RecipientEmail: o.UserEmail,
-		RecipientName:  firstNonEmpty(o.UserName, o.UserEmail),
+		RecipientName:  o.UserName,
 		UserID:         o.UserID,
 		SourceType:     "payment_order",
 		SourceID:       strconv.FormatInt(o.ID, 10),

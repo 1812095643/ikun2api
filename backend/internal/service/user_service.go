@@ -1324,7 +1324,6 @@ func (s *UserService) sendNotifyVerifyEmail(ctx context.Context, emailService *E
 			Event:          NotificationEmailEventNotificationEmailVerifyCode,
 			Locale:         locale,
 			RecipientEmail: email,
-			RecipientName:  emailRecipientName(email),
 			UserID:         userID,
 			Variables: map[string]string{
 				"verification_code":  code,

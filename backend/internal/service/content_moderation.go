@@ -2424,7 +2424,6 @@ func (s *ContentModerationService) sendViolationEmail(ctx context.Context, cfg *
 		if err := s.emailService.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 			Event:          NotificationEmailEventContentModerationViolation,
 			RecipientEmail: log.UserEmail,
-			RecipientName:  emailRecipientName(log.UserEmail),
 			UserID:         contentModerationEmailUserID(log),
 			SourceType:     "content_moderation",
 			SourceID:       contentModerationEmailSourceID(log),
@@ -2449,7 +2448,6 @@ func (s *ContentModerationService) sendAccountDisabledEmail(ctx context.Context,
 		if err := s.emailService.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 			Event:          NotificationEmailEventContentModerationDisabled,
 			RecipientEmail: log.UserEmail,
-			RecipientName:  emailRecipientName(log.UserEmail),
 			UserID:         contentModerationEmailUserID(log),
 			SourceType:     "content_moderation",
 			SourceID:       contentModerationEmailSourceID(log),
@@ -3604,7 +3602,6 @@ func (s *ContentModerationService) sendCyberPolicyEmail(ctx context.Context, log
 		err := s.emailService.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 			Event:          NotificationEmailEventCyberPolicyNotice,
 			RecipientEmail: log.UserEmail,
-			RecipientName:  emailRecipientName(log.UserEmail),
 			UserID:         contentModerationEmailUserID(log),
 			SourceType:     "content_moderation",
 			SourceID:       contentModerationEmailSourceID(log),

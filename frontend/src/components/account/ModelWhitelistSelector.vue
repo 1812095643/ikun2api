@@ -45,8 +45,9 @@
     </div>
     <div class="model-tools">
       <AntButton class="model-action-catalog" @click="fillRelated">{{ t('admin.accounts.fillRelatedModels') }}</AntButton>
-      <AntButton v-if="canSyncUpstream && showSyncButton" class="model-action-upstream" data-testid="sync-upstream-models"
-        :loading="isSyncingUpstream" :disabled="isSyncingUpstream" @click="syncUpstreamModels">
+      <AntButton v-if="supportsSync && showSyncButton" class="model-action-upstream" data-testid="sync-upstream-models"
+        :title="missingPreviewKey ? t('admin.accounts.syncUpstreamModelsNeedsKey') : undefined"
+        :loading="isSyncingUpstream" :disabled="isSyncingUpstream || missingPreviewKey" @click="syncUpstreamModels">
         {{ isSyncingUpstream ? t('admin.accounts.syncUpstreamModelsLoading') : t('admin.accounts.syncUpstreamModels') }}
       </AntButton>
       <AntButton danger :disabled="!modelValue.length" @click="clearAll">{{ t('admin.accounts.clearAllModels') }}</AntButton>
@@ -90,12 +91,7 @@ const props = withDefaults(defineProps<{
   accountId?: number
   modelCandidates?: string[]
   useUpstreamCatalog?: boolean
-  syncCredentials?: {
-    platform: string
-    type: string
-    base_url?: string
-    api_key: string
-  }
+  syncCredentials?: SyncUpstreamPreviewParams
   showSyncButton?: boolean
 }>(), { showSyncButton: true })
 
@@ -120,7 +116,7 @@ let upstreamSyncVersion = 0
 let catalogVersion = 0
 
 watch(
-  () => props.accountId,
+  [() => props.accountId, () => props.syncCredentials?.platform, () => props.syncCredentials?.base_url, () => props.syncCredentials?.api_key],
   () => {
     upstreamSyncVersion += 1
     isSyncingUpstream.value = false
@@ -161,7 +157,7 @@ const normalizedPlatforms = computed(() => {
   )
 })
 
-const canSyncUpstream = computed(() => {
+const supportsSync = computed(() => {
   if (props.accountId) {
     if (normalizedPlatforms.value.length === 0) return true
     return normalizedPlatforms.value.some(supportsUpstreamModelSync)
@@ -171,6 +167,7 @@ const canSyncUpstream = computed(() => {
   }
   return false
 })
+const missingPreviewKey = computed(() => !props.accountId && !props.syncCredentials?.api_key.trim())
 
 const availableOptions = computed(() => {
   const candidates = props.modelCandidates ?? (props.useUpstreamCatalog ? upstreamCatalog.value : undefined)
@@ -256,7 +253,7 @@ const fillRelated = () => {
 }
 
 const syncUpstreamModels = async () => {
-  if (isSyncingUpstream.value || !canSyncUpstream.value) return
+  if (isSyncingUpstream.value || !supportsSync.value || missingPreviewKey.value) return
 
   // 手动同步的结果优先于打开编辑框时尚未返回的目录。
   catalogVersion += 1
@@ -270,7 +267,7 @@ const syncUpstreamModels = async () => {
     if (accountId) {
       result = await accountsAPI.syncUpstreamModels(accountId)
     } else if (previewCredentials) {
-      result = await accountsAPI.syncUpstreamModelsPreview(previewCredentials as SyncUpstreamPreviewParams)
+      result = await accountsAPI.syncUpstreamModelsPreview(previewCredentials)
     } else {
       return
     }

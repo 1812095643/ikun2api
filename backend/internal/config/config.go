@@ -2219,6 +2219,17 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	return &cfg, nil
 }
 
+// ServiceDataDir 供本地持久化和运维磁盘监控使用，不从请求参数解析路径。
+func ServiceDataDir() string {
+	if dir := strings.TrimSpace(os.Getenv("DATA_DIR")); dir != "" {
+		return dir
+	}
+	if info, err := os.Stat("/app/data"); err == nil && info.IsDir() {
+		return "/app/data"
+	}
+	return "."
+}
+
 func configureConfigSource(setConfigFile, addConfigPath func(string)) {
 	if configFile := strings.TrimSpace(os.Getenv("CONFIG_FILE")); configFile != "" {
 		setConfigFile(configFile)

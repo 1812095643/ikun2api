@@ -74,6 +74,7 @@ func registerAdminAssistant(admin *gin.RouterGroup, r *adminassistant.Runtime, w
 	bind(http.MethodPost, "/im/:id/confirm", "im_confirm")
 	bind(http.MethodDelete, "/im/:id", "im_revoke")
 	bind(http.MethodPut, "/enabled", "toggle")
+	bind(http.MethodPut, "/limits", "limits")
 	bind(http.MethodGet, "/model-keys", "choices")
 	bind(http.MethodGet, "/avatars/:id", "avatar")
 	bind(http.MethodPost, "/avatars", "upload")

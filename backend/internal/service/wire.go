@@ -31,13 +31,23 @@ func ProvideGrokOAuthService(proxyRepo ProxyRepository, oauthClient GrokOAuthCli
 }
 
 // ProvidePricingService creates and initializes PricingService
-func ProvidePricingService(cfg *config.Config, remoteClient PricingRemoteClient) (*PricingService, error) {
+func ProvidePricingService(cfg *config.Config, remoteClient PricingRemoteClient, db *sql.DB) (*PricingService, error) {
 	svc := NewPricingService(cfg, remoteClient)
+	if err := svc.startSitePrices(db); err != nil {
+		return nil, fmt.Errorf("加载站点默认定价: %w", err)
+	}
 	if err := svc.Initialize(); err != nil {
 		// Pricing service initialization failure should not block startup, use fallback prices
 		println("[Service] Warning: Pricing service initialization failed:", err.Error())
 	}
 	return svc, nil
+}
+
+// 为只有收件邮箱或用户 ID 的通知补全真实用户名。
+func ProvideNotificationEmailService(settings SettingRepository, email *EmailService, users UserRepository) *NotificationEmailService {
+	svc := NewNotificationEmailService(settings, email)
+	svc.userRepo = users
+	return svc
 }
 
 // ProvideEmailQueueService creates EmailQueueService with default worker count
@@ -982,7 +992,7 @@ var ProviderSet = wire.NewSet(
 	ProvideOpsCleanupService,
 	ProvideOpsScheduledReportService,
 	NewEmailService,
-	NewNotificationEmailService,
+	ProvideNotificationEmailService,
 	ProvideEmailQueueService,
 	NewTurnstileService,
 	NewTencentCaptchaService,

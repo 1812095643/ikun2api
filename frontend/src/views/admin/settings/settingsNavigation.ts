@@ -96,6 +96,9 @@ type FieldSearchEntry = [field: string, label: string, description?: string, ...
 
 // 此处补充延迟挂载的备份项和常用别称。其他表单的字段和说明直接复用页面文案。
 export const settingsSearchFields: Record<string, FieldSearchEntry[]> = {
+  'feature-switches': [
+    ['assistant-master', 'workspace.aiAssistant', undefined, 'AI助理', 'Agent', '煤胶羊', '蒸虾头', '助理配置', '助理并发', '对话保留天数'],
+  ],
   codex: [
     ['codex-probe-template', 'gatewayForwarding.codexProbeTemplate', 'gatewayForwarding.codexProbeTemplateDesc', '打票', '降智', '探测模板', 'JSONL'],
     ['codex-modeltrace', 'modelTrace.title', 'modelTrace.description', '模型指纹', '指纹同步', 'fingerprint sync'],

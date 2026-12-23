@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/MACOS-DO/sub4api/ent"
@@ -110,6 +112,40 @@ func (r *settingRepository) GetMultiple(ctx context.Context, keys []string) (map
 		result[s.Key] = s.Value
 	}
 	return result, nil
+}
+
+// 返利审批期间可能有其他管理员改动配置。按固定顺序逐项比较并写入，任一冲突回滚整张表单。
+// 预览时不存在的键只能新增，不能通过 upsert 覆盖并发创建的值。
+func (r *settingRepository) SetMultipleIfUnchanged(ctx context.Context, before, after map[string]string) (bool, error) {
+	tx, err := r.client.Tx(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := time.Now()
+	for _, key := range slices.Sorted(maps.Keys(after)) {
+		if old, exists := before[key]; exists {
+			n, err := tx.Setting.Update().Where(setting.KeyEQ(key), setting.ValueEQ(old)).SetValue(after[key]).SetUpdatedAt(now).Save(ctx)
+			if err != nil {
+				return false, err
+			}
+			if n != 1 {
+				return false, nil
+			}
+		} else {
+			_, err := tx.Setting.Create().SetKey(key).SetValue(after[key]).SetUpdatedAt(now).Save(ctx)
+			if ent.IsConstraintError(err) {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (r *settingRepository) SetMultiple(ctx context.Context, settings map[string]string) error {

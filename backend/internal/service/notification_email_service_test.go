@@ -3,8 +3,11 @@ package service
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
+	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
@@ -101,7 +104,12 @@ func TestNotificationEmailOfficialTemplatesRenderInBothLanguages(t *testing.T) {
 				require.NotContains(t, preview.HTML, "<site>")
 				require.Contains(t, preview.HTML, map[string]string{"zh": "请勿直接回复", "en": "Please do not reply"}[locale])
 				if event.Event == NotificationEmailEventAuthVerifyCode || event.Event == NotificationEmailEventNotificationEmailVerifyCode {
-					require.Equal(t, 1, strings.Count(preview.HTML, "012345"), "验证码应可整段复制且只显示一次")
+					inbox, body, ok := strings.Cut(preview.HTML, "</div>")
+					require.True(t, ok)
+					require.Contains(t, inbox, `class="preheader"`)
+					require.Contains(t, inbox, "display:none")
+					require.Equal(t, 1, strings.Count(inbox, "012345"), "收件箱摘要应包含验证码")
+					require.Equal(t, 1, strings.Count(body, "012345"), "正文验证码应可整段复制且只显示一次")
 				}
 				if event.Optional {
 					require.Contains(t, preview.HTML, "unsubscribe")
@@ -448,6 +456,84 @@ func TestNotificationEmailPreferenceKeyUsesShortStableHashAndReadsLegacyKey(t *t
 	unsubscribed, err := svc.IsUnsubscribed(ctx, "User@Example.com", NotificationEmailEventSubscriptionExpiryReminder)
 	require.NoError(t, err)
 	require.True(t, unsubscribed)
+}
+
+func TestNotificationEmailUsernameAndFallback(t *testing.T) {
+	ctx := context.Background()
+	smtp := startNotificationEmailTestSMTPServer(t)
+	repo := newNotificationEmailMemorySettingRepo()
+	require.NoError(t, repo.SetMultiple(ctx, smtp.settings()))
+	users := &userRepoStub{
+		usersByEmail: map[string]*User{"reader@example.com": {Username: "  真名 <A>  "}},
+		usersByID:    map[int64]*User{42: {Username: "账户昵称"}, 43: {Username: "  "}},
+	}
+	svc := ProvideNotificationEmailService(repo, NewEmailService(repo, nil), users)
+	for _, test := range []struct {
+		id                int64
+		email, name, want string
+	}{
+		{0, "reader@example.com", "", "真名 &lt;A&gt;"},
+		{42, "reader@example.com", "", "账户昵称"},
+		{43, "reader@example.com", "", "亲爱的用户"},
+		{0, "new-user@example.com", "", "亲爱的用户"},
+		{0, "new-user@example.com", "用户设置的名称", "用户设置的名称"},
+	} {
+		err := svc.Send(ctx, NotificationEmailSendInput{Event: NotificationEmailEventAuthVerifyCode, Locale: "zh", RecipientEmail: test.email, UserID: test.id, RecipientName: test.name})
+		require.NoError(t, err)
+		require.Contains(t, smtp.lastMessageBody(t), test.want+"，您好：")
+	}
+	preview, err := svc.PreviewTemplate(ctx, NotificationEmailPreviewInput{Event: NotificationEmailEventAuthPasswordReset, Locale: "zh"})
+	require.NoError(t, err)
+	require.Contains(t, preview.HTML, "亲爱的用户，您好：")
+}
+
+func TestNotificationEmailSiteLogo(t *testing.T) {
+	ctx := context.Background()
+	smtp := startNotificationEmailTestSMTPServer(t)
+	repo := newNotificationEmailMemorySettingRepo()
+	settings := smtp.settings()
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	settings[SettingKeySiteLogo] = "data:image/png;base64," + png
+	require.NoError(t, repo.SetMultiple(ctx, settings))
+	svc := NewNotificationEmailService(repo, NewEmailService(repo, nil))
+	input := NotificationEmailPreviewInput{Event: NotificationEmailEventAuthVerifyCode, Locale: "zh"}
+	preview, err := svc.PreviewTemplate(ctx, input)
+	require.NoError(t, err)
+	require.Contains(t, preview.HTML, settings[SettingKeySiteLogo])
+	require.NotContains(t, preview.HTML, "cid:")
+
+	require.NoError(t, svc.Send(ctx, NotificationEmailSendInput{Event: input.Event, Locale: input.Locale, RecipientEmail: "reader@example.com"}))
+	msg, err := mail.ReadMessage(strings.NewReader(smtp.lastMessage()))
+	require.NoError(t, err)
+	kind, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	require.NoError(t, err)
+	require.Equal(t, "multipart/related", kind)
+	parts := multipart.NewReader(msg.Body, params["boundary"])
+	body, err := parts.NextPart()
+	require.NoError(t, err)
+	raw, err := io.ReadAll(body)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "cid:"+emailLogoID)
+	require.NotContains(t, string(raw), png)
+	logo, err := parts.NextPart()
+	require.NoError(t, err)
+	require.Equal(t, "<"+emailLogoID+">", logo.Header.Get("Content-ID"))
+	require.Equal(t, "image/png", logo.Header.Get("Content-Type"))
+	require.Contains(t, logo.Header.Get("Content-Disposition"), "inline")
+	data, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, logo))
+	require.NoError(t, err)
+	require.Equal(t, png, base64.StdEncoding.EncodeToString(data))
+
+	require.NoError(t, repo.Set(ctx, SettingKeySiteLogo, "https://example.test/brand.png?a=1&b=2"))
+	preview, err = svc.PreviewTemplate(ctx, input)
+	require.NoError(t, err)
+	require.Contains(t, preview.HTML, "https://example.test/brand.png?a=1&amp;b=2")
+	require.NotContains(t, preview.HTML, png)
+	require.NoError(t, repo.Set(ctx, SettingKeySiteLogo, "data:text/html;base64,QQ=="))
+	preview, err = svc.PreviewTemplate(ctx, input)
+	require.NoError(t, err)
+	require.NotContains(t, preview.HTML, "<img")
+	require.Contains(t, preview.HTML, defaultSiteName)
 }
 
 func TestNotificationEmailSendDeduplicatesSubscriptionExpiryReminder(t *testing.T) {

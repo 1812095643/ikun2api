@@ -694,5 +694,12 @@ func (h *ChannelHandler) SyncPricingModels(c *gin.Context) {
 	}
 
 	models := h.pricingService.ListModelNamesForPlatform(spec)
+	if c.GetString("auth_method") == "ai_assistant" {
+		page, size := response.ParsePagination(c)
+		size = min(size, 20)
+		start := min((page-1)*size, len(models))
+		response.Paginated(c, models[start:min(start+size, len(models))], int64(len(models)), page, size)
+		return
+	}
 	response.Success(c, gin.H{"models": models})
 }

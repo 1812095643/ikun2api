@@ -101,6 +101,7 @@ func RegisterUserRoutes(
 		groups := authenticated.Group("/groups")
 		{
 			groups.GET("/available", h.APIKey.GetAvailableGroups)
+			groups.GET("/key-recommendations", h.APIKey.GetKeyRecommendations(settingService))
 			groups.GET("/rates", h.APIKey.GetUserGroupRates)
 		}
 

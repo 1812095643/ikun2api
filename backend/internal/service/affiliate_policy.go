@@ -23,14 +23,18 @@ func (s *AffiliateService) GetPolicy(ctx context.Context) (AffiliatePolicy, erro
 	if err != nil {
 		return AffiliatePolicy{}, err
 	}
+	return policyFromSettings(cfg), nil
+}
+
+func policyFromSettings(cfg *SystemSettings) AffiliatePolicy {
 	return AffiliatePolicy{
 		RebateRate: cfg.AffiliateRebateRate, FreezeHours: cfg.AffiliateRebateFreezeHours,
 		DurationDays: cfg.AffiliateRebateDurationDays, PerInviteeCap: cfg.AffiliateRebatePerInviteeCap,
 		AdminRecharge: cfg.AdminRechargeRebateEnabled, PromotionTemplate: cfg.AffiliatePromoTemplate,
-	}, nil
+	}
 }
 
-func (s *AffiliateService) UpdatePolicy(ctx context.Context, cfg AffiliatePolicy) error {
+func (cfg AffiliatePolicy) Validate() error {
 	if math.IsNaN(cfg.RebateRate) || cfg.RebateRate < AffiliateRebateRateMin || cfg.RebateRate > AffiliateRebateRateMax ||
 		cfg.FreezeHours < 0 || cfg.FreezeHours > AffiliateRebateFreezeHoursMax ||
 		cfg.DurationDays < 0 || cfg.DurationDays > AffiliateRebateDurationDaysMax ||
@@ -38,8 +42,15 @@ func (s *AffiliateService) UpdatePolicy(ctx context.Context, cfg AffiliatePolicy
 		utf8.RuneCountInString(cfg.PromotionTemplate) > 2000 {
 		return infraerrors.BadRequest("AFFILIATE_POLICY_INVALID", "请检查返利比例、期限、封顶金额和推广文案长度。")
 	}
+	return nil
+}
+
+func (s *AffiliateService) UpdatePolicy(ctx context.Context, cfg AffiliatePolicy) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
 	// 沿用原设置键，迁移界面时不重置既有规则。
-	if err := s.settingService.settingRepo.SetMultiple(ctx, map[string]string{
+	if err := s.saveAffiliateSettings(ctx, map[string]string{
 		SettingKeyAffiliateRebateRate:           strconv.FormatFloat(cfg.RebateRate, 'f', 8, 64),
 		SettingKeyAffiliateRebateFreezeHours:    strconv.Itoa(cfg.FreezeHours),
 		SettingKeyAffiliateRebateDurationDays:   strconv.Itoa(cfg.DurationDays),

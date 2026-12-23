@@ -49,6 +49,7 @@ async function save() {
   }
   busy.value = true
   try {
+    problem.value = ''
     await assistant.save(props.id, { ...draft, model: draft.model.trim(), name: draft.name.trim() })
     app.showSuccess('助理设置已保存')
     emit('saved')
@@ -122,13 +123,13 @@ const limits: [keyof Pick<AgentConfig, 'context_tokens' | 'output_tokens' | 'max
       </label>
     </div>
     <small>每轮按上下文上限预留预算。修改设置后，未完成任务需重新核对授权。</small>
-    <Alert v-if="problem || !status?.ready" type="warning" show-icon :message="problem || '服务器尚未就绪。接通隔离运行环境后才可保存设置。'" />
+    <Alert v-if="problem || !status?.ready" type="warning" show-icon :message="problem || '助理服务暂不可用，请在系统设置中重新检查。'" />
     <Button type="primary" :disabled="!status?.ready" :loading="busy" @click="save"><SaveOutlined />保存设置</Button>
   </div>
 </template>
 
 <style scoped>
-.agent-form, .agent-form label { display: grid; min-width: 0; gap: 16px; }
+.agent-form, .agent-form label { display: grid; min-width: 0; gap: 12px; }
 .agent-form label { gap: 6px; font-size: 13px; }
 .pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -136,4 +137,10 @@ const limits: [keyof Pick<AgentConfig, 'context_tokens' | 'output_tokens' | 'max
 .agent-form small { font-size: 12px; opacity: .7; }
 .agent-form :deep(.ant-btn) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .agent-form :deep(.ant-btn > span) { margin: 0; }
+.agent-form :deep(.ant-select) { min-width: 0; }
+.agent-form :deep(.ant-segmented-item-label) { padding-inline: 5px; font-size: 13px; }
+@media (max-width: 400px) {
+  .pairs { gap: 8px; }
+  .agent-form label { font-size: 12px; }
+}
 </style>

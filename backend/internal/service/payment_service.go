@@ -118,16 +118,17 @@ type CreateOrderResponse struct {
 }
 
 type OrderListParams struct {
-	Page        int
-	PageSize    int
-	Status      string
-	OrderType   string
-	PaymentType string
-	Keyword     string
-	StartDate   string
-	EndDate     string
-	Timezone    string
-	DateScope   string
+	Page          int
+	PageSize      int
+	Status        string
+	OrderType     string
+	PaymentType   string
+	Keyword       string
+	StartDate     string
+	EndDate       string
+	Timezone      string
+	DateScope     string
+	EasyPayReview bool
 }
 
 type RefundPlan struct {

@@ -27,7 +27,21 @@ export async function getUserGroupRates(): Promise<Record<number, number>> {
   return data || {}
 }
 
+export interface KeyGroupRecommendation {
+  label: string
+  description: string
+  color: string
+  enabled: boolean
+  group_ids: number[]
+}
+
+export async function getKeyRecommendations(signal?: AbortSignal): Promise<KeyGroupRecommendation[]> {
+  const { data } = await apiClient.get<KeyGroupRecommendation[]>('/groups/key-recommendations', { signal })
+  return data
+}
+
 export const userGroupsAPI = {
+  getKeyRecommendations,
   getAvailable,
   getUserGroupRates
 }

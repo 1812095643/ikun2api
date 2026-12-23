@@ -86,3 +86,18 @@ export function formatMemorySizeMB(value: number | null | undefined): string {
 
   return formatBytes(value * 1024 * 1024, 1)
 }
+
+export function formatTrafficBytes(value: number | null | undefined, perSecond = false): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—'
+  return formatBytes(value, 1).replace(' Bytes', ' B') + (perSecond ? '/s' : '')
+}
+
+// 线路带宽按十进制 bit/s 表示，方便对照服务器购买的带宽规格。
+export function formatBitRate(bytesPerSecond: number | null | undefined): string {
+  if (typeof bytesPerSecond !== 'number' || !Number.isFinite(bytesPerSecond) || bytesPerSecond < 0) return ''
+  const bits = bytesPerSecond * 8
+  const units = ['bps', 'Kbps', 'Mbps', 'Gbps', 'Tbps']
+  let index = 0
+  while (index < units.length - 1 && bits >= 1000 ** (index + 1)) index++
+  return Number((bits / 1000 ** index).toFixed(2)) + ' ' + units[index]
+}

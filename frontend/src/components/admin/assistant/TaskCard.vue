@@ -3,17 +3,50 @@ import { computed, reactive } from 'vue'
 import { Button, Input } from 'ant-design-vue'
 import { CheckCircleOutlined, LoadingOutlined, StopOutlined, FileSearchOutlined, ExclamationCircleOutlined } from '@ant-design/icons-vue'
 import dayjs from 'dayjs'
-import { imPlatforms, names, type Task, type Run, type Member, type Message } from '@/api/admin/assistant'
+import { imPlatforms, isVisual, names, type Task, type Run, type Member, type Message } from '@/api/admin/assistant'
 import AgentFace from './AgentFace.vue'
+import TicketVisualPreview from './TicketVisualPreview.vue'
 
-const props = defineProps<{ task: Task; messages: Message[]; busy: string; enabled: boolean }>()
+const props = defineProps<{ task: Task; messages: Message[]; busy: string; reading: ReadonlySet<string>; enabled: boolean }>()
 defineEmits<{
   stop: [id?: Member]
   resume: [run: Run, text: string]
-  decide: [run: Run, approve: boolean]
+  decide: [run: Run, approve: boolean, evidence?: string]
   inspect: []
 }>()
 const answers = reactive<Record<string, string>>({})
+const evidence = reactive<Record<string, string>>({})
+const reviewTool = 'admin_payment_easypay_first_recharge_review'
+const previewReady = reactive<Record<string, boolean>>({})
+function setPreviewReady(id: string, loaded: boolean) {
+  if (loaded) previewReady[id] = true
+  else delete previewReady[id]
+}
+const fieldNames: Record<string, string> = {
+  vendor: '厂商', description_zh: '中文简介', description_en: '英文简介', capabilities: '能力',
+  tags_zh: '中文标签', tags_en: '英文标签', context_window: '上下文', max_output_tokens: '最大输出',
+  catalog_endpoints: '参考协议', mode: '模型类型', provider: '提供商', source: '价格来源',
+  input_price: '输入', output_price: '输出', image_price: '图片单价', image_input_price: '图片输入',
+  image_output_price: '图片输出', image_cache_read_price: '图片缓存读取', cache_storage_price: '缓存存储',
+  cache_write_price: '缓存写入', cache_read_price: '缓存读取', cache_write_1h_price: '1 小时缓存写入',
+  cache_write_12h_price: '12 小时缓存写入', fast_multiplier: '快速档倍率', threshold: '长上下文阈值',
+  long_input_multiplier: '长输入倍率', long_output_multiplier: '长输出倍率', priority_input_price: '优先输入',
+  priority_output_price: '优先输出', priority_read_price: '优先缓存读取', priority_write_price: '优先缓存写入',
+  enabled: '启用活动', pay_percent: '首充实付比例', first_rebate_percent: '首充返利', repeat_rebate_percent: '续充返利',
+  max_discount_usd: '最高优惠（美元）', all_inviters: '全部邀请人', inviter_ids: '邀请人编号',
+  aff_first_rebate_percent: '专属首充返利', aff_repeat_rebate_percent: '专属续充返利',
+  rebate_rate: '返利比例', freeze_hours: '冻结小时数', duration_days: '有效天数', per_invitee_cap: '每人封顶',
+  admin_recharge: '管理员充值参与返利', promotion_template: '推广文案'
+}
+type ChangedField = { field: string; before: unknown; after: unknown }
+function formatField(key: string, value: unknown): string {
+  if (value == null || value === '') return '未设置'
+  if (typeof value === 'boolean') return value ? '是' : '否'
+  if (Array.isArray(value)) return value.join('、') || '无'
+  if (key === 'source') return ({ catalog: '目录价', manual: '手动价', missing: '无基价' } as Record<string, string>)[String(value)] || String(value)
+  if (key.endsWith('_percent') || key === 'rebate_rate') return String(value) + '%'
+  return String(value)
+}
 const running = ['running', 'queued', 'executing']
 const stoppable = ['queued', 'running', 'waiting_input', 'paused_auth', 'waiting_approval']
 const labels: Record<string, string> = {
@@ -52,9 +85,9 @@ function changes(run: Run) {
               <LoadingOutlined v-if="running.includes(run.state)" />
               <CheckCircleOutlined v-else-if="run.state === 'completed'" />
               <ExclamationCircleOutlined v-else-if="run.state !== 'stopped'" />
-              {{ labels[run.phase] || labels[run.state] || run.state }}
+              {{ isVisual(run) && run.state === 'executing' ? run.detail : labels[run.phase] || labels[run.state] || run.state }}
             </span>
-            <Button v-if="!task.report && stoppable.includes(run.state)" class="stop" type="text" size="small" :disabled="!!busy" @click="$emit('stop', run.agent)">停止</Button>
+            <Button v-if="!task.report && (stoppable.includes(run.state) || (isVisual(run) && run.state === 'executing'))" class="stop" type="text" size="small" :disabled="!!busy" @click="$emit('stop', run.agent)">停止</Button>
           </div>
           <div v-if="run.detail && !['waiting_input','waiting_approval','executing'].includes(run.state)" class="detail">{{ run.detail }}</div>
           <template v-for="m in messages.slice(1)" :key="m.pos">
@@ -69,6 +102,8 @@ function changes(run: Run) {
           <Button v-if="run.state === 'paused_auth'" :disabled="!!busy || !enabled" @click="$emit('resume', run, '')">用当前登录恢复</Button>
           <div v-if="run.approval" class="review">
             <strong>{{ run.approval.title }}</strong>
+            <TicketVisualPreview v-if="isVisual(run) && run.state === 'waiting_approval'" :key="run.approval.id"
+              :approval="run.approval" @ready="setPreviewReady" />
             <template v-if="changes(run)">
               <p>下游 #{{ changes(run)?.user_id }} · 按{{ changes(run)?.base === 'public' ? '公开' : '当前' }}倍率 × {{ changes(run)?.percent }}%</p>
               <div v-for="rate in changes(run)?.changes" :key="rate.group_id" class="rate">
@@ -78,14 +113,31 @@ function changes(run: Run) {
             </template>
             <template v-else>
               <div v-for="(value, key) in run.approval.preview" :key="key" class="field">
-                <small>{{ key }}</small>
-                <p class="prose">{{ typeof value === 'object' ? JSON.stringify(value, null, 2) : value }}</p>
+                <template v-if="key === '变更' && Array.isArray(value)">
+                  <div v-for="item in value as ChangedField[]" :key="item.field" class="delta">
+                    <small>{{ fieldNames[item.field] || item.field }}</small>
+                    <span>{{ formatField(item.field, item.before) }}</span>
+                    <span aria-label="改为">→</span>
+                    <strong>{{ formatField(item.field, item.after) }}</strong>
+                  </div>
+                </template>
+                <template v-else>
+                  <small>{{ key }}</small>
+                  <p class="prose">{{ typeof value === 'object' ? JSON.stringify(value, null, 2) : value }}</p>
+                </template>
               </div>
             </template>
+            <label v-if="run.state === 'waiting_approval' && run.approval.tool === reviewTool" class="evidence">
+              商户核对说明
+              <Input v-model:value="evidence[run.approval.id]" :maxlength="240" :disabled="!!busy"
+                placeholder="在商户后台核实单号和金额后填写（6–240 字，不含密钥）" />
+            </label>
             <time>{{ run.approval.step_up ? '需要二次验证 · ' : '' }}{{ dayjs(run.approval.expires_at_ms).format('HH:mm:ss') }} 前有效</time>
             <div v-if="run.state === 'waiting_approval'" class="action">
-              <Button :disabled="!!busy || !enabled" @click="$emit('decide', run, false)">驳回</Button>
-              <Button type="primary" :loading="busy === run.approval.id" :disabled="!!busy || !enabled" @click="$emit('decide', run, true)">确认执行</Button>
+              <Button :disabled="!!busy || !enabled || reading.has(run.approval.id)" @click="$emit('decide', run, false)">驳回</Button>
+              <Button type="primary" :loading="busy === run.approval.id || reading.has(run.approval.id)"
+                :disabled="!!busy || !enabled || reading.has(run.approval.id) || (isVisual(run) && !previewReady[run.approval.id]) || (run.approval.tool === reviewTool && (evidence[run.approval.id]?.trim().length || 0) < 6)"
+                @click="$emit('decide', run, true, evidence[run.approval.id]?.trim())">{{ isVisual(run) ? '确认发送此图' : '确认执行' }}</Button>
             </div>
           </div>
         </div>
@@ -117,6 +169,14 @@ section + section { border-top: 1px solid var(--ikun-line); }
 .action .ant-input { flex: 1; }
 .review { background: var(--ikun-canvas); padding: 14px; margin-top: 10px; border-radius: 10px; }
 .review .field,.rate { margin: 10px 0; }
+.delta { display: grid; grid-template-columns: minmax(75px, 1fr) minmax(0, 2fr) auto minmax(0, 2fr); align-items: baseline; gap: 8px; padding: 6px 0; overflow-wrap: anywhere; font-size: 13px; font-variant-numeric: tabular-nums; }
+.delta span { color: var(--ikun-muted); white-space: pre-wrap; }
+.delta strong { white-space: pre-wrap; font-weight: 600; }
+.evidence { display: grid; gap: 5px; margin: 10px 0; font-size: 13px; }
+@media (max-width: 600px) {
+  .delta { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .delta small { grid-column: 1 / -1; }
+}
 .review p { font-size: 13px; margin: 4px 0; }
 @media (max-width: 600px) {
   .task { padding-inline: 10px; }

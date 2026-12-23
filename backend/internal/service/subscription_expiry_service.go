@@ -204,7 +204,7 @@ func (s *SubscriptionExpiryService) sendExpiryReminderIfDue(ctx context.Context,
 	if err := s.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 		Event:          NotificationEmailEventSubscriptionExpiryReminder,
 		RecipientEmail: sub.User.Email,
-		RecipientName:  firstNonEmpty(sub.User.Username, sub.User.Email),
+		RecipientName:  sub.User.Username,
 		UserID:         sub.UserID,
 		SourceType:     "user_subscription",
 		SourceID:       strconv.FormatInt(sub.ID, 10),
@@ -244,6 +244,6 @@ func (s *SubscriptionExpiryService) sendUniversalExpiryReminders(ctx context.Con
 		if days != 7 && days != 3 && days != 1 {
 			continue
 		}
-		_ = s.notificationEmailService.Send(ctx, NotificationEmailSendInput{Event: NotificationEmailEventSubscriptionExpiryReminder, RecipientEmail: x.email, RecipientName: firstNonEmpty(x.username, x.email), UserID: x.uid, SourceType: "universal_subscription", SourceID: strconv.FormatInt(x.id, 10), ReminderKey: fmt.Sprintf("%s:%dd", x.expires.UTC().Format("20060102T150405"), days), Variables: map[string]string{"subscription_group": x.name, "expiry_time": x.expires.Format("2006-01-02 15:04"), "days_remaining": strconv.Itoa(days)}})
+		_ = s.notificationEmailService.Send(ctx, NotificationEmailSendInput{Event: NotificationEmailEventSubscriptionExpiryReminder, RecipientEmail: x.email, RecipientName: x.username, UserID: x.uid, SourceType: "universal_subscription", SourceID: strconv.FormatInt(x.id, 10), ReminderKey: fmt.Sprintf("%s:%dd", x.expires.UTC().Format("20060102T150405"), days), Variables: map[string]string{"subscription_group": x.name, "expiry_time": x.expires.Format("2006-01-02 15:04"), "days_remaining": strconv.Itoa(days)}})
 	}
 }

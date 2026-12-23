@@ -34,6 +34,22 @@ type claude429Policy struct {
 	window, cooldown time.Duration
 }
 
+// ClaudeOAuthProtectionSettings 是管理端可查看的 Claude OAuth 防护摘要。
+// 只包含策略参数，不包含账号凭据、请求正文或上游返回内容。
+type ClaudeOAuthProtectionSettings struct {
+	Applicable            bool   `json:"applicable"`
+	Threshold             int    `json:"threshold"`
+	WindowMinutes         int    `json:"window_minutes"`
+	CooldownMinutes       int    `json:"cooldown_minutes"`
+	SessionLimitEnabled   bool   `json:"session_limit_enabled"`
+	MaxSessions           int    `json:"max_sessions"`
+	SessionIdleTimeoutMin int    `json:"session_idle_timeout_minutes"`
+	RPMEnabled            bool   `json:"rpm_enabled"`
+	BaseRPM               int    `json:"base_rpm"`
+	RPMStrategy           string `json:"rpm_strategy"`
+	RPMStickyBuffer       int    `json:"rpm_sticky_buffer"`
+}
+
 func claude429Settings(account *Account) claude429Policy {
 	value := func(key string, fallback, upper int) int {
 		n := parseExtraInt(account.Extra[key])
@@ -47,6 +63,25 @@ func claude429Settings(account *Account) claude429Policy {
 		window:    time.Duration(value("claude_429_window_minutes", 5, 60)) * time.Minute,
 		cooldown:  time.Duration(value("claude_429_cooldown_minutes", 5, 120)) * time.Minute,
 	}
+}
+
+// GetClaudeOAuthProtectionSettings 返回单个账号当前使用的 429 防护参数。
+func GetClaudeOAuthProtectionSettings(account *Account) ClaudeOAuthProtectionSettings {
+	if !IsClaudeOAuthSchedulingAccount(account) {
+		return ClaudeOAuthProtectionSettings{}
+	}
+	policy := claude429Settings(account)
+	settings := ClaudeOAuthProtectionSettings{
+		Applicable: true, Threshold: policy.threshold, WindowMinutes: int(policy.window / time.Minute), CooldownMinutes: int(policy.cooldown / time.Minute),
+		MaxSessions: account.GetMaxSessions(), SessionIdleTimeoutMin: account.GetSessionIdleTimeoutMinutes(), BaseRPM: account.GetBaseRPM(),
+	}
+	settings.SessionLimitEnabled = settings.MaxSessions > 0
+	settings.RPMEnabled = settings.BaseRPM > 0
+	if settings.RPMEnabled {
+		settings.RPMStrategy = account.GetRPMStrategy()
+		settings.RPMStickyBuffer = account.GetRPMStickyBuffer()
+	}
+	return settings
 }
 
 type claude429Hit struct {

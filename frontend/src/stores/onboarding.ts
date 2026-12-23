@@ -5,6 +5,7 @@
 
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
+import type { UserTourPage } from '@/components/Guide/userSteps'
 
 type VoidCallback = () => void
 type NextStepCallback = (delay?: number) => Promise<void>
@@ -17,6 +18,7 @@ export const useOnboardingStore = defineStore('onboarding', () => {
   const isCurrentStepCallback = shallowRef<IsCurrentStepCallback | null>(null)
   const keyDrawerCloseCallback = shallowRef<((drawer: KeyDrawer) => void) | null>(null)
   const userPreview = shallowRef(false)
+  const userPages = shallowRef<UserTourPage[]>([])
   const assistantOpen = shallowRef(false)
 
   function setKeyDrawerCloseCallback(callback: ((drawer: KeyDrawer) => void) | null): void {
@@ -76,6 +78,7 @@ export const useOnboardingStore = defineStore('onboarding', () => {
 
   return {
     userPreview,
+    userPages,
     assistantOpen,
     setUserPreview,
     setKeyDrawerCloseCallback,

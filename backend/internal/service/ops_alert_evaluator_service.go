@@ -746,7 +746,6 @@ func (s *OpsAlertEvaluatorService) maybeSendAlertEmail(ctx context.Context, runt
 			if err := s.emailService.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 				Event:          NotificationEmailEventOpsAlert,
 				RecipientEmail: addr,
-				RecipientName:  emailRecipientName(addr),
 				SourceType:     "ops_alert",
 				SourceID:       fmt.Sprintf("%d", event.ID),
 				Variables:      opsAlertEmailVariables(rule, event),

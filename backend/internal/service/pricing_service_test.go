@@ -1422,9 +1422,7 @@ func TestBillingService_AntigravityClaude55TierFallbacksUseBaseRates(t *testing.
 	}
 }
 
-// Coding Plan aliases use the official USD API rates as proxy billing defaults,
-// not as the subscription provider's actual token charges.
-// Source: https://platform.kimi.ai/docs/pricing/chat (2026-10-26).
+// Coding Plan 别名与对应的 API 模型同价，人民币面值直接用作站内默认价。
 func TestKimiK31BundledPricing(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Pricing.FallbackFile = filepath.Join("..", "..", "resources", "model-pricing", "model_prices_and_context_window.json")
@@ -1437,15 +1435,15 @@ func TestKimiK31BundledPricing(t *testing.T) {
 		model                  string
 		input, output, write1h float64
 	}{
-		{"k3.1-pro", 2e-6, 10e-6, 4e-6},
-		{"k3.1-pro-highspeed", 4e-6, 20e-6, 8e-6},
+		{"k3.1-pro", 13e-6, 68e-6, 26e-6},
+		{"k3.1-pro-highspeed", 26e-6, 136e-6, 52e-6},
 	} {
 		t.Run(tt.model, func(t *testing.T) {
 			pricing, err := billing.GetModelPricing(tt.model)
 			require.NoError(t, err)
 			require.InDelta(t, tt.input, pricing.InputPricePerToken, 1e-12)
 			require.InDelta(t, tt.output, pricing.OutputPricePerToken, 1e-12)
-			require.InDelta(t, 0.2e-6, pricing.CacheReadPricePerToken, 1e-12)
+			require.InDelta(t, 1.3e-6, pricing.CacheReadPricePerToken, 1e-12)
 			require.InDelta(t, tt.input, pricing.CacheCreation5mPrice, 1e-12)
 			require.InDelta(t, tt.write1h, pricing.CacheCreation1hPrice, 1e-12)
 			require.True(t, pricing.SupportsCacheBreakdown)
@@ -1454,7 +1452,7 @@ func TestKimiK31BundledPricing(t *testing.T) {
 				CacheCreationTokens: 500, CacheCreation5mTokens: 200, CacheCreation1hTokens: 300,
 			}, 1)
 			require.NoError(t, err)
-			require.InDelta(t, 1200*tt.input+100*tt.output+400*0.2e-6+300*tt.write1h, cost.TotalCost, 1e-12)
+			require.InDelta(t, 1200*tt.input+100*tt.output+400*1.3e-6+300*tt.write1h, cost.TotalCost, 1e-12)
 			customInput := 7e-6
 			custom, err := billing.GetModelPricingWithChannel(tt.model, &ChannelModelPricing{InputPrice: &customInput})
 			require.NoError(t, err)
@@ -1465,7 +1463,7 @@ func TestKimiK31BundledPricing(t *testing.T) {
 	}
 }
 
-func TestKimiK31RemotePricingOverridesBundledDefaults(t *testing.T) {
+func TestKimiK31RemotePricingKeepsNominalCNYDefaults(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Pricing.FallbackFile = filepath.Join("..", "..", "resources", "model-pricing", "model_prices_and_context_window.json")
 	svc := &PricingService{cfg: cfg}
@@ -1478,8 +1476,8 @@ func TestKimiK31RemotePricingOverridesBundledDefaults(t *testing.T) {
 			require.NoError(t, err)
 			data, _, err := svc.buildPricingData(remote)
 			require.NoError(t, err)
-			require.InDelta(t, 9e-6, data[model].InputCostPerToken, 1e-12)
-			require.InDelta(t, 19e-6, data[model].OutputCostPerToken, 1e-12)
+			require.Equal(t, data["kimi-"+model].InputCostPerToken, data[model].InputCostPerToken)
+			require.Equal(t, data["kimi-"+model].OutputCostPerToken, data[model].OutputCostPerToken)
 		})
 	}
 }

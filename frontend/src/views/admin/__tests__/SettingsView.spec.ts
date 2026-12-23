@@ -580,8 +580,9 @@ const baseSettingsResponse = {
   },
 };
 
-function mountView() {
+function mountView(attachTo?: HTMLElement) {
   return mount(SettingsView, {
+    attachTo,
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
@@ -873,6 +874,58 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.find('form').trigger('submit.prevent');
     await flushPromises();
     expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("滚动时快捷导航跟随正文，保留点击和搜索位置，并能选中底部短章节", async () => {
+    const wrapper = mountView(document.body);
+    await flushPromises();
+    const current = () => wrapper.get('.settings-workspace-index [aria-current="location"]').attributes("id");
+    const scroll = async (y: number) => {
+      vi.stubGlobal("scrollY", y);
+      window.dispatchEvent(new Event("scroll"));
+      await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+    };
+    const layout = (element: Element, top: number, height: number) =>
+      vi.spyOn(element, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, top, 640, height));
+
+    const height = vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(3000);
+    const toolbar = layout(wrapper.get(".settings-workspace-toolbar").element, 56, 50);
+    const display = layout(wrapper.get("#settings-section-display").element, -180, 348);
+    const menus = layout(wrapper.get("#settings-section-menus").element, 182, 900);
+    const last = layout(wrapper.get("#settings-section-usage-display").element, 1096, 158);
+    try {
+      expect(current()).toBe("settings-index-identity");
+      await scroll(1200);
+      expect(current()).toBe("settings-index-menus");
+
+      menus.mockReturnValue(new DOMRect(0, 490, 640, 900));
+      await scroll(892);
+      expect(current()).toBe("settings-index-display");
+
+      await wrapper.get("#settings-index-menus").trigger("click");
+      await scroll(892);
+      expect(current()).toBe("settings-index-menus");
+      await scroll(900);
+      expect(current()).toBe("settings-index-display");
+
+      menus.mockReturnValue(new DOMRect(0, -320, 640, 900));
+      last.mockReturnValue(new DOMRect(0, window.innerHeight - 174, 640, 158));
+      await scroll(3000 - window.innerHeight);
+      expect(current()).toBe("settings-index-usage-display");
+
+      const field = wrapper.get('#settings-site-name').element;
+      wrapper.getComponent({ name: 'SettingsSearch' }).vm.$emit('select', { section: 'identity', field: field.id, element: field });
+      await flushPromises();
+      await scroll(3000 - window.innerHeight);
+      expect(current()).toBe("settings-index-identity");
+      expect(field.hasAttribute("data-settings-search-highlight")).toBe(true);
+      await scroll(0);
+      await wrapper.get("#settings-tab-security").trigger("click");
+      expect(current()).toBe("settings-index-registration");
+    } finally {
+      for (const spy of [height, toolbar, display, menus, last]) spy.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("基础设置保留常用接入与计费入口；系统设置只保存渠道监控总开关", async () => {

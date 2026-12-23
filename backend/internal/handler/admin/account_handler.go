@@ -152,6 +152,7 @@ type CreateAccountRequest struct {
 	AutoPauseOnExpired      *bool          `json:"auto_pause_on_expired"`
 	ProbeEnabled            *bool          `json:"upstream_billing_probe_enabled"`
 	GroupSyncEnabled        *bool          `json:"upstream_billing_group_sync_enabled"`
+	RateSyncEnabled         *bool          `json:"upstream_billing_rate_sync_enabled"`
 	ConfirmMixedChannelRisk *bool          `json:"confirm_mixed_channel_risk"` // 用户确认混合渠道风险
 }
 
@@ -1027,6 +1028,29 @@ func (h *AccountHandler) GetByID(c *gin.Context) {
 	response.Success(c, result)
 }
 
+// GetClaudeOAuthProtection 返回 Claude OAuth 账号的专属 429 防护摘要。
+// GET /api/v1/admin/accounts/:id/claude-rate-limit-settings
+func (h *AccountHandler) GetClaudeOAuthProtection(c *gin.Context) {
+	accountID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || accountID <= 0 {
+		response.BadRequest(c, "Invalid account ID")
+		return
+	}
+	account, err := h.adminService.GetAccount(c.Request.Context(), accountID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if account == nil {
+		response.NotFound(c, "未找到该账号")
+		return
+	}
+	response.Success(c, struct {
+		AccountID int64 `json:"account_id"`
+		service.ClaudeOAuthProtectionSettings
+	}{accountID, service.GetClaudeOAuthProtectionSettings(account)})
+}
+
 // CheckMixedChannel handles checking mixed channel risk for account-group binding.
 // POST /api/v1/admin/accounts/check-mixed-channel
 func (h *AccountHandler) CheckMixedChannel(c *gin.Context) {
@@ -1123,6 +1147,7 @@ func (h *AccountHandler) Create(c *gin.Context) {
 			AutoPauseOnExpired:    req.AutoPauseOnExpired,
 			ProbeEnabled:          req.ProbeEnabled,
 			GroupSyncEnabled:      req.GroupSyncEnabled,
+			RateSyncEnabled:       req.RateSyncEnabled,
 			SkipMixedChannelCheck: skipCheck,
 		})
 		if execErr != nil {

@@ -21,10 +21,6 @@ const rows = computed(() => props.modelValue.map(id => ({
   groups: props.groups.filter(group => group.id === id || !props.modelValue.includes(group.id)),
 })))
 
-function add(id: number) {
-  if (props.disabled || !availableGroups.value.some(group => group.id === id)) return
-  emit('update:modelValue', [...props.modelValue, id])
-}
 function replace(index: number, id: number) {
   if (props.disabled || !availableGroups.value.some(group => group.id === id)) return
   emit('update:modelValue', props.modelValue.map((groupId, rowIndex) => rowIndex === index ? id : groupId))
@@ -67,9 +63,6 @@ function remove(index: number) {
         </div>
       </li>
     </ol>
-    <KeyGroupSelect :value="null" :groups="availableGroups" :user-rates="userRates"
-      :placeholder="t('keys.smartRoutingAdd')" :disabled="disabled" :loading="loading"
-      data-testid="smart-route-add" @change="add" />
     <p class="keys-form-hint">{{ t('keys.smartRoutingHint') }}</p>
   </div>
 </template>

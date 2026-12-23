@@ -344,7 +344,7 @@ func TestGetModelPricing_UnknownDeepseekMapsToFlash(t *testing.T) {
 // 本地兜底 JSON：无 $0 占位条目，官方模型价格为官方低谷价
 // ---------------------------------------------------------------------------
 
-func TestDeepseekPricingFileMatchesOfficialRates(t *testing.T) {
+func TestDeepseekPricingFileMatchesNominalCNYRates(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "resources", "model-pricing", "model_prices_and_context_window.json"))
 	require.NoError(t, err)
 
@@ -363,10 +363,10 @@ func TestDeepseekPricingFileMatchesOfficialRates(t *testing.T) {
 		model                    string
 		input, output, cacheRead float64
 	}{
-		{"deepseek-flash", 1.5e-7, 6e-7, 3e-9},
-		{"deepseek-v4-flash", 1.5e-7, 6e-7, 3e-9},
-		{"deepseek-v4-flash-vision-exp", 1.5e-7, 6e-7, 3e-9},
-		{"deepseek-v4-pro", 6.6e-7, 1.98e-6, 2.2e-8},
+		{"deepseek-flash", 1e-6, 4e-6, 2e-8},
+		{"deepseek-v4-flash", 1e-6, 4e-6, 2e-8},
+		{"deepseek-v4-flash-vision-exp", 1e-6, 4e-6, 2e-8},
+		{"deepseek-v4-pro", 4.5e-6, 13.5e-6, 1.5e-7},
 	}
 	for _, tt := range tests {
 		t.Run(tt.model, func(t *testing.T) {

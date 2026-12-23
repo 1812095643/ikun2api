@@ -141,6 +141,13 @@ func (h *AffiliateHandler) GetUserOverview(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	if c.GetString("auth_method") == "ai_assistant" && overview != nil {
+		response.Success(c, struct {
+			*service.AffiliateUserOverview
+			service.AffiliateOverrides
+		}{overview, overview.Overrides})
+		return
+	}
 	response.Success(c, overview)
 }
 
@@ -242,6 +249,13 @@ func (h *AffiliateHandler) GetTrends(c *gin.Context) {
 }
 
 func (h *AffiliateHandler) GetFirstRechargeCampaign(c *gin.Context) {
+	if c.GetString("auth_method") == "ai_assistant" {
+		cfg, err := h.affiliateService.RechargeSnapshot(c.Request.Context())
+		if !response.ErrorFrom(c, err) {
+			response.Success(c, cfg)
+		}
+		return
+	}
 	cfg, err := h.affiliateService.AdminGetFirstRechargeCampaign(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -251,6 +265,13 @@ func (h *AffiliateHandler) GetFirstRechargeCampaign(c *gin.Context) {
 }
 
 func (h *AffiliateHandler) GetPolicy(c *gin.Context) {
+	if c.GetString("auth_method") == "ai_assistant" {
+		cfg, err := h.affiliateService.PolicySnapshot(c.Request.Context())
+		if !response.ErrorFrom(c, err) {
+			response.Success(c, cfg)
+		}
+		return
+	}
 	cfg, err := h.affiliateService.GetPolicy(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -276,7 +297,11 @@ func (h *AffiliateHandler) UpdatePolicy(c *gin.Context) {
 		RebateRate: *req.RebateRate, FreezeHours: *req.FreezeHours, DurationDays: *req.DurationDays,
 		PerInviteeCap: *req.PerInviteeCap, AdminRecharge: *req.AdminRecharge, PromotionTemplate: *req.PromotionTemplate,
 	}
-	if err := h.affiliateService.UpdatePolicy(c.Request.Context(), cfg); err != nil {
+	ctx := c.Request.Context()
+	if c.GetString("auth_method") == "ai_assistant" {
+		ctx = service.WithAffiliateRevision(ctx, c.GetHeader("If-Match"))
+	}
+	if err := h.affiliateService.UpdatePolicy(ctx, cfg); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
@@ -302,6 +327,9 @@ func (h *AffiliateHandler) UpdateFirstRechargeCampaign(c *gin.Context) {
 		Enabled:                     *req.Enabled, AllInviters: *req.AllInviters, InviterIDs: req.InviterIDs, RebateAfterFirst: *req.RepeatRebate > 0,
 	}
 	ctx := c.Request.Context()
+	if c.GetString("auth_method") == "ai_assistant" {
+		ctx = service.WithAffiliateRevision(ctx, c.GetHeader("If-Match"))
+	}
 	if err := h.affiliateService.UpdateFirstRechargeCampaign(ctx, cfg); err != nil {
 		response.ErrorFrom(c, err)
 		return

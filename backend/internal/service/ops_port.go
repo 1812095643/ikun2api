@@ -32,6 +32,7 @@ type OpsRepository interface {
 
 	InsertSystemMetrics(ctx context.Context, input *OpsInsertSystemMetricsInput) error
 	GetLatestSystemMetrics(ctx context.Context, windowMinutes int) (*OpsSystemMetricsSnapshot, error)
+	GetNetworkTraffic(ctx context.Context, start, end time.Time) (*OpsNetworkTraffic, error)
 
 	UpsertJobHeartbeat(ctx context.Context, input *OpsUpsertJobHeartbeatInput) error
 	ListJobHeartbeats(ctx context.Context) ([]*OpsJobHeartbeat, error)
@@ -164,6 +165,11 @@ type OpsInsertSystemMetricsInput struct {
 	MemoryUsedMB       *int64
 	MemoryTotalMB      *int64
 	MemoryUsagePercent *float64
+	DiskUsedMB         *int64
+	DiskTotalMB        *int64
+	DiskFreeMB         *int64
+	DiskUsagePercent   *float64
+	NetworkSample      OpsNetworkSample
 
 	DBOK    *bool
 	RedisOK *bool
@@ -177,6 +183,12 @@ type OpsInsertSystemMetricsInput struct {
 
 	GoroutineCount        *int
 	ConcurrencyQueueDepth *int
+}
+
+// 使用网卡原始字节增量和真实采样区间，避免按取整后的带宽反推流量。
+type OpsNetworkSample struct {
+	Start, End       time.Time
+	RxBytes, TxBytes *int64
 }
 
 type OpsInsertSystemLogInput struct {
@@ -248,6 +260,16 @@ type OpsSystemLogCleanupAudit struct {
 	DeletedRows int64
 }
 
+// OpsHostResources 在概览快照和实时推送中使用相同的单位，速率以字节每秒计。
+type OpsHostResources struct {
+	DiskUsedMB       *int64   `json:"disk_used_mb"`
+	DiskTotalMB      *int64   `json:"disk_total_mb"`
+	DiskFreeMB       *int64   `json:"disk_free_mb"`
+	DiskUsagePercent *float64 `json:"disk_usage_percent"`
+	NetworkRxBPS     *int64   `json:"network_rx_bps"`
+	NetworkTxBPS     *int64   `json:"network_tx_bps"`
+}
+
 type OpsSystemMetricsSnapshot struct {
 	ID            int64     `json:"id"`
 	CreatedAt     time.Time `json:"created_at"`
@@ -257,6 +279,7 @@ type OpsSystemMetricsSnapshot struct {
 	MemoryUsedMB       *int64   `json:"memory_used_mb"`
 	MemoryTotalMB      *int64   `json:"memory_total_mb"`
 	MemoryUsagePercent *float64 `json:"memory_usage_percent"`
+	OpsHostResources
 
 	DBOK    *bool `json:"db_ok"`
 	RedisOK *bool `json:"redis_ok"`

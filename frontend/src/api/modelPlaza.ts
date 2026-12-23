@@ -48,6 +48,7 @@ export interface PlazaTimePricing {
   timezone: string
   /** true 时时段仅周一至周五生效，周末整天按标准价计费。 */
   weekdays_only?: boolean
+  exclude_china_holidays?: boolean
   periods: PlazaTimePricingPeriod[]
 }
 
@@ -82,6 +83,7 @@ export interface PlazaModel {
   long_context_basis?: PlazaLongContextBasis
   /** 仅配置了分时倍率的模型返回。 */
   time_pricing?: PlazaTimePricing
+  short_context_reply?: { output_threshold: number; input_multiplier: number; output_multiplier: number }
 }
 
 export interface PlazaToolPrice {

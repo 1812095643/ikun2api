@@ -2,6 +2,11 @@
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CheckOutlined, DeleteOutlined, UndoOutlined } from '@ant-design/icons-vue'
+import AntModal from 'ant-design-vue/es/modal'
+import { useStepUp, isStepUpCancelled } from '@/composables/useStepUp'
+import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
+import ModelCatalogPriceFields from './ModelCatalogPriceFields.vue'
+import { displayPrices, priceUnit, storedPrices } from './catalogPrices'
 import AntAlert from 'ant-design-vue/es/alert'
 import AntAutoComplete from 'ant-design-vue/es/auto-complete'
 import AntButton from 'ant-design-vue/es/button'
@@ -14,7 +19,7 @@ import AntSelect from 'ant-design-vue/es/select'
 import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import ModelCapabilities from '@/components/modelPlaza/ModelCapabilities.vue'
-import { resetModelMetadata, saveModelMetadata, type ModelMetadataItem, type PlazaMetadata } from '@/api/admin/modelMetadata'
+import { priceFields, saveCatalogPrice, resetModelMetadata, saveModelMetadata, type ModelMetadataItem, type PlazaMetadata } from '@/api/admin/modelMetadata'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { plazaCapabilityKeys } from '@/utils/modelPlazaMetadata'
@@ -78,7 +83,57 @@ if (props.template) {
   form.context_window ||= data.context_window
   form.max_output_tokens ||= data.max_output_tokens
 }
-const unchanged = computed(() => !!editing && JSON.stringify(form) === initial)
+const stepUp = useStepUp()
+const current = editing?.pricing
+const values = ref(displayPrices(props.row?.pricing.prices))
+const provider = ref(props.row?.pricing.provider || '')
+const mode = ref(props.row?.pricing.mode || 'chat')
+const pin = ref(false)
+const reviewing = ref(false)
+const restoring = ref(false)
+const detailsChanged = computed(() => hasDetails.value && (!editing || JSON.stringify(form) !== initial))
+const before = displayPrices(current?.prices)
+const after = computed(() => restoring.value ? displayPrices(current?.base) : values.value)
+const priceChanged = computed(() => pin.value || priceFields.some(k => (values.value[k] ?? undefined) !== before[k])
+  || (!!current?.base_hash || !!current?.revision) && (mode.value !== (current?.mode || 'chat') || provider.value !== (current?.provider || '')))
+const unchanged = computed(() => !detailsChanged.value && !priceChanged.value)
+const changes = computed(() => priceFields.filter(k => before[k] != null || after.value[k] != null)
+  .map(k => ({ key: k, old: before[k], next: after.value[k], unit: priceUnit(k) })))
+const saveMode = computed(() => values.value.image_price && values.value.input_price == null ? 'image_generation' : mode.value)
+const saveProvider = computed(() => provider.value.trim() || form.vendor?.trim().toLowerCase() || 'custom')
+
+function reviewRestore() {
+  restoring.value = true
+  reviewing.value = true
+}
+
+function saveDone() {
+  emit('saved', editing ? undefined : modelName.value.trim())
+}
+
+async function confirmPrice() {
+  if (busy.value || !reviewing.value) return
+  const reset = restoring.value
+  const change = {
+    name: modelName.value.trim(), revision: current?.revision, base_hash: current?.base_hash,
+    reset, provider: saveProvider.value, mode: saveMode.value,
+    prices: reset ? undefined : storedPrices(values.value, current?.prices),
+    metadata: !reset && detailsChanged.value ? JSON.parse(JSON.stringify(form)) : undefined,
+    metadata_revision: editing?.revision,
+  }
+  busy.value = true
+  error.value = ''
+  reviewing.value = false
+  try {
+    await stepUp.run(() => saveCatalogPrice(change))
+    app.showSuccess(label(reset ? 'priceRestored' : 'priceSaved'))
+    saveDone()
+  } catch (err) {
+    if (!isStepUpCancelled(err)) error.value = extractApiErrorMessage(err, label('saveError'))
+  } finally {
+    busy.value = false
+  }
+}
 
 async function submit() {
   if (busy.value || duplicate.value || unchanged.value) return
@@ -91,11 +146,25 @@ async function submit() {
     return
   }
   error.value = ''
+  if (priceChanged.value) {
+    const v = values.value
+    if ((v.input_price == null || v.output_price == null) && !(v.image_price && v.input_price == null && v.output_price == null)) {
+      error.value = label('priceRequired')
+      return
+    }
+    if (v.fast_multiplier != null && priceFields.some(k => k.startsWith('priority_') && v[k] != null)) {
+      error.value = label('fastHint')
+      return
+    }
+    restoring.value = false
+    reviewing.value = true
+    return
+  }
   busy.value = true
   try {
     await saveModelMetadata(modelName.value.trim(), form, editing?.revision)
     app.showSuccess(label('saved'))
-    emit('saved', editing ? undefined : modelName.value.trim())
+    saveDone()
   } catch (err) {
     error.value = extractApiErrorMessage(err, label('saveError'))
   } finally {
@@ -120,7 +189,7 @@ async function reset() {
 </script>
 
 <template>
-  <BusinessDrawer :open="true" :title="title" :busy="busy" :width="656" @close="emit('close')">
+  <BusinessDrawer :open="true" :title="title" :busy="busy" :width="704" @close="emit('close')">
     <form id="metadata-form" class="metadata-editor" novalidate @submit.prevent="submit">
       <div class="fields">
         <label class="channel-field">
@@ -139,6 +208,8 @@ async function reset() {
           <AntButton v-else size="small" @click="emit('edit', duplicate)">{{ label('goEdit') }}</AntButton>
         </template>
       </AntAlert>
+      <ModelCatalogPriceFields v-model:values="values" v-model:provider="provider" v-model:mode="mode" v-model:pin="pin"
+        :current="current" :busy="busy" :changed="priceChanged" @restore="reviewRestore" />
       <p v-if="template" class="channel-hint">{{ label('filled') }}</p>
       <div class="fields">
         <label v-for="field in (['context_window', 'max_output_tokens'] as const)" :key="field" class="channel-field">
@@ -184,7 +255,7 @@ async function reset() {
     </form>
     <template #footer>
       <AntAlert v-if="error" class="channel-form-error" type="error" show-icon :message="error" />
-      <AntPopconfirm v-if="editing?.revision" :title="label(editing.has_default ? 'resetConfirm' : 'removeConfirm')"
+      <AntPopconfirm v-if="editing?.revision && !priceChanged" :title="label(editing.has_default ? 'resetConfirm' : 'removeConfirm')"
         :ok-text="t('common.confirm')" :cancel-text="t('common.cancel')" @confirm="reset">
         <AntButton class="editor-button reset-button" type="text" :danger="!editing.has_default" :disabled="busy">
           <template #icon><UndoOutlined v-if="editing.has_default" /><DeleteOutlined v-else /></template>
@@ -193,14 +264,41 @@ async function reset() {
       </AntPopconfirm>
       <AntButton :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</AntButton>
       <AntButton class="editor-button" type="primary" form="metadata-form" html-type="submit" :loading="busy"
-        :disabled="!key || !!duplicate || unchanged || !hasDetails">
+        :disabled="!key || !!duplicate || unchanged">
         <template #icon><CheckOutlined /></template>{{ t('common.save') }}
       </AntButton>
     </template>
   </BusinessDrawer>
+  <AntModal v-model:open="reviewing" :title="label(restoring ? 'confirmRestore' : 'confirmPrice')" :width="540"
+    :ok-text="label('applyPrice')" :cancel-text="t('common.cancel')" :confirm-loading="busy" @ok="confirmPrice">
+    <div class="review">
+      <strong>{{ modelName }}</strong>
+      <span>{{ t('admin.channels.metadata.groups', { count: editing?.groups.length || 0 }) }}</span>
+      <p v-if="!restoring">{{ saveProvider }} · {{ saveMode }}</p>
+      <table>
+        <thead><tr><th>{{ label('defaultPrice') }}</th><th>{{ label('before') }}</th><th>{{ label('after') }}</th></tr></thead>
+        <tbody>
+          <tr v-for="line in changes" :key="line.key" :class="{ changed: line.old !== line.next }">
+            <td>{{ label(line.key) }} <small>{{ line.unit }}</small></td>
+            <td>{{ line.old ?? '—' }}</td><td>{{ line.next ?? '—' }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <AntAlert show-icon type="warning" :message="label(restoring ? (current?.base_hash ? 'restoreHint' : 'removePriceHint') : 'impact')" />
+    </div>
+  </AntModal>
+  <TotpStepUpDialog :controller="stepUp" />
 </template>
 
 <style scoped>
+.review { font-size: 13px; overflow-wrap: anywhere; }
+.review > span, .review small, .review p { color: var(--ikun-muted); font-size: 12px; }
+.review > span { margin-inline-start: 12px; }
+.review table { margin-block: 12px; width: 100%; font-variant-numeric: tabular-nums; }
+.review th, .review td { text-align: end; padding: 5px 6px; border-bottom: 1px solid var(--ikun-card-border); }
+.review th:first-child, .review td:first-child { text-align: start; }
+.review .changed td:last-child { color: var(--ikun-accent); font-weight: 600; }
+
 .metadata-editor, .fields, .preview { display: grid; min-width: 0; gap: 14px; }
 .metadata-editor { color: var(--ikun-text); font-size: var(--ikun-text-sm, 13px); }
 .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }

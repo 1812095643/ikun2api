@@ -351,6 +351,34 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 	response.Success(c, out)
 }
 
+// GetKeyRecommendations 按当前登录用户的绑定权限裁剪推荐，不复用公开模型广场的可见范围。
+func (h *APIKeyHandler) GetKeyRecommendations(settings *service.SettingService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		subject, ok := middleware2.GetAuthSubjectFromContext(c)
+		if !ok {
+			response.Unauthorized(c, "User not authenticated")
+			return
+		}
+		ctx := c.Request.Context()
+		items, err := settings.GetKeyGroupRecommendations(ctx)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		c.Header("Cache-Control", "private, no-store")
+		if len(items) == 0 {
+			response.Success(c, []service.KeyGroupRecommendation{})
+			return
+		}
+		groups, err := h.apiKeyService.GetAvailableGroups(ctx, subject.UserID)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, service.VisibleKeyGroupRecommendations(items, groups))
+	}
+}
+
 // GetUserGroupRates 获取当前用户的专属分组倍率配置
 // GET /api/v1/groups/rates
 func (h *APIKeyHandler) GetUserGroupRates(c *gin.Context) {

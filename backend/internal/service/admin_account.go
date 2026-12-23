@@ -549,12 +549,19 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		return nil, err
 	}
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
+	rateSync := input.RateSyncEnabled != nil && *input.RateSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
 	}
-	if groupSync || (input.ProbeEnabled != nil && *input.ProbeEnabled) {
+	if rateSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
+		return nil, ErrUpstreamBillingRateSyncRequiresProbe
+	}
+	if groupSync || rateSync || (input.ProbeEnabled != nil && *input.ProbeEnabled) {
 		if !isUpstreamBillingProbeAccount(account) {
 			return nil, ErrUpstreamBillingProbeAccountInvalid
+		}
+		if rateSync && input.RateMultiplier != nil {
+			return nil, ErrUpstreamBillingRateSyncConflict
 		}
 		if account.Extra == nil {
 			account.Extra = make(map[string]any)
@@ -562,6 +569,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		account.Extra[UpstreamBillingProbeEnabledExtraKey] = true
 		if groupSync {
 			account.Extra[UpstreamBillingGroupSyncEnabledExtraKey] = true
+		}
+		if rateSync {
+			account.Extra[UpstreamBillingRateSyncEnabledExtraKey] = true
 		}
 	}
 	// 预计算固定时间重置的下次重置时间
@@ -986,10 +996,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 	if requestedRateSyncEnabledUpdate != nil && *requestedRateSyncEnabledUpdate {
 		if requestedProbeEnabledUpdate != nil && !*requestedProbeEnabledUpdate {
-			return nil, infraerrors.BadRequest(
-				"UPSTREAM_BILLING_RATE_SYNC_REQUIRES_PROBE",
-				"upstream billing rate sync requires upstream billing probe",
-			)
+			return nil, ErrUpstreamBillingRateSyncRequiresProbe
 		}
 		enabled := true
 		requestedProbeEnabledUpdate = &enabled

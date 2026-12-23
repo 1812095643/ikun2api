@@ -22,6 +22,42 @@ type modelChoice struct {
 	Group   string `json:"group"`
 }
 
+type RuntimeLimits struct {
+	Slots         int `json:"slots"`
+	RetentionDays int `json:"retention_days"`
+}
+
+func (l RuntimeLimits) valid(capacity int) bool {
+	return l.Slots >= 1 && l.Slots <= min(2, capacity) && l.RetentionDays >= 1 && l.RetentionDays <= 90
+}
+
+func (r *Runtime) currentLimits() RuntimeLimits {
+	if l := r.limits.Load(); l != nil {
+		return *l
+	}
+	return RuntimeLimits{Slots: r.slots, RetentionDays: 90}
+}
+
+func (r *Runtime) setLimits(ctx context.Context, next RuntimeLimits) error {
+	if !next.valid(r.slots) {
+		return ErrInput
+	}
+	r.decisions.Lock()
+	defer r.decisions.Unlock()
+	// 单槽共用与双槽独立切换时，不让同一位助理在两个槽同时领到任务。
+	if next.Slots != r.currentLimits().Slots {
+		if !r.workGate.TryLock() {
+			return ErrBusy
+		}
+		defer r.workGate.Unlock()
+	}
+	_, err := r.store.db.ExecContext(ctx, "INSERT OR REPLACE INTO runtime_limits(singleton,slots,retention_days) VALUES(1,?,?)", next.Slots, next.RetentionDays)
+	if err == nil {
+		r.limits.Store(&next)
+	}
+	return err
+}
+
 func (r *Runtime) choices(ctx context.Context, user int64, page int) (any, error) {
 	s, ok := r.models.(*service.APIKeyService)
 	if !ok || page < 1 || page > 1000 {
@@ -77,10 +113,24 @@ func (s *store) upload(ctx context.Context, user int64, reader io.Reader) (any, 
 	return map[string]string{"id": id}, e
 }
 
+// 入口鉴权与入队之间可能有另一设备停用助理。和停用共用写事务边界，防止重新开启后执行旧请求。
+func requireAssistantEnabled(ctx context.Context, tx *sql.Tx) error {
+	var enabled bool
+	if err := tx.QueryRowContext(ctx, "SELECT enabled FROM assistant_switch WHERE singleton=1").Scan(&enabled); err != nil || !enabled {
+		return ErrUnavailable
+	}
+	return nil
+}
+
 func (r *Runtime) toggle(ctx context.Context, on bool) error {
 	r.decisions.Lock()
 	defer r.decisions.Unlock()
 	e := r.store.tx(ctx, func(tx *sql.Tx) error {
+		if on {
+			if err := r.store.admit(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if err := reportCutoff(ctx, tx, "all"); err != nil {
 			return err
 		}

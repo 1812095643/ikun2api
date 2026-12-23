@@ -329,6 +329,31 @@ func TestQwenGatewayProtocols(t *testing.T) {
 	}
 }
 
+func TestQwenNativePassthrough(t *testing.T) {
+	for _, inbound := range cnProtocolIngressCases() {
+		t.Run(inbound.name, func(t *testing.T) {
+			const relay = "https://relay.example/team/v1"
+			account := adaptiveProtocolTestAccount(PlatformQwen, map[string]any{
+				APIProtocolResponses: relay, APIProtocolChatCompletions: relay, APIProtocolAnthropic: relay,
+			})
+			account.Credentials["model_mapping"] = map[string]any{DefaultQwenTestModel: "qwen3.6-plus"}
+			account.Extra = map[string]any{CNAPIKeyPassthroughExtraKey: true}
+			body := bytes.ReplaceAll(inbound.body, []byte("deepseek-chat"), []byte(DefaultQwenTestModel))
+			c := adaptiveProtocolTestContext(inbound.path, body)
+			c.Request.Header.Set("Authorization", "Bearer client-key")
+			c.Request.Header.Set("X-Api-Key", "client-key")
+			upstream := &httpUpstreamRecorder{err: errors.New("stop after capture")}
+			svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+			require.Error(t, inbound.forward(svc, c, account, body))
+			require.NotNil(t, upstream.lastReq)
+			require.Equal(t, "https://relay.example/team"+inbound.path, upstream.lastReq.URL.String())
+			require.JSONEq(t, string(body), string(upstream.lastBody))
+			require.NotContains(t, upstream.lastReq.Header.Get("Authorization"), "client-key")
+			require.NotContains(t, upstream.lastReq.Header.Get("X-Api-Key"), "client-key")
+		})
+	}
+}
+
 func TestQwenPreservesResponsesContextAndRelay(t *testing.T) {
 	account := &Account{Platform: PlatformQwen, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "sk-test", "base_url": "https://relay.example/v1"}}
 	body := []byte(`{"model":"qwen3.5-flash","input":"hello","previous_response_id":"resp_last","store":true,"max_output_tokens":64}`)

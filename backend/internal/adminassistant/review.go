@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/agenttools"
+	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/google/uuid"
 )
 
@@ -23,21 +24,22 @@ type Review struct {
 	Preview    map[string]any `json:"preview"`
 }
 type decision struct {
-	ID      string `json:"approval_id"`
-	Approve *bool  `json:"approve"`
+	ID       string `json:"approval_id"`
+	Approve  *bool  `json:"approve"`
+	Evidence string `json:"evidence,omitempty"`
 }
 
 func safeParams(args map[string]any) map[string]any {
 	result := map[string]any{}
 	for k, v := range args {
 		switch k {
-		case "id", "group_id", "user_id", "account_id", "query", "rule_id", "model", "platform", "status", "page", "page_size", "from", "to", "start_date", "end_date", "type", "date", "agent", "limit", "offset", "time_range", "sort":
+		case "id", "group_id", "user_id", "account_id", "query", "rule_id", "model", "platform", "status", "page", "page_size", "from", "to", "start_date", "end_date", "type", "date", "agent", "limit", "offset", "time_range", "sort", "start_at", "end_at", "start_time", "end_time", "payment_type", "order_type", "easypay_review", "window", "source", "pricing_source", "event", "locale":
 			if inner, ok := v.(map[string]any); ok {
 				result[k] = safeParams(inner)
 			} else if s, ok := v.(string); !ok || !secretLike.MatchString(s) {
 				result[k] = v
 			}
-		case "search":
+		case "search", "keyword", "q":
 			result[k] = "已隐藏查询词"
 		}
 	}
@@ -50,6 +52,26 @@ func (r *Runtime) requestReview(ctx context.Context, l lease, grant string, s ag
 	var version any = map[string]any{"revision": l.revision}
 	body, _ := args["body"].(map[string]any)
 	switch s.Name {
+	case ticketImageTool, ticketAvatarTool:
+		if l.session.binding != "" || s.Risk != agenttools.RiskSensitiveRead {
+			return ErrTool
+		}
+		card.Title = "识别工单图片"
+		if s.Name == ticketAvatarTool {
+			card.Title = "查看工单消息头像"
+			card.Preview["消息编号"] = args["message"]
+		} else {
+			card.Preview["图片编号"] = args["image"]
+		}
+		card.Preview["工单编号"] = args["id"]
+		card.Preview["识图模型"] = l.cfg.Model
+		card.Preview["范围"] = "确认后仅将这张原图发送给所选模型，按站内规则计费。请先检查图片是否包含密钥或隐私。"
+	case "admin_model_metadata_save", "admin_model_catalog_price_save", "admin_affiliate_user_rates_update", "admin_affiliate_policy_update", "admin_affiliate_first_recharge_update", easyPayReviewTool:
+		plan, err := r.prepareChange(ctx, l, &card, args)
+		if err != nil {
+			return err
+		}
+		version = plan
 	case "admin_downstream_discount":
 		tx, e := r.db.BeginTx(ctx, nil)
 		if e != nil {
@@ -66,39 +88,39 @@ func (r *Runtime) requestReview(ctx context.Context, l lease, grant string, s ag
 			return ErrInput
 		}
 		card.Preview["调价"] = version
-	case "admin_lottery_draft":
-		// 固定的服务端预览依赖，不接受模型传入工具或参数覆盖。
+	case "admin_lottery_draft", "admin_lottery_publish":
+		if r.lotteryReview == nil {
+			return ErrTool
+		}
 		if _, e := r.ledger.AuthorizeTaskTool(ctx, r.auth, grant, l.task, l.agent, s.Name, time.Now()); e != nil {
 			return ErrTool
 		}
-		spec, _ := agenttools.Find("admin_lottery_preview")
-		data, e := r.invoke(ctx, l, spec, argsWithoutKey(args), card.Invocation, nil, "")
-		if e != nil {
+		var id int64
+		if s.Name == "admin_lottery_publish" {
+			value, ok := args["id"].(float64)
+			if !ok || value <= 0 {
+				return ErrInput
+			}
+			id = int64(value)
+		}
+		raw, err := json.Marshal(body)
+		if err != nil {
 			return ErrInput
 		}
-		item, ok := data.(map[string]any)
-		if !ok || item["spec"] == nil {
-			return ErrInput
-		}
-		card.Title = "创建抽奖草稿"
-		card.Preview = lotteryPreview(item)
-	case "admin_lottery_publish":
-		if _, e := r.ledger.AuthorizeTaskTool(ctx, r.auth, grant, l.task, l.agent, s.Name, time.Now()); e != nil {
-			return ErrTool
-		}
-		spec, _ := agenttools.Find("admin_lottery_detail")
-		data, e := r.invoke(ctx, l, spec, map[string]any{"id": args["id"]}, card.Invocation, nil, "")
-		if e != nil {
-			return ErrInput
-		}
-		item, ok := data.(map[string]any)
-		if !ok || item["status"] != "draft" || item["revision"] == nil || item["revision"] == "" {
+		summary, revision, err := r.lotteryReview(ctx, l.session.UserID, id, raw)
+		if err != nil || summary["spec"] == nil {
 			return ErrConflict
 		}
-		version = item["revision"]
-		card.Title = "发布抽奖并同步公告"
-		card.Preview = lotteryPreview(item)
-		card.Preview["活动编号"] = args["id"]
+		card.Title = "创建抽奖草稿"
+		card.Preview = lotteryPreview(summary)
+		if id > 0 {
+			if revision == "" {
+				return ErrConflict
+			}
+			card.Title = "发布抽奖并同步公告"
+			card.Preview["活动编号"] = id
+			version = revision
+		}
 	case "admin_announcement_publish", "admin_announcement_draft":
 		card.Title = "保存公告草稿 · 不通知用户"
 		if s.Name == "admin_announcement_publish" {
@@ -169,15 +191,10 @@ func lotteryPreview(item map[string]any) map[string]any {
 	return map[string]any{"活动规则": item["spec"], "符合资格": item["eligible_count"], "奖品份数": item["prize_count"], "奖励总额": item["prize_total"]}
 }
 
-func argsWithoutKey(args map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range args {
-		if k != "idempotency_key" {
-			out[k] = v
-		}
-	}
-	return out
-}
+// 固定的业务预览只返回规则和汇总，不能拿尚未审批的请求编号调用敏感明细工具。
+type LotteryReviewer func(context.Context, int64, int64, []byte) (map[string]any, string, error)
+
+func (r *Runtime) ConfigureLotteryReview(review LotteryReviewer) { r.lotteryReview = review }
 
 func (r *Runtime) decide(ctx context.Context, session Session, task, agent string, d decision) (err error) {
 	if !isAgent(agent) || !validID(task) || !validID(d.ID) || d.Approve == nil {
@@ -186,7 +203,12 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 	if !r.decisions.TryLock() {
 		return ErrBusy
 	}
-	defer r.decisions.Unlock()
+	locked := true
+	defer func() {
+		if locked {
+			r.decisions.Unlock()
+		}
+	}()
 	var l lease
 	l.task, l.agent, l.session.UserID = task, agent, session.UserID
 	var raw, config string
@@ -214,6 +236,26 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 	spec, ok := agenttools.Find(card.Tool)
 	if !ok || !r.available(spec, l.cfg.Permission) {
 		return ErrTool
+	}
+	d.Evidence = strings.TrimSpace(d.Evidence)
+	if !validateEvidence(spec.Name, *d.Approve, d.Evidence) {
+		return ErrInput
+	}
+	if *d.Approve && spec.Approval == agenttools.ApprovalStepUp && (session.binding != "" || l.session.binding != "") {
+		return ErrTool
+	}
+	var visualWorker *worker
+	if isTicketVisual(spec.Name) && *d.Approve {
+		if session.binding != "" || l.session.binding != "" || !r.CanRun() {
+			return ErrTool
+		}
+		r.workGate.RLock()
+		defer r.workGate.RUnlock()
+		visualWorker = r.reserveVisualWorker(agent)
+		if visualWorker == nil {
+			return ErrBusy
+		}
+		defer visualWorker.busy.Unlock()
 	}
 	platform := ""
 	if session.binding != "" {
@@ -305,7 +347,15 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 	if json.Unmarshal(a, &args) != nil || json.Unmarshal(v, &version) != nil {
 		return ErrConflict
 	}
-	receipt.Params = safeParams(args)
+	params := safeParams(args)
+	receipt.Params = params
+	if spec.Name == ticketImageTool {
+		if id, ok := args["image"].(string); ok && ticketImageID.MatchString(id) {
+			params["image"] = id
+		}
+	} else if spec.Name == ticketAvatarTool {
+		params["message"] = args["message"]
+	}
 	l.deadline = card.Expires
 	grant, e := r.issueGrant(ctx, l, []string{spec.Name}, time.Now())
 	if e != nil {
@@ -328,9 +378,27 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 		return ErrSession
 	}
 	state, detail = "review_required", "提交状态待核实，请到原页面查看，不会自动重试"
-	result, e := r.executeReview(reviewCtx, l, spec, args, v, op.ID)
+	var result any
+	if visualWorker != nil {
+		// 审批已单次消费。识图不持有全站审批锁，管理员仍可随时暂停，另一位助理也能继续工作。
+		locked = false
+		r.decisions.Unlock()
+		result, e = visualWorker.readApprovedVisual(reviewCtx, l, spec, args, op.ID, card.ID, session)
+	} else {
+		result, e = r.executeReview(reviewCtx, l, spec, args, v, op.ID, d.Evidence)
+	}
 	status := agenttools.OperationUncertain
-	if errors.Is(e, errDeclined) || errors.Is(e, ErrConflict) {
+	if visualWorker != nil && e != nil {
+		status, state, detail = agenttools.OperationFailed, "failed", publicError(e).Error()
+		switch {
+		case errors.Is(e, errDeclined):
+			detail = errTicketVisualMissing.Error()
+		case errors.Is(e, ErrModel), errors.Is(e, ErrWorker), errors.Is(e, ErrTool):
+			detail = "没有获得有效的识图结果，请核对模型是否支持图片输入、分组和额度"
+		case errors.Is(e, context.DeadlineExceeded):
+			detail = "识图超时，未自动重试"
+		}
+	} else if errors.Is(e, errDeclined) || errors.Is(e, ErrConflict) {
 		status, state, detail = agenttools.OperationFailed, "failed", "业务条件不满足或对象已变化，请重新预览"
 	} else if e == nil {
 		status = agenttools.OperationCompleted
@@ -339,6 +407,9 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 		state, detail = "completed", "已执行，查看业务回执"
 		if spec.Risk == agenttools.RiskSensitiveRead {
 			detail = "查询完成，查看脱敏结果"
+			if visualWorker != nil {
+				detail = "识图完成"
+			}
 		}
 	}
 	if e = r.ledger.FinishTaskOperation(ctx, r.auth, grant, task, agent, spec.Name, op.ID, status, receipt, time.Now()); e != nil {
@@ -358,10 +429,27 @@ func (r *Runtime) cancelReview(task, agent string) {
 	}
 }
 
-func (r *Runtime) executeReview(ctx context.Context, l lease, s agenttools.ToolSpec, args map[string]any, version []byte, op string) (any, error) {
+func (r *Runtime) executeReview(ctx context.Context, l lease, s agenttools.ToolSpec, args map[string]any, version []byte, op, evidence string) (any, error) {
+	if isTicketVisual(s.Name) {
+		return nil, ErrTool
+	}
 	var override any
 	var match string
 	switch s.Name {
+	case "admin_affiliate_user_rates_update":
+		var plan struct {
+			Expected *service.AffiliateOverrides `json:"expected"`
+		}
+		if json.Unmarshal(version, &plan) != nil || plan.Expected == nil {
+			return nil, ErrConflict
+		}
+		ctx = service.WithExpectedAffiliateRates(ctx, *plan.Expected)
+	case "admin_model_metadata_save", "admin_model_catalog_price_save", "admin_affiliate_policy_update", "admin_affiliate_first_recharge_update", easyPayReviewTool:
+		var err error
+		override, match, err = approvedChange(s.Name, version, evidence)
+		if err != nil {
+			return nil, err
+		}
 	case "admin_announcement_publish", "admin_announcement_draft":
 		body := map[string]any{}
 		for k, v := range args["body"].(map[string]any) {
@@ -394,7 +482,34 @@ func (r *Runtime) executeReview(ctx context.Context, l lease, s agenttools.ToolS
 	if e != nil {
 		return nil, e
 	}
-	projected := project(result, 0)
+	projected := projectTool(s.Name, result)
+	switch s.Name {
+	case "admin_model_metadata_save", "admin_model_catalog_price_save":
+		row, _ := projected.(map[string]any)
+		if row["saved"] != true {
+			return nil, ErrUnavailable
+		}
+		row["name"] = override.(map[string]any)["name"]
+	case easyPayReviewTool:
+		row, _ := projected.(map[string]any)
+		if row["reviewed"] != true {
+			return nil, ErrUnavailable
+		}
+		row["order_id"] = args["id"]
+		row["decision"] = override.(map[string]any)["decision"]
+	case "admin_affiliate_user_rates_update":
+		row, _ := projected.(map[string]any)
+		if row["user_id"] == nil || row["user_id"] != args["user_id"] {
+			return nil, ErrUnavailable
+		}
+		row["saved"] = true
+	case "admin_affiliate_policy_update", "admin_affiliate_first_recharge_update":
+		row, _ := projected.(map[string]any)
+		if len(row) == 0 || (s.Name == "admin_affiliate_first_recharge_update" && row["enabled"] == nil) {
+			return nil, ErrUnavailable
+		}
+		row["saved"] = true
+	}
 	if projected == nil {
 		projected = map[string]string{"说明": "没有可展示的摘要字段"}
 	}
@@ -419,7 +534,18 @@ func (s *store) finishReview(ctx context.Context, l lease, state, detail string,
 		}
 		text := ""
 		if event.Success && state == "completed" {
-			text = fmt.Sprintf("%s · %s", event.Name, snippet(string(event.Result), 4096))
+			if isTicketVisual(event.Name) {
+				var result struct {
+					Analysis string `json:"analysis"`
+				}
+				if json.Unmarshal(event.Result, &result) != nil || result.Analysis == "" {
+					return ErrTool
+				}
+				params, _ := event.Params.(map[string]any)
+				text = fmt.Sprintf("%s#%v\n%s", ticketVisualPrefix, params["id"], result.Analysis)
+			} else {
+				text = fmt.Sprintf("%s · %s", event.Name, snippet(string(event.Result), 4096))
+			}
 		}
 		var current, phase string
 		if e := tx.QueryRowContext(ctx, "SELECT state,phase FROM runs WHERE task=? AND agent=?", l.task, l.agent).Scan(&current, &phase); e != nil {

@@ -360,7 +360,6 @@ func (s *OpsScheduledReportService) runReport(ctx context.Context, report *opsSc
 				Event:            NotificationEmailEventOpsScheduledReport,
 				Locale:           locale,
 				RecipientEmail:   addr,
-				RecipientName:    emailRecipientName(addr),
 				SourceType:       "ops_scheduled_report",
 				SourceID:         opsScheduledReportDeliverySourceID(report),
 				ReminderKey:      now.UTC().Format("2006-01-02T15:04"),

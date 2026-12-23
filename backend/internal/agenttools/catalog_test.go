@@ -216,13 +216,13 @@ func TestCoverageIncludesEveryAdminArea(t *testing.T) {
 	expectedManualRoutes := []string{
 		"GET /admin/accounts/data", "GET /admin/accounts/:id/codex-ticket-invalidations/:event_id",
 		"GET /admin/backups/s3-config", "GET /admin/backups/image-storage", "GET /admin/backups/:id/download-url",
-		"GET /admin/channels/model-metadata",
 		"GET /admin/ops/ws/qps", "GET /admin/plugins/:id/config", "GET /admin/proxies/codex-ticket-pool",
 		"GET /admin/proxies/data", "GET /admin/redeem-codes/export", "GET /admin/user-request-audit/exports/:job_id/download",
 		"GET /admin/settings", "GET /admin/settings/notifications/channels", "GET /admin/settings/admin-api-key", "GET /admin/settings/beta-policy",
-		"GET /admin/settings/claude-telemetry", "GET /admin/settings/email-templates", "GET /admin/settings/email-templates/:event/:locale",
+		"GET /admin/settings/claude-telemetry",
+		"GET /admin/settings/admin-api-keys",
 		"GET /admin/settings/openai-images-oauth-unavailable-cooldown", "GET /admin/settings/overload-cooldown",
-		"GET /admin/settings/panel-rate-limit", "GET /admin/settings/rate-limit-429-cooldown", "GET /admin/settings/rectifier",
+		"GET /admin/settings/panel-rate-limit", "GET /admin/settings/rectifier",
 		"GET /admin/settings/registration-email-blacklist", "GET /admin/settings/stream-timeout", "GET /admin/settings/web-search-emulation",
 	}
 	if len(manualRoutes) != len(expectedManualRoutes) {
@@ -251,6 +251,99 @@ func TestCoverageIncludesEveryAdminArea(t *testing.T) {
 	for _, route := range menuRoutes {
 		if !coveredRoutes[route] {
 			t.Errorf("管理员菜单页面没有覆盖项: %s", route)
+		}
+	}
+}
+
+func TestFollowupFeaturesHaveUsableBoundedTools(t *testing.T) {
+	modelPrice, ok := Find("admin_channel_model_pricing")
+	if !ok || modelPrice.Path != "/api/v1/admin/channels/model-pricing" {
+		t.Fatal("系统默认模型计费价查询未连接原有管理员路由")
+	}
+	if err := ValidateCall(modelPrice, map[string]any{"query": map[string]any{}}); err == nil {
+		t.Fatal("模型定价查询不能接受缺少模型 ID 的请求")
+	}
+	call, err := PrepareCall(modelPrice, map[string]any{"query": map[string]any{"model": "claude-opus"}})
+	if err != nil || call.Query.Get("model") != "claude-opus" {
+		t.Fatalf("模型 ID 没有写入真实查询参数: call=%+v err=%v", call, err)
+	}
+	if _, ok := Find("admin_model_metadata"); !ok {
+		t.Fatal("模型广场元数据和独立默认价格没有 Agent 只读工具")
+	}
+	for _, name := range []string{"admin_channel_model_pricing", "admin_channel_sync_pricing_models", "admin_model_metadata", "admin_affiliate_user_lookup"} {
+		spec, ok := Find(name)
+		if !ok || ValidateCall(spec, map[string]any{}) == nil || ValidateCall(spec, map[string]any{"query": map[string]any{}}) == nil {
+			t.Errorf("缺少必填筛选时应拒绝：%s", name)
+		}
+	}
+	metadata, ok := Find("admin_model_metadata_save")
+	if !ok || metadata.Approval != ApprovalPreview || metadata.Risk != RiskWrite {
+		t.Fatal("修改模型资料需要确认")
+	}
+	for _, name := range []string{"admin_model_catalog_price_save", "admin_affiliate_policy_update", "admin_affiliate_first_recharge_update"} {
+		tool, ok := Find(name)
+		if !ok || tool.Approval != ApprovalStepUp || tool.Risk != RiskHigh {
+			t.Fatalf("资金变动需要二次验证: %s", name)
+		}
+	}
+	price, _ := Find("admin_model_catalog_price_save")
+	body := map[string]any{"name": "claude-opus", "prices": map[string]any{"input_price": 0.000001}}
+	priceInput := map[string]any{"body": body, "idempotency_key": "price-save-operation"}
+	if err := ValidateCall(price, priceInput); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]any{"revision": "other", "base_hash": "stale", "confirmed": true, "reset": true, "metadata": map[string]any{}} {
+		body[k] = v
+		if ValidateCall(price, priceInput) == nil {
+			t.Errorf("允许了调价附带字段 %s", k)
+		}
+		delete(body, k)
+	}
+	if _, ok := Find("admin_ops_dashboard_overview"); !ok {
+		t.Fatal("运维硬盘和主机流量总览没有 Agent 工具")
+	}
+	if _, ok := Find("admin_account_claude_oauth_protection"); !ok {
+		t.Fatal("Claude OAuth 专属防护摘要没有 Agent 工具")
+	}
+	epay, ok := Find("admin_payment_easypay_first_recharge_review")
+	if !ok || epay.Risk != RiskHigh || epay.Approval != ApprovalStepUp {
+		t.Fatalf("易支付人工核对没有强审批约束: %+v", epay)
+	}
+	b := map[string]any{"decision": "closed_unpaid"}
+	args := map[string]any{"id": float64(5), "body": b, "idempotency_key": "operation-key"}
+	if err := ValidateCall(epay, args); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]any{"order_no": "order-5", "amount": 12.5, "evidence": "未经管理员核实的说明", "attempt_id": "batch"} {
+		b[k] = v
+		if ValidateCall(epay, args) == nil {
+			t.Errorf("不允许模型填写 %s", k)
+		}
+		delete(b, k)
+	}
+}
+
+func TestSearchCanReturnEveryPageToolAfterPageFilter(t *testing.T) {
+	all := Search("admin", 512)
+	if len(all) != len(Catalog()) {
+		t.Fatalf("页面工具筛选前搜索提前截断: got=%d want=%d", len(all), len(Catalog()))
+	}
+	t.Logf("目录 %d 项，页面 %d 个", len(all), len(Coverage()))
+	seen := map[string]bool{}
+	for _, page := range Coverage() {
+		for _, name := range page.ToolNames {
+			seen[name] = true
+		}
+	}
+	for _, tool := range all {
+		if !seen[tool.Name] {
+			t.Errorf("工具未在页面登记: %s / %s", tool.Name, tool.Page)
+		}
+	}
+	for _, page := range []string{"settings", "model_metadata", "ops"} {
+		found := SearchPage("", page, 1)
+		if len(found) != 1 || found[0].Page != page {
+			t.Errorf("按页查找在筛选前被截断: %s", page)
 		}
 	}
 }

@@ -186,6 +186,11 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 		if spec.Risk == agenttools.RiskHigh || spec.Risk == agenttools.RiskWrite {
 			call.Arguments["idempotency_key"] = uuid.NewString()
 		}
+		if isTicketVisual(spec.Name) {
+			if err = r.resolveTicketVisual(ctx, l, spec, call.Arguments); err != nil {
+				return "", false, err
+			}
+		}
 		if agenttools.ValidateCall(spec, call.Arguments) != nil {
 			return "", false, ErrTool
 		}
@@ -213,7 +218,7 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 			}
 		default:
 			value, err = r.invoke(ctx, l, spec, call.Arguments, "", nil, "")
-			value = project(value, 0)
+			value = projectTool(spec.Name, value)
 			if value == nil && err == nil {
 				value = map[string]string{"提示": "原页面没有可供助理读取的摘要字段"}
 			}

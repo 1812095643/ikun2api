@@ -13,6 +13,9 @@ import AntSkeleton from 'ant-design-vue/es/skeleton'
           <div v-for="i in 6" :key="i" class="ops-tile"><AntSkeleton active :paragraph="{ rows: 2 }" /></div>
         </div>
       </div>
+      <div class="ops-host-grid">
+        <div v-for="i in 3" :key="i" class="ops-tile"><AntSkeleton active :paragraph="{ rows: 2 }" /></div>
+      </div>
       <div class="ops-resources">
         <div v-for="i in 6" :key="i" class="ops-tile"><AntSkeleton active :paragraph="{ rows: 1 }" /></div>
       </div>

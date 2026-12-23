@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"regexp"
 	"strings"
@@ -37,6 +38,11 @@ func (r *Runtime) BusinessGuard(c *gin.Context) {
 			return
 		}
 	}
+	spec, registered := agenttools.Find(b.tool)
+	if !registered || (isTicketVisual(b.tool) && b.session.binding != "") || spec.Path != b.path || spec.Method != b.method || (spec.Approval == agenttools.ApprovalNone) != (b.operation == "") {
+		c.AbortWithStatus(403)
+		return
+	}
 	var active bool
 	if b.operation == "" {
 		e := r.store.db.QueryRowContext(c.Request.Context(), `SELECT EXISTS(SELECT 1 FROM runs WHERE task=? AND agent=? AND state='running' AND session_id=? AND token_version=? AND session_exp>?)`, b.task, b.agent, b.session.ID, b.session.Version, nowMS()).Scan(&active)
@@ -45,7 +51,7 @@ func (r *Runtime) BusinessGuard(c *gin.Context) {
 			return
 		}
 	} else {
-		e := r.db.QueryRowContext(c.Request.Context(), `SELECT EXISTS(SELECT 1 FROM admin_ai_tool_operations o JOIN admin_ai_tool_approvals a ON a.id=o.approval_id JOIN users u ON u.id=o.admin_user_id WHERE o.id=$1 AND o.task_id=$2 AND o.agent_id=$3 AND o.admin_user_id=$4 AND o.tool_name=$5 AND o.status='executing' AND a.state='consumed' AND u.deleted_at IS NULL)`, b.operation, b.task, b.agent, b.session.UserID, b.tool).Scan(&active)
+		e := r.db.QueryRowContext(c.Request.Context(), `SELECT EXISTS(SELECT 1 FROM admin_ai_tool_operations o JOIN admin_ai_tool_approvals a ON a.id=o.approval_id JOIN users u ON u.id=o.admin_user_id WHERE o.id=$1 AND o.task_id=$2 AND o.agent_id=$3 AND o.admin_user_id=$4 AND o.tool_name=$5 AND o.status='executing' AND a.state='consumed' AND a.tool_name=o.tool_name AND a.decided_by=o.admin_user_id AND a.operation_id=o.id AND a.approval_mode=$6 AND a.session_id=$7 AND a.decision_session_id IS NOT NULL AND a.admin_user_id=o.admin_user_id AND a.agent_id=o.agent_id AND a.task_id=o.task_id AND u.deleted_at IS NULL)`, b.operation, b.task, b.agent, b.session.UserID, b.tool, spec.Approval, b.session.ID).Scan(&active)
 		if e != nil || !active {
 			c.AbortWithStatus(403)
 			return
@@ -59,8 +65,21 @@ func (r *Runtime) BusinessGuard(c *gin.Context) {
 	c.Set(string(middleware.ContextKeyUserRole), service.RoleAdmin)
 	c.Set(middleware.ContextKeySessionID, b.session.ID)
 	c.Set("auth_method", "ai_assistant")
+	if b.tool == "admin_model_catalog_price_save" && spec.Approval == agenttools.ApprovalStepUp && b.operation != "" && b.session.binding == "" {
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), approvedPriceKey{}, b))
+	}
 	middleware.SetAuditExtra(c, map[string]any{"agent_id": b.agent, "assistant_tool": b.tool, "task_id": b.task, "conversation_id": b.conversation, "operation_id": b.operation, "im_binding": b.session.binding})
 	c.Next()
+}
+
+// 只认可私有路由完成身份、审批账本与当前执行状态复核后的这一个调价操作。
+type approvedPriceKey struct{}
+
+func ApprovedCatalogPrice(c *gin.Context) bool {
+	b, ok := c.Request.Context().Value(approvedPriceKey{}).(businessIdentity)
+	return ok && b.operation != "" && b.tool == "admin_model_catalog_price_save" &&
+		b.session.binding == "" && c.GetString("auth_method") == "ai_assistant" &&
+		c.FullPath() == b.path && c.Request.Method == b.method
 }
 
 func (r *Runtime) BindBusiness(engine *gin.Engine) {
@@ -89,7 +108,10 @@ func (b *boundedResponse) Write(p []byte) (int, error) {
 }
 
 func (r *Runtime) available(s agenttools.ToolSpec, permission string) bool {
-	if permission == "chat" || s.Approval == agenttools.ApprovalManual {
+	if permission == "" {
+		permission = "read"
+	}
+	if (permission != "read" && permission != "confirm") || s.Approval == agenttools.ApprovalManual {
 		return false
 	}
 	if s.Risk == agenttools.RiskWrite || s.Risk == agenttools.RiskHigh {
@@ -97,7 +119,7 @@ func (r *Runtime) available(s agenttools.ToolSpec, permission string) bool {
 			return false
 		}
 		switch s.Name {
-		case "admin_announcement_publish", "admin_announcement_draft", "admin_lottery_draft", "admin_lottery_publish", "admin_downstream_discount", "admin_ops_alert_silence_create":
+		case "admin_model_metadata_save", "admin_model_catalog_price_save", "admin_affiliate_user_rates_update", "admin_affiliate_policy_update", "admin_affiliate_first_recharge_update", "admin_announcement_publish", "admin_announcement_draft", "admin_lottery_draft", "admin_lottery_publish", "admin_downstream_discount", "admin_ops_alert_silence_create", "admin_payment_easypay_first_recharge_review":
 		default:
 			return false
 		}
@@ -142,6 +164,12 @@ func (r *Runtime) invoke(ctx context.Context, l lease, s agenttools.ToolSpec, ar
 	}
 	if out.status >= 400 && out.status < 500 {
 		return nil, errDeclined
+	}
+	if isTicketVisual(s.Name) {
+		if op == "" || l.session.binding != "" || out.status != http.StatusOK {
+			return nil, ErrTool
+		}
+		return parseTicketVisual(s.Name, out.header.Get("Content-Type"), out.data.Bytes())
 	}
 	var envelope struct {
 		Code *int `json:"code"`
@@ -260,6 +288,11 @@ func (r *Runtime) search(ctx context.Context, query string, l lease) []agenttool
 
 func discovered(spec agenttools.ToolSpec) Tool {
 	schema := spec.InputSchema
+	if isTicketVisual(spec.Name) {
+		// 只对模型允许省略图片或消息编号；审批与执行始终要求完整、固定的路径。
+		schema = maps.Clone(schema)
+		schema["required"] = []string{"id"}
+	}
 	if spec.Risk == agenttools.RiskWrite || spec.Risk == agenttools.RiskHigh {
 		delete(schema["properties"].(map[string]any), "idempotency_key")
 		req := []string{}

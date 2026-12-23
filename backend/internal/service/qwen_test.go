@@ -31,6 +31,28 @@ func TestQwenCreateAccount(t *testing.T) {
 	}
 }
 
+func TestQwenCreateRateSync(t *testing.T) {
+	on, off := true, false
+	input := &CreateAccountInput{
+		Platform: PlatformQwen, Type: AccountTypeAPIKey, RateSyncEnabled: &on,
+		Credentials: map[string]any{"api_key": "sk-test", "base_url": "https://relay.example/v1"},
+	}
+	account, err := buildAccountForCreate(input, map[string]any{CNAPIKeyPassthroughExtraKey: true})
+	require.NoError(t, err)
+	require.True(t, account.IsCNAPIKeyPassthroughEnabled())
+	require.True(t, upstreamBillingRateSyncEnabled(account))
+	require.Equal(t, true, account.Extra[UpstreamBillingProbeEnabledExtraKey])
+	require.NotContains(t, account.Extra, UpstreamBillingGroupSyncEnabledExtraKey)
+
+	input.ProbeEnabled = &off
+	_, err = buildAccountForCreate(input, nil)
+	require.ErrorIs(t, err, ErrUpstreamBillingRateSyncRequiresProbe)
+	input.ProbeEnabled = &on
+	input.RateMultiplier = new(0.5)
+	_, err = buildAccountForCreate(input, nil)
+	require.ErrorIs(t, err, ErrUpstreamBillingRateSyncConflict)
+}
+
 func TestQwenTestEndpointIsRequestScoped(t *testing.T) {
 	for _, tc := range []struct {
 		endpoint, target string

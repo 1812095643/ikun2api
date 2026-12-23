@@ -28,7 +28,8 @@ func TestBuildVerifyCodeEmailBody_EscapesSiteName(t *testing.T) {
 	t.Run("normal_site_name_unchanged", func(t *testing.T) {
 		body := svc.buildVerifyCodeEmailBody("654321", "My Site")
 
-		assert.Contains(t, body, "<h1>My Site</h1>")
+		assert.Contains(t, body, `class="brand"`)
+		assert.Contains(t, body, ">My Site</span>")
 		assert.Contains(t, body, "654321")
 	})
 }
@@ -53,7 +54,8 @@ func TestBuildPasswordResetEmailBody_EscapesSiteName(t *testing.T) {
 		resetURL := "https://example.com/reset?token=xyz"
 		body := svc.buildPasswordResetEmailBody(resetURL, "IKUN2api")
 
-		assert.Contains(t, body, "<h1>IKUN2api</h1>")
+		assert.Contains(t, body, `class="brand"`)
+		assert.Contains(t, body, ">IKUN2api</span>")
 		assert.Contains(t, body, resetURL)
 	})
 

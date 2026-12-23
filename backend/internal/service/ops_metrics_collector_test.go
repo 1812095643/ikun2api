@@ -9,8 +9,25 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
+	gnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/stretchr/testify/require"
 )
+
+func TestOpsMetricsCollectorNetworkDelta(t *testing.T) {
+	c := &OpsHostSampler{}
+	now := time.Now()
+	sample := func(offset time.Duration, rx, tx uint64) OpsNetworkSample {
+		return c.networkDelta(now.Add(offset), map[string]gnet.IOCountersStat{"eth0": {BytesRecv: rx, BytesSent: tx}})
+	}
+	require.Nil(t, sample(0, 1000, 2000).RxBytes)
+	delta := sample(time.Minute, 1024, 2095)
+	require.EqualValues(t, 24, *delta.RxBytes)
+	require.EqualValues(t, 95, *delta.TxBytes)
+	require.Equal(t, time.Minute, delta.End.Sub(delta.Start))
+	require.Nil(t, sample(2*time.Minute, 3, 5).TxBytes)
+	require.Zero(t, *sample(3*time.Minute, 3, 5).RxBytes)
+	require.Nil(t, sample(3*time.Hour, 300, 500).RxBytes)
+}
 
 func TestWriteOpenAIFastPolicyBlockedResponseMarksBusinessLimited(t *testing.T) {
 	gin.SetMode(gin.TestMode)

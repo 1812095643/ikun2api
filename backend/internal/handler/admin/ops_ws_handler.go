@@ -221,18 +221,21 @@ func (c *opsWSQPSCache) refreshLoop(ctx context.Context) {
 	ticker := time.NewTicker(c.refreshInterval)
 	defer ticker.Stop()
 
-	c.refresh(ctx)
+	// 缓存只在有订阅者时运行。重启后不沿用上次的网卡基线或旧推送。
+	var sampler service.OpsHostSampler
+	c.payload.Store([]byte(nil))
+	c.refresh(ctx, &sampler)
 	for {
 		select {
 		case <-ticker.C:
-			c.refresh(ctx)
+			c.refresh(ctx, &sampler)
 		case <-ctx.Done():
 			return
 		}
 	}
 }
 
-func (c *opsWSQPSCache) refresh(parentCtx context.Context) {
+func (c *opsWSQPSCache) refresh(parentCtx context.Context, sampler *service.OpsHostSampler) {
 	if c == nil {
 		return
 	}
@@ -250,7 +253,13 @@ func (c *opsWSQPSCache) refresh(parentCtx context.Context) {
 	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
 	defer cancel()
 
+	if !opsService.IsRealtimeMonitoringEnabled(ctx) {
+		c.payload.Store([]byte(nil))
+		*sampler = service.OpsHostSampler{}
+		return
+	}
 	now := time.Now().UTC()
+	host := sampler.Live(ctx, c.refreshInterval)
 	stats, err := opsService.GetWindowStats(ctx, now.Add(-c.requestCountWindow), now)
 	if err != nil || stats == nil {
 		if err != nil {
@@ -275,6 +284,7 @@ func (c *opsWSQPSCache) refresh(parentCtx context.Context) {
 			"qps":           qps,
 			"tps":           tps,
 			"request_count": requestCount,
+			"host":          host,
 		},
 	}
 
@@ -293,7 +303,7 @@ func roundTo1DP(v float64) float64 {
 }
 
 func (c *opsWSQPSCache) getPayload() []byte {
-	if c == nil {
+	if c == nil || time.Since(time.Unix(0, c.lastUpdatedUnixNano.Load())) > 2*c.refreshInterval {
 		return nil
 	}
 	if cached, ok := c.payload.Load().([]byte); ok && cached != nil {
@@ -333,11 +343,6 @@ func (h *OpsHandler) QPSWSHandler(c *gin.Context) {
 		return
 	}
 
-	cancelQPSWSIdleStop()
-	// Lazily start the background refresh loop so unit tests that never hit the
-	// websocket route don't spawn goroutines that depend on DB/Redis stubs.
-	qpsWSCache.start(h.opsService)
-
 	// Reserve a global slot before upgrading the connection to keep the limit strict.
 	if !tryAcquireOpsWSTotalSlot(opsWSLimits.MaxConns) {
 		logger.LegacyPrintf("handler.admin.ops_ws", "[OpsWS] connection limit reached: %d/%d", wsConnCount.Load(), opsWSLimits.MaxConns)
@@ -369,6 +374,9 @@ func (h *OpsHandler) QPSWSHandler(c *gin.Context) {
 		_ = conn.Close()
 	}()
 
+	// 只有通过鉴权和升级的订阅者才需要实时采集，连接失败时不启动采集循环。
+	cancelQPSWSIdleStop()
+	qpsWSCache.start(h.opsService)
 	handleQPSWebSocket(c.Request.Context(), conn)
 }
 

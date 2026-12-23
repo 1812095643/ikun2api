@@ -1,163 +1,142 @@
 package service
 
-import (
-	"html"
-	"net/url"
-)
-
-// 复用首页折纸飞机的折面与航迹。装饰仅作为背景，不请求外部资源；
-// 禁止图片或移除 style 的邮件客户端仍可读取完整标题、验证码和链接。
-const notificationEmailFlight = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 112">
-  <path d="M1 90C43 64 54 104 89 84C117 68 82 40 74 65C66 91 107 93 146 60" fill="none" stroke="#709bea" stroke-width="1.65" stroke-linecap="round" stroke-dasharray="3 5"/>
-  <path d="M109 21l1.6 5.4L116 28l-5.4 1.6L109 35l-1.6-5.4L102 28l5.4-1.6Z" fill="#6b9bf7"/>
-  <path d="M205 64l1.8 6.2L213 72l-6.2 1.8L205 80l-1.8-6.2L197 72l6.2-1.8Z" fill="#ff986c"/>
-  <circle cx="60" cy="36" r="3" fill="#fff"/>
-  <g transform="translate(122 12) scale(.32)">
-    <path d="M0 134L268 0 61 155Z" fill="#ffffff"/>
-    <path d="M61 155L268 0 85 227Z" fill="#86aeff"/>
-    <path d="M85 227L268 0 90 168Z" fill="#5283de"/>
-    <path d="M85 227L90 168 109 185Z" fill="#355aab"/>
-    <path d="M90 168L268 0 198 232Z" fill="#5189ee"/>
-    <path d="M90 168L268 0 101 168Z" fill="#c9dcff"/>
-    <path d="M268 0L198 232 193 223Z" fill="#355aab"/>
-  </g>
-</svg>`
+import "html"
 
 const (
-	emailBlue    = "#0958d9"
-	emailSuccess = "#05725a"
-	emailWarning = "#995410"
-	emailAlert   = "#bb3844"
-
-	emailCodeStart = `<div class="code-panel" style="margin:20px 0;padding:20px 8px 16px;text-align:center;background-color:#f1f6ff;border:1px solid #d5e4fc;border-radius:14px;">
-  <div class="code" dir="ltr" style="font:700 34px/1.3 'SFMono-Regular',Consolas,'Liberation Mono',monospace;letter-spacing:7px;padding-left:7px;color:#114fae;">`
-	emailCodeExpiry = `</div>
-  <div class="muted" style="margin-top:7px;font-size:13px;line-height:20px;color:#57637a;">`
-	emailCodeEnd = `</div>
-</div>`
-	emailButtonStyle = `style="display:inline-block;padding:11px 24px;background-color:#0958d9;border:1px solid #0958d9;border-radius:10px;color:#ffffff;font-size:15px;font-weight:600;line-height:22px;text-align:center;text-decoration:none;"`
+	emailSerif       = "'Newsreader','Iowan Old Style','Charter','Source Serif 4',Georgia,'Noto Serif SC','Source Han Serif SC','Songti SC','STZhongsong','STSong',serif"
+	emailButtonStyle = `style="display:inline-block;margin:12px 0 14px;padding:12px 25px;background-color:#1463D6;border-radius:8px;color:#FFFFFF;font-family:` + emailSerif + `;font-size:15px;font-weight:600;line-height:22px;text-decoration:none;text-align:center;"`
 )
 
-func notificationEmailCode(code, expiry string) string {
-	return emailCodeStart + html.EscapeString(code) + emailCodeExpiry + expiry + emailCodeEnd
+// 固定的内容引用由预览和发信入口解析，模板本身不保存上传图片。
+const emailLogoID = "site-logo@notification"
+const notificationEmailLogo = `<img class="brand-logo" src="cid:` + emailLogoID + `" width="26" height="26" alt="" style="display:block;width:26px;height:26px;object-fit:contain;margin-right:10px;border:0;border-radius:6px;">`
+
+func notificationEmailCode(code, notice string) string {
+	return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:26px 0 22px;border-collapse:separate;">
+  <tr><td class="code-cell" align="center" bgcolor="#F4F4F4" style="padding:24px 20px;background-color:#F4F4F4;border-radius:8px;text-align:center;">
+    <div class="code" dir="ltr" style="font-family:'SFMono-Regular',ui-monospace,'JetBrains Mono',Menlo,Monaco,Consolas,'Liberation Mono',monospace;font-size:32px;font-weight:500;line-height:1.25;letter-spacing:8px;padding-left:8px;color:#0D0D0D;user-select:all;-webkit-user-select:all;">` + html.EscapeString(code) + `</div>
+  </td></tr>
+</table>
+<p class="muted" style="margin:0;font-size:13.5px;line-height:1.75;color:#6E6E80;">` + notice + `</p>`
 }
 
-func notificationEmailCard(locale, accent, title, content string) string {
-	return notificationEmailFrame{locale: locale, accent: accent, title: title, content: content}.render()
+func notificationEmailVerification(locale, documentTitle, title, instruction string) string {
+	summary := "Your verification code is {{verification_code}}. It expires in {{expires_in_minutes}} minutes."
+	greeting := "Dear {{recipient_name}},"
+	notice := `This code expires in <strong style="color:#0D0D0D;font-weight:600;">{{expires_in_minutes}}</strong> minutes. Never share it with anyone. If you did not request it, you can ignore this email.`
+	if locale == notificationEmailLocaleChinese {
+		summary = "您的验证码为 {{verification_code}}，将在 {{expires_in_minutes}} 分钟后失效。"
+		greeting = "{{recipient_name}}，您好："
+		notice = `验证码将在 <strong style="color:#0D0D0D;font-weight:600;">{{expires_in_minutes}}</strong> 分钟后失效。请勿将验证码透露给他人；如非本人操作，请忽略此邮件。`
+	}
+	return notificationEmailFrame{locale: locale, documentTitle: documentTitle, title: title, summary: summary, content: `<p style="margin:0 0 10px;color:#2D2D2D;">` + greeting + `</p>
+<p style="margin:0;color:#2D2D2D;">` + instruction + `</p>
+` + notificationEmailCode("{{verification_code}}", notice)}.render()
+}
+
+func notificationEmailLetter(locale, title, summary, content string) string {
+	return notificationEmailFrame{locale: locale, title: title, summary: summary, content: content}.render()
 }
 
 func notificationEmailFallback(locale, siteName, title, content string) string {
 	if siteName == "" {
 		siteName = defaultSiteName
 	}
-	return notificationEmailFrame{locale: locale, accent: emailBlue, title: title, content: content, fallbackSite: siteName}.render()
+	return notificationEmailFrame{locale: locale, title: title, summary: title, content: content, fallbackSite: siteName}.render()
 }
 
-// 正常模板保留占位符，旧版发送兜底没有模板变量，站名在进入排版前单独转义。
+// 仅组装内置模板；自定义模板不套版。兜底邮件不经过变量渲染，站名单独转义。
 type notificationEmailFrame struct {
-	locale, accent, title, content string
-	fallbackSite                   string
-	report                         bool
+	locale, title, summary, content string
+	documentTitle, fallbackSite     string
+	report                          bool
 }
 
 func (f notificationEmailFrame) render() string {
-	zh := f.locale == notificationEmailLocaleChinese
-	lang, site, heading := "en", "{{site_name}}", f.title
-	if zh {
-		lang = "zh-CN"
-	}
-	brand := site
+	site := "{{site_name}}"
 	if f.fallbackSite != "" {
 		site = html.EscapeString(f.fallbackSite)
-		heading = site
-		brand = f.title
 	}
-	footer := "Sent automatically by " + site + ". Please do not reply to this email."
-	if zh {
-		footer = "此邮件由 " + site + " 自动发送，请勿直接回复。"
+	lang, footer := "en", "Sent automatically by "+site+". Please do not reply to this email."
+	if f.locale == notificationEmailLocaleChinese {
+		lang, footer = "zh-CN", "此邮件由 "+site+" 自动发送，请勿直接回复。"
 	}
-	width, extraStyles := "640", ""
+	if f.documentTitle == "" {
+		f.documentTitle = f.title
+	}
+	extraStyles := ""
 	if f.report {
-		width, extraStyles = "680", notificationReportStyles
-		if zh {
-			brand += " · 运维报表"
-		} else {
-			brand += " · Operations report"
-		}
+		extraStyles = notificationReportStyles
 	}
 	return `<!DOCTYPE html>
-<html lang="` + lang + `">
+<html lang="` + lang + `" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="x-apple-disable-message-reformatting">
   <meta name="color-scheme" content="light dark">
   <meta name="supported-color-schemes" content="light dark">
+  <title>` + site + ` - ` + f.documentTitle + `</title>
+  <!--[if !mso]><!-->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&amp;family=Noto+Serif+SC:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <!--<![endif]-->
+  <!--[if mso]>
+  <noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
+  <style>body, table, td, h1, h2, p, a, .brand { font-family:Georgia,SimSun,serif !important; }</style>
+  <![endif]-->
   <style>
-    html { height:100%; }
-    body { min-height:100%; -webkit-text-size-adjust:100%; }
-    .sky { background-repeat:no-repeat; background-image:radial-gradient(ellipse at 92% 10%,#ffeaf3,transparent 48%),radial-gradient(ellipse at 0 90%,#d8e8ff,transparent 55%); }
-    .header {
-      background-image:linear-gradient(90deg,#eff5ff 0%,rgba(239,245,255,.85) 33%,transparent 76%),
-        linear-gradient(rgba(83,127,189,.09) 1px,transparent 1px),linear-gradient(90deg,rgba(83,127,189,.09) 1px,transparent 1px),
-        radial-gradient(ellipse at 100% 0%,#ffe2ee,transparent 58%),linear-gradient(120deg,#f2f7ff,#c6ddff);
-      background-size:auto,22px 22px,22px 22px,auto,auto;
-    }
-    .header h1 { margin:0; font-size:26px; font-weight:700; line-height:1.3; letter-spacing:-.4px; }
-    .content p { margin:0 0 14px; }
-    .content p:last-child { margin-bottom:0; }
-    .content strong { color:#182235; font-weight:650; }
-    .content a:not(.button) { color:#215eb1; text-decoration:underline; }
-    .muted { color:#57637a; font-size:13px; line-height:1.65; }
-    .button { margin:4px 0; box-shadow:0 4px 10px rgba(9,88,217,.16); }
-    .button:hover { background-color:#0648ad !important; }
-    .facts { margin:18px 0; table-layout:fixed; border:1px solid #dfe8f5; border-collapse:separate !important; border-spacing:0; border-radius:12px; background:#f6f9ff; font-size:14px; }
-    .facts:first-child { margin-top:0; }
-    .facts td { padding:10px 14px; border-bottom:1px solid #dfe8f5; color:#182235; vertical-align:top; }
-    .facts td:first-child { width:34%; color:#57637a; }
-    .facts td:last-child { font-weight:600; }
+    html, body { margin:0 !important; padding:0 !important; min-height:100%; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; }
+    table, td { mso-table-lspace:0pt !important; mso-table-rspace:0pt !important; }
+    :root { color-scheme:light dark; supported-color-schemes:light dark; }
+    .content p { margin:0 0 10px; color:#2D2D2D; }
+    .content strong { color:#0D0D0D; font-weight:600; }
+    .content p.muted { color:#6E6E80; font-size:13.5px; line-height:1.75; }
+    .content a:not(.button) { color:inherit; text-decoration:underline; text-underline-offset:3px; }
+    .facts { margin:20px 0; width:100%; table-layout:fixed; border-collapse:collapse; font-size:14.5px; line-height:1.65; }
+    .facts td { padding:10px 0; border-bottom:1px solid #ECECEC; vertical-align:top; overflow-wrap:anywhere; }
+    .facts td:first-child { width:32%; padding-right:12px; color:#6E6E80; }
+    .facts td:last-child { color:#0D0D0D; font-weight:500; font-variant-numeric:tabular-nums; }
     .facts tr:last-child td { border-bottom:0; }
-    .facts:last-child { margin-bottom:0; }
-    @media only screen and (max-width:520px) {
-      .page { padding:12px 8px !important; }
-      .header { padding:20px 14px 20px 20px !important; }
-      .header h1 { font-size:22px; }
-      .flight { width:29% !important; }
-      .content { padding:22px 20px !important; }
-      .footer { padding:15px 20px !important; }
-      .facts td { padding:9px 8px; font-size:13px; }
-      .code { font-size:28px !important; letter-spacing:5px !important; padding-left:5px !important; }
+    @media only screen and (max-width:540px) {
+      .page { padding:32px 20px !important; }
+      .heading { font-size:24px !important; margin:28px 0 16px !important; }
+      .code-cell { padding:20px 14px !important; }
+      .code { font-size:27px !important; letter-spacing:6px !important; padding-left:6px !important; }
+      .facts td { padding-block:8px; font-size:14px; }
     }
     @media (prefers-color-scheme:dark) {
-      .sky { background:#191e29 !important; }
-      .container, .content { background:#242b39 !important; border-color:#39445a !important; color:#ced4dc !important; }
-      .header { background:#263959 linear-gradient(115deg,#243249,#304977 72%,#583e5a) !important; border-color:#39445a !important; }
-      .header, .content strong, .facts td { color:#f4f6fa !important; }
-      .brand, .code, .content a:not(.button) { color:#a9ceff !important; }
-      .footer, .code-panel, .facts { background:#202838 !important; border-color:#394963 !important; }
-      .facts td { border-color:#394963; }
-      .muted, .footer, .facts td:first-child { color:#b8c5da !important; }
+      html, body, .sky, .container { background-color:#0D0D0D !important; }
+      .brand, .heading, .content strong, .facts td:last-child, .code { color:#FFFFFF !important; }
+      .content, .content p { color:#CCCCCC !important; }
+      .code-cell { background-color:#1A1A1A !important; }
+      .content a.button { background-color:#1463D6 !important; color:#FFFFFF !important; }
+      .muted, .content p.muted, .facts td:first-child { color:#8E8EA0 !important; }
+      .facts td { border-bottom-color:#222222 !important; }
+      .footer { border-top-color:#222222 !important; color:#6E6E80 !important; }
     }` + extraStyles + `
   </style>
-  <style>
-    .flight { background:url("data:image/svg+xml,` + url.PathEscape(notificationEmailFlight) + `") no-repeat right center; background-size:contain; }
-  </style>
 </head>
-<body class="sky" style="margin:0;padding:0;background-color:#edf3ff;">
-  <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="table-layout:fixed;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',Arial,sans-serif;">
-    <tr><td class="page" align="center" style="padding:32px 16px;">
-      <!--[if mso]><table role="presentation" width="` + width + `" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
-      <table role="presentation" class="container" align="center" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:` + width + `px;table-layout:fixed;border:1px solid #dce5f4;border-radius:20px;overflow:hidden;box-shadow:0 14px 40px rgba(39,70,126,.09);text-align:left;word-break:break-word;overflow-wrap:anywhere;">
-        <tr><td class="header" bgcolor="#e5efff" style="padding:23px 24px 23px 34px;color:#182235;border-bottom:1px solid #dce7f8;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;color:inherit;">
-            <tr><td valign="middle">
-              <div class="brand" style="margin-bottom:9px;font-size:13px;font-weight:600;line-height:20px;color:` + f.accent + `;"><span aria-hidden="true" style="display:inline-block;vertical-align:2px;width:7px;height:7px;margin-right:8px;background-color:` + f.accent + `;border-radius:50%;"></span>` + brand + `</div>
-              <h1>` + heading + `</h1>
-            </td><td class="flight" width="34%" height="78" aria-hidden="true" style="font-size:0;line-height:0;">&nbsp;</td></tr>
+<body class="sky" bgcolor="#FFFFFF" style="margin:0;padding:0;background-color:#FFFFFF;">
+  <div class="preheader" aria-hidden="true" style="display:none;font-size:1px;color:#FFFFFF;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">` + f.summary + `&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;</div>
+  <table role="presentation" class="sky" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#FFFFFF" style="width:100%;table-layout:fixed;background-color:#FFFFFF;font-family:` + emailSerif + `;">
+    <tr><td class="page" align="center" style="padding:52px 24px;">
+      <!--[if mso]><table role="presentation" width="520" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+      <table role="presentation" class="container" align="center" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="max-width:520px;width:100%;table-layout:fixed;background-color:#FFFFFF;border:0;text-align:left;word-break:break-word;overflow-wrap:anywhere;">
+        <tr><td class="content" style="padding:0;color:#2D2D2D;font-family:` + emailSerif + `;font-size:15.5px;line-height:1.8;text-align:left;">
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;max-width:100%;">
+            <tr>
+              <td valign="middle" style="line-height:0;font-size:0;">` + notificationEmailLogo + `</td>
+              <td valign="middle"><span class="brand" style="display:inline-block;font-family:` + emailSerif + `;font-size:17px;font-weight:600;letter-spacing:-0.01em;line-height:1.25;color:#0D0D0D;">` + site + `</span></td>
+            </tr>
+          </table>
+          <h1 class="heading" style="margin:36px 0 20px;font-family:` + emailSerif + `;font-size:28px;font-weight:400;line-height:1.3;letter-spacing:-0.02em;color:#0D0D0D;">` + f.title + `</h1>
+          ` + f.content + `
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:36px;">
+            <tr><td class="footer" style="padding-top:18px;border-top:1px solid #ECECEC;font-family:` + emailSerif + `;font-size:12.5px;line-height:1.65;color:#8E8EA0;">` + footer + `</td></tr>
           </table>
         </td></tr>
-        <tr><td class="content" style="padding:28px 34px;color:#425066;font-size:15px;line-height:1.75;text-align:left;">` + f.content + `
-        </td></tr>
-        <tr><td class="footer" bgcolor="#f7faff" style="padding:16px 34px;border-top:1px solid #e3eaf5;color:#57637a;font-size:12px;line-height:1.65;">` + footer + `</td></tr>
       </table>
       <!--[if mso]></td></tr></table><![endif]-->
     </td></tr>
@@ -167,30 +146,19 @@ func (f notificationEmailFrame) render() string {
 }
 
 const notificationReportStyles = `
-    .meta, .detail, .report-detail table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:13px; }
-    .meta { background:#f3f7ff; }
-    .meta td, .detail td, .report-detail td, .report-detail th { padding:10px 12px; border-bottom:1px solid #dfe8f5; vertical-align:top; }
-    .meta-label { width:26%; color:#57637a; }
-    .section-title, .report-detail h2 { margin:24px 0 12px; color:#182235; font-size:16px; line-height:1.4; }
-    .metric-grid { width:100%; table-layout:fixed; border-spacing:6px; }
-    .metric-cell { width:50%; padding:14px 16px; border-radius:12px; border:1px solid #dbe6f8; background:#f6f9ff; vertical-align:top; }
-    .metric-label { display:block; color:#57637a; font-size:12px; line-height:1.4; }
-    .metric-value { display:block; margin-top:6px; color:#182235; font-size:21px; font-weight:700; line-height:1.25; }
-    .metric-value.good { color:#05725a; }
-    .metric-value.alert { color:#bb3844; }
-    .detail td:first-child { width:50%; }
-    .detail td:last-child { color:#182235; font-weight:600; text-align:right; }
+    .meta, .detail, .report-detail table { width:100%; table-layout:fixed; border-collapse:collapse; border:0; font-size:14px; line-height:1.6; font-variant-numeric:tabular-nums; }
+    .meta td, .detail td, .report-detail td, .report-detail th { padding:9px 0; border:0; border-bottom:1px solid #ECECEC; vertical-align:top; overflow-wrap:anywhere; }
+    .meta .meta-label { width:25%; color:#6E6E80; padding-right:12px; }
+    .section-title, .report-detail h2 { margin:30px 0 6px; color:#0D0D0D; font-size:19px; line-height:1.4; font-weight:500; }
+    .detail td:first-child { width:54%; padding-right:10px; color:#6E6E80; }
+    .detail td:last-child { color:#0D0D0D; font-weight:500; text-align:right; }
+    .report-detail td, .report-detail th { padding:8px 4px; font-size:13px; }
     .report-detail:empty { display:none; }
-    @media only screen and (max-width:520px) {
-      .meta td, .detail td, .metric-cell { padding:8px; }
-      .metric-value { font-size:17px; }
-      .report-detail td, .report-detail th { padding:4px; font-size:12px; }
+    @media only screen and (max-width:540px) {
+      .report-detail td, .report-detail th { padding:6px 2px; font-size:12px; }
     }
     @media (prefers-color-scheme:dark) {
-      .meta, .metric-cell { background:#202838; }
-      .content td, .content th { border-color:#394963; }
-      .metric-label, .meta-label { color:#b8c5da; }
-      .metric-value, .detail td:last-child, .section-title, .report-detail h2 { color:#f4f6fa; }
-      .metric-value.good { color:#8adcce; }
-      .metric-value.alert { color:#ffadb0; }
+      .meta td, .detail td, .report-detail td, .report-detail th { border-color:#222222; }
+      .meta .meta-label, .detail td:first-child { color:#8E8EA0; }
+      .detail td:last-child, .section-title, .report-detail h2 { color:#FFFFFF; }
     }`

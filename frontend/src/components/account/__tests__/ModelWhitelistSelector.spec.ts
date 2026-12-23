@@ -429,6 +429,23 @@ describe('ModelWhitelistSelector', () => {
     expect(wrapper.emitted('upstream-sync-finished')).toHaveLength(1)
   })
 
+  it.each(['qwen', 'openai'])('%s 新增时先展示上游同步入口，填入密钥才允许请求', async platform => {
+    const source = { platform, type: 'apikey', base_url: 'https://relay.example/v1', api_key: '' }
+    const wrapper = mountSelector({ platform, syncCredentials: source })
+    expect(syncButton(wrapper).attributes('disabled')).toBeDefined()
+    await wrapper.vm.syncUpstreamModels()
+    expect(syncUpstreamModelsPreview).not.toHaveBeenCalled()
+    const filled = { ...source, api_key: 'test-key' }
+    await wrapper.setProps({ syncCredentials: filled })
+    expect(syncButton(wrapper).attributes('disabled')).toBeUndefined()
+    syncUpstreamModelsPreview.mockResolvedValue({ models: ['relay-model'], discovery_source: 'upstream' })
+    await syncButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(syncUpstreamModelsPreview).toHaveBeenCalledWith(filled)
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['relay-model']]])
+    wrapper.unmount()
+  })
+
   it('shows the upstream sync button for OpenCode Go create-account credentials', () => {
     const wrapper = mountSelector({
       platform: 'opencode_go',

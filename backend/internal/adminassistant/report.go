@@ -245,6 +245,9 @@ func (r *Runtime) sendReports() {
 			return
 		case <-tick.C:
 		}
+		if !r.CanRun() {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
 		_ = r.reports.SendSummary(ctx, func(c context.Context, d domain.Delivery, owner int64) (string, string, bool) {
 			cfg, _, err := r.reportConfig(c, d, owner)

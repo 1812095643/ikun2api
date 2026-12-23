@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import type { KeyGroupRecommendation } from '../groups'
 import type {
   AdminGroup,
   GroupPlatform,
@@ -470,7 +471,19 @@ export async function getCapacitySummary(): Promise<
   return data
 }
 
+export async function getKeyRecommendations(): Promise<KeyGroupRecommendation[]> {
+  const { data } = await apiClient.get<KeyGroupRecommendation[]>('/admin/groups/key-recommendations')
+  return data
+}
+
+export async function updateKeyRecommendations(items: KeyGroupRecommendation[]): Promise<KeyGroupRecommendation[]> {
+  const { data } = await apiClient.put<KeyGroupRecommendation[]>('/admin/groups/key-recommendations', { items })
+  return data
+}
+
 export const groupsAPI = {
+  getKeyRecommendations,
+  updateKeyRecommendations,
   list,
   getAll,
   getByPlatform,

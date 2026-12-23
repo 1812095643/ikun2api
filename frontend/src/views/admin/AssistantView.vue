@@ -4,7 +4,7 @@ import { Button, Switch, Checkbox, Drawer, Empty, Spin, Textarea, Tooltip, Popco
 import { ApiOutlined, ArrowUpOutlined, ArrowRightOutlined, BookOutlined, CloseOutlined, DollarCircleOutlined, FileSearchOutlined, HistoryOutlined, LineChartOutlined, NotificationOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, SettingOutlined, ToolOutlined, UsergroupAddOutlined } from '@ant-design/icons-vue'
 import dayjs from 'dayjs'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import { assistant, members, type Member, type Run, type Task } from '@/api/admin/assistant'
+import { assistant, isVisual, members, type Member, type Run, type Task } from '@/api/admin/assistant'
 import { useRoom } from '@/components/admin/assistant/useRoom'
 import AgentFace from '@/components/admin/assistant/AgentFace.vue'
 import TaskCard from '@/components/admin/assistant/TaskCard.vue'
@@ -15,7 +15,7 @@ import AssistantInspector from '@/components/admin/assistant/AssistantInspector.
 import { useStepUp } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 
-const { current, room, status, configs, conversations, label, tasks, messages, select, send, act, load, connecting,
+const { current, room, status, configs, conversations, label, tasks, messages, select, send, act, load, report, connecting,
   disconnected, problem, sending, acting, receiptsChanged } = useRoom()
 type Panel = 'im' | 'history' | 'settings' | 'tools' | 'memory' | 'receipts'
 const route = useRoute()
@@ -81,8 +81,18 @@ function enter(event: KeyboardEvent) {
     void submit()
   }
 }
-function decide(t: Task, run: Run, approve: boolean) {
-  void act(run.approval!.id, () => step.run(() => assistant.decision(t.id, run, approve)))
+const reading = ref(new Set<string>())
+async function decide(t: Task, run: Run, approve: boolean, evidence?: string) {
+  const id = run.approval?.id
+  if (!id || reading.value.has(id)) return
+  if (!isVisual(run) || !approve) {
+    return act(id, () => step.run(() => assistant.decision(t.id, run, approve, evidence)))
+  }
+  // 识图可能持续数秒，不占用全局操作锁，仍可停止任务或操作另一位助理。
+  reading.value.add(id)
+  try { await assistant.decision(t.id, run, true) }
+  catch (e) { report(e) }
+  finally { reading.value.delete(id); void load() }
 }
 function onScroll() {
   const box = chat.value
@@ -135,17 +145,17 @@ watch(() => room.value?.conversation.seq, async () => {
           </div>
         </div>
         <div v-else class="conversation">
-          <TaskCard v-for="task in tasks" :key="task.id" :task="task" :messages="messages(task)" :busy="acting" :enabled="!!status?.enabled"
+          <TaskCard v-for="task in tasks" :key="task.id" :task="task" :messages="messages(task)" :busy="acting" :reading="reading" :enabled="!!status?.enabled"
             @inspect="inspect = task; panel = 'receipts'"
             @stop="id => act(task.id, () => assistant.stop(task.id, id))"
-            @decide="(run, ok) => decide(task, run, ok)"
+            @decide="(run, ok, evidence) => decide(task, run, ok, evidence)"
             @resume="(run, answer) => act(task.id, () => assistant.resume(task.id, run, answer))" />
         </div>
       </div>
       <footer class="composer-wrap">
         <Button v-if="!follow && tasks.length" class="jump" shape="round" size="small" @click="scrollEnd">回到最新</Button>
         <div v-if="status && !status.enabled" class="state-hint">
-          <span>{{ status.ready ? '助理已关闭' : '服务器尚未接通隔离运行环境' }}</span>
+          <span>{{ status.ready ? '助理已关闭' : '助理服务暂不可用' }}</span>
           <RouterLink to="/admin/settings?tab=features&section=feature-switches#assistant-master">{{ status.ready ? '前往开启' : '查看配置' }} <ArrowRightOutlined /></RouterLink>
         </div>
         <div class="composer">

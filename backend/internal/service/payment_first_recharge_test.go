@@ -5,9 +5,36 @@ import (
 	dbent "github.com/MACOS-DO/sub4api/ent"
 	"github.com/MACOS-DO/sub4api/internal/payment"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestEasyPayAssistantReviewRequiresExpiredUnpaidFirstOrder(t *testing.T) {
+	ctx := context.Background()
+	s := &PaymentService{}
+	method := payment.TypeEasyPay
+	o := &dbent.PaymentOrder{FirstRechargeSnapshot: map[string]any{"inviter_id": "42"}, ProviderKey: &method, OutTradeNo: "order-1", PayAmount: 12.5, Status: OrderStatusPending, ExpiresAt: time.Now().Add(-time.Minute), UpdatedAt: time.Now()}
+	v, _, err := s.easyPayReviewSnapshot(ctx, o, "closed_unpaid")
+	require.NoError(t, err)
+	require.Equal(t, o.OutTradeNo, v.OrderNo)
+	require.Equal(t, 12.5, v.Amount)
+	require.NotEmpty(t, v.Revision)
+	for _, alter := range []func(*dbent.PaymentOrder){
+		func(x *dbent.PaymentOrder) { x.FirstRechargeSnapshot = nil },
+		func(x *dbent.PaymentOrder) { x.ProviderKey = nil },
+		func(x *dbent.PaymentOrder) { x.PaidAt = &x.UpdatedAt },
+		func(x *dbent.PaymentOrder) { x.ExpiresAt = time.Now().Add(time.Hour) },
+		func(x *dbent.PaymentOrder) { x.PayAmount = 0 },
+	} {
+		copy := *o
+		alter(&copy)
+		_, _, err := s.easyPayReviewSnapshot(ctx, &copy, "closed_unpaid")
+		require.Error(t, err)
+	}
+	_, _, err = s.easyPayReviewSnapshot(ctx, o, "refunded")
+	require.Error(t, err)
+}
 
 func TestFirstRechargeQuoteCapsAndFreezesAmount(t *testing.T) {
 	grant := &AffiliateFirstRechargeGrant{

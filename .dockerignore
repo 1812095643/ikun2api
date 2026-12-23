@@ -27,6 +27,7 @@ docs/
 # OS files
 .DS_Store
 Thumbs.db
+**/admin-assistant/assistant.db*
 
 # Build artifacts
 dist/

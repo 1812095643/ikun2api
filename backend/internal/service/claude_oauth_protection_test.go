@@ -53,6 +53,30 @@ func TestClaudeOAuth429RollingCooldown(t *testing.T) {
 	require.Equal(t, 1, p.recordLocal(1, "b", now.Add(5*time.Minute), 5*time.Minute))
 }
 
+func TestGetClaudeOAuthProtectionSettingsLimitsOutputToOAuthControls(t *testing.T) {
+	account := newAnthropicOAuthAccountForPartialUsageTest()
+	account.Extra = map[string]any{
+		"claude_429_threshold": 3, "claude_429_window_minutes": 8, "claude_429_cooldown_minutes": 15,
+		"max_sessions": 5, "session_idle_timeout_minutes": 7, "base_rpm": 20, "rpm_strategy": "sticky_exempt",
+		"api_key": "must-not-be-returned",
+	}
+	settings := GetClaudeOAuthProtectionSettings(account)
+	require.True(t, settings.Applicable)
+	require.Equal(t, 3, settings.Threshold)
+	require.Equal(t, 8, settings.WindowMinutes)
+	require.Equal(t, 15, settings.CooldownMinutes)
+	require.True(t, settings.SessionLimitEnabled)
+	require.Equal(t, 5, settings.MaxSessions)
+	require.Equal(t, 7, settings.SessionIdleTimeoutMin)
+	require.True(t, settings.RPMEnabled)
+	require.Equal(t, 20, settings.BaseRPM)
+	require.Equal(t, "sticky_exempt", settings.RPMStrategy)
+
+	apiKey := newAnthropicAPIKeyAccountForTest()
+	apiKey.Extra = map[string]any{"claude_429_threshold": 9, "max_sessions": 9, "api_key": "private"}
+	require.Equal(t, ClaudeOAuthProtectionSettings{}, GetClaudeOAuthProtectionSettings(apiKey))
+}
+
 func TestClaudeOAuthFable51PauseAndIsolation(t *testing.T) {
 	for _, body := range []string{
 		`{"error":{"details":{"error_code":"credits_required"}}}`,

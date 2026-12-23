@@ -65,11 +65,17 @@ func (w *worker) prepareTicket(ctx context.Context, j *ticketJob) error {
 	if err != nil {
 		return err
 	}
-	if reason := q.manualReason(); reason != "" {
+	if reason := q.riskReason(); reason != "" {
 		r.markManual(*j, reason)
 		return nil
 	}
-	items, err := supportMatches(ctx, r.db, q.Text)
+	if q.HasImage {
+		q.ImageIssue, err = w.readSupportImages(ctx, j, cfg)
+		if err != nil {
+			return err
+		}
+	}
+	items, err := q.matches(ctx, r.db)
 	if err != nil {
 		return err
 	}
@@ -88,52 +94,21 @@ func (w *worker) prepareTicket(ctx context.Context, j *ticketJob) error {
 		j.Content = q.autoAnswer(items)
 	}
 	automatic := j.Content != ""
-	if !automatic {
+	if automatic && q.HasImage {
+		// 仅在整句命中获准问法时留存匹配依据，供发送事务重新检索；图中原文不入库。
+		j.ImageMatch = normalizedQuestion(q.ImageIssue)
+	} else if !automatic && q.HasImage && len(items) == 1 && items[0].exact {
+		// 仅审稿模式直接提供已发布答案，无需为了改写再请求一次模型。
+		j.Content = items[0].Content
+	} else if !automatic {
 		req, e := ticketPrompt(cfg, q, items)
 		if e != nil {
 			return e
 		}
-		conn, e := w.dial(ctx)
-		if e != nil {
-			return ErrWorker
-		}
-		answer, e := exchange(ctx, conn, w.gateway, req, func(c context.Context) (string, error) {
-			if !r.CanRun() {
-				return "", ErrUnavailable
-			}
-			if _, e := j.question(c, r.db, false); e != nil {
-				return "", e
-			}
-			if e := j.verifySources(c, r.db); e != nil {
-				return "", e
-			}
-			key, e := r.key(c, j.owner, cfg)
-			if e != nil {
-				return "", e
-			}
-			e = r.store.tx(c, func(tx *sql.Tx) error {
-				var current bool
-				if e := tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM ticket_jobs j JOIN agent_settings a ON a.owner=j.owner
-       AND a.agent=j.agent AND a.revision=j.config_rev WHERE j.id=? AND j.state='working')`, j.ID).Scan(&current); e != nil {
-					return e
-				}
-				if !current {
-					return ErrConflict
-				}
-				return r.store.reserveRound(c, tx, j.owner, j.Agent, cfg)
-			})
-			if e != nil {
-				return "", e
-			}
-			return key.Key, nil
-		}, func(context.Context, string) error { return nil })
+		j.Content, e = w.supportRound(ctx, j, cfg, req)
 		if e != nil {
 			return e
 		}
-		if answer.Kind != "done" || answer.Call != nil {
-			return ErrTool
-		}
-		j.Content = strings.TrimSpace(answer.Text)
 		if !validText(j.Content, maxReply, false) || strings.Contains(j.Content, "NEED_HUMAN") || redactQuestion(j.Content) != j.Content {
 			return ErrNoKnowledge
 		}
@@ -174,4 +149,64 @@ func (w *worker) prepareTicket(ctx context.Context, j *ticketJob) error {
 		}
 	}
 	return nil
+}
+
+// 识图与起草走同一条受限通道。每一轮在转发前复核消息、配置、工作状态和预算，不授予管理工具。
+func (w *worker) supportRound(ctx context.Context, j *ticketJob, cfg ModelConfig, req roundRequest) (string, error) {
+	r := w.r
+	if len(req.Tools) != 0 {
+		return "", ErrTool
+	}
+	vision := len(req.visual) > 0
+	if vision && (req.Prompt != supportImagePrompt || len(req.visual) != len(j.ImageIDs)) {
+		return "", ErrTool
+	}
+	conn, err := w.dial(ctx)
+	if err != nil {
+		return "", ErrWorker
+	}
+	answer, err := exchange(ctx, conn, w.gateway, req, func(c context.Context) (string, error) {
+		if !r.CanRun() {
+			return "", ErrUnavailable
+		}
+		question, e := j.question(c, r.db, false)
+		if e != nil {
+			return "", e
+		}
+		if question.riskReason() != "" || vision && !question.HasImage {
+			return "", ErrConflict
+		}
+		if !vision {
+			if e = j.verifySources(c, r.db); e != nil {
+				return "", e
+			}
+		}
+		key, e := r.key(c, j.owner, cfg)
+		if e != nil {
+			return "", e
+		}
+		e = r.store.tx(c, func(tx *sql.Tx) error {
+			var current bool
+			if e := tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM ticket_jobs j JOIN agent_settings a ON a.owner=j.owner
+				AND a.agent=j.agent AND a.revision=j.config_rev WHERE j.id=? AND j.state='working'
+				AND NOT EXISTS(SELECT 1 FROM controls WHERE paused=1 AND agent IN ('all',j.agent)))`, j.ID).Scan(&current); e != nil {
+				return e
+			}
+			if !current {
+				return ErrConflict
+			}
+			return r.store.reserveRound(c, tx, j.owner, j.Agent, cfg)
+		})
+		if e != nil {
+			return "", e
+		}
+		return key.Key, nil
+	}, func(context.Context, string) error { return nil })
+	if err != nil {
+		return "", err
+	}
+	if answer.Kind != "done" || answer.Call != nil {
+		return "", ErrTool
+	}
+	return strings.TrimSpace(answer.Text), nil
 }

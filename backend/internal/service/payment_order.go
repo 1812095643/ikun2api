@@ -1010,6 +1010,12 @@ func (s *PaymentService) GetUserOrders(ctx context.Context, userID int64, p Orde
 // AdminListOrders returns a paginated list of orders. If userID > 0, filters by user.
 func (s *PaymentService) AdminListOrders(ctx context.Context, userID int64, p OrderListParams) ([]*dbent.PaymentOrder, int, error) {
 	q := s.entClient.PaymentOrder.Query()
+	if p.EasyPayReview {
+		q = q.Where(paymentorder.ProviderKeyEQ(payment.TypeEasyPay), paymentorder.FirstRechargeSnapshotNotNil(), paymentorder.Or(
+			paymentorder.And(paymentorder.StatusEQ(OrderStatusPending), paymentorder.PaidAtIsNil(), paymentorder.ExpiresAtLTE(time.Now())),
+			paymentorder.StatusEQ(OrderStatusRefundPending),
+		))
+	}
 	if p.DateScope != "" && p.DateScope != "created" && p.DateScope != "paid" {
 		return nil, 0, infraerrors.BadRequest("INVALID_DATE_SCOPE", "请选择下单时间或支付时间")
 	}

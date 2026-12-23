@@ -4,7 +4,6 @@ import { keysAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
 import type { ApiKey, Group, UpdateApiKeyRequest } from '@/types'
 import type { ForcedOpenAIServiceTier } from '@/utils/openaiServiceTiers'
-import { getKeyGroupProvider, KEY_GROUP_PROVIDERS, type KeyGroupProvider } from '@/utils/keyGroupProviders'
 import { KEY_RATE_WINDOWS } from '@/utils/keyRateWindows'
 
 function formatLocalDateTime(value: string | Date) {
@@ -14,14 +13,15 @@ function formatLocalDateTime(value: string | Date) {
 }
 
 function keyDraft(key: ApiKey | null) {
-  const groupIds = [...(key?.group_ids?.length ? key.group_ids : key?.group_id ? [key.group_id] : [])]
+  const groupIds = key?.group_ids ?? []
   return {
     name: key?.name ?? '',
     funding_source: key?.funding_source ?? 'balance' as NonNullable<ApiKey['funding_source']>,
     forced_service_tier: key?.forced_service_tier ?? '' as ForcedOpenAIServiceTier,
-    group_id: key?.group_id ?? null,
+    group_id: key?.group_id ?? groupIds.at(0) ?? null,
     smart_routing: groupIds.length > 1,
-    group_ids: groupIds,
+    // 单组切换到智能路由时以当前选择为首选，不沿用编辑前的旧组。
+    group_ids: groupIds.length > 1 ? [...groupIds] : [],
     status: key && key.status !== 'active' ? 'inactive' as const : 'active' as const,
     use_custom_key: false,
     custom_key: '',
@@ -54,15 +54,8 @@ export function useKeyEditor(options: {
   const appStore = useAppStore()
   const editing = computed(() => toValue(options.apiKey) !== null)
   const draft = ref(keyDraft(null))
-  const provider = shallowRef<KeyGroupProvider>('anthropic')
   const submitting = shallowRef(false)
-  const providers = computed(() => KEY_GROUP_PROVIDERS.map(value => ({
-    value,
-    label: t(`keys.providers.${value}`),
-    count: toValue(options.groups).filter(group => getKeyGroupProvider(group.platform) === value).length,
-  })))
-  const availableGroups = computed(() => editing.value ? toValue(options.groups) :
-    toValue(options.groups).filter(group => getKeyGroupProvider(group.platform) === provider.value))
+  const groups = computed(() => toValue(options.groups))
   const supportsOpenAITier = computed(() => {
     const ids = draft.value.smart_routing ? draft.value.group_ids : [draft.value.group_id]
     return toValue(options.groups).some(group => ids.includes(group.id) &&
@@ -78,30 +71,31 @@ export function useKeyEditor(options: {
   watch([() => toValue(options.open), () => toValue(options.apiKey)?.id], ([open]) => {
     if (!open) return
     draft.value = keyDraft(toValue(options.apiKey))
-    const initial = !editing.value && toValue(options.groups).find(group => group.id === options.initialGroupId)
-    if (!editing.value) draft.value.name = options.initialName ?? ''
-    provider.value = initial ? getKeyGroupProvider(initial.platform) : providers.value.find(item => item.count > 0)?.value ?? 'anthropic'
-    if (initial) draft.value.group_id = initial.id
-    else if (!editing.value && toValue(options.groups).length === 1) draft.value.group_id = availableGroups.value[0]?.id ?? null
-  }, { immediate: true })
-  watch(providers, available => {
-    if (!toValue(options.open) || editing.value) return
-    if (!available.some(item => item.value === provider.value && item.count > 0)) {
-      changeProvider(available.find(item => item.count > 0)?.value ?? 'anthropic')
+    if (!editing.value) {
+      draft.value.name = options.initialName ?? ''
+      draft.value.group_id = groups.value.find(group => group.id === options.initialGroupId)?.id ??
+        (groups.value.length === 1 ? groups.value[0].id : null)
     }
-    if (!draft.value.smart_routing && !availableGroups.value.some(group => group.id === draft.value.group_id)) {
-      draft.value.group_id = toValue(options.groups).length === 1 ? availableGroups.value[0]?.id ?? null : null
+  }, { immediate: true })
+
+  watch(groups, available => {
+    if (!toValue(options.open) || editing.value) return
+    const allowed = new Set(available.map(group => group.id))
+    const data = draft.value
+    data.group_ids = data.group_ids.filter(id => allowed.has(id))
+    if (data.group_id == null || !allowed.has(data.group_id)) {
+      data.group_id = available.length === 1 ? available[0].id : null
     }
   })
 
-  function changeProvider(value: KeyGroupProvider) {
-    if (provider.value === value) return
-    provider.value = value
-    draft.value.group_id = availableGroups.value.length === 1 ? availableGroups.value[0]?.id ?? null : null
-  }
-
-  function setGroup(id: number) {
-    draft.value.group_id = id
+  function setGroup(id: number | null) {
+    if (id != null && !groups.value.some(group => group.id === id)) return
+    const data = draft.value
+    if (data.smart_routing) {
+      if (id != null && !data.group_ids.includes(id)) data.group_ids.push(id)
+    } else {
+      data.group_id = id
+    }
   }
 
   function setSmartRouting(enabled: boolean) {
@@ -111,9 +105,8 @@ export function useKeyEditor(options: {
       if (!data.group_ids.length && data.group_id != null) data.group_ids = [data.group_id]
       return
     }
-    data.group_id = data.group_ids[0] ?? data.group_id
-    const group = toValue(options.groups).find(item => item.id === data.group_id)
-    if (group && !editing.value) provider.value = getKeyGroupProvider(group.platform)
+    data.group_id = data.group_ids[0] ?? null
+    data.group_ids = []
   }
 
   function setExpirationPreset(value: string) {
@@ -132,6 +125,9 @@ export function useKeyEditor(options: {
     const name = data.name.trim()
     if (!name) return appStore.showError(t('keys.nameRequired'))
     if (groupId == null) return appStore.showError(t('keys.groupRequired'))
+    if (!key && (data.smart_routing ? data.group_ids : [groupId]).some(id => !groups.value.some(group => group.id === id))) {
+      return appStore.showError(t('keys.groupRequired'))
+    }
     if (!key && data.use_custom_key && (!data.custom_key || customKeyError.value)) {
       return appStore.showError(customKeyError.value || t('keys.customKeyRequired'))
     }
@@ -171,7 +167,7 @@ export function useKeyEditor(options: {
         const days = expires ? Math.max(1, Math.ceil((expires.getTime() - Date.now()) / 86_400_000)) : undefined
         const created = await keysAPI.create(name, groupId, data.use_custom_key ? data.custom_key : undefined,
           ipWhitelist, ipBlacklist, amount(data.quota), days, limits, data.funding_source,
-          data.smart_routing ? [...data.group_ids] : undefined, data.forced_service_tier)
+          data.smart_routing ? [...data.group_ids] : undefined, supportsOpenAITier.value ? data.forced_service_tier : '')
         appStore.showSuccess(t('keys.keyCreatedSuccess'))
         options.onSaved(created)
       }
@@ -182,8 +178,8 @@ export function useKeyEditor(options: {
     }
   }
 
-  return { draft, editing, provider, providers, availableGroups, supportsOpenAITier, customKeyError,
-    submitting, changeProvider, setGroup, setSmartRouting, setExpirationPreset, submit }
+  return { draft, editing, supportsOpenAITier, customKeyError, submitting,
+    setGroup, setSmartRouting, setExpirationPreset, submit }
 }
 
 function getSaveError(error: unknown, fallback: string) {

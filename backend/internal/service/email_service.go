@@ -132,17 +132,6 @@ func firstEmailLocale(locales []string) string {
 	return strings.TrimSpace(locales[0])
 }
 
-func emailRecipientName(email string) string {
-	trimmed := strings.TrimSpace(email)
-	if trimmed == "" {
-		return ""
-	}
-	if at := strings.Index(trimmed, "@"); at > 0 {
-		return trimmed[:at]
-	}
-	return trimmed
-}
-
 // GetSMTPConfig 从数据库获取SMTP配置
 func (s *EmailService) GetSMTPConfig(ctx context.Context) (*SMTPConfig, error) {
 	keys := []string{
@@ -191,7 +180,15 @@ func (s *EmailService) SendEmail(ctx context.Context, to, subject, body string) 
 	if err != nil {
 		return err
 	}
-	return s.SendEmailWithConfig(config, to, subject, body)
+	body, logo := resolveEmailLogo(ctx, s.settingRepo, body, false)
+	if logo == nil {
+		return s.SendEmailWithConfig(config, to, subject, body)
+	}
+	message, err := buildSMTPMessageWithPart(config, to, subject, body, logo, emailLogoID)
+	if err != nil {
+		return err
+	}
+	return s.sendSMTPMessage(config, message)
 }
 
 const smtpDialTimeout = 10 * time.Second
@@ -374,7 +371,6 @@ func (s *EmailService) SendVerifyCode(ctx context.Context, email, siteName strin
 			Event:          NotificationEmailEventAuthVerifyCode,
 			Locale:         firstEmailLocale(locale),
 			RecipientEmail: email,
-			RecipientName:  emailRecipientName(email),
 			Variables: map[string]string{
 				"verification_code":  code,
 				"expires_in_minutes": strconv.Itoa(int(verifyCodeTTL / time.Minute)),
@@ -518,9 +514,9 @@ func (s *EmailService) sendPasswordResetEmail(ctx context.Context, email, siteNa
 	if s.notificationEmailService != nil {
 		err := s.notificationEmailService.Send(ctx, NotificationEmailSendInput{
 			Event:          NotificationEmailEventAuthPasswordReset,
+			UserID:         data.UserID,
 			Locale:         locale,
 			RecipientEmail: email,
-			RecipientName:  emailRecipientName(email),
 			Variables: map[string]string{
 				"reset_url":          fullResetURL,
 				"expires_in_minutes": strconv.Itoa(int(passwordResetTokenTTL / time.Minute)),

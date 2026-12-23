@@ -141,7 +141,7 @@
               </div>
               <div class="settings-email-frame">
                 <iframe
-                  class="h-[36rem] w-full rounded-md border border-gray-200 bg-white dark:border-dark-700"
+                  class="h-[36rem] w-full rounded-md border border-gray-200 bg-white [color-scheme:light] dark:border-dark-700 dark:bg-[#0D0D0D] dark:[color-scheme:dark]"
                   sandbox=""
                   :srcdoc="previewHtml"
                   :title="t('admin.settings.emailTemplates.livePreview')"

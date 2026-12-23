@@ -2736,12 +2736,14 @@ func (a *Account) IsAnthropicAPIKeyPassthroughEnabled() bool {
 	return ok && enabled
 }
 
-// IsCNAPIKeyPassthroughEnabled 仅控制同协议的国产 API Key 转发。
+const CNAPIKeyPassthroughExtraKey = "cn_passthrough"
+
+// 千问复用同协议透传，不参与其他国产平台的套餐和余额探测。
 func (a *Account) IsCNAPIKeyPassthroughEnabled() bool {
-	if a == nil || a.Type != AccountTypeAPIKey || !IsCNProvider(a.Platform) {
+	if a == nil || a.Type != AccountTypeAPIKey || (a.Platform != PlatformQwen && !IsCNProvider(a.Platform)) {
 		return false
 	}
-	enabled, _ := a.Extra["cn_passthrough"].(bool)
+	enabled, _ := a.Extra[CNAPIKeyPassthroughExtraKey].(bool)
 	return enabled
 }
 

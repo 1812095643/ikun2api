@@ -24,6 +24,52 @@ func (a *testSession) ValidateManagedAdminSession(_ context.Context, id int64, s
 	return nil
 }
 
+func TestAssistantWebConfiguration(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("DATA_DIR", t.TempDir())
+	dir, err := builtinDirectory()
+	require.NoError(t, err)
+	s, err := openStore(ctx, dir)
+	require.NoError(t, err)
+	defer s.db.Close()
+	auth := &testSession{}
+	r := &Runtime{ctx: ctx, auth: auth, store: s, builtin: true, slots: 2, requests: make(chan struct{}, 1)}
+	r.online.Store(true)
+	r.disabled.Store(true)
+	user := Session{ID: "test", UserID: 1, Version: 1, ExpiresAt: time.Now().Add(time.Hour)}
+	put := func(action, body string) int {
+		w := httptest.NewRecorder()
+		r.Serve(w, httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body)), user, action, "", "")
+		return w.Code
+	}
+	require.Equal(t, 400, put("limits", `{"slots":3,"retention_days":30}`))
+	require.Equal(t, 400, put("limits", `{"slots":1,"retention_days":0}`))
+	require.Equal(t, 400, put("limits", `{"slots":1,"retention_days":30,"path":"/"}`))
+	require.Equal(t, 204, put("limits", `{"slots":1,"retention_days":30}`))
+	require.False(t, r.CanRun())
+	require.Equal(t, 204, put("toggle", `{"enabled":true}`))
+	require.True(t, r.CanRun())
+	room, err := s.create(ctx, user.UserID, "测试关闭")
+	require.NoError(t, err)
+	auth.revoked.Store(true)
+	require.Equal(t, 401, put("limits", `{"slots":2,"retention_days":90}`))
+	require.Equal(t, 401, put("toggle", `{"enabled":false}`))
+	auth.revoked.Store(false)
+	require.Equal(t, 204, put("toggle", `{"enabled":false}`))
+	require.False(t, r.CanRun())
+	_, err = s.dispatch(ctx, user, room.ID, dispatchTo(Meijiaoyang))
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.NoError(t, s.db.Close())
+	reopened, err := openStore(ctx, dir)
+	require.NoError(t, err)
+	defer reopened.db.Close()
+	var enabled bool
+	var saved RuntimeLimits
+	require.NoError(t, reopened.db.QueryRow("SELECT enabled, slots, retention_days FROM assistant_switch JOIN runtime_limits USING(singleton)").Scan(&enabled, &saved.Slots, &saved.RetentionDays))
+	require.False(t, enabled)
+	require.Equal(t, RuntimeLimits{Slots: 1, RetentionDays: 30}, saved)
+}
+
 func TestEventsTwoDevices(t *testing.T) {
 	ctx := t.Context()
 	s, user, cid := testStore(t)

@@ -36,6 +36,7 @@ export interface OpsDashboardOverview {
   health_score?: number
 
   system_metrics?: OpsSystemMetricsSnapshot | null
+  network_traffic?: OpsNetworkTraffic | null
   job_heartbeats?: OpsJobHeartbeat[] | null
 
   success_count: number
@@ -67,6 +68,12 @@ export interface OpsDashboardOverview {
 
   duration: OpsPercentiles
   ttft: OpsPercentiles
+}
+
+export interface OpsNetworkTraffic {
+  rx_bytes: number
+  tx_bytes: number
+  covered_seconds: number
 }
 
 export interface OpsPercentiles {
@@ -247,7 +254,16 @@ export interface OpsOpenAITokenStatsParams {
   top_n?: number
 }
 
-export interface OpsSystemMetricsSnapshot {
+export interface OpsHostResources {
+  disk_used_mb?: number | null
+  disk_total_mb?: number | null
+  disk_free_mb?: number | null
+  disk_usage_percent?: number | null
+  network_rx_bps?: number | null
+  network_tx_bps?: number | null
+}
+
+export interface OpsSystemMetricsSnapshot extends OpsHostResources {
   id: number
   created_at: string
   window_minutes: number
@@ -559,7 +575,7 @@ export function subscribeQPS(onMessage: (data: any) => void, options: SubscribeQ
 
   const scheduleReconnect = () => {
     if (!shouldReconnect) return
-    if (hasConnectedOnce && reconnectAttempts >= maxReconnectAttempts) return
+    if (reconnectAttempts >= maxReconnectAttempts) return
 
     // If we're offline, wait for the browser to come back online.
     if (typeof navigator !== 'undefined' && 'onLine' in navigator && !navigator.onLine) {
@@ -592,7 +608,7 @@ export function subscribeQPS(onMessage: (data: any) => void, options: SubscribeQ
     if (!shouldReconnect) return
     if (isConnecting) return
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
-    if (hasConnectedOnce && reconnectAttempts >= maxReconnectAttempts) return
+    if (reconnectAttempts > maxReconnectAttempts) return
 
     isConnecting = true
     setStatus(hasConnectedOnce ? 'reconnecting' : 'connecting')

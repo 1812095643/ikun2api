@@ -275,40 +275,159 @@ export default {
     // User tour steps
     user: {
       title: 'Getting started',
-      intro: 'Use the console to set up your first API request with {site}.',
+      intro: 'Explore {site} one page at a time, or choose where to start. Press Esc to exit at any time.',
+      chapters: 'Choose a starting page',
       start: 'Start tour',
+      previous: 'Back',
       skip: 'Explore on my own',
       exit: 'Exit tour',
-      tutorial: 'First API request',
+      firstApi: 'First API request',
       progress: '{current} / {total}',
       unavailable: 'This page cannot be opened right now. Restart the tour from the account menu.',
+      navigate: {
+        title: 'Open {name}',
+        description: 'Select the highlighted menu item or use the button below to continue.',
+        next: 'Open page',
+      },
+      dashboard: {
+        title: 'Review your account',
+        description: 'Check your available balance, requests and spending. The dashboard also offers shortcuts to set up your first client.',
+      },
+      checkin: {
+        title: 'Daily check-in',
+        description: 'When check-in is available, claim your reward here. Use the calendar and history to review previous rewards.',
+      },
       models: {
-        label: 'Choose a model',
-        title: 'Choose a model',
-        description: 'Find a model and check its supported APIs, pricing, and group. You will need the group when creating your key.',
-        next: 'Next',
+        title: 'Choose a model and group',
+        description: 'Filter by provider, group or model. Compare prices and open the details to check APIs, context and capabilities. Remember the group for your key.',
+      },
+      purchase: {
+        title: 'Get ready to make calls',
+        description: 'Use the available options to top up, buy a plan or review your subscription. If you have a code, select Redeem and paste the entire code.',
       },
       create: {
-        label: 'Create a key',
         title: 'Create an API key',
-        description: 'Give the key a name and select the model’s group. If you already have a key, skip to client setup.',
-        inDrawer: 'Enter a name, select a provider and group, and confirm the billing source. Then select Create at the bottom of the panel.',
-        open: 'Create key',
-        next: 'Skip to setup',
+        description: 'Open the form to learn how to configure a key. Nothing is created until you confirm. Already have a key? Skip to setup.',
+        next: 'Open form',
+        skip: 'Skip to setup',
+      },
+      keyName: {
+        title: 'Name your key',
+        description: 'Use a device or purpose, such as “Work laptop” or “Coding assistant”. This label is not the model name.',
+      },
+      keyFunding: {
+        title: 'Choose how to pay',
+        description: 'Choose a balance or subscription and set an optional spending limit. A universal subscription will not fall back to your regular balance.',
+      },
+      keyProvider: {
+        title: 'Filter by provider',
+        description: 'Pick a provider or keep all groups visible. Search by model above the list or use a recommendation tag when available.',
+      },
+      keyGroup: {
+        title: 'Choose an available group',
+        description: 'Select a group that supports your model and check its multiplier. Smart routing lets you add multiple groups in order.',
+      },
+      keyDetail: {
+        title: 'Check the group details',
+        description: 'Review the multiplier, client restrictions, limits and models. A preview is not a selection. Look for the selected status.',
+      },
+      keyLimits: {
+        title: 'Set optional restrictions',
+        description: 'Advanced settings let you restrict IPs, request rates and expiration. Leave the defaults if you do not need limits.',
+      },
+      keySubmit: {
+        title: 'Confirm before creating',
+        description: 'Check the name, billing source and group before creating your key. Skip to continue without creating it, or exit the tour to keep the form open.',
+        next: 'Skip creation',
       },
       connect: {
-        label: 'Set up a client',
         title: 'Connect your client',
-        description: 'Find your key and open its Connect action. Check that you have a balance or an active subscription before sending a request.',
-        inDrawer: 'Choose a client and follow the manual setup instructions. Where supported, use CC Switch or Magpie to import the settings.',
+        description: 'Open Connect for this key to find the correct endpoint, model and client instructions. Never share your key.',
+        empty: 'Connect is available for active keys with a group. If the setup assistant appears in the toolbar, you can also follow it to configure your client.',
+        inDrawer: 'Choose a client and configure its endpoint, key and model. Where supported, use CC Switch or Magpie to import the settings.',
         open: 'Open setup',
-        next: 'View usage',
-        tutorial: 'Setup tutorial',
+        tutorial: 'Setup guide',
       },
       usage: {
-        label: 'Verify a request',
-        title: 'Verify your first request',
-        description: 'After sending a request from your client, filter by date and key to check the model, token usage, and actual cost.',
+        title: 'Verify each request',
+        description: 'Filter by time, key or model to check tokens, cost and latency. Check error records if a request did not succeed.',
+      },
+      teams: {
+        title: 'Share a team budget',
+        description: 'Create a team or accept an invitation. Open the team to see keys, members, usage and the wallet. Team keys use the team budget.',
+      },
+      channels: {
+        title: 'Find available channels',
+        description: 'Search your available channels and check their groups and model coverage before choosing a group for your key.',
+      },
+      monitor: {
+        title: 'Check channel health',
+        description: 'Change the time range to compare availability and response times. Compare these results with the provider’s status when troubleshooting.',
+      },
+      pool: {
+        title: 'Check the live pool',
+        description: 'Switch between accounts and usage to review concurrency and usage windows. Refresh to get the latest figures.',
+      },
+      resetMonitor: {
+        title: 'Track quota resets',
+        description: 'Filter updates and check the calendar for upcoming resets. This feed is informational and does not reset your quota.',
+      },
+      chat: {
+        title: 'Chat in your browser',
+        description: 'Choose a model and group in the composer, then type a question. Sending a message uses your quota. The tour will not send one for you.',
+      },
+      studio: {
+        title: 'Open {name}',
+        description: 'This opens the canvas in a new tab. Choose a model, configure your key and check the cost before generating images.',
+      },
+      batch: {
+        title: 'Manage batch images',
+        description: 'Filter jobs by key, status or download state. Check the model, prompt and quantity before submitting a billable job.',
+      },
+      news: {
+        title: 'Filter and save news',
+        description: 'Find articles by source or keyword. Open a story or save it to read later in Favorites.',
+      },
+      orders: {
+        title: 'Review billing and invoices',
+        description: 'Review top-ups, purchases and redemptions. Select eligible orders to request an invoice and track it under My invoices.',
+      },
+      affiliate: {
+        title: 'Invite friends',
+        description: 'Share your referral link or code. Check your referral history and available rewards before transferring them to your balance.',
+      },
+      lottery: {
+        title: 'Draws and daily boxes',
+        description: 'Check eligibility and draw dates, then review your entries and prizes. Daily boxes have separate prizes and rules.',
+      },
+      tickets: {
+        title: 'Get help with a ticket',
+        description: 'Include the time, model and error in your ticket. Hide keys in screenshots and keep follow-up messages in the same ticket.',
+      },
+      profile: {
+        title: 'Manage your profile and security',
+        description: 'Review your profile, sign-in methods and notification preferences. Check signed-in devices and security settings regularly.',
+      },
+      custom: {
+        title: '{name}',
+        description: 'This page is provided by the site administrator. Follow the instructions here and use the same menu item to return.',
+      },
+      announcements: {
+        title: 'Read announcements',
+        description: 'The number shows unread announcements. Open this menu for recent updates and earlier messages.',
+        next: 'Open notices',
+      },
+      notices: {
+        title: 'Filter unread messages',
+        description: 'Switch between all and unread announcements. Opening an announcement marks it as read.',
+      },
+      tutorial: {
+        title: 'Find detailed instructions',
+        description: 'Open the full tutorial in a new tab for client setup, top-ups, redemption and team instructions.',
+      },
+      account: {
+        title: 'You’re ready',
+        description: 'To revisit a page, open this account menu and select Restart Onboarding Tour. You can start from any page.',
       },
     }
   },

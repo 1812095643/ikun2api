@@ -33,18 +33,15 @@ type ContextPricingTier struct {
 }
 
 // TimePricingPeriod 分时倍率时段：配置时区当天 [StartTime, EndTime) 内整单费用乘 Multiplier。
-type TimePricingPeriod struct {
-	StartTime  string
-	EndTime    string
-	Multiplier float64
-}
+type TimePricingPeriod = ChannelTimePricingPeriod
 
 // TimePricingSchedule 分组+模型生效的分时倍率（仅列出倍率 ≠ 1 的时段，按开始时间升序）。
 // WeekdaysOnly 为 true 时时段仅周一至周五生效，周末整天按标准价计费。
 type TimePricingSchedule struct {
-	Timezone     string
-	WeekdaysOnly bool
-	Periods      []TimePricingPeriod
+	Timezone             string              `json:"timezone"`
+	WeekdaysOnly         bool                `json:"weekdays_only,omitempty"`
+	ExcludeChinaHolidays bool                `json:"exclude_china_holidays,omitempty"`
+	Periods              []TimePricingPeriod `json:"periods"`
 }
 
 // ContextPricingSchedule 分组+模型按上下文长度分档的有效单价表。
@@ -54,6 +51,14 @@ type ContextPricingSchedule struct {
 	Basis       ContextPricingBasis
 	Tiers       []ContextPricingTier
 	TimePricing *TimePricingSchedule
+	ShortReply  *ShortReplyPricing
+}
+
+// 仅在第一档内，回复达到输出阈值后按更高单价计费。
+type ShortReplyPricing struct {
+	OutputThreshold  int     `json:"output_threshold"`
+	InputMultiplier  float64 `json:"input_multiplier"`
+	OutputMultiplier float64 `json:"output_multiplier"`
 }
 
 // ContextPricingScheduleInput 阶梯表查询输入。
@@ -112,6 +117,14 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 		Resolver:       resolver,
 		Resolved:       resolved,
 	}
+	schedule := resolvedTimePricingSchedule(resolved)
+	if resolved.Source == PricingSourceLiteLLM && catalogPeakFactor(in.Model, resolved.BasePricing) > 1 {
+		// 目录展示固定用闲时探针，否则高峰打开广场会先得到高峰价，再叠一次高峰倍率。
+		req.PricingAt = time.Date(2026, 1, 5, 0, 0, 0, 0, catalogBeijing)
+		if resolved.BasePricing.manual != nil || resolved.BasePricing.priceOverrides == (tokenPriceOverrides{}) {
+			schedule = catalogPeakSchedule(catalogPeakFactor(in.Model, resolved.BasePricing))
+		}
+	}
 	probe := func(tokens UsageTokens) (*CostBreakdown, error) {
 		r := req
 		r.Tokens = tokens
@@ -132,7 +145,11 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 	tiers = mergeEqualContextTiers(tiers)
 	applyContextTierLabels(tiers, plan)
 
-	return &ContextPricingSchedule{Basis: ContextPricingBasisWholeRequest, Tiers: tiers, TimePricing: resolvedTimePricingSchedule(resolved)}, nil
+	result := &ContextPricingSchedule{Basis: ContextPricingBasisWholeRequest, Tiers: tiers, TimePricing: schedule}
+	if p := resolved.BasePricing; p != nil && resolved.longContextPricingEnabled && len(resolved.Intervals) == 0 && p.ShortOutputThreshold > 0 {
+		result.ShortReply = &ShortReplyPricing{p.ShortOutputThreshold, p.ShortInputMultiplier, p.ShortOutputMultiplier}
+	}
+	return result, nil
 }
 
 // resolvedTimePricingSchedule 列出计费会生效的分时倍率时段。
@@ -240,6 +257,9 @@ func (s *BillingService) contextPricingBreakpoints(resolver *ModelPricingResolve
 		return plan
 	}
 	plan.bounds = []int{bound}
+	if pricing.SecondThreshold > bound {
+		plan.bounds = append(plan.bounds, pricing.SecondThreshold)
+	}
 	plan.thresholdBound = bound
 	plan.threshold = pricing.LongContextInputThreshold
 	plan.thresholdInclusive = pricing.LongContextThresholdInclusive
@@ -300,7 +320,11 @@ func probeContextTier(seg contextSegment, resolved *ResolvedPricing, probe func(
 	if err != nil {
 		return tier, err
 	}
-	tier.Output, err = probeComponentPrice(func(n int) UsageTokens { return UsageTokens{InputTokens: c, OutputTokens: n} }, 0, contextProbeDelta, probe)
+	outputDelta := contextProbeDelta
+	if base := resolved.BasePricing; base != nil && base.ShortOutputThreshold > 1 {
+		outputDelta = min(outputDelta, base.ShortOutputThreshold-1)
+	}
+	tier.Output, err = probeComponentPrice(func(n int) UsageTokens { return UsageTokens{InputTokens: c, OutputTokens: n} }, 0, outputDelta, probe)
 	if err != nil {
 		return tier, err
 	}
@@ -366,16 +390,25 @@ type explicitContextFields struct {
 // 显式配置为 0 时计费按 $0 收，展示应为 $0 而非“无价”。
 func explicitContextPricingFields(resolved *ResolvedPricing, contextTokens int) explicitContextFields {
 	var out explicitContextFields
-	if resolved == nil || resolved.channelPricing == nil {
+	if resolved == nil {
 		return out
 	}
+	if base := resolved.BasePricing; base != nil && base.manual != nil {
+		p := base.manual
+		out.input, out.output = p.Input != nil, p.Output != nil
+		out.cacheRead, out.cacheWrite = p.Read != nil, p.Write != nil
+		out.cacheWrite1h, out.cacheWrite12h = p.Write1h != nil, p.Write12h != nil
+	}
 	cp := resolved.channelPricing
-	out.input = cp.InputPrice != nil
-	out.output = cp.OutputPrice != nil
-	out.cacheWrite = cp.CacheWritePrice != nil
-	out.cacheWrite1h = cp.CacheWrite1hPrice != nil || cp.CacheWritePrice != nil
-	out.cacheWrite12h = cp.CacheWrite12hPrice != nil
-	out.cacheRead = cp.CacheReadPrice != nil
+	if cp == nil {
+		return out
+	}
+	out.input = out.input || cp.InputPrice != nil
+	out.output = out.output || cp.OutputPrice != nil
+	out.cacheWrite = out.cacheWrite || cp.CacheWritePrice != nil
+	out.cacheWrite1h = out.cacheWrite1h || cp.CacheWrite1hPrice != nil || cp.CacheWritePrice != nil
+	out.cacheWrite12h = out.cacheWrite12h || cp.CacheWrite12hPrice != nil
+	out.cacheRead = out.cacheRead || cp.CacheReadPrice != nil
 	if iv := FindMatchingInterval(resolved.Intervals, contextTokens); iv != nil {
 		out.input = out.input || iv.InputPrice != nil
 		out.output = out.output || iv.OutputPrice != nil

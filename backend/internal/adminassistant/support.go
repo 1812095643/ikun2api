@@ -34,10 +34,13 @@ type ticketJob struct {
 	ticketDraft
 }
 type ticketDraft struct {
-	Name    string         `json:"agent_name,omitempty"`
-	Content string         `json:"content,omitempty"`
-	Sources []TicketSource `json:"sources,omitempty"`
-	Reason  string         `json:"reason,omitempty"`
+	// 仅在本地记录附件编号及自动发送时匹配的核准问法，不保存原图或模型分析。
+	ImageIDs   []string       `json:"image_ids,omitempty"`
+	ImageMatch string         `json:"image_match,omitempty"`
+	Name       string         `json:"agent_name,omitempty"`
+	Content    string         `json:"content,omitempty"`
+	Sources    []TicketSource `json:"sources,omitempty"`
+	Reason     string         `json:"reason,omitempty"`
 }
 
 func supportName(agent string, cfg ModelConfig) string {
@@ -100,7 +103,7 @@ type ticketReader interface {
 }
 
 // 工单只能由当前最后一条用户消息触发。发送路径先独立加锁，再读取最后一条，避免等待行锁时读到旧快照。
-func (j *ticketJob) question(ctx context.Context, db ticketReader, lock bool) (ticketQuestion, error) {
+func (j *ticketJob) question(ctx context.Context, db knowledgeReader, lock bool) (ticketQuestion, error) {
 	var q ticketQuestion
 	var owner, seatRev, ticketRev int64
 	var agent string
@@ -122,7 +125,7 @@ func (j *ticketJob) question(ctx context.Context, db ticketReader, lock bool) (t
 	j.allowAuto = j.allowAuto && auto
 	var last int64
 	var role string
-	err := db.QueryRowContext(ctx, `SELECT m.id,m.author_role,left(m.content,4097),
+	err := db.QueryRowContext(ctx, `SELECT m.id,m.author_role,substr(m.content,1,4097),
    EXISTS(SELECT 1 FROM workspace_ticket_images i WHERE i.ticket_id=m.ticket_id AND i.message_id=m.id),
    EXISTS(SELECT 1 FROM workspace_ticket_messages a JOIN workspace_ticket_messages u ON u.id=a.ai_source_id
      WHERE a.ticket_id=m.ticket_id AND a.author_role='ai_agent' AND u.ticket_id=m.ticket_id AND lower(trim(u.content))=lower(trim(m.content)))
@@ -132,6 +135,21 @@ func (j *ticketJob) question(ctx context.Context, db ticketReader, lock bool) (t
 	}
 	if last != j.Source || role != "user" {
 		return q, ErrConflict
+	}
+	if q.HasImage && imageCaption(q.Text) {
+		// 不能把两张不同截图都当作重复的空消息。发送前再按同一工单已经发过的答案判重。
+		q.Repeated = false
+	}
+	if len(j.ImageIDs) > 0 || j.State == "draft" || j.State == "sending" {
+		if q.HasImage != (len(j.ImageIDs) > 0) {
+			return q, ErrConflict
+		}
+		if q.HasImage {
+			if err := j.verifyImages(ctx, db, lock); err != nil {
+				return q, err
+			}
+			q.ImageIssue = j.ImageMatch
+		}
 	}
 	return q, nil
 }
@@ -149,6 +167,9 @@ func (r *Runtime) QueueTicket(ctx context.Context, ticket, source int64, fromUse
 		return err
 	}
 	return r.store.tx(ctx, func(tx *sql.Tx) error {
+		if err := requireAssistantEnabled(ctx, tx); err != nil {
+			return err
+		}
 		if err := r.store.admit(ctx, tx); err != nil {
 			return err
 		}
@@ -195,6 +216,12 @@ func (r *Runtime) ticketStatus(ctx context.Context, ticket, source int64) (*tick
 		return nil, err
 	}
 	if _, err = j.question(ctx, r.db, false); err != nil {
+		if errors.Is(err, errSupportImageChanged) && j.State == "draft" {
+			j.State = "manual"
+			j.ticketDraft = ticketDraft{Reason: err.Error()}
+			r.markManual(j, j.Reason)
+			return &j, nil
+		}
 		if errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) {
 			return nil, nil
 		}
@@ -233,6 +260,27 @@ func (j ticketJob) verifySources(ctx context.Context, db ticketReader) error {
 		}
 	}
 	return nil
+}
+
+// 自动答复只发送当前仍获准的知识库原文，绝不把识图输出或待审草稿直接发给用户。
+func (j ticketJob) automaticContent(ctx context.Context, db knowledgeReader, question ticketQuestion) (string, error) {
+	if !j.allowAuto || len(j.Sources) != 1 {
+		return "", ErrConflict
+	}
+	matches, err := question.matches(ctx, db)
+	if err != nil {
+		return "", err
+	}
+	content := question.autoAnswer(matches)
+	if content == "" || content != j.Content || matches[0].TicketSource != j.Sources[0] {
+		return "", ErrConflict
+	}
+	if question.HasImage {
+		if err = j.checkPreviousAnswer(ctx, db, content); err != nil {
+			return "", err
+		}
+	}
+	return content, nil
 }
 
 func (r *Runtime) markManual(j ticketJob, reason string) {
@@ -288,7 +336,7 @@ func (r *Runtime) sendTicket(ctx context.Context, ticket, source int64, id strin
 	}
 	defer tx.Rollback()
 	question, err := j.question(ctx, tx, true)
-	if err != nil || question.manualReason() != "" {
+	if err != nil || question.riskReason() != "" {
 		return ErrConflict
 	}
 	// 防止复核至提交之间插入冲突答案或撤回知识；只在最终写入的小事务里加锁。
@@ -299,16 +347,9 @@ func (r *Runtime) sendTicket(ctx context.Context, ticket, source int64, id strin
 		return err
 	}
 	if session == nil {
-		if !j.allowAuto || len(j.Sources) != 1 {
-			return ErrConflict
-		}
-		matches, e := supportMatches(ctx, tx, question.Text)
-		if e != nil {
-			return e
-		}
-		reply.Content = question.autoAnswer(matches)
-		if reply.Content == "" || reply.Content != j.Content || matches[0].ID != j.Sources[0].ID {
-			return ErrConflict
+		reply.Content, err = j.automaticContent(ctx, tx, question)
+		if err != nil {
+			return err
 		}
 	}
 	if !r.CanRun() {

@@ -78,6 +78,8 @@ vi.mock('@/api', () => ({
   },
 }))
 
+vi.mock('@/api/groups', () => ({ getKeyRecommendations: async () => [] }))
+vi.mock('@/api/modelPlaza', () => ({ getWorkspaceModels: async () => ({ groups: [] }) }))
 vi.mock('@/api/ccswitch', () => ({ fetchCcSwitchModels: async () => ['gpt-5.4', 'gemini-3.1-pro'] }))
 
 vi.mock('@/stores/app', () => ({
@@ -106,6 +108,7 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
+      locale: { value: 'zh' },
       t: (key: string) => messages[key] ?? key,
     }),
   }
@@ -231,6 +234,7 @@ const mountView = async (withImport = false) => {
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
+        RouterLink: true,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
         APagination: PaginationStub,
@@ -694,9 +698,9 @@ describe('user KeysView column settings', () => {
       rate_multiplier: 1,
       subscription_type: 'standard',
     }))
-    const groupSelect = (wrapper: VueWrapper) => wrapper.findComponent({ name: 'KeyGroupSelect' })
-    const optionIds = (wrapper: VueWrapper) => groupSelect(wrapper).props('groups').map((group: { id: number }) => group.id)
-    const chooseProvider = (wrapper: VueWrapper, value: string) => wrapper.get(`input[name="key-provider"][value="${value}"]`).setValue()
+    const optionIds = (wrapper: VueWrapper) => wrapper.findAll('[data-catalog-group]').map(row => Number(row.attributes('data-catalog-group')))
+    const chooseProvider = (wrapper: VueWrapper, value: string) => wrapper.get(`[data-vendor="${value}"]`).trigger('click')
+    const chooseGroup = (wrapper: VueWrapper, id: number) => wrapper.get(`input[name="key-group"][value="${id}"]`).setValue()
     const openCreate = async () => {
       const wrapper = await mountView()
       await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
@@ -707,25 +711,18 @@ describe('user KeysView column settings', () => {
       getAvailableGroups.mockResolvedValue(availableGroups)
     })
 
-    it('智能路由复用完整分组选择器，排除重复候选并保持替换和排序结果', async () => {
+    it('智能路由通过分组列表追加，排除重复候选并保持替换和排序结果', async () => {
       const wrapper = await openCreate()
       await wrapper.get('[data-testid="key-smart-routing"]').trigger('click')
       const editor = wrapper.findComponent({ name: 'SmartRoutingEditor' })
-      const select = (id: number | null) => editor.findAllComponents({ name: 'KeyGroupSelect' })
+      const select = (id: number) => editor.findAllComponents({ name: 'KeyGroupSelect' })
         .find(component => component.props('value') === id)!
-
-      expect(select(null).props('groups')).toEqual(availableGroups)
-      expect(select(null).props('placeholder')).toBe('keys.smartRoutingAdd')
-      expect(select(null).findComponent({ name: 'ASelect' }).props('value')).toEqual([])
-      select(null).vm.$emit('change', 2)
-      await nextTick()
-      select(null).vm.$emit('change', 1)
-      await nextTick()
-
+      for (const id of [2, 1, 2]) {
+        await wrapper.get(`[data-catalog-group="${id}"] button`).trigger('click')
+      }
       expect(editor.props('modelValue')).toEqual([2, 1])
       expect(select(2).props('groups')).toContainEqual(expect.objectContaining({ id: 2, description: '线路说明 openai' }))
       expect(select(2).props('groups')).not.toContainEqual(expect.objectContaining({ id: 1 }))
-      expect(select(null).props('groups')).not.toContainEqual(expect.objectContaining({ id: 2 }))
       select(2).vm.$emit('change', 1)
       await nextTick()
       expect(editor.props('modelValue')).toEqual([2, 1])
@@ -739,6 +736,10 @@ describe('user KeysView column settings', () => {
       await editor.findAll('[data-testid="smart-route-row"]')[0]
         .get('button[aria-label="keys.smartRoutingRemove"]').trigger('click')
       expect(editor.props('modelValue')).toEqual([5])
+      await chooseProvider(wrapper, 'openai')
+      await wrapper.get('[data-catalog-group="2"] button').trigger('click')
+      await wrapper.get('[data-testid="key-smart-routing"]').trigger('click')
+      expect(wrapper.get('.picker-row.is-selected').attributes('data-catalog-group')).toBe('5')
       wrapper.unmount()
     })
 
@@ -774,30 +775,30 @@ describe('user KeysView column settings', () => {
       expect(updateKey).toHaveBeenLastCalledWith(key.id, expect.objectContaining({ group_id: 2, group_ids: [2] }))
     })
 
-    it('classifies all configured platforms and retains the complete table filter', async () => {
+    it('创建时直接展示全部可用厂商，按平台而非名称分类，保留外层筛选', async () => {
       const wrapper = await openCreate()
-      expect(wrapper.findAll('input[name="key-provider"]')).toHaveLength(4)
-      expect(optionIds(wrapper)).toEqual([1])
+      expect(wrapper.find('[data-tour="keys-group-catalog"]').exists()).toBe(false)
+      expect(wrapper.findAll('[data-vendor]')).toHaveLength(12)
+      expect(optionIds(wrapper)).toHaveLength(12)
       await chooseProvider(wrapper, 'openai')
       expect(optionIds(wrapper)).toEqual([2])
-      await chooseProvider(wrapper, 'domestic')
-      expect(optionIds(wrapper)).toEqual([3, 4, 5, 6])
-      await chooseProvider(wrapper, 'other')
-      expect(optionIds(wrapper)).toEqual([7, 8, 9, 10, 11, 12])
+      await chooseProvider(wrapper, 'deepseek')
+      expect(optionIds(wrapper)).toEqual([5])
       expect(wrapper.findAllComponents({ name: 'ASelect' })[0].props('options')).toHaveLength(14)
     })
 
-    it('clears the previous group on provider change and submits only the newly selected group', async () => {
+    it('更换厂商后只提交新分组，多个候选时不能沿用旧组', async () => {
+      getAvailableGroups.mockResolvedValue([...availableGroups, { ...availableGroups[4], id: 15 }])
       const wrapper = await openCreate()
       await wrapper.get('[data-tour="key-form-name"]').setValue('My key')
-      await groupSelect(wrapper).vm.$emit('change', 1)
-      await chooseProvider(wrapper, 'domestic')
-      expect(groupSelect(wrapper).props('value')).toBeNull()
+      await chooseGroup(wrapper, 1)
+      await chooseProvider(wrapper, 'deepseek')
+      expect(wrapper.find('.picker-row.is-selected').exists()).toBe(false)
       await wrapper.get('#key-form').trigger('submit')
       expect(keysAPI.create).not.toHaveBeenCalled()
       expect(showError).toHaveBeenCalledWith('keys.groupRequired')
 
-      await groupSelect(wrapper).vm.$emit('change', 5)
+      await chooseGroup(wrapper, 5)
       vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 5 })
       await wrapper.get('#key-form').trigger('submit')
       await flushPromises()
@@ -809,7 +810,7 @@ describe('user KeysView column settings', () => {
       isCurrentStep.mockReturnValue(true)
       const wrapper = await openCreate()
       await wrapper.get('[data-tour="key-form-name"]').setValue('First key')
-      groupSelect(wrapper).vm.$emit('change', 1)
+      await chooseGroup(wrapper, 1)
       vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), id: 92, name: 'First key', group_id: 1 })
       await wrapper.get('#key-form').trigger('submit')
       await flushPromises()
@@ -820,44 +821,56 @@ describe('user KeysView column settings', () => {
       expect(nextStep).toHaveBeenCalledOnce()
     })
 
-    it('defaults to a provider with available groups and disables empty categories', async () => {
+    it('只有一个分组时直接选中，不展示不可用厂商', async () => {
       getAvailableGroups.mockResolvedValue([availableGroups[5]])
       const wrapper = await openCreate()
-      expect(wrapper.get<HTMLInputElement>('input[value="domestic"]').element.checked).toBe(true)
-      expect(wrapper.get<HTMLInputElement>('input[value="anthropic"]').element.disabled).toBe(true)
+      expect(wrapper.findAll('[data-vendor]')).toHaveLength(1)
       expect(optionIds(wrapper)).toEqual([6])
+      expect(wrapper.get('.picker-row.is-selected').attributes('data-catalog-group')).toBe('6')
     })
 
-    it('shows the empty state when no groups are available', async () => {
+    it('无可用组时有提示和刷新入口', async () => {
       getAvailableGroups.mockResolvedValue([])
       const wrapper = await openCreate()
-      expect(wrapper.get('[data-tour="key-form-provider"]').text()).toContain('common.noGroupsAvailable')
+      expect(wrapper.get('[data-tour="key-form-group"]').text()).toContain('keys.groupCatalog.none')
       expect(optionIds(wrapper)).toEqual([])
-      expect(wrapper.findAll<HTMLInputElement>('input[name="key-provider"]').every((input) => input.element.disabled)).toBe(true)
+      expect(wrapper.find('.key-tag').exists()).toBe(false)
     })
 
-    it('selects an available provider when groups arrive after opening', async () => {
+    it('异步到达的唯一分组也能直接选中', async () => {
       let resolveGroups!: (value: typeof availableGroups) => void
       getAvailableGroups.mockReturnValue(new Promise((resolve) => { resolveGroups = resolve }))
       const wrapper = await openCreate()
       resolveGroups([availableGroups[1]])
       await flushPromises()
-      expect(wrapper.get<HTMLInputElement>('input[value="openai"]').element.checked).toBe(true)
-      expect(optionIds(wrapper)).toEqual([2])
+      expect(wrapper.get('.picker-row.is-selected').attributes('data-catalog-group')).toBe('2')
     })
 
-    it('resets provider and group when reopening create, and preserves edit options', async () => {
+    it('重开时清除厂商筛选，编辑时回显已选分组并以新选择作为路由首选', async () => {
+      const key = { ...createApiKey(), group_id: 2, group_ids: [2], status: 'inactive', ip_whitelist: ['192.0.2.1'] }
+      listKeys.mockResolvedValue({ items: [key], total: 1, page: 1, pages: 1, page_size: 20 })
       const wrapper = await openCreate()
-      await chooseProvider(wrapper, 'domestic')
-      await groupSelect(wrapper).vm.$emit('change', 5)
+      await chooseProvider(wrapper, 'deepseek')
+      expect(wrapper.get('.picker-row.is-selected').attributes('data-catalog-group')).toBe('5')
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
-      expect(optionIds(wrapper)).toEqual([1])
-      expect(groupSelect(wrapper).props('value')).toBeNull()
+      expect(optionIds(wrapper)).toHaveLength(12)
+      expect(wrapper.find('.picker-row.is-selected').exists()).toBe(false)
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       await getButtonByText(wrapper, 'common.edit').trigger('click')
-      expect(wrapper.find('[data-tour="key-form-provider"]').exists()).toBe(false)
+      expect(wrapper.findAll('[data-vendor]')).toHaveLength(12)
       expect(optionIds(wrapper)).toHaveLength(12)
+      expect(wrapper.get('.picker-row.is-selected').attributes('data-catalog-group')).toBe('2')
+      expect(wrapper.get('.group-detail h3').text()).toBe('Shared group 2')
+      await chooseGroup(wrapper, 5)
+      await wrapper.get('[data-testid="key-smart-routing"]').trigger('click')
+      await wrapper.get('[data-catalog-group="1"] button').trigger('click')
+      expect(wrapper.get('.keys-editor-selection strong').text()).toBe('Shared group 5 → Shared group 1')
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      expect(updateKey).toHaveBeenCalledWith(key.id, expect.objectContaining({
+        group_id: 5, group_ids: [5, 1], status: 'inactive', ip_whitelist: key.ip_whitelist,
+      }))
     })
   })
 

@@ -73,6 +73,14 @@ func (localKeyReader) GetByID(context.Context, int64) (*service.APIKey, error) {
 }
 
 func TestCoordinatorWithPostgresAndTwoPiProcesses(t *testing.T) {
+	testCoordinator(t, false)
+}
+
+func TestCoordinatorWithPostgresAndBuiltin(t *testing.T) {
+	testCoordinator(t, true)
+}
+
+func testCoordinator(t *testing.T, builtin bool) {
 	db := localLedger(t)
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
@@ -123,7 +131,10 @@ func TestCoordinatorWithPostgresAndTwoPiProcesses(t *testing.T) {
 		fmt.Fprint(w, "data: "+`{"id":"local","model":"offline","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"type":"function","id":"call_one","function":{"name":"team_status","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
 	})
 	for _, name := range agents {
-		w := &worker{r: r, gateway: gateway, name: name, dial: launchPi(t)}
+		w := &worker{r: r, gateway: gateway, name: name, dial: dialBuiltin}
+		if !builtin {
+			w.dial = launchPi(t)
+		}
 		r.workers = append(r.workers, w)
 	}
 	for _, w := range r.workers {

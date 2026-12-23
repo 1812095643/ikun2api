@@ -1293,12 +1293,21 @@ func (r *affiliateRepository) ChangeAffiliateSettings(ctx context.Context, ids [
 				return err
 			}
 		}
-		res, err := client.ExecContext(txCtx, `
+		query := `
 UPDATE user_affiliates
 SET aff_first_rebate_percent=CASE WHEN $1 THEN $2::numeric ELSE aff_first_rebate_percent END,
     aff_repeat_rebate_percent=CASE WHEN $3 THEN $4::numeric ELSE aff_repeat_rebate_percent END,
     updated_at=NOW()
-WHERE user_id=ANY($5)`, change.ClearFirst || change.First != nil, nullableArg(change.First), change.ClearRepeat || change.Repeat != nil, nullableArg(change.Repeat), pq.Array(ids))
+WHERE user_id=ANY($5)`
+		args := []any{change.ClearFirst || change.First != nil, nullableArg(change.First), change.ClearRepeat || change.Repeat != nil, nullableArg(change.Repeat), pq.Array(ids)}
+		if expected := change.Expected; expected != nil {
+			// 同一条 UPDATE 比较两档旧值。NULL 表示沿用全局比例，与明确设置 0 不同。
+			query += ` AND aff_first_rebate_percent IS NOT DISTINCT FROM $6::numeric
+				AND aff_repeat_rebate_percent IS NOT DISTINCT FROM $7::numeric
+				AND EXISTS (SELECT 1 FROM users u WHERE u.id=user_affiliates.user_id AND u.deleted_at IS NULL)`
+			args = append(args, nullableArg(expected.First), nullableArg(expected.Repeat))
+		}
+		res, err := client.ExecContext(txCtx, query, args...)
 		if err != nil {
 			return err
 		}

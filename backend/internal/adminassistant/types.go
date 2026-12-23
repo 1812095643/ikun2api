@@ -189,6 +189,7 @@ type transcriptLine struct {
 	Call *toolCall `json:"call,omitempty"`
 }
 type roundRequest struct {
+	visual   ticketVisuals    // 仅协调器持有，不序列化到 Worker 协议。
 	Prompt   string           `json:"prompt"`
 	Messages []transcriptLine `json:"messages"`
 	Tools    []Tool           `json:"tools"`

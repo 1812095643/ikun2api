@@ -15,6 +15,7 @@ import AntSelect from 'ant-design-vue/es/select'
 import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
 import OpsMetricLabel from './OpsMetricLabel.vue'
 import OpsResources from './OpsResources.vue'
+import OpsHostCards from './OpsHostCards.vue'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import { adminAPI } from '@/api'
 import { opsAPI, type OpsDashboardOverview, type OpsMetricThresholds, type OpsRealtimeTrafficSummary } from '@/api/admin/ops'
@@ -26,6 +27,7 @@ type RealtimeWindow = '1min' | '5min' | '30min' | '1h'
 
 interface Props {
   overview?: OpsDashboardOverview | null
+  hostLive?: boolean
   platform: string
   groupId: number | null
   timeRange: string
@@ -730,7 +732,10 @@ const diagnosisReport = computed<DiagnosisItem[]>(() => {
         </div>
       </section>
     </div>
-    <OpsResources v-if="overview" :overview="overview" :fullscreen="fullscreen" />
+    <template v-if="overview">
+      <OpsHostCards :overview="overview" :live="hostLive" :time-range="timeRange" />
+      <OpsResources :overview="overview" :fullscreen="fullscreen" />
+    </template>
     <BusinessDrawer :open="showCustomTimeRangeDialog" :title="t('admin.ops.timeRange.custom')" :width="420" class="ops-drawer" @close="showCustomTimeRangeDialog = false">
       <div class="ops-field-stack">
         <label>{{ t('admin.ops.customTimeRange.startTime') }}

@@ -11,6 +11,9 @@ export interface AssistantStatus {
   enabled: boolean
   running: number
   slots: number
+  max_slots?: number
+  retention_days?: number
+  builtin?: boolean
   waiting: number
   paused?: Record<string, boolean>
   states?: Record<string, string>
@@ -41,6 +44,9 @@ export interface Approval {
 export interface Run {
   agent: Member; state: string; phase: string; updated_at_ms: number
   question?: string; draft?: string; detail?: string; name?: string; avatar?: string; approval?: Approval
+}
+export function isVisual(run: Run) {
+  return run.approval?.tool === 'admin_workspace_ticket_image' || run.approval?.tool === 'admin_workspace_ticket_avatar'
 }
 export interface Task { platform?: string; report?: { incident_id: string; revision: number; account_id?: number }; id: string; conversation_id: string; created_at_ms: number; runs: Run[] }
 export interface Snapshot { conversation: Conversation; messages: Message[]; tasks: Task[] }
@@ -95,6 +101,7 @@ const agentPath = (task: string, id: Member) => `/tasks/${task}/agents/${id}`
 export const assistant = {
   status: () => get<AssistantStatus>('/status'),
   enabled: (enabled: boolean) => apiClient.put(base + '/enabled', { enabled }),
+  limits: (slots: number, retention_days: number) => apiClient.put(base + '/limits', { slots, retention_days }),
   control: (id: Member | 'all' | 'reports', paused: boolean) => apiClient.put(base + '/controls/' + id, { paused }),
   list: () => get<Conversation[]>('/conversations'),
   create: async (title: string) => (await apiClient.post<Conversation>(base + '/conversations', { title })).data,
@@ -103,9 +110,9 @@ export const assistant = {
     apiClient.post<Task>(base + '/conversations/' + id + '/tasks', { request_id, text, agents, allow_handoff }),
   stop: (task: string, id?: Member) => apiClient.post(base + (id ? agentPath(task, id) : '/tasks/' + task) + '/stop'),
   resume: (task: string, run: Run, text: string) => apiClient.post(base + agentPath(task, run.agent) + '/resume', { text, updated_at_ms: run.updated_at_ms }),
-  decision: (task: string, run: Run, approve: boolean) => apiClient.post(base + agentPath(task, run.agent) + '/decision', { approval_id: run.approval?.id, approve }),
+  decision: (task: string, run: Run, approve: boolean, evidence?: string) => apiClient.post(base + agentPath(task, run.agent) + '/decision', { approval_id: run.approval?.id, approve, evidence }),
   receipts: (task: string, offset: number) => get<Receipt[]>('/tasks/' + task + '/receipts', { offset }),
-  tools: (q: string, page: string) => get<{ tools: ToolEntry[]; coverage: Area[] }>('/tools', { q, page, limit: 256 }),
+  tools: (q: string, page: string) => get<{ tools: ToolEntry[]; coverage: Area[] }>('/tools', { q, page, limit: 512 }),
   config: (id: Member) => get<AgentConfig>('/settings/' + id),
   save: (id: Member, cfg: AgentConfig) => apiClient.put(base + '/settings/' + id, cfg),
   choices: (page: number) => get<{ items: KeyChoice[]; more: boolean }>('/model-keys', { page }),
