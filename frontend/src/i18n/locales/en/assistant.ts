@@ -17,6 +17,7 @@ export default {
   continue: 'Confirm and continue', connectTitle: 'Connect Codex with {app}', chatOnly: 'Both keys are ready. Only the chat key is imported.',
   provider: 'Provider', model: 'Chat model', endpoint: 'Endpoint', import: 'Import to {app}', reopen: 'Reopen {app}',
   verify: 'In the desktop app', back: 'Back', verified: 'Verified, set up images',
+  moreClients: 'Need another client? Open manual setup', moreClientsHelp: 'This reuses the full API key guide. Choose Claude Code, Codex, Gemini, Grok, OpenCode, or another supported client and copy the configuration for your system.',
   ccswitch1: 'Verify the provider and model, select switch immediately after import, then import.',
   ccswitch2: 'Under Codex, open Routing and confirm Start Routing. Older versions use the Codex switch under local routing.',
   ccswitch3: 'Once routing is active, keep CC Switch running and fully restart Codex.',

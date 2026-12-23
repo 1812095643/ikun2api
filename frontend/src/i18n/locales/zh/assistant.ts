@@ -17,6 +17,7 @@ export default {
   continue: '确认并继续', connectTitle: '用 {app} 连接 Codex', chatOnly: '两把密钥已就绪。这里只导入日常对话密钥。',
   provider: '供应商', model: '对话模型', endpoint: '接口地址', import: '导入到 {app}', reopen: '重新打开 {app}',
   verify: '打开后这样操作', back: '上一步', verified: '已核对，配置生图',
+  moreClients: '需要其他客户端？展开手动配置', moreClientsHelp: '这里复用 API 密钥页的完整配置向导，可切换 Claude Code、Codex、Gemini、Grok、OpenCode 等客户端，并按系统复制对应配置。',
   ccswitch1: '确认导入时勾选「导入后立即切换」，核对上方供应商和模型。',
   ccswitch2: '在 Codex 页进入「路由」，点击「开始路由」并确认。旧版请在本地路由设置中开启 Codex 接管。',
   ccswitch3: '看到「路由中」后，保持 CC Switch 运行，完全退出并重新打开 Codex。',

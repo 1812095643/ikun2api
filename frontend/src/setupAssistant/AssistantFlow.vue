@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CheckCircleFilled, CopyOutlined, DesktopOutlined, RocketOutlined } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
 import AntAlert from 'ant-design-vue/es/alert'
 import AntSelect from 'ant-design-vue/es/select'
 import AntSteps from 'ant-design-vue/es/steps'
+import type { ApiKey } from '@/types'
+import type { KeyGuideMethod } from '@/data/keyAgentGuides'
+import KeyAgentGuide from '@/components/keys/KeyAgentGuide.vue'
 import KeyImportAppIcon from '@/components/keys/KeyImportAppIcon.vue'
 import { paperPlane } from '@/utils/paperPlane'
 import type { Client } from './profile'
@@ -20,6 +23,17 @@ const { t } = useI18n()
 const { stage, client, session, ready, model, launched, busy, error, returning, checkedModel,
   plaintext, copied, hide, init, go, connect, launch, deliver, download } = useAssistant(props.initial)
 const clients = { ccswitch: 'CC Switch', magpie: 'Magpie' } as const
+const manualClient = ref<string | null>(null)
+const manualMethod = ref<KeyGuideMethod>('manual')
+const manualKey = computed<ApiKey | null>(() => {
+  if (!ready.value) return null
+  return {
+    ...ready.value.text,
+    group: ready.value.group,
+    group_id: ready.value.group.id,
+    group_ids: [ready.value.group.id],
+  }
+})
 const label = computed(() => clients[client.value])
 const colors = ['#ffffff', '#86aeff', '#5283de', '#5189ee', '#ffffff', '#c9dcff', '#355aab', '#355aab']
 const steps = computed(() => ['confirm', 'connect', 'image'].map(key => ({ title: t('assistant.' + key) })))
@@ -106,6 +120,18 @@ const steps = computed(() => ['confirm', 'connect', 'image'].map(key => ({ title
           <AntButton :disabled="busy" @click="go('confirm')">{{ t('assistant.back') }}</AntButton>
           <AntButton v-if="launched" type="primary" :disabled="busy" @click="go('image')">{{ t('assistant.verified') }}</AntButton>
         </div>
+        <details v-if="manualKey" class="assistant-manual-config">
+          <summary>{{ t('assistant.moreClients') }}</summary>
+          <p>{{ t('assistant.moreClientsHelp') }}</p>
+          <KeyAgentGuide
+            :api-key="manualKey"
+            :base-url="ready.profile.gateway"
+            :allow-import="false"
+            :initial-model="model"
+            v-model:client-id="manualClient"
+            v-model:method="manualMethod"
+          />
+        </details>
       </template>
       <template v-else-if="stage === 'image'">
         <h2>{{ t('assistant.toCodex') }}</h2>
