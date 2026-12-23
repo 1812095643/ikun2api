@@ -21,6 +21,17 @@ enableAutoUnmount(afterEach);
 
 beforeEach(() => { ticketFeature.enabled = true; });
 
+vi.mock('@/api/admin/assistant', async (importOriginal) => {
+  const api = await importOriginal<typeof import('@/api/admin/assistant')>();
+  return {
+    ...api,
+    assistant: {
+      ...api.assistant,
+      status: vi.fn().mockResolvedValue({ ready: true, enabled: false, slots: 2, running: 0, waiting: 0 }),
+    },
+  };
+});
+
 vi.mock('@/api/admin/claudeTelemetry', () => ({
   getClaudeTelemetrySettings: vi.fn().mockResolvedValue({ enabled: true, flush_interval_seconds: 10, min_send_gap_seconds: 2, timeout_seconds: 10 }),
   updateClaudeTelemetrySettings: vi.fn().mockImplementation(async value => value),
@@ -939,6 +950,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
     await wrapper.get('#settings-tab-features').trigger('click');
     const section = wrapper.get('#settings-section-feature-switches');
+    expect(section.get('label[for="assistant-master"]').text()).toBe('admin.settings.workspace.aiAssistant');
     expect(section.get('#channel-monitor-master').isVisible()).toBe(true);
     await section.get('#channel-monitor-master').setValue(false);
     await wrapper.get('#system-settings-form').trigger('submit');

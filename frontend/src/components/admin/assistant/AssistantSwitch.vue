@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Alert, Button, InputNumber, Modal, Segmented, Spin, Tabs, TabPane } from 'ant-design-vue'
 import { SettingOutlined, SaveOutlined } from '@ant-design/icons-vue'
 import { assistant, members, names, type AgentConfig, type AssistantStatus, type Member } from '@/api/admin/assistant'
@@ -10,6 +11,7 @@ import AssistantSettings from './AssistantSettings.vue'
 import AgentFace from './AgentFace.vue'
 
 const app = useAppStore()
+const { t } = useI18n()
 const state = ref<AssistantStatus>()
 const busy = ref(false)
 const problem = ref('')
@@ -85,7 +87,7 @@ async function toggle(on: boolean) {
 </script>
 
 <template>
-  <SettingsFeatureRow id="assistant-master" :title="$t('admin.settings.workspace.aiAssistant')" :model-value="!!state?.enabled" :disabled="!state?.ready || !!problem || busy"
+  <SettingsFeatureRow id="assistant-master" :title="t('admin.settings.workspace.aiAssistant')" :model-value="!!state?.enabled" :disabled="!state?.ready || !!problem || busy"
     description="仅管理员可用。可先设置模型、权限和预算，再开启。停用立即中止未完成任务，不撤销已提交的操作。"
     :detail="problem"
     :to="{ name: 'AdminAssistant' }" link-text="前往 AI 助理" @update:model-value="change">
