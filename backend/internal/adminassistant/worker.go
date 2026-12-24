@@ -233,6 +233,12 @@ func (w *worker) run(ctx context.Context, l lease) (err error) {
 		if result.Kind == "done" {
 			return r.store.finish(ctx, l, "completed", "", result.Text)
 		}
+		// 工具授权不延长到登录会话的寿命；每轮响应后在执行具体工具前轮换。
+		// 这样模型思考时间不受 15 分钟凭证上限影响，旧凭证则立即撤销。
+		grant, err = r.issueGrant(ctx, l, roundGrantScope(req.Tools), time.Now())
+		if err != nil {
+			return err
+		}
 		value, terminal, e := r.tool(ctx, l, grant, req.Tools, result.Call)
 		if e != nil || terminal {
 			return e

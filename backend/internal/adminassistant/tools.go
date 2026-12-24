@@ -49,6 +49,26 @@ func (r *Runtime) newGrant(ctx context.Context, l lease) (string, error) {
 	return r.issueGrant(ctx, l, executableTools[:], time.Now())
 }
 
+func roundGrantScope(tools []Tool) []string {
+	names := make([]string, 0, len(executableTools)+len(tools))
+	seen := make(map[string]struct{}, len(executableTools)+len(tools))
+	for _, name := range executableTools {
+		names = append(names, name)
+		seen[name] = struct{}{}
+	}
+	for _, tool := range tools {
+		if _, ok := agenttools.Find(tool.Name); !ok {
+			continue
+		}
+		if _, ok := seen[tool.Name]; ok {
+			continue
+		}
+		names = append(names, tool.Name)
+		seen[tool.Name] = struct{}{}
+	}
+	return names
+}
+
 func (r *Runtime) issueGrant(ctx context.Context, l lease, names []string, now time.Time) (string, error) {
 	if l.session.binding != "" {
 		if r.checkIM(ctx, l.session) != nil {
@@ -68,10 +88,11 @@ func (r *Runtime) issueGrant(ctx context.Context, l lease, names []string, now t
 	if bytes > 64<<20 {
 		return "", ErrCapacity
 	}
-	expiresAt := l.session.ExpiresAt
+	var taskDeadline time.Time
 	if l.deadline > 0 {
-		expiresAt = minTime(expiresAt, time.UnixMilli(l.deadline))
+		taskDeadline = time.UnixMilli(l.deadline)
 	}
+	expiresAt := agenttools.TaskAuthorizationExpiry(now, l.session.ExpiresAt, taskDeadline)
 	grant, token, err := agenttools.IssueTaskAuthorization(agenttools.TaskAuthorizationRequest{
 		TaskID: l.task, AgentID: l.agent, AdminUserID: l.session.UserID, SessionID: l.session.ID,
 		TokenVersion: l.session.Version, SessionExpiresAt: l.session.ExpiresAt,

@@ -67,6 +67,28 @@ func TestIssueTaskAuthorizationRejectsUnsafeOrExcessiveScope(t *testing.T) {
 	}
 }
 
+func TestTaskAuthorizationExpiryRespectsSessionTaskAndSecurityLimits(t *testing.T) {
+	now := time.Date(2026, 12, 24, 13, 26, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name       string
+		session    time.Time
+		deadline   time.Time
+		wantExpiry time.Time
+	}{
+		{name: "long admin session is capped", session: now.Add(20 * time.Hour), wantExpiry: now.Add(maxTaskGrantLifetime)},
+		{name: "near session expiry wins", session: now.Add(5 * time.Minute), wantExpiry: now.Add(5 * time.Minute)},
+		{name: "earlier task deadline wins", session: now.Add(20 * time.Hour), deadline: now.Add(4 * time.Minute), wantExpiry: now.Add(4 * time.Minute)},
+		{name: "later task deadline cannot extend grant", session: now.Add(20 * time.Hour), deadline: now.Add(30 * time.Minute), wantExpiry: now.Add(maxTaskGrantLifetime)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := TaskAuthorizationExpiry(now, tc.session, tc.deadline)
+			if !got.Equal(tc.wantExpiry) {
+				t.Fatalf("任务凭证到期时间为 %s，预期为 %s", got, tc.wantExpiry)
+			}
+		})
+	}
+}
+
 func TestBuildApprovalSnapshotBindsCanonicalInputsAndRegisteredTool(t *testing.T) {
 	tool, ok := Find("admin_announcement_draft")
 	if !ok {

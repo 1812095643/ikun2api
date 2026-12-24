@@ -105,6 +105,16 @@ func testCoordinator(t *testing.T, builtin bool) {
 	require.NoError(t, err)
 	r := &Runtime{store: s, db: db, auth: auth, ledger: ledger, leader: conn, models: localKeyReader{}, ctx: ctx, slots: 2}
 	r.online.Store(true)
+	grantLease := lease{
+		task: uuid.NewString(), agent: Meijiaoyang,
+		session: Session{ID: uuid.NewString(), UserID: user.UserID, Version: user.Version, ExpiresAt: time.Now().Add(time.Hour)},
+	}
+	grant, err := r.newGrant(ctx, grantLease)
+	require.NoError(t, err, "任务不限时也必须在长登录会话下生成有效的短期工具凭证")
+	authorized, err := ledger.ValidateTask(ctx, auth, grant, grantLease.task, grantLease.agent, time.Now())
+	require.NoError(t, err)
+	require.LessOrEqual(t, authorized.ExpiresAt.Sub(time.Now()), 15*time.Minute)
+	require.NoError(t, ledger.RevokeIssuedGrant(ctx, grantLease.task, grantLease.agent, grant, time.Now()))
 	_, err = s.dispatch(ctx, user, cid, dispatchTo(agents[:]...))
 	require.NoError(t, err)
 	var started atomic.Int32
@@ -149,6 +159,11 @@ func testCoordinator(t *testing.T, builtin bool) {
 	require.NoError(t, err)
 	for _, run := range snap.Tasks[0].Runs {
 		require.Equal(t, "completed", run.State, run.Detail)
+		var pending int
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM admin_ai_task_authorizations WHERE revoked_at IS NULL AND agent_id=$1 AND admin_user_id=$2", run.Agent, user.UserID).Scan(&pending))
+		cancel()
+		require.Zero(t, pending, "任务结束后必须撤销最新的短期工具凭证")
 	}
 	require.EqualValues(t, 2, started.Load())
 	require.Len(t, snap.Messages, 3)
@@ -165,8 +180,25 @@ func testCoordinator(t *testing.T, builtin bool) {
 	require.ErrorIs(t, err, ErrNotFound)
 	require.Eventually(t, func() bool {
 		var n int
-		return db.QueryRow("SELECT count(*) FROM admin_ai_task_authorizations WHERE revoked_at IS NOT NULL").Scan(&n) == nil && n == 2
+		return db.QueryRow("SELECT count(*) FROM admin_ai_task_authorizations WHERE revoked_at IS NOT NULL").Scan(&n) == nil && n == 5
 	}, time.Second, 10*time.Millisecond)
+}
+
+func TestRoundGrantScopeContainsOnlyKnownToolsOnce(t *testing.T) {
+	tools := []Tool{
+		{Name: "team_status"},
+		{Name: "tool_search"},
+		{Name: "admin_dashboard_snapshot"},
+		{Name: "admin_dashboard_snapshot"},
+		{Name: "admin_announcement_draft"},
+		{Name: "not_registered"},
+	}
+	require.ElementsMatch(t, []string{
+		"admin_dashboard_stats",
+		"admin_payment_dashboard",
+		"admin_dashboard_snapshot",
+		"admin_announcement_draft",
+	}, roundGrantScope(tools))
 }
 
 func TestGrantRotationAndRecoveryPostgres(t *testing.T) {

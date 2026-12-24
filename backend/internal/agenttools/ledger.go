@@ -89,6 +89,19 @@ func IssueTaskAuthorization(req TaskAuthorizationRequest, now time.Time) (TaskAu
 	}, token, nil
 }
 
+// TaskAuthorizationExpiry 限制任务凭证有效期，并服从登录会话与任务截止时间。
+func TaskAuthorizationExpiry(now, sessionExpiresAt, taskDeadline time.Time) time.Time {
+	now = normalizedNow(now)
+	expiresAt := sessionExpiresAt
+	if maxExpiry := now.Add(maxTaskGrantLifetime); expiresAt.After(maxExpiry) {
+		expiresAt = maxExpiry
+	}
+	if !taskDeadline.IsZero() && taskDeadline.Before(expiresAt) {
+		expiresAt = taskDeadline
+	}
+	return expiresAt
+}
+
 // allows 检查任务凭证、Agent、工具范围和有效期；外部消息不能修改这些字段。
 func (grant TaskAuthorization) allows(token, taskID, agentID, toolName string, now time.Time) bool {
 	if !grant.matches(token, taskID, agentID, now) {
