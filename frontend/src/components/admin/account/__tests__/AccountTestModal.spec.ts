@@ -144,6 +144,29 @@ describe('AccountTestModal', () => {
     expect(preview.attributes('src')).toBe('data:image/png;base64,QUJD')
   })
 
+  it('管理员测试完成后显示上游用量、缓存和速度指标', async () => {
+    global.fetch = vi.fn().mockResolvedValue(createStreamResponse([
+      'data: {"type":"test_start","model":"gpt-test"}\n',
+      'data: {"type":"content","text":"hello"}\n',
+      'data: {"type":"test_complete","success":true,"metrics":{"usage_available":true,"input_tokens":24,"output_tokens":8,"cache_read_tokens":16,"cache_creation_tokens":4,"duration_ms":725,"first_token_ms":201,"tokens_per_second":12.4}}\n'
+    ])) as any
+    const wrapper = mountModal({ id: 46, name: 'OpenAI Key', platform: 'openai', type: 'apikey', status: 'active' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    const startButton = wrapper.findAll('button').find(button => button.text().includes('admin.accounts.startTest'))
+    expect(startButton).toBeTruthy()
+    await startButton!.trigger('click')
+    await flushPromises()
+
+    const metrics = wrapper.get('[data-test="account-test-metrics"]')
+    expect(metrics.text()).toContain('admin.accounts.testUsageAndSpeed')
+    expect(metrics.text()).toContain('24')
+    expect(metrics.text()).toContain('8')
+    expect(metrics.text()).toContain('16')
+    expect(metrics.text()).toContain('12.4 tok/s')
+    wrapper.unmount()
+  })
+
   it.each(['gemini-nano-banana-2.1', 'gemini-nano-banana-3', 'my-banana'])('Banana 模型或映射别名 %s 使用生图提示词和预览', async (model) => {
     getAvailableModels.mockResolvedValue([{ id: model, display_name: model }])
     const wrapper = mountModal({

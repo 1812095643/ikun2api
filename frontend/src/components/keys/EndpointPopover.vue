@@ -11,6 +11,8 @@ const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 const copiedEndpoint = shallowRef<string | null>(null)
 const expanded = shallowRef(false)
+const probes = shallowRef<Record<string, { state: 'loading' | 'ready' | 'unreachable'; latency?: number }>>({})
+const probeControllers = new Map<string, AbortController>()
 const endpointsId = useId()
 const endpointsMenu = useTemplateRef<HTMLDivElement>('endpointsMenu')
 const endpointsTrigger = useTemplateRef<HTMLButtonElement>('endpointsTrigger')
@@ -34,8 +36,36 @@ function copyHint(endpoint: string) {
   return t(copiedEndpoint.value === endpoint ? 'keys.endpoints.copiedHint' : 'keys.endpoints.clickToCopy')
 }
 
-function speedTestUrl(endpoint: string) {
-  return 'https://www.tcptest.cn/http/' + encodeURIComponent(endpoint)
+function probeLabel(endpoint: string) {
+  const probe = probes.value[endpoint]
+  if (probe?.state === 'loading') return t('keys.endpoints.speedTesting')
+  if (probe?.state === 'ready') return t('keys.endpoints.latencyMs', { ms: probe.latency ?? 0 })
+  if (probe?.state === 'unreachable') return t('keys.endpoints.unreachable')
+  return t('keys.endpoints.speedTest')
+}
+
+async function probe(endpoint: string) {
+  if (probes.value[endpoint]?.state === 'loading') return
+  const controller = new AbortController()
+  probeControllers.set(endpoint, controller)
+  const timeout = window.setTimeout(() => controller.abort(), 8000)
+  probes.value = { ...probes.value, [endpoint]: { state: 'loading' } }
+  const startedAt = performance.now()
+  try {
+    await fetch(endpoint, {
+      method: 'HEAD',
+      mode: 'no-cors',
+      cache: 'no-store',
+      credentials: 'omit',
+      signal: controller.signal,
+    })
+    probes.value = { ...probes.value, [endpoint]: { state: 'ready', latency: Math.round(performance.now() - startedAt) } }
+  } catch {
+    probes.value = { ...probes.value, [endpoint]: { state: 'unreachable' } }
+  } finally {
+    window.clearTimeout(timeout)
+    if (probeControllers.get(endpoint) === controller) probeControllers.delete(endpoint)
+  }
 }
 
 function closeEndpoints(event: KeyboardEvent) {
@@ -45,7 +75,11 @@ function closeEndpoints(event: KeyboardEvent) {
   endpointsTrigger.value?.focus()
 }
 
-onBeforeUnmount(() => window.clearTimeout(copiedResetTimer))
+onBeforeUnmount(() => {
+  window.clearTimeout(copiedResetTimer)
+  for (const controller of probeControllers.values()) controller.abort()
+  probeControllers.clear()
+})
 </script>
 
 <template>
@@ -60,13 +94,13 @@ onBeforeUnmount(() => window.clearTimeout(copiedResetTimer))
       <code class="min-w-0 flex-1 truncate">{{ primaryEndpoint.endpoint }}</code>
       <Icon :name="copiedEndpoint === primaryEndpoint.endpoint ? 'check' : 'copy'" size="sm" class="shrink-0" />
     </button>
-    <a
-      :href="speedTestUrl(primaryEndpoint.endpoint)" target="_blank" rel="noopener noreferrer"
-      class="endpoint-icon endpoint-inline"
-      :title="t('keys.endpoints.speedTest')" :aria-label="t('keys.endpoints.speedTest') + ': ' + primaryEndpoint.name"
-    >
-      <Icon name="bolt" size="sm" />
-    </a>
+    <button type="button" class="endpoint-probe endpoint-inline" :class="'probe-' + (probes[primaryEndpoint.endpoint]?.state || 'idle')"
+      :disabled="probes[primaryEndpoint.endpoint]?.state === 'loading'" :title="t('keys.endpoints.probeHint')"
+      :aria-label="probeLabel(primaryEndpoint.endpoint) + ': ' + primaryEndpoint.name" @click="probe(primaryEndpoint.endpoint)">
+      <span v-if="probes[primaryEndpoint.endpoint]?.state === 'loading'" class="endpoint-spinner" aria-hidden="true"></span>
+      <Icon v-else name="bolt" size="sm" />
+      <span>{{ probeLabel(primaryEndpoint.endpoint) }}</span>
+    </button>
     <button
       ref="endpointsTrigger" type="button" class="endpoint-icon endpoint-more"
       :class="{ 'endpoint-more-single': !extraCount }"
@@ -93,13 +127,13 @@ onBeforeUnmount(() => window.clearTimeout(copiedResetTimer))
           </span>
           <Icon :name="copiedEndpoint === item.endpoint ? 'check' : 'copy'" size="sm" class="shrink-0" />
         </button>
-        <a
-          :href="speedTestUrl(item.endpoint)" target="_blank" rel="noopener noreferrer"
-          class="endpoint-icon rounded-md"
-          :title="t('keys.endpoints.speedTest')" :aria-label="t('keys.endpoints.speedTest') + ': ' + item.name"
-        >
-          <Icon name="bolt" size="sm" />
-        </a>
+        <button type="button" class="endpoint-probe endpoint-menu-probe rounded-md" :class="'probe-' + (probes[item.endpoint]?.state || 'idle')"
+          :disabled="probes[item.endpoint]?.state === 'loading'" :title="t('keys.endpoints.probeHint')"
+          :aria-label="probeLabel(item.endpoint) + ': ' + item.name" @click="probe(item.endpoint)">
+          <span v-if="probes[item.endpoint]?.state === 'loading'" class="endpoint-spinner" aria-hidden="true"></span>
+          <Icon v-else name="bolt" size="sm" />
+          <span>{{ probeLabel(item.endpoint) }}</span>
+        </button>
       </li>
     </ul>
   </div>
@@ -107,40 +141,74 @@ onBeforeUnmount(() => window.clearTimeout(copiedResetTimer))
 
 <style scoped>
 .endpoint-bar {
-  @apply relative flex min-w-0 items-stretch rounded-xl border border-gray-200 bg-white text-xs text-gray-600 dark:border-dark-600 dark:bg-dark-800 dark:text-dark-200;
-  min-height: 2.625rem;
+  @apply relative flex min-w-0 items-stretch rounded-[11px] border text-xs;
+  min-height: 42px;
+  color: var(--ikun-muted);
+  background: var(--ikun-panel);
+  border-color: var(--ikun-line);
 }
 
 .endpoint-copy,
 .endpoint-menu-copy {
-  @apply flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2 text-left transition-colors hover:text-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 dark:hover:text-primary-300;
+  @apply flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500;
+}
+.endpoint-copy:hover,
+.endpoint-menu-copy:hover { color: var(--ikun-text); }
+.endpoint-copy code { color: var(--ikun-text); font: 500 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: -.01em; }
+.endpoint-copy :deep(svg) { color: var(--ikun-muted); }
+.endpoint-copy:hover :deep(svg) { color: var(--ikun-accent); }
+.endpoint-copy .endpoint-label { color: var(--ikun-accent); background: color-mix(in srgb, var(--ikun-accent) 9%, transparent); }
+.endpoint-menu-copy .endpoint-label { color: var(--ikun-text); }
+.endpoint-menu-copy code { color: var(--ikun-muted); font: 500 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.endpoint-menu-copy > span { display: block; }
+.endpoint-bar :focus-visible { outline-color: var(--ikun-accent); }
+.endpoint-bar .endpoint-label { border: 0; border-radius: 5px; padding: 3px 6px; }
+.endpoint-bar .endpoint-copy { border-radius: 9px; }
+.endpoint-bar.is-compact .endpoint-copy { border-inline-end: 0; }
+.endpoint-bar.is-compact .endpoint-probe { border-inline-start: 0; }
+.endpoint-menu {
+  @apply absolute end-0 top-full z-30 mt-1 divide-y divide-gray-100 overflow-y-auto rounded-xl text-sm shadow-lg ring-1 ring-gray-900/10 dark:divide-dark-700 dark:ring-dark-600;
+  width: min(23rem, 100cqw);
+  max-height: min(20rem, 50vh);
+  color: var(--ikun-text);
+  background: var(--ikun-panel);
 }
 
 .endpoint-label {
-  @apply shrink-0 truncate border-e border-gray-200 pe-2 font-medium text-gray-700 dark:border-dark-600 dark:text-dark-100;
+  @apply shrink-0 truncate font-semibold;
   max-width: 8rem;
 }
 
 .endpoint-icon {
-  @apply inline-flex shrink-0 items-center justify-center rounded-lg px-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-primary-500 dark:text-dark-200 dark:hover:bg-dark-700 dark:hover:text-primary-300;
+  @apply inline-flex shrink-0 items-center justify-center rounded-lg px-1.5 transition-colors focus-visible:outline focus-visible:-outline-offset-2;
+  color: var(--ikun-muted);
 }
+.endpoint-icon:hover {
+  color: var(--ikun-accent);
+  background: color-mix(in srgb, var(--ikun-accent) 8%, transparent);
+}
+
+.endpoint-probe {
+  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-e-[10px] border-s px-2.5 transition-colors focus-visible:outline focus-visible:-outline-offset-2 disabled:cursor-wait;
+  border-color: var(--ikun-line);
+  color: var(--ikun-muted);
+  background: color-mix(in srgb, var(--ikun-panel) 75%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.endpoint-probe:hover:not(:disabled) { color: var(--ikun-accent); background: color-mix(in srgb, var(--ikun-accent) 7%, transparent); }
+.endpoint-probe.probe-ready { @apply text-emerald-700 dark:text-emerald-300; }
+.endpoint-probe.probe-unreachable { @apply text-rose-600 dark:text-rose-300; }
+.endpoint-spinner { width: 12px; height: 12px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: endpoint-spin .7s linear infinite; }
+@keyframes endpoint-spin { to { transform: rotate(360deg); } }
+.endpoint-menu-probe { @apply min-h-8 px-2; border-inline-start: 0; background: transparent; }
 
 .endpoint-more {
   @apply gap-1 border-s border-gray-200 pe-2 font-medium tabular-nums dark:border-dark-600;
 }
 
-.endpoint-menu {
-  @apply absolute end-0 top-full z-30 mt-1 divide-y divide-gray-100 overflow-y-auto rounded-xl bg-white text-sm shadow-lg ring-1 ring-gray-900/10 dark:divide-dark-700 dark:bg-dark-800 dark:ring-dark-600;
-  width: min(23rem, 100cqw);
-  max-height: min(20rem, 50vh);
-}
-
 .endpoint-menu-copy {
   @apply items-start px-2 py-1;
-}
-
-.endpoint-menu .endpoint-icon {
-  @apply min-h-8 px-2;
+  border-radius: 8px;
 }
 
 .endpoint-compact-label,

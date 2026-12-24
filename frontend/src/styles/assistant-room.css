@@ -60,9 +60,13 @@
 .agent-choice button { flex: 1; justify-content:center; padding: 8px; overflow-wrap: anywhere; }
 .agent-choice button[aria-pressed=true], .room-history .chosen { background: #438afa12; border-color: #438afa99; }
 .room-history { display:grid; gap:8px; }
-.room-history button:not(.ant-btn) { display:flex; align-items:center; justify-content:space-between; padding: 12px; gap: 10px; border-radius: 8px; min-width: 0; }
-.room-history button:hover { background:#8881; }
-.room-history span { text-overflow: ellipsis; white-space: nowrap; overflow:hidden; }
+.room-history-item { display:flex; align-items:center; gap:4px; min-width:0; border:1px solid transparent; border-radius:9px; padding:3px 5px; transition:background .18s ease,border-color .18s ease; }
+.room-history-item:hover { background:#8881; }
+.room-history-open { display:flex; align-items:center; justify-content:space-between; flex:1; min-width:0; padding:9px 6px; gap:10px; border:0; background:transparent; text-align:left; }
+.room-history-open span { text-overflow: ellipsis; white-space: nowrap; overflow:hidden; }
+.room-history-controls { display:flex; align-items:center; gap:0; opacity:.56; }
+.room-history-item:hover .room-history-controls, .room-history-controls:focus-within { opacity:1; }
+.room-history-controls :deep(.ant-btn) { width:28px; height:28px; padding:0; }
 .room-history time { font-size:12px; opacity:.65; flex:none; }
 @media (max-width: 760px) {
   .agent-bar { padding: 10px 12px; flex-wrap:wrap; gap: 6px; }

@@ -148,6 +148,21 @@
           <div v-for="(line, index) in outputLines" :key="index" :class="line.class">{{ line.text }}</div>
           <div v-if="streamingContent" class="text-green-300">{{ streamingContent }}</div>
         </div>
+        <div v-if="testMetrics" class="test-metrics" data-test="account-test-metrics">
+          <div class="test-metrics-title">{{ t('admin.accounts.testUsageAndSpeed') }}</div>
+          <div class="test-metrics-grid">
+            <div class="test-metrics-usage">
+              <span class="test-metrics-label">{{ t('admin.accounts.testTokenUsage') }}</span>
+              <UsageTokenCounts v-if="testMetrics.usage_available" :row="testUsageCounts" />
+              <span v-else class="test-metrics-unavailable">{{ t('admin.accounts.testUsageUnavailable') }}</span>
+            </div>
+            <dl class="test-metrics-timing">
+              <div><dt>{{ t('admin.accounts.testDuration') }}</dt><dd>{{ formatTestMetricMs(testMetrics.duration_ms) }}</dd></div>
+              <div><dt>{{ t('admin.accounts.testFirstToken') }}</dt><dd>{{ formatTestMetricMs(testMetrics.first_token_ms) }}</dd></div>
+              <div><dt>{{ t('admin.accounts.testTPS') }}</dt><dd>{{ testMetrics.tokens_per_second > 0 ? `${testMetrics.tokens_per_second.toFixed(1)} tok/s` : '—' }}</dd></div>
+            </dl>
+          </div>
+        </div>
       </section>
 
       <div v-if="generatedAudios.length > 0" class="space-y-2">
@@ -210,6 +225,7 @@ import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
+import UsageTokenCounts from '@/components/usage/UsageTokenCounts.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { isGeminiImageGenerationModel } from '@/utils/imageModels'
 import { buildApiUrl } from '@/api/client'
@@ -233,6 +249,17 @@ interface PreviewMedia {
 interface PreviewImage {
   url: string
   failed?: boolean
+}
+
+interface AccountTestMetrics {
+  usage_available: boolean
+  input_tokens: number
+  output_tokens: number
+  cache_read_tokens: number
+  cache_creation_tokens: number
+  duration_ms: number
+  first_token_ms: number
+  tokens_per_second: number
 }
 
 const props = defineProps<{
@@ -267,6 +294,7 @@ let abortController: AbortController | null = null
 const generatedImages = ref<PreviewImage[]>([])
 const generatedAudios = ref<PreviewMedia[]>([])
 const generatedVideos = ref<PreviewMedia[]>([])
+const testMetrics = ref<AccountTestMetrics | null>(null)
 const previewOpen = ref(false)
 const modelLoadFailed = ref(false)
 const isRunning = computed(() => status.value === 'connecting')
@@ -658,7 +686,23 @@ const resetState = () => {
   generatedImages.value = []
   generatedAudios.value = []
   generatedVideos.value = []
+  testMetrics.value = null
   previewOpen.value = false
+}
+
+const testUsageCounts = computed(() => ({
+  input_tokens: testMetrics.value?.input_tokens ?? 0,
+  output_tokens: testMetrics.value?.output_tokens ?? 0,
+  cache_read_tokens: testMetrics.value?.cache_read_tokens ?? 0,
+  cache_creation_tokens: testMetrics.value?.cache_creation_tokens ?? 0,
+  cache_creation_5m_tokens: 0,
+  cache_creation_1h_tokens: 0,
+  image_input_tokens: 0,
+  image_output_tokens: 0
+}))
+
+function formatTestMetricMs(value: number) {
+  return value > 0 ? `${value.toLocaleString()} ms` : '—'
 }
 
 const handleClose = () => {
@@ -872,6 +916,7 @@ const handleEvent = (event: {
   request_id?: string
   success?: boolean
   error?: string
+  metrics?: AccountTestMetrics
   image_url?: string
   audio_url?: string
   video_url?: string
@@ -954,6 +999,7 @@ const handleEvent = (event: {
       break
 
     case 'test_complete':
+      testMetrics.value = event.metrics || null
       // Move streaming content to output lines
       if (streamingContent.value) {
         addLine(streamingContent.value, 'text-green-300')
@@ -972,6 +1018,7 @@ const handleEvent = (event: {
       break
 
     case 'error':
+      testMetrics.value = event.metrics || null
       if (props.account?.platform === 'openai_bps') {
         const code = event.upstream_error_code || event.code
         if (code) addLine(`${t('admin.accounts.bps.errorCode')}: ${code}`, 'text-red-400')
@@ -1002,6 +1049,16 @@ const copyOutput = () => {
 .test-result { border-block-start: 1px solid var(--ikun-line); padding-top: 14px; display: grid; gap: 10px; }
 .test-result header { justify-content: space-between; min-height: 24px; flex-wrap: wrap; }
 .test-log { max-height: 44dvh; overflow: auto; padding: 14px 16px; border-radius: 8px; background: #101722; font: 13px/1.7 ui-monospace, monospace; white-space: pre-wrap; }
+.test-metrics { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--ikun-line); border-radius: 9px; background: var(--ikun-panel); }
+.test-metrics-title { color: var(--ikun-text); font-size: 13px; font-weight: 600; }
+.test-metrics-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); align-items: center; gap: 14px; }
+.test-metrics-usage { display: grid; gap: 5px; min-width: 0; }
+.test-metrics-label { color: var(--ikun-muted); font-size: 11px; }
+.test-metrics-unavailable { color: var(--ikun-muted); font-size: 13px; }
+.test-metrics-timing { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.test-metrics-timing > div { display: grid; gap: 2px; min-width: 0; }
+.test-metrics-timing dt { color: var(--ikun-muted); font-size: 11px; }
+.test-metrics-timing dd { margin: 0; color: var(--ikun-text); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .test-result :deep(.ant-alert-message) { overflow-wrap: anywhere; }
 .test-images { display: grid; gap: 8px; min-width: 0; }
 .test-images h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ikun-text); }
@@ -1012,4 +1069,8 @@ const copyOutput = () => {
 .test-image-item :deep(.ant-image-img) { display: block; width: auto; max-width: 100%; max-height: 340px; object-fit: contain; }
 .test-image-pending { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 72px; color: var(--ikun-muted); }
 .test-images :deep(.ant-alert-message) { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .test-metrics-grid { grid-template-columns: minmax(0, 1fr); }
+  .test-metrics-timing { gap: 6px; }
+}
 </style>

@@ -69,6 +69,8 @@ func TestAccountTestPayloadsUseCustomPrompt(t *testing.T) {
 
 	responsesPayload := createOpenAITestPayload("gpt-5.4", false, "custom Responses prompt")
 	require.Equal(t, "custom Responses prompt", responsesPayload["input"].([]map[string]any)[0]["content"].([]map[string]any)[0]["text"])
+	chatPayload := createOpenAIChatCompletionsTestPayload("gpt-5.4", "custom Chat prompt")
+	require.Equal(t, map[string]any{"include_usage": true}, chatPayload["stream_options"])
 
 	grokPayload, err := buildGrokQuotaProbeBody("grok-4.5", "custom Grok prompt")
 	require.NoError(t, err)

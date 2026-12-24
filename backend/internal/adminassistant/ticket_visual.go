@@ -211,11 +211,11 @@ func (s *store) beginVisualRound(ctx context.Context, l lease, approval string) 
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE runs SET rounds=rounds+1,detail='正在识别已确认的图片',updated=?
 			WHERE task=? AND agent=? AND session_id=? AND token_version=? AND session_exp>? AND revision=?
-			AND state='review_required' AND phase='confirming' AND rounds<?
+			AND state='review_required' AND phase='confirming'
 			AND EXISTS(SELECT 1 FROM reviews WHERE task=runs.task AND agent=runs.agent AND approval=? AND expires>?)
 			AND EXISTS(SELECT 1 FROM agent_settings WHERE agent=runs.agent AND owner=? AND revision=runs.revision)
 			AND NOT EXISTS(SELECT 1 FROM controls WHERE paused=1 AND agent IN ('all',runs.agent))`,
-			nowMS(), l.task, l.agent, l.session.ID, l.session.Version, nowMS(), l.revision, maxRounds, approval, nowMS(), l.session.UserID)
+			nowMS(), l.task, l.agent, l.session.ID, l.session.Version, nowMS(), l.revision, approval, nowMS(), l.session.UserID)
 		if err != nil {
 			return err
 		}
@@ -235,7 +235,10 @@ func (w *worker) readApprovedVisual(ctx context.Context, l lease, spec agenttool
 		return nil, ErrTool
 	}
 	// 让审批请求在 HTTP 截止前有时间落回执；审批、会话或协调器失效也会中断本轮。
-	deadline := minTime(time.UnixMilli(l.deadline), reviewer.ExpiresAt)
+	deadline := reviewer.ExpiresAt
+	if l.deadline > 0 {
+		deadline = minTime(time.UnixMilli(l.deadline), deadline)
+	}
 	if end, ok := ctx.Deadline(); ok {
 		deadline = minTime(deadline, end.Add(-3*time.Second))
 	}

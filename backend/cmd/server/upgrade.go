@@ -10,9 +10,7 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/MACOS-DO/sub4api/internal/setup"
 	_ "github.com/lib/pq"
-	"io"
 	"os"
-	"strings"
 	"time"
 )
 
@@ -48,29 +46,7 @@ func runUpgradeBackup(dir, restore string) error {
 	defer cancel()
 	dumper := repository.NewPgDumper(cfg, db)
 	if restore != "" {
-		f, err := os.Open(restore)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		expected, err := os.ReadFile(restore + ".sha256")
-		if err != nil {
-			return fmt.Errorf("snapshot integrity record missing")
-		}
-		actual, err := service.UpgradeFileHash(restore)
-		if err != nil || actual != strings.TrimSpace(string(expected)) {
-			return fmt.Errorf("snapshot integrity check failed")
-		}
-		header := make([]byte, 1024*1024)
-		n, _ := f.Read(header)
-		if _, err = f.Seek(0, 0); err != nil {
-			return err
-		}
-		prefix := "DROP SCHEMA IF EXISTS public CASCADE;\n"
-		if !strings.Contains(string(header[:n]), "CREATE SCHEMA public;") && !strings.Contains(string(header[:n]), "CREATE SCHEMA \"public\";") {
-			prefix += "CREATE SCHEMA public;\n"
-		}
-		return dumper.Restore(ctx, io.MultiReader(strings.NewReader(prefix), f))
+		return service.RestoreUpgradeDatabase(ctx, dumper, restore)
 	}
 	if err := repository.ValidateUpgradeSchema(ctx, db); err != nil {
 		return err

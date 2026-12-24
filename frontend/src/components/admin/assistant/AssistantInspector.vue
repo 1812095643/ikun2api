@@ -7,6 +7,8 @@ const props = defineProps<{ panel: 'receipts' | 'tools' | 'memory'; room: string
 const app = useAppStore()
 const prefs = ref('')
 const note = ref('')
+const shared = ref('')
+const memoryEdited = ref(false)
 const busy = ref(false)
 const error = ref('')
 const receipts = ref<Receipt[]>([])
@@ -24,9 +26,11 @@ async function load() {
   try {
     if (props.panel === 'memory') {
       if (!props.ready) return
-      const [personal, local] = await Promise.all([assistant.memory('preferences'), props.room ? assistant.memory(props.room) : null])
+      const [personal, file, local] = await Promise.all([assistant.memory('preferences'), assistant.memory('shared'), props.room ? assistant.memory(props.room) : null])
       prefs.value = personal.content
+      shared.value = file.content
       note.value = local?.content || ''
+      memoryEdited.value = false
     } else if (props.panel === 'receipts' && props.task) {
       const all: Receipt[] = []
       for (let offset = 0; offset < 32; offset += 8) {
@@ -46,17 +50,25 @@ async function load() {
   finally { if (turn === generation) busy.value = false }
 }
 async function remember() {
+  if (new TextEncoder().encode(shared.value).length > 256 * 1024) {
+    error.value = '共享记忆超过 256 KiB，请精简后再保存。'
+    return
+  }
   busy.value = true
   try {
     await assistant.remember('preferences', prefs.value)
+    await assistant.remember('shared', shared.value)
     if (props.room) await assistant.remember(props.room, note.value)
+    memoryEdited.value = false
     app.showSuccess('记忆已更新')
     error.value = ''
   } catch (e) { error.value = (e as Error).message }
   finally { busy.value = false }
 }
 onMounted(load)
-watch(() => props.revision, () => { if (props.panel === 'receipts') void load() })
+watch(() => props.revision, () => {
+  if (props.panel === 'receipts' || props.panel === 'memory' && !memoryEdited.value) void load()
+})
 watch([query, area], (_, __, cleanup) => {
   const timer = setTimeout(load, 220)
   cleanup(() => clearTimeout(timer))
@@ -67,9 +79,10 @@ watch([query, area], (_, __, cleanup) => {
   <div class="inspector">
     <Alert v-if="error" :message="error" type="warning" />
     <template v-if="panel === 'memory'">
-      <label>两位助理共用的个人偏好<Textarea v-model:value="prefs" :disabled="!ready" :rows="6" placeholder="如：每日流水按币种分开，先报实收。" :maxlength="1024" /></label>
-      <label v-if="room">本次会话摘要<Textarea v-model:value="note" :disabled="!ready" :rows="6" placeholder="只在这次对话里使用" :maxlength="1024" /></label>
-      <small>清空后保存即可删除。不要记录密码或密钥。</small>
+      <label>两位助理共用 · MEMORY.md<Textarea v-model:value="shared" :disabled="!ready" :rows="16" placeholder="# 助理共享记忆\n经核实、长期有效的站点规则和工作偏好。" :maxlength="262144" @input="memoryEdited = true" /></label>
+      <label>管理员偏好<Textarea v-model:value="prefs" :disabled="!ready" :rows="4" placeholder="如：每日流水按币种分开，先报实收。" :maxlength="4096" @input="memoryEdited = true" /></label>
+      <label v-if="room">本次会话摘要<Textarea v-model:value="note" :disabled="!ready" :rows="6" placeholder="只在这次对话里使用" :maxlength="1024" @input="memoryEdited = true" /></label>
+      <small>两位助理会将核实后的长期规则自动追加到 MEMORY.md；文件可编辑或清空。不要记录密码、密钥或一次性信息。</small>
       <Button type="primary" :disabled="!ready" :loading="busy" @click="remember">保存记忆</Button>
     </template>
     <template v-else-if="panel === 'tools'">

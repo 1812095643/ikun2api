@@ -17,15 +17,13 @@ const (
 	Meijiaoyang  = "meijiaoyang"
 	Zhengxiatou  = "zhengxiatou"
 	maxQueue     = 20
-	maxActiveMS  = 180_000
 	leaseMS      = 12_000
-	maxBody      = 16 << 10
+	maxBody      = 1 << 20
 	maxText      = 8 << 10
-	maxReply     = 12 << 10
-	maxRoundBody = 160 << 10
+	maxReply     = 256 << 10
+	maxRoundBody = 32 << 20
 	maxEvents    = 96
-	maxResult    = 64 << 10
-	maxRounds    = 32
+	maxResult    = 1 << 20
 )
 
 var agents = [...]string{Meijiaoyang, Zhengxiatou}
@@ -125,6 +123,7 @@ type Dispatch struct {
 }
 
 type ModelConfig struct {
+	LimitsVersion  int    `json:"limits_version,omitempty"`
 	Avatar         string `json:"avatar,omitempty"`
 	Permission     string `json:"permission,omitempty"`
 	KeyID          int64  `json:"key_id"`
@@ -141,15 +140,38 @@ type ModelConfig struct {
 	MonthlyTokens  int64  `json:"monthly_tokens"`
 }
 
+func normalizeModelConfigLimits(cfg *ModelConfig) {
+	if cfg == nil || cfg.LimitsVersion >= 1 {
+		return
+	}
+	// 旧版模型与任务上限改为自动或不限；日月预算可能是管理员主动设置，不能自动放开。
+	if cfg.ContextTokens == 65536 {
+		cfg.ContextTokens = 0
+	}
+	if cfg.OutputTokens == 4096 {
+		cfg.OutputTokens = 0
+	}
+	if cfg.MaxSteps == 30 {
+		cfg.MaxSteps = 0
+	}
+	if cfg.TimeoutSeconds == 180 {
+		cfg.TimeoutSeconds = 0
+	}
+	cfg.LimitsVersion = 1
+}
+
 var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,127}$`)
+var credentialMemoryPattern = regexp.MustCompile(`(?i)(?:(?:api[_ -]?key|password|passwd|secret|bearer|access[_ -]?token|refresh[_ -]?token)\s*[:=]\s*[^\s]+|(?:sk|ghp|gho|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{8,})`)
 
 func (c ModelConfig) valid() bool {
 	return (c.Permission == "" || c.Permission == "chat" || c.Permission == "read" || c.Permission == "confirm") && (c.Avatar == "" || validID(c.Avatar)) && c.KeyID > 0 && c.GroupID > 0 && modelPattern.MatchString(c.Model) &&
 		validText(c.Name, 96, true) && validText(c.Personality, 2048, true) && validText(c.Address, 96, true) &&
-		c.ContextTokens >= 4096 && c.ContextTokens <= 65536 && c.OutputTokens >= 128 && c.OutputTokens <= 4096 &&
-		c.OutputTokens <= c.ContextTokens/2 && c.MaxSteps >= 1 && c.MaxSteps <= 30 &&
-		c.TimeoutSeconds >= 0 && c.TimeoutSeconds <= 180 && c.DailyTokens >= int64(c.ContextTokens) && c.DailyTokens <= 10_000_000 &&
-		c.MonthlyTokens >= c.DailyTokens && c.MonthlyTokens <= 150_000_000
+		c.ContextTokens >= 1 && c.OutputTokens >= 0 &&
+		(c.OutputTokens == 0 || c.OutputTokens <= c.ContextTokens) &&
+		c.MaxSteps >= 0 &&
+		c.TimeoutSeconds >= 0 &&
+		c.DailyTokens >= 0 && c.MonthlyTokens >= 0 &&
+		(c.DailyTokens == 0 || c.MonthlyTokens == 0 || c.MonthlyTokens >= c.DailyTokens)
 }
 
 func isAgent(id string) bool { return id == Meijiaoyang || id == Zhengxiatou }

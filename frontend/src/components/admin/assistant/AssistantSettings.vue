@@ -10,22 +10,29 @@ const props = defineProps<{ id: Member; config?: AgentConfig; status?: Assistant
 const emit = defineEmits<{ refresh: []; saved: [] }>()
 const app = useAppStore()
 const draft = reactive<AgentConfig>({
+  limits_version: 1,
   key_id: 0, group_id: 0, name: names[props.id], personality: '', address: '老板', model: '',
-  context_tokens: 16384, output_tokens: 2048, max_steps: 12, timeout_seconds: 180, daily_tokens: 500000, monthly_tokens: 8000000, permission: 'read'
+  context_tokens: 0, output_tokens: 0, max_steps: 0, timeout_seconds: 0, daily_tokens: 0, monthly_tokens: 0, permission: 'read'
 })
 if (props.config?.key_id) {
   Object.assign(draft, props.config)
   draft.name ||= names[props.id]
   draft.permission ||= 'read'
-  draft.timeout_seconds ||= 180
+  if (!props.config.daily_tokens && !props.config.monthly_tokens) {
+    draft.daily_tokens = 0
+    draft.monthly_tokens = 0
+  }
 }
 const keys = ref<KeyChoice[]>([])
+const models = ref<import('@/api/admin/assistant').AssistantModel[]>([])
+const modelsLoading = ref(false)
 const page = ref(0)
 const more = ref(false)
 const busy = ref(false)
 const imageFile = ref<HTMLInputElement>()
 const problem = ref('')
 const choices = computed(() => keys.value.map(k => ({ label: k.group + ' · ' + (k.name || 'Key #' + k.id), value: k.id })))
+const selectedModel = computed(() => models.value.find(m => m.name === draft.model))
 async function loadKeys() {
   try {
     const data = await assistant.choices(page.value + 1)
@@ -34,17 +41,42 @@ async function loadKeys() {
     page.value++
   } catch (e) { problem.value = (e as Error).message }
 }
-onMounted(() => { if (props.status?.ready) void loadKeys() })
+function chooseModel(name: string) {
+  draft.model = name
+  const model = models.value.find(item => item.name === name)
+  draft.context_tokens = model?.context_window || 0
+  draft.output_tokens = model?.max_output_tokens ? Math.min(model.max_output_tokens, model.context_window || model.max_output_tokens) : 0
+}
+async function chooseKey(id: number, preserveConfig = false) {
+  const previousModel = draft.model
+  draft.key_id = id
+  draft.model = ''
+  models.value = []
+  if (!id) return
+  modelsLoading.value = true
+  try {
+    models.value = await assistant.models(id)
+    const next = models.value.find(model => model.name === previousModel) || models.value[0]
+    if (preserveConfig && next?.name === previousModel) draft.model = next.name
+    else chooseModel(next?.name || '')
+  } catch (e) { problem.value = (e as Error).message }
+  finally { modelsLoading.value = false }
+}
+onMounted(async () => {
+  if (!props.status?.ready) return
+  await loadKeys()
+  if (draft.key_id) await chooseKey(draft.key_id, true)
+})
 async function save() {
-  if (busy.value) return
+  if (busy.value || modelsLoading.value) return
   const key = keys.value.find(k => k.id === draft.key_id)
   if (key) draft.group_id = key.group_id
   if (!draft.name.trim() || !draft.key_id || !draft.model.trim()) {
     problem.value = '请填写名字、选择自己的 Key 并填写模型。'
     return
   }
-  if (draft.output_tokens > draft.context_tokens / 2 || draft.daily_tokens < draft.context_tokens || draft.monthly_tokens < draft.daily_tokens) {
-    problem.value = '输出不能超过上下文的一半；日预算至少能容纳一轮，月预算不能小于日预算。'
+  if (draft.output_tokens > 0 && draft.context_tokens > 0 && draft.output_tokens > draft.context_tokens || draft.daily_tokens > 0 && draft.monthly_tokens > 0 && draft.monthly_tokens < draft.daily_tokens) {
+    problem.value = '输出上限不能超过上下文长度，月预算不能小于已设置的日预算。'
     return
   }
   busy.value = true
@@ -84,11 +116,16 @@ async function pause() {
   catch (e) { problem.value = (e as Error).message }
   finally { busy.value = false }
 }
-const limits: [keyof Pick<AgentConfig, 'context_tokens' | 'output_tokens' | 'max_steps' | 'timeout_seconds' | 'daily_tokens' | 'monthly_tokens'>, string, number, number][] = [
-  ['context_tokens', '上下文长度', 4096, 65536], ['output_tokens', '单轮输出上限', 128, 4096],
-  ['max_steps', '工具调用次数', 1, 30], ['timeout_seconds', '活跃时限（秒）', 1, 180],
-  ['daily_tokens', '日预算 · Token', 4096, 10000000], ['monthly_tokens', '月预算 · Token', 4096, 150000000]
+const limits: [keyof Pick<AgentConfig, 'context_tokens' | 'output_tokens' | 'max_steps' | 'timeout_seconds' | 'daily_tokens' | 'monthly_tokens'>, string][] = [
+  ['context_tokens', '上下文长度'], ['output_tokens', '单轮输出上限'],
+  ['max_steps', '工具调用次数'], ['timeout_seconds', '活跃时限（秒）'],
+  ['daily_tokens', '日预算 · Token'], ['monthly_tokens', '月预算 · Token']
 ]
+function limitMax(field: keyof AgentConfig): number | undefined {
+  if (field === 'context_tokens') return selectedModel.value?.context_window || undefined
+  if (field === 'output_tokens') return selectedModel.value?.max_output_tokens || undefined
+  return undefined
+}
 </script>
 
 <template>
@@ -112,17 +149,23 @@ const limits: [keyof Pick<AgentConfig, 'context_tokens' | 'output_tokens' | 'max
       <small>{{ draft.permission === 'chat' ? '不读取管理数据。' : '敏感查询需确认，写入必须审批。不会获得系统命令权限。' }}</small>
     </label>
     <label>站内分组与个人 Key
-      <Select :value="draft.key_id || undefined" show-search option-filter-prop="label" placeholder="选择已绑定分组的个人 Key" :options="choices" @change="v => draft.key_id = Number(v)" />
+      <Select :value="draft.key_id || undefined" show-search option-filter-prop="label" placeholder="选择已绑定分组的个人 Key" :options="choices" :loading="modelsLoading" @change="v => chooseKey(Number(v))" />
       <Button v-if="more" size="small" @click="loadKeys">加载更多</Button>
       <small v-else-if="!choices.length && status?.ready">还没有可用的个人 Key？<RouterLink to="/keys">前往创建</RouterLink></small>
     </label>
-    <label>模型 ID<Input v-model:value="draft.model" placeholder="填写分组可用的模型 ID" :maxlength="128" /></label>
+    <label>模型
+      <Select :value="draft.model || undefined" show-search option-filter-prop="label" placeholder="选择该分组可用的模型" :options="models.map(model => ({ value: model.name, label: model.name }))" :loading="modelsLoading" :disabled="!draft.key_id || !models.length" @change="v => chooseModel(String(v))" />
+      <small v-if="!modelsLoading && !models.length">该 Key 所属分组暂无可用模型列表，请先检查分组与上游账号配置。</small>
+    </label>
     <div class="pairs">
-      <label v-for="[field, title, min, max] in limits" :key="field">{{ title }}
-        <InputNumber v-model:value="draft[field]" :min="min" :max="max" :precision="0" style="width: 100%" />
+      <label v-for="[field, title] in limits" :key="field">{{ title }}
+        <InputNumber v-model:value="draft[field]" :min="0" :max="limitMax(field)" :precision="0" style="width: 100%" />
+        <small v-if="field === 'context_tokens' || field === 'output_tokens'">0 自动采用模型元数据上限</small>
+        <small v-else-if="field === 'max_steps' || field === 'timeout_seconds'">0 不限</small>
+        <small v-else>0 不限</small>
       </label>
     </div>
-    <small>每轮按上下文上限预留预算。修改设置后，未完成任务需重新核对授权。</small>
+    <small>预算为模型调用预留的 Token 上限。修改模型或设置后，未完成任务需重新核对授权。</small>
     <Alert v-if="problem || !status?.ready" type="warning" show-icon :message="problem || '助理服务暂不可用，请在系统设置中重新检查。'" />
     <Button type="primary" :disabled="!status?.ready" :loading="busy" @click="save"><SaveOutlined />保存设置</Button>
   </div>

@@ -87,28 +87,29 @@ WITH identity_periods AS (
 	SELECT account_id, email, effective_at,
 		LEAD(effective_at) OVER (PARTITION BY account_id ORDER BY effective_at) AS effective_until
 	FROM business_account_identities
-), purchased_periods AS (
+), purchased_periods AS MATERIALIZED (
 	SELECT p.account_id, p.effective_at, p.effective_until FROM identity_periods p
 	JOIN business_cost_entries cost ON cost.cost_type='account_purchase' AND cost.account_email=p.email
 		AND cost.voided_at IS NULL
-), usage_daily AS (
+), self_use_periods AS MATERIALIZED (
+	SELECT api_key_id, owner_user_id, effective_from, effective_until
+	FROM business_self_use_api_keys
+	WHERE effective_from < $2
+		AND (effective_until IS NULL OR effective_until > $1)
+), usage_daily AS MATERIALIZED (
 	SELECT (ul.created_at AT TIME ZONE $3)::date AS day,
-		SUM(ul.actual_cost) FILTER (WHERE flags.self_use IS FALSE) AS revenue,
-		SUM(prices.amount) FILTER (WHERE flags.purchased IS FALSE) AS usage_cost,
-		SUM(prices.amount) FILTER (WHERE flags.purchased IS FALSE AND flags.self_use) AS self_use_cost
+		SUM(ul.actual_cost) FILTER (WHERE self_use.api_key_id IS NULL) AS revenue,
+		SUM(prices.amount) FILTER (WHERE purchase.account_id IS NULL) AS usage_cost,
+		SUM(prices.amount) FILTER (WHERE purchase.account_id IS NULL AND self_use.api_key_id IS NOT NULL) AS self_use_cost
 	FROM usage_logs ul
 	LEFT JOIN accounts a ON a.id = ul.account_id
 	LEFT JOIN purchased_periods purchase ON purchase.account_id=COALESCE(a.parent_account_id, ul.account_id)
 		AND purchase.effective_at <= ul.created_at
 		AND (purchase.effective_until IS NULL OR purchase.effective_until > ul.created_at)
-	CROSS JOIN LATERAL (
-		SELECT EXISTS (
-			SELECT 1 FROM business_self_use_api_keys sk
-			WHERE sk.api_key_id = ul.api_key_id AND sk.owner_user_id = ul.user_id
-				AND sk.effective_from <= ul.created_at
-				AND (sk.effective_until IS NULL OR sk.effective_until > ul.created_at)
-		) AS self_use, (purchase.account_id IS NOT NULL) AS purchased
-	) flags
+	LEFT JOIN self_use_periods self_use ON self_use.api_key_id = ul.api_key_id
+		AND self_use.owner_user_id = ul.user_id
+		AND self_use.effective_from <= ul.created_at
+		AND (self_use.effective_until IS NULL OR self_use.effective_until > ul.created_at)
 	CROSS JOIN LATERAL (
 		SELECT COALESCE(ul.account_stats_cost, ul.total_cost) * COALESCE(ul.account_rate_multiplier, 1) AS amount
 	) prices

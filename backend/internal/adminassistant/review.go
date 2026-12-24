@@ -150,7 +150,10 @@ func (r *Runtime) requestReview(ctx context.Context, l lease, grant string, s ag
 		card.Preview["查询条件"] = args
 		card.Preview["范围"] = "只读取本次筛选的脱敏摘要，不更改业务数据"
 	}
-	expiry := minTime(time.UnixMilli(l.deadline), l.session.ExpiresAt)
+	expiry := minTime(now.Add(10*time.Minute), l.session.ExpiresAt)
+	if l.deadline > 0 {
+		expiry = minTime(expiry, time.UnixMilli(l.deadline))
+	}
 	snapshot, e := agenttools.BuildApprovalPreview(agenttools.ApprovalPreviewRequest{
 		TaskID: l.task, InvocationID: card.Invocation, AgentID: l.agent, AdminUserID: l.session.UserID, SessionID: l.session.ID, Tool: s,
 		Arguments: args, Target: card.Preview, ResourceVersion: version, ExpiresAt: expiry}, now)

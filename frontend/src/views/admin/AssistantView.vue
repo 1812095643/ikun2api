@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { Button, Switch, Checkbox, Drawer, Empty, Spin, Textarea, Tooltip, Popconfirm } from 'ant-design-vue'
-import { ApiOutlined, ArrowUpOutlined, ArrowRightOutlined, BookOutlined, CloseOutlined, DollarCircleOutlined, FileSearchOutlined, HistoryOutlined, LineChartOutlined, NotificationOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, SettingOutlined, ToolOutlined, UsergroupAddOutlined } from '@ant-design/icons-vue'
+import { Button, Input, Switch, Checkbox, Drawer, Empty, Spin, Textarea, Tooltip, Popconfirm } from 'ant-design-vue'
+import { ApiOutlined, ArrowUpOutlined, ArrowRightOutlined, BookOutlined, CheckOutlined, CloseOutlined, DeleteOutlined, DollarCircleOutlined, EditOutlined, FileSearchOutlined, HistoryOutlined, LineChartOutlined, NotificationOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, SettingOutlined, ToolOutlined, UsergroupAddOutlined } from '@ant-design/icons-vue'
 import dayjs from 'dayjs'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { assistant, isVisual, members, type Member, type Run, type Task } from '@/api/admin/assistant'
@@ -15,7 +15,7 @@ import AssistantInspector from '@/components/admin/assistant/AssistantInspector.
 import { useStepUp } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 
-const { current, room, status, configs, conversations, label, tasks, messages, select, send, act, load, report, connecting,
+const { current, room, status, configs, conversations, label, tasks, messages, select, renameConversation, deleteConversation, send, act, load, report, connecting,
   disconnected, problem, sending, acting, receiptsChanged } = useRoom()
 type Panel = 'im' | 'history' | 'settings' | 'tools' | 'memory' | 'receipts'
 const route = useRoute()
@@ -27,6 +27,8 @@ const inspect = ref<Task>()
 const chat = ref<HTMLElement>()
 const input = ref<{focus: () => void}>()
 const text = ref('')
+const editingRoom = ref('')
+const editingTitle = ref('')
 const handoff = ref(false)
 const follow = ref(true)
 const title = computed(() => ({ im: '外部接入', history: '历史会话', settings: '助理设置', tools: '业务工具', memory: '本地记忆', receipts: '执行详情' })[panel.value || 'settings'])
@@ -54,6 +56,22 @@ function choose(id?: string) {
   handoff.value = false
   follow.value = true
   void select(id)
+}
+function editTitle(id: string, title: string) {
+  editingRoom.value = id
+  editingTitle.value = title
+}
+async function saveTitle(id: string) {
+  try {
+    await renameConversation(id, editingTitle.value)
+    editingRoom.value = ''
+  } catch (e) { report(e) }
+}
+async function removeRoom(id: string) {
+  try {
+    await deleteConversation(id)
+    if (editingRoom.value === id) editingRoom.value = ''
+  } catch (e) { report(e) }
 }
 function insert(prompt: string) { text.value = prompt; input.value?.focus() }
 function toggle(id: Member) {
@@ -180,7 +198,23 @@ watch(() => room.value?.conversation.seq, async () => {
       <div v-if="panel === 'history'" class="room-history">
         <Button block @click="choose()"><PlusOutlined /> 新会话</Button>
         <Empty v-if="!conversations.length" description="还没有会话" />
-        <button v-for="c in conversations" :key="c.id" :class="{ chosen: c.id === current }" @click="choose(c.id)"><span>{{ c.title }}</span><time>{{ dayjs(c.updated_at_ms).format('MM-DD HH:mm') }}</time></button>
+        <div v-for="c in conversations" :key="c.id" class="room-history-item" :class="{ chosen: c.id === current }">
+          <Input v-if="editingRoom === c.id" v-model:value="editingTitle" :maxlength="240" aria-label="会话名称"
+            @press-enter="saveTitle(c.id)" @keydown.esc="editingRoom = ''" />
+          <button v-else class="room-history-open" @click="choose(c.id)">
+            <span>{{ c.title }}</span><time>{{ dayjs(c.updated_at_ms).format('MM-DD HH:mm') }}</time>
+          </button>
+          <div class="room-history-controls">
+            <Button v-if="editingRoom === c.id" type="text" size="small" aria-label="保存会话名称" @click="saveTitle(c.id)"><CheckOutlined /></Button>
+            <Button v-if="editingRoom === c.id" type="text" size="small" aria-label="取消重命名" @click="editingRoom = ''"><CloseOutlined /></Button>
+            <template v-else>
+              <Button type="text" size="small" :aria-label="'重命名 ' + c.title" @click="editTitle(c.id, c.title)"><EditOutlined /></Button>
+              <Popconfirm title="立即删除此对话及其记录？此操作不可恢复。" ok-text="删除" cancel-text="保留" ok-type="danger" @confirm="removeRoom(c.id)">
+                <Button type="text" danger size="small" :aria-label="'删除 ' + c.title"><DeleteOutlined /></Button>
+              </Popconfirm>
+            </template>
+          </div>
+        </div>
       </div>
       <template v-else-if="panel === 'settings'">
         <div class="mb-4 flex items-center justify-between gap-3 text-sm">

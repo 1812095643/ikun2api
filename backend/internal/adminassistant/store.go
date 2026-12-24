@@ -7,10 +7,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,6 +29,7 @@ type store struct {
 	db       *sql.DB
 	dir      string
 	id       string
+	memoryMu sync.Mutex
 }
 
 func openStore(ctx context.Context, dir string) (*store, error) {
@@ -126,6 +131,70 @@ func (s *store) create(ctx context.Context, owner int64, title string) (Conversa
 		return err
 	})
 	return c, err
+}
+
+func (s *store) renameConversation(ctx context.Context, owner int64, id, title string) error {
+	title = strings.TrimSpace(title)
+	if !validID(id) || !validText(title, 240, false) {
+		return ErrInput
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "UPDATE conversations SET title=?,updated=? WHERE id=? AND owner=?", title, nowMS(), id, owner)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrNotFound
+		}
+		return emit(ctx, tx, id, "conversation", map[string]string{"title": title})
+	})
+}
+
+func (s *store) deleteConversation(ctx context.Context, owner int64, id string) error {
+	if !validID(id) {
+		return ErrInput
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := conversation(ctx, tx, owner, id); err != nil {
+			return err
+		}
+		var active bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+			SELECT 1 FROM tasks t JOIN runs r ON r.task=t.id
+			WHERE t.conversation=? AND r.state IN ('queued','running','waiting_input','paused_auth','review_required')
+		)`, id).Scan(&active); err != nil {
+			return err
+		}
+		if active {
+			return ErrBusy
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM im_outbox WHERE task IN (
+			SELECT id FROM tasks WHERE conversation=?
+		)`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM im_inbox WHERE binding IN (
+			SELECT id FROM im_bindings WHERE room=?
+		)`, id); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, "DELETE FROM conversations WHERE id=? AND owner=?", id, owner)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 func emit(ctx context.Context, tx *sql.Tx, id, kind string, value any) error {
@@ -264,10 +333,14 @@ func loadConfig(ctx context.Context, tx *sql.Tx, user int64, agent string) (Mode
 		return cfg, 0, lookup(err)
 	}
 	err = json.Unmarshal(raw, &cfg)
+	if err == nil {
+		normalizeModelConfigLimits(&cfg)
+	}
 	return cfg, rev, err
 }
 
 func (s *store) setConfig(ctx context.Context, owner int64, agent string, cfg ModelConfig) error {
+	normalizeModelConfigLimits(&cfg)
 	if !isAgent(agent) || !cfg.valid() {
 		return ErrInput
 	}
@@ -285,7 +358,114 @@ func (s *store) setConfig(ctx context.Context, owner int64, agent string, cfg Mo
 	})
 }
 
+func (s *store) sharedMemoryPath(owner int64) string {
+	return filepath.Join(s.dir, "memories", strconv.FormatInt(owner, 10), "MEMORY.md")
+}
+
+func (s *store) readSharedMemory(owner int64) (string, error) {
+	file, err := os.Open(s.sharedMemoryPath(owner))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, 256*1024+1))
+	if err != nil {
+		return "", err
+	}
+	if !validText(string(data), 256*1024, true) {
+		return "", ErrCapacity
+	}
+	return string(data), nil
+}
+
+func (s *store) writeSharedMemory(owner int64, content string) error {
+	if !validText(content, 256*1024, true) {
+		return ErrCapacity
+	}
+	path := s.sharedMemoryPath(owner)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	if content == "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	file, err := os.CreateTemp(dir, ".memory-*")
+	if err != nil {
+		return err
+	}
+	temp := file.Name()
+	defer os.Remove(temp)
+	if err := file.Chmod(0600); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if _, err := file.WriteString(strings.TrimRight(content, "\n")); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(temp, path); err == nil {
+		return nil
+	}
+	backup := path + ".previous"
+	_ = os.Remove(backup)
+	if err := os.Rename(path, backup); err != nil {
+		return os.Rename(temp, path)
+	}
+	if err := os.Rename(temp, path); err != nil {
+		_ = os.Rename(backup, path)
+		return err
+	}
+	return os.Remove(backup)
+}
+
 func (s *store) memory(ctx context.Context, session Session, scope string, value *string) (string, error) {
+	if scope == "shared" {
+		s.memoryMu.Lock()
+		defer s.memoryMu.Unlock()
+		if value != nil {
+			content := strings.TrimSpace(*value)
+			if !validText(content, 256*1024, true) {
+				return "", ErrInput
+			}
+			if content == "" {
+				if err := s.writeSharedMemory(session.UserID, ""); err != nil {
+					return "", err
+				}
+			} else if err := s.writeSharedMemory(session.UserID, content); err != nil {
+				return "", err
+			}
+			_, err := s.db.ExecContext(ctx, "DELETE FROM memories WHERE owner=? AND scope='shared'", session.UserID)
+			return content, err
+		}
+		content, err := s.readSharedMemory(session.UserID)
+		if err != nil || content != "" {
+			return content, err
+		}
+		if err := s.db.QueryRowContext(ctx, "SELECT content FROM memories WHERE owner=? AND scope='shared'", session.UserID).Scan(&content); errors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		} else if err != nil {
+			return "", err
+		}
+		if err := s.writeSharedMemory(session.UserID, content); err != nil {
+			return "", err
+		}
+		_, err = s.db.ExecContext(ctx, "DELETE FROM memories WHERE owner=? AND scope='shared'", session.UserID)
+		return content, err
+	}
 	var content string
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if scope != "preferences" {
@@ -319,6 +499,63 @@ func (s *store) memory(ctx context.Context, session Session, scope string, value
 		return err
 	})
 	return content, err
+}
+
+func (s *store) appendSharedMemory(ctx context.Context, l lease, invocation, entry string) error {
+	entry = strings.TrimSpace(entry)
+	if l.session.UserID < 1 || !validID(l.conversation) || !validID(l.task) || !isAgent(l.agent) ||
+		!strings.HasPrefix(invocation, "call_") || !validText(entry, 1800, false) ||
+		credentialMemoryPattern.MatchString(entry) {
+		return ErrInput
+	}
+	s.memoryMu.Lock()
+	defer s.memoryMu.Unlock()
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := activeLease(ctx, tx, l); err != nil {
+			return err
+		}
+		if err := s.admit(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := conversation(ctx, tx, l.session.UserID, l.conversation); err != nil {
+			return err
+		}
+		var belongs bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=? AND conversation=?)", l.task, l.conversation).Scan(&belongs); err != nil {
+			return err
+		}
+		if !belongs {
+			return ErrNotFound
+		}
+		current, err := s.readSharedMemory(l.session.UserID)
+		if err != nil {
+			return err
+		}
+		if current == "" {
+			if err := tx.QueryRowContext(ctx, "SELECT content FROM memories WHERE owner=? AND scope='shared'", l.session.UserID).Scan(&current); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
+		entry = strings.ReplaceAll(entry, "\n", "\n  ")
+		marker := "<!-- assistant-memory:" + invocation + " -->"
+		if strings.Contains(current, marker) || strings.Contains(current, "- "+entry+"  <!-- assistant-memory:") {
+			return nil
+		}
+		line := "- " + entry + "  " + marker
+		if current = strings.TrimSpace(current); current != "" {
+			current += "\n\n"
+		} else {
+			current = "# 助理共享记忆\n\n"
+		}
+		if len(current)+len(line) > 256*1024 {
+			return ErrCapacity
+		}
+		if err := s.writeSharedMemory(l.session.UserID, current+line+"\n"); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM memories WHERE owner=? AND scope='shared'", l.session.UserID)
+		return err
+	})
 }
 
 func (s *store) dispatch(ctx context.Context, owner Session, cid string, req Dispatch) (Task, error) {

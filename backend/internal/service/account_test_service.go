@@ -62,12 +62,13 @@ type TestEvent struct {
 	Code              string `json:"code,omitempty"`
 	ImageURL          string `json:"image_url,omitempty"`
 	// AudioURL / VideoURL are data: or https URLs for in-browser media players.
-	AudioURL string `json:"audio_url,omitempty"`
-	VideoURL string `json:"video_url,omitempty"`
-	MimeType string `json:"mime_type,omitempty"`
-	Data     any    `json:"data,omitempty"`
-	Success  bool   `json:"success,omitempty"`
-	Error    string `json:"error,omitempty"`
+	AudioURL string              `json:"audio_url,omitempty"`
+	VideoURL string              `json:"video_url,omitempty"`
+	MimeType string              `json:"mime_type,omitempty"`
+	Metrics  *AccountTestMetrics `json:"metrics,omitempty"`
+	Data     any                 `json:"data,omitempty"`
+	Success  bool                `json:"success,omitempty"`
+	Error    string              `json:"error,omitempty"`
 }
 
 // AccountTestOptions carries optional media for admin connectivity tests.
@@ -2931,6 +2932,14 @@ func (s *AccountTestService) processGeminiStream(c *gin.Context, body io.Reader)
 		if resp, ok := data["response"].(map[string]any); ok && resp != nil {
 			data = resp
 		}
+		if usage, ok := data["usageMetadata"].(map[string]any); ok {
+			cached := accountTestMetricValue(usage, "cachedContentTokenCount")
+			updateAccountTestUsage(c,
+				accountTestUncachedInput(accountTestMetricValue(usage, "promptTokenCount"), cached, nil),
+				accountTestMetricValue(usage, "candidatesTokenCount"),
+				cached, nil,
+			)
+		}
 		if candidates, ok := data["candidates"].([]any); ok && len(candidates) > 0 {
 			if candidate, ok := candidates[0].(map[string]any); ok {
 				// Extract content first (before checking completion)
@@ -3020,7 +3029,8 @@ func createOpenAIChatCompletionsTestPayload(modelID string, prompt string) map[s
 				"content": testPrompt,
 			},
 		},
-		"stream": true,
+		"stream":         true,
+		"stream_options": map[string]any{"include_usage": true},
 	}
 }
 
@@ -3055,6 +3065,21 @@ func (s *AccountTestService) processClaudeStream(c *gin.Context, body io.Reader)
 		}
 
 		eventType, _ := data["type"].(string)
+		if eventType == "message_start" {
+			if message, ok := data["message"].(map[string]any); ok {
+				if usage, ok := message["usage"].(map[string]any); ok {
+					updateAccountTestUsage(c,
+						accountTestMetricValue(usage, "input_tokens"), nil,
+						accountTestMetricValue(usage, "cache_read_input_tokens"),
+						accountTestMetricValue(usage, "cache_creation_input_tokens"),
+					)
+				}
+			}
+		} else if eventType == "message_delta" {
+			if usage, ok := data["usage"].(map[string]any); ok {
+				updateAccountTestUsage(c, nil, accountTestMetricValue(usage, "output_tokens"), nil, nil)
+			}
+		}
 
 		switch eventType {
 		case "content_block_delta":
@@ -3124,6 +3149,14 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 			return s.sendErrorAndEnd(c, "Invalid Chat Completions response from /v1/chat/completions: expected JSON data")
 		}
 		seenJSON = true
+		if usage, ok := data["usage"].(map[string]any); ok {
+			var cached *int64
+			if details, ok := usage["prompt_tokens_details"].(map[string]any); ok {
+				cached = accountTestMetricValue(details, "cached_tokens")
+			}
+			updateAccountTestUsage(c, accountTestUncachedInput(accountTestMetricValue(usage, "prompt_tokens"), cached, nil),
+				accountTestMetricValue(usage, "completion_tokens"), cached, nil)
+		}
 
 		if errData, ok := data["error"].(map[string]any); ok {
 			errorMsg := "Chat Completions API (/v1/chat/completions) returned an error"
@@ -3210,6 +3243,14 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 			}
 		case "response.completed", "response.done":
 			response, _ := data["response"].(map[string]any)
+			if usage, ok := response["usage"].(map[string]any); ok {
+				var cached *int64
+				if details, ok := usage["input_tokens_details"].(map[string]any); ok {
+					cached = accountTestMetricValue(details, "cached_tokens")
+				}
+				updateAccountTestUsage(c, accountTestUncachedInput(accountTestMetricValue(usage, "input_tokens"), cached, nil),
+					accountTestMetricValue(usage, "output_tokens"), cached, nil)
+			}
 			switch response["status"] {
 			case "failed", "cancelled", "incomplete":
 				return s.sendErrorAndEnd(c, "Responses test ended without a successful completion")
@@ -3568,6 +3609,16 @@ func (s *AccountTestService) testOpenAIImageOAuth(c *gin.Context, ctx context.Co
 }
 
 func (s *AccountTestService) sendEvent(c *gin.Context, event TestEvent) {
+	switch event.Type {
+	case "test_start":
+		startAccountTestMetrics(c)
+	case "content":
+		if event.Text != "" {
+			markAccountTestFirstToken(c)
+		}
+	case "test_complete", "error":
+		event.Metrics = accountTestMetricsForEvent(c)
+	}
 	if event.Type == "test_complete" {
 		if suppress, ok := c.Get(accountTestSuppressCompletionContextKey); ok {
 			if suppressCompletion, _ := suppress.(bool); suppressCompletion {

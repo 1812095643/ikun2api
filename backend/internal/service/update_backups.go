@@ -147,7 +147,7 @@ func scanUpgradeBackups(root string) ([]upgradeBackupEntry, error) {
 		entry := upgradeBackupEntry{path: path, created: created}
 		dataInfo, dataErr := os.Lstat(filepath.Join(path, "data"))
 		entry.complete = nameErr == nil && dataErr == nil && dataInfo.IsDir() && dataInfo.Mode()&os.ModeSymlink == 0 &&
-			regularUpgradeFile(filepath.Join(path, "COMPLETE")) && regularUpgradeFile(filepath.Join(path, "database.sql")) && regularUpgradeFile(filepath.Join(path, "database.sql.sha256"))
+			regularUpgradeFile(filepath.Join(path, "COMPLETE")) && regularUpgradeFile(upgradeSQLPath(filepath.Join(path, upgradeSQLFile))) && regularUpgradeFile(filepath.Join(path, upgradeSQLHash))
 		entries = append(entries, entry)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].created.After(entries[j].created) })
@@ -216,15 +216,20 @@ func SaveUpgradeBackupPolicy(binary string, policy UpgradeBackupPolicy) error {
 	return writeUpgradeJSON(filepath.Join(root, "policy.json"), policy)
 }
 
-func verifyUpgradeBackup(entry upgradeBackupEntry) bool {
-	expected, err := os.ReadFile(filepath.Join(entry.path, "database.sql.sha256"))
+func verifyUpgradeBackup(ctx context.Context, entry upgradeBackupEntry) bool {
+	path := upgradeSQLPath(filepath.Join(entry.path, upgradeSQLFile))
+	file, err := os.Open(path)
 	if err != nil {
 		return false
 	}
-	actual, err := UpgradeFileHash(filepath.Join(entry.path, "database.sql"))
-	if err != nil || len(strings.TrimSpace(string(expected))) != 64 || actual != strings.TrimSpace(string(expected)) {
+	defer file.Close()
+	if verifyUpgradeSQL(ctx, file, strings.HasSuffix(path, ".gz"), filepath.Join(entry.path, upgradeSQLHash)) != nil {
 		return false
 	}
+	return verifyUpgradeProgram(entry)
+}
+
+func verifyUpgradeProgram(entry upgradeBackupEntry) bool {
 	// Legacy snapshots have no manifest. Their COMPLETE marker, timestamp,
 	// database digest and data directory still identify them as our backups.
 	manifestPath := filepath.Join(entry.path, "manifest.json")
@@ -284,7 +289,7 @@ func CleanupUpgradeBackups(ctx context.Context, binary string) (int, error) {
 			continue
 		}
 		// Corrupt/incomplete snapshots never count against the healthy copies.
-		if !verifyUpgradeBackup(entry) {
+		if !verifyUpgradeBackup(ctx, entry) {
 			continue
 		}
 		kept++
@@ -364,6 +369,7 @@ func StartUpgradeBackupCleanup() func() {
 	go func() {
 		timer := time.NewTimer(3 * time.Second)
 		defer timer.Stop()
+		compactPending := true
 		for {
 			select {
 			case <-ctx.Done():
@@ -377,6 +383,14 @@ func StartUpgradeBackupCleanup() func() {
 						log.Printf("Upgrade backup cleanup failed: %v", err)
 					} else if removed > 0 {
 						log.Printf("Pruned %d old upgrade backups", removed)
+					}
+					// 首次升级的快照由旧程序创建。后台只在失败时按小时重试，压缩成功后停止。
+					if compactPending && err == nil && ctx.Err() == nil {
+						if err := compactLegacyUpgradeBackup(ctx, binary); err != nil && ctx.Err() == nil {
+							log.Printf("旧升级快照压缩未完成，原文件已保留：%v", err)
+						} else {
+							compactPending = false
+						}
 					}
 					timer.Reset(time.Hour)
 				} else {

@@ -40,7 +40,7 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 	}
 	if r.disabled.Load() {
 		switch action {
-		case "im_list", "im_revoke", "status", "toggle", "limits", "get_config", "set_config", "avatar", "upload", "choices", "list", "snapshot", "receipts", "get_memory", "set_memory":
+		case "im_list", "im_revoke", "status", "toggle", "limits", "get_config", "set_config", "avatar", "upload", "choices", "models", "list", "create", "rename", "delete", "snapshot", "receipts", "get_memory", "set_memory":
 		default:
 			writeError(w, ErrUnavailable)
 			return
@@ -60,6 +60,8 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 	timeout := 5 * time.Second
 	if action == "decision" || action == "im_revoke" {
 		timeout = 29 * time.Second
+	} else if action == "models" || action == "choices" {
+		timeout = 20 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(req.Context(), timeout)
 	defer cancel()
@@ -125,6 +127,13 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 	case "choices":
 		page, _ := strconv.Atoi(req.URL.Query().Get("page"))
 		result, err = r.choices(ctx, session.UserID, page)
+	case "models":
+		keyID, parseErr := strconv.ParseInt(id, 10, 64)
+		if parseErr != nil {
+			err = ErrInput
+		} else {
+			result, err = r.modelsForKey(ctx, session.UserID, keyID)
+		}
 	case "avatar":
 		if err = r.avatar(ctx, w, session.UserID, id); err == nil {
 			return
@@ -153,6 +162,15 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 		if err = readInput(ctx, w, req, &input); err == nil {
 			result, err = r.store.create(ctx, session.UserID, input.Title)
 		}
+	case "rename":
+		var input struct {
+			Title string `json:"title"`
+		}
+		if err = readInput(ctx, w, req, &input); err == nil {
+			err = r.store.renameConversation(ctx, session.UserID, id, input.Title)
+		}
+	case "delete":
+		err = r.store.deleteConversation(ctx, session.UserID, id)
 	case "snapshot":
 		result, _, err = r.store.read(ctx, session.UserID, id, -1)
 	case "receipts":
@@ -269,6 +287,7 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 		if err = readInput(ctx, w, req, &cfg); err != nil {
 			break
 		}
+		cfg = r.applyModelDefaults(cfg)
 		if cfg.Avatar != "" {
 			var found bool
 			if r.store.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM avatars WHERE id=? AND owner=?)", cfg.Avatar, session.UserID).Scan(&found) != nil || !found {

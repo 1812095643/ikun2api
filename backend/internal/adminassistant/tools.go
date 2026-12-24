@@ -33,6 +33,9 @@ func roundTools(l lease) []Tool {
 	if l.handoff && l.session.binding == "" {
 		tools = append(tools, Tool{"handoff", "将当前任务交给另一位助理，由对方继续；最多一层，仅在管理员已允许时有效。", object(map[string]any{"brief": textField(1500)}, "brief")})
 	}
+	if l.session.binding == "" {
+		tools = append(tools, Tool{"assistant_memory_append", "把已由管理员说明或任务结果核实的稳定规则与偏好，追加到当前管理员的共享 MEMORY.md，两位助理都可读取。不得保存猜测、一次性数据、个人敏感资料、密码、密钥、Token、请求体或用户工单内容。", object(map[string]any{"entry": textField(1800)}, "entry")})
+	}
 	if l.cfg.Permission == "chat" {
 		return tools
 	}
@@ -65,10 +68,14 @@ func (r *Runtime) issueGrant(ctx context.Context, l lease, names []string, now t
 	if bytes > 64<<20 {
 		return "", ErrCapacity
 	}
+	expiresAt := l.session.ExpiresAt
+	if l.deadline > 0 {
+		expiresAt = minTime(expiresAt, time.UnixMilli(l.deadline))
+	}
 	grant, token, err := agenttools.IssueTaskAuthorization(agenttools.TaskAuthorizationRequest{
 		TaskID: l.task, AgentID: l.agent, AdminUserID: l.session.UserID, SessionID: l.session.ID,
 		TokenVersion: l.session.Version, SessionExpiresAt: l.session.ExpiresAt,
-		ToolNames: names, ExpiresAt: minTime(l.session.ExpiresAt, time.UnixMilli(l.deadline)),
+		ToolNames: names, ExpiresAt: expiresAt,
 	}, now)
 	if err != nil {
 		return "", ErrUnavailable
@@ -114,6 +121,7 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 		Query    string `json:"query"`
 		Brief    string `json:"brief"`
 		Question string `json:"question"`
+		Entry    string `json:"entry"`
 	}
 	switch call.Name {
 	case "tool_search":
@@ -132,11 +140,15 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 		if len(call.Arguments) != 0 {
 			return "", false, ErrTool
 		}
+	case "assistant_memory_append":
+		if l.session.binding != "" || decodeStrict(raw, &params) != nil || len(call.Arguments) != 1 || !validText(params.Entry, 1800, false) {
+			return "", false, ErrTool
+		}
 	}
 	// 搜索、交接和补问也必须持有本轮仍有效的授权，不能只看登录状态。
 	var bound agenttools.TaskAuthorization
 	switch call.Name {
-	case "ask_admin", "handoff", "team_status", "tool_search":
+	case "ask_admin", "handoff", "team_status", "tool_search", "assistant_memory_append":
 		bound, err = r.ledger.ValidateTask(ctx, r.auth, grant, l.task, l.agent, time.Now())
 	default:
 		bound, err = r.ledger.AuthorizeTaskTool(ctx, r.auth, grant, l.task, l.agent, call.Name, time.Now())
@@ -147,6 +159,8 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 	phase := "checking"
 	if call.Name == "tool_search" {
 		phase = "searching"
+	} else if call.Name == "assistant_memory_append" {
+		phase = "memory"
 	} else if call.Name == "admin_payment_dashboard" {
 		phase = "receipts"
 	} else if call.Name == "admin_dashboard_stats" {
@@ -175,6 +189,10 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 			allowed = append(allowed, spec.Name)
 		}
 		value = map[string]any{"tools": allowed}
+	case "assistant_memory_append":
+		if err = r.store.appendSharedMemory(ctx, l, call.ID, params.Entry); err == nil {
+			value = map[string]string{"status": "已追加到两位助理共用的本地记忆"}
+		}
 	default:
 		spec, ok := agenttools.Find(call.Name)
 		if !ok || !r.available(spec, l.cfg.Permission) || !r.imCanUse(ctx, spec, l) || call.Arguments == nil {

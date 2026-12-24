@@ -28,6 +28,10 @@ type modelKeyReader interface {
 	GetByID(context.Context, int64) (*service.APIKey, error)
 }
 
+type modelCatalogReader interface {
+	GetAvailableModels(context.Context, *int64, string) []string
+}
+
 type Runtime struct {
 	reports       *notify.Center
 	imConnections sync.Map
@@ -47,6 +51,7 @@ type Runtime struct {
 	db            *sql.DB
 	leader        *sql.Conn
 	models        modelKeyReader
+	catalog       modelCatalogReader
 	pricing       *service.PricingService
 	dashboard     *service.DashboardService
 	payment       *service.PaymentService
@@ -68,7 +73,7 @@ type Runtime struct {
 	streams  chan struct{}
 }
 
-func Open(db *sql.DB, auth *service.AuthService, models *service.APIKeyService, pricing *service.PricingService, dash *service.DashboardService, payment *service.PaymentService, totp *service.TotpService, users *service.UserService) *Runtime {
+func Open(db *sql.DB, auth *service.AuthService, models *service.APIKeyService, catalog *service.GatewayService, pricing *service.PricingService, dash *service.DashboardService, payment *service.PaymentService, totp *service.TotpService, users *service.UserService) *Runtime {
 	// 普通安装使用内置协议处理器。已指定隔离部署的站点绝不在校验失败时降级。
 	dir := strings.TrimSpace(os.Getenv("AI_ASSISTANT_DATA_DIR"))
 	builtin := dir == ""
@@ -139,7 +144,7 @@ func Open(db *sql.DB, auth *service.AuthService, models *service.APIKeyService, 
 	}
 	s.publicDB = db
 	lifetime, stop := context.WithCancel(context.Background())
-	r := &Runtime{totp: totp, users: users, store: s, auth: auth, db: db, leader: conn, models: models, pricing: pricing, dashboard: dash, payment: payment, ledger: ledger, ctx: lifetime, cancel: stop,
+	r := &Runtime{totp: totp, users: users, store: s, auth: auth, db: db, leader: conn, models: models, catalog: catalog, pricing: pricing, dashboard: dash, payment: payment, ledger: ledger, ctx: lifetime, cancel: stop,
 		builtin: builtin, slots: slots, requests: make(chan struct{}, 16), streams: make(chan struct{}, 8), reviewCancels: map[string]context.CancelFunc{}}
 	r.limits.Store(&limits)
 	r.disabled.Store(!enabled)
@@ -319,4 +324,25 @@ func (r *Runtime) key(ctx context.Context, owner int64, cfg ModelConfig) (*servi
 		return nil, ErrModel
 	}
 	return k, nil
+}
+
+func (r *Runtime) applyModelDefaults(cfg ModelConfig) ModelConfig {
+	normalizeModelConfigLimits(&cfg)
+	price := r.pricing.GetIdentifiedModelPricing(cfg.Model)
+	if cfg.ContextTokens == 0 {
+		if price != nil && price.ContextWindow > 0 {
+			cfg.ContextTokens = int(price.ContextWindow)
+		} else {
+			cfg.ContextTokens = 128_000
+		}
+	}
+	if cfg.OutputTokens == 0 {
+		if price != nil && price.MaxOutputTokens > 0 {
+			cfg.OutputTokens = int(price.MaxOutputTokens)
+		} else {
+			cfg.OutputTokens = min(8192, cfg.ContextTokens)
+		}
+	}
+	cfg.LimitsVersion = 1
+	return cfg
 }

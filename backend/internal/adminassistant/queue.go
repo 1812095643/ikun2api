@@ -40,19 +40,35 @@ func (s *store) claim(ctx context.Context, agent string, slots int) (l lease, er
 		if activeSince == 0 {
 			activeSince = now
 		}
-		l.deadline = activeSince + maxActiveMS - elapsed
 		if l.cfg.TimeoutSeconds > 0 {
-			l.deadline = min(l.deadline, activeSince+int64(l.cfg.TimeoutSeconds)*1000-elapsed)
+			limit := int64(^uint64(0) >> 1)
+			seconds := int64(l.cfg.TimeoutSeconds)
+			if seconds > limit/1000 {
+				l.deadline = limit
+			} else {
+				duration := seconds * 1000
+				if elapsed >= duration {
+					l.deadline = now
+				} else if activeSince > limit-(duration-elapsed) {
+					l.deadline = limit
+				} else {
+					l.deadline = activeSince + duration - elapsed
+				}
+			}
 		}
-		if l.deadline <= now {
+		if l.deadline > 0 && l.deadline <= now {
 			l.terminal = true
 			return recordFinish(ctx, tx, l, "failed", "任务处理时间已用完", "", now)
 		}
 		if _, err = tx.ExecContext(ctx, "UPDATE tasks SET active_since=? WHERE id=?", activeSince, l.task); err != nil {
 			return err
 		}
+		leaseUntil := now + leaseMS
+		if l.deadline > 0 {
+			leaseUntil = min(leaseUntil, l.deadline)
+		}
 		_, err = tx.ExecContext(ctx, `UPDATE runs SET state='running',phase='preparing',draft='',detail='',updated=?,generation=?,
-			lease_until=?,deadline=?,starts=starts+1 WHERE task=? AND agent=?`, now, l.generation, min(now+leaseMS, l.deadline), l.deadline, l.task, l.agent)
+			lease_until=?,deadline=?,starts=starts+1 WHERE task=? AND agent=?`, now, l.generation, leaseUntil, l.deadline, l.task, l.agent)
 		if err != nil {
 			return err
 		}
@@ -101,7 +117,11 @@ func (s *store) renew(ctx context.Context, l lease) error {
 		if err := fence(ctx, tx, l); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE runs SET lease_until=? WHERE task=? AND agent=?", min(nowMS()+leaseMS, l.deadline), l.task, l.agent)
+		until := nowMS() + leaseMS
+		if l.deadline > 0 {
+			until = min(until, l.deadline)
+		}
+		_, err := tx.ExecContext(ctx, "UPDATE runs SET lease_until=? WHERE task=? AND agent=?", until, l.task, l.agent)
 		return err
 	})
 }
@@ -115,7 +135,7 @@ func (s *store) phase(ctx context.Context, l lease, phase string) error {
 		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(sum(steps),0) FROM runs WHERE task=?", l.task).Scan(&count); err != nil {
 			return err
 		}
-		if count >= l.cfg.MaxSteps || count >= 30 {
+		if l.cfg.MaxSteps > 0 && count >= l.cfg.MaxSteps {
 			return ErrSteps
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE runs SET phase=?,draft='',updated=?,steps=steps+1 WHERE task=? AND agent=?`,
@@ -147,9 +167,9 @@ func (s *store) delta(ctx context.Context, l lease, text string) error {
 }
 
 func settleClock(ctx context.Context, tx *sql.Tx, task string, stoppedAt int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE tasks SET elapsed=min(?,elapsed+max(0,?-active_since)),active_since=0
+	_, err := tx.ExecContext(ctx, `UPDATE tasks SET elapsed=elapsed+max(0,?-active_since),active_since=0
 		WHERE id=? AND active_since>0 AND NOT EXISTS(SELECT 1 FROM runs WHERE task=tasks.id AND state='running')`,
-		maxActiveMS, stoppedAt, task)
+		stoppedAt, task)
 	return err
 }
 
@@ -226,12 +246,12 @@ func (s *store) resume(ctx context.Context, session Session, task, agent, text s
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var cid, state string
-		var updated, elapsed int64
+		var updated int64
 		var paused bool
-		err := tx.QueryRowContext(ctx, `SELECT t.conversation,r.state,r.updated,t.elapsed,
+		err := tx.QueryRowContext(ctx, `SELECT t.conversation,r.state,r.updated,
 			EXISTS(SELECT 1 FROM controls WHERE paused=1 AND agent IN ('all',r.agent))
 			FROM runs r JOIN tasks t ON t.id=r.task JOIN conversations c ON c.id=t.conversation
-			WHERE r.task=? AND r.agent=? AND c.owner=? AND r.phase NOT IN ('approval','confirming')`, task, agent, session.UserID).Scan(&cid, &state, &updated, &elapsed, &paused)
+			WHERE r.task=? AND r.agent=? AND c.owner=? AND r.phase NOT IN ('approval','confirming')`, task, agent, session.UserID).Scan(&cid, &state, &updated, &paused)
 		if err != nil {
 			return lookup(err)
 		}
@@ -252,7 +272,7 @@ func (s *store) resume(ctx context.Context, session Session, task, agent, text s
 		} else if session.binding != "" {
 			return ErrSession
 		}
-		if expected != updated || elapsed >= maxActiveMS || (state != "waiting_input" && state != "paused_auth") {
+		if expected != updated || (state != "waiting_input" && state != "paused_auth") {
 			return ErrConflict
 		}
 		if state == "waiting_input" && !validText(text, maxText, false) {

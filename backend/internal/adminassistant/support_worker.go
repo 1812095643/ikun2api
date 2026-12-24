@@ -30,8 +30,7 @@ func (w *worker) workTicket(agent string) {
 		r.markManual(j, "等待时间过长，请人工核对")
 		return
 	}
-	parent, stop := context.WithTimeout(r.ctx, 90*time.Second)
-	defer stop()
+	parent := r.ctx
 	jobCtx, interrupt := context.WithCancelCause(parent)
 	w.mu.Lock()
 	w.current, w.cancel = lease{agent: j.Agent, task: j.ID}, interrupt

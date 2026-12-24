@@ -9,6 +9,7 @@ import (
 
 	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/domain"
+	"github.com/MACOS-DO/sub4api/resources"
 	"github.com/stretchr/testify/require"
 )
 
@@ -490,6 +491,66 @@ func TestPricingService_MergesFallbackOnlyModels(t *testing.T) {
 	require.InDelta(t, 0.000002, merged["remote-model"].InputCostPerToken, 1e-12)
 	require.NotNil(t, merged["gemini-3.1-flash-lite-image"])
 	require.InDelta(t, 0.034, merged["gemini-3.1-flash-lite-image"].OutputCostPerImage, 1e-12)
+}
+
+func TestBundledNominalCNYPricingAfterBinaryUpgrade(t *testing.T) {
+	// 模拟旧镜像已有价格资源、运行目录已有远程美元缓存，网页只更新了程序。
+	dir := t.TempDir()
+	t.Chdir(dir)
+	path := filepath.Join("resources", "model-pricing", "model_prices_and_context_window.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+	installed := []byte(`{
+		"deepseek-v4-pro":{"input_cost_per_token":6.6e-7,"output_cost_per_token":1.98e-6,"cache_read_input_token_cost":2.2e-8},
+		"local-only":{"input_cost_per_token":7e-6},
+		"gpt-5.4":{"input_cost_per_token":5e-6}
+	}`)
+	require.NoError(t, os.WriteFile(path, installed, 0644))
+	cfg := &config.Config{Pricing: config.PricingConfig{DataDir: dir, FallbackFile: path}}
+	svc := NewPricingService(cfg, nil)
+	cache := []byte(`{"deepseek-v4-pro":{"input_cost_per_token":1.32e-6,"output_cost_per_token":3.96e-6},"gpt-5.4":{"input_cost_per_token":9e-6}}`)
+	require.NoError(t, os.WriteFile(svc.getPricingFilePath(), cache, 0644))
+	require.NoError(t, svc.loadPricingData(svc.getPricingFilePath()))
+
+	bundled, err := svc.parsePricingData(resources.ModelPrices)
+	require.NoError(t, err)
+	for name, card := range bundled {
+		if card.nominalCNY {
+			require.Equal(t, card, svc.pricingData[name], name)
+		}
+	}
+	require.Equal(t, 7e-6, svc.pricingData["local-only"].InputCostPerToken)
+	require.Equal(t, 9e-6, svc.pricingData["gpt-5.4"].InputCostPerToken)
+	require.NotContains(t, svc.pricingData, "claude-opus-5-6")
+	billing := NewBillingService(cfg, svc)
+	plaza := &ModelPlazaService{pricingService: svc, billingService: billing}
+	pro := plaza.catalogPrice("deepseek-v4-pro")
+	require.Equal(t, "catalog", pro.Source)
+	require.Equal(t, 4.5e-6, *pro.Prices.Input)
+	require.Equal(t, 13.5e-6, *pro.Prices.Output)
+	require.Equal(t, 0.15e-6, *pro.Prices.Read)
+	require.Equal(t, 2.0, pro.Prices.PeakMultiplier)
+	require.Equal(t, 4.5e-6, *plaza.catalogPrice("deepseek-v4-pro-0813").Prices.Input)
+
+	// 热重载时优先保留站点手动价和显式文件补丁，未改字段仍采用新版默认价。
+	cfg.Pricing.FallbackFile = filepath.Join(dir, path)
+	cfg.Pricing.OverrideFile = filepath.Join(dir, "overrides.json")
+	require.NoError(t, os.WriteFile(cfg.Pricing.OverrideFile, []byte(`{"deepseek-v4-pro":{"input_cost_per_token":6e-6}}`), 0644))
+	require.NoError(t, svc.reloadCustomPricingLayers())
+	price, err := billing.GetModelPricing("deepseek-v4-pro")
+	require.NoError(t, err)
+	require.Equal(t, 6e-6, price.InputPricePerToken)
+	require.Equal(t, 13.5e-6, price.OutputPricePerToken)
+	manual := CatalogPrices{Input: new(3e-6), Output: new(7e-6)}
+	svc.sitePrices["deepseek-v4-pro"] = siteCatalogPrice{"deepseek-v4-pro", "v1", manual.card("deepseek", "chat")}
+	require.Equal(t, manual, plaza.catalogPrice("deepseek-v4-pro").Prices)
+
+	cfg.Pricing.FallbackFile = filepath.Join(dir, "custom.json")
+	require.NoError(t, os.WriteFile(cfg.Pricing.FallbackFile, installed, 0644))
+	require.NoError(t, svc.reloadCustomPricingLayers())
+	require.NotContains(t, svc.pricingData, "deepseek-v4-pro-0813", "显式自定义目录不叠加内置价")
+	got, err := os.ReadFile(svc.getPricingFilePath())
+	require.NoError(t, err)
+	require.Equal(t, cache, got, "不写回远端同步缓存")
 }
 
 func TestGetModelPricing_Gpt53CodexSparkUsesGpt51CodexPricing(t *testing.T) {

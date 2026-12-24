@@ -152,7 +152,7 @@ func TestUpgradeBackupsRetainedProgramIsIndependentAndIntegrityChecked(t *testin
 	require.Equal(t, hash, archived)
 	entries, err := scanUpgradeBackups(filepath.Dir(snapshot))
 	require.NoError(t, err)
-	require.True(t, verifyUpgradeBackup(entries[0]))
+	require.True(t, verifyUpgradeBackup(context.Background(), entries[0]))
 	require.NoError(t, os.WriteFile(filepath.Join(snapshot, "program"), []byte("tampered"), 0700))
-	require.False(t, verifyUpgradeBackup(entries[0]))
+	require.False(t, verifyUpgradeBackup(context.Background(), entries[0]))
 }

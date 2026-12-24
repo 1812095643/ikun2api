@@ -105,7 +105,7 @@ func verifiedPayload(request roundRequest, first roundResult) ([]byte, error) {
 		}
 	}
 	raw, err := json.Marshal(payload)
-	if err != nil || len(raw) > maxRoundBody || len(raw)+request.Output+256 > request.Context {
+	if err != nil || len(raw) > maxRoundBody || request.Output > 0 && len(raw)+request.Output+256 > request.Context {
 		return nil, ErrContext
 	}
 	if len(request.visual) > 0 {
@@ -200,7 +200,7 @@ type appendDelta func(context.Context, string) error
 
 // 两个槽各仅一条连接、一个受限转发协程。取消时关闭双向通道，等待网关释放后再领取下一项。
 func exchange(ctx context.Context, conn net.Conn, gateway http.Handler, request roundRequest, access modelAccess, delta appendDelta) (roundResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer conn.Close()
 	releaseConn := context.AfterFunc(ctx, func() { _ = conn.Close() })
@@ -225,7 +225,7 @@ func exchange(ctx context.Context, conn net.Conn, gateway http.Handler, request 
 	}
 	request.Token = base64.RawURLEncoding.EncodeToString(secret)
 	raw, err := json.Marshal(request)
-	if err != nil || len(raw) > maxRoundBody {
+	if err != nil || len(raw) > maxRoundBody || request.Output > 0 && len(raw)+request.Output+256 > request.Context {
 		return roundResult{}, ErrContext
 	}
 	if conn.SetDeadline(time.Now().Add(5*time.Second)) != nil {

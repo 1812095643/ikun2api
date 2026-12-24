@@ -19,6 +19,7 @@ export interface AssistantStatus {
   states?: Record<string, string>
 }
 export interface AgentConfig {
+	limits_version: number
   key_id: number
   group_id: number
   model: string
@@ -34,6 +35,7 @@ export interface AgentConfig {
   daily_tokens: number
   monthly_tokens: number
 }
+export interface AssistantModel { name: string; context_window?: number; max_output_tokens?: number }
 export interface KeyChoice { id: number; name: string; group: string; group_id: number }
 export interface Conversation { id: string; title: string; seq: number; updated_at_ms: number }
 export interface Message { pos: number; task_id: string; agent?: Member; text: string; created_at_ms: number }
@@ -91,6 +93,7 @@ export interface SupportDraft {
   reason?: string
 }
 export type StreamItem = { event: 'snapshot'; data: Snapshot } | { event: 'task'; data: Task } |
+  { event: 'conversation'; data: { title: string } } |
   { event: 'reply_delta'; data: { task_id: string; agent: Member; text: string } } |
   { event: 'message'; data: Message } | { event: 'tool'; data: Receipt }
 
@@ -105,6 +108,8 @@ export const assistant = {
   control: (id: Member | 'all' | 'reports', paused: boolean) => apiClient.put(base + '/controls/' + id, { paused }),
   list: () => get<Conversation[]>('/conversations'),
   create: async (title: string) => (await apiClient.post<Conversation>(base + '/conversations', { title })).data,
+  rename: (id: string, title: string) => apiClient.patch(base + '/conversations/' + id, { title }),
+  remove: (id: string) => apiClient.delete(base + '/conversations/' + id),
   snapshot: (id: string) => get<Snapshot>('/conversations/' + id),
   dispatch: (id: string, request_id: string, text: string, agents: Member[], allow_handoff: boolean) =>
     apiClient.post<Task>(base + '/conversations/' + id + '/tasks', { request_id, text, agents, allow_handoff }),
@@ -116,6 +121,7 @@ export const assistant = {
   config: (id: Member) => get<AgentConfig>('/settings/' + id),
   save: (id: Member, cfg: AgentConfig) => apiClient.put(base + '/settings/' + id, cfg),
   choices: (page: number) => get<{ items: KeyChoice[]; more: boolean }>('/model-keys', { page }),
+  models: (keyId: number) => get<AssistantModel[]>('/models/' + keyId),
   memory: (id: string) => get<{ content: string }>('/memory/' + id),
   remember: (id: string, content: string) => apiClient.put(base + '/memory/' + id, { content }),
   avatar: async (id: string) => (await apiClient.get<Blob>(base + '/avatars/' + id, { responseType: 'blob' })).data,
@@ -145,6 +151,8 @@ export function applyEvent(room: Snapshot, seq: number, item: StreamItem) {
     const index = room.tasks.findIndex(t => t.id === item.data.id)
     if (index < 0) room.tasks.push(item.data)
     else room.tasks[index] = item.data
+  } else if (item.event === 'conversation') {
+    room.conversation.title = item.data.title
   } else if (item.event === 'reply_delta') {
     const run = room.tasks.find(t => t.id === item.data.task_id)?.runs.find(r => r.agent === item.data.agent)
     if (!run) throw new Error('任务需要重新同步')

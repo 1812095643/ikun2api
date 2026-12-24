@@ -10,27 +10,24 @@ import (
 
 func (s *store) recover(ctx context.Context, ledger *sql.DB) error {
 	now := nowMS()
-	rows, err := s.db.QueryContext(ctx, `SELECT r.task,t.conversation,r.agent,r.lease_until,r.starts,r.session_exp,r.generation,r.deadline
+	rows, err := s.db.QueryContext(ctx, `SELECT r.task,t.conversation,r.agent,r.lease_until,r.session_exp,r.generation,r.deadline
 		FROM runs r JOIN tasks t ON t.id=r.task WHERE r.state='running' AND r.lease_until<=? ORDER BY r.lease_until`, now)
 	type stale struct {
 		lease
-		until, starts, expiry int64
+		until, expiry int64
 	}
 	items, err := collect(rows, err, func(r *sql.Rows, v *stale) error {
-		return r.Scan(&v.task, &v.conversation, &v.agent, &v.until, &v.starts, &v.expiry, &v.generation, &v.deadline)
+		return r.Scan(&v.task, &v.conversation, &v.agent, &v.until, &v.expiry, &v.generation, &v.deadline)
 	})
 	if err != nil {
 		return err
 	}
 	for _, item := range items {
 		state, detail := "queued", "上次执行中断，正在重新排队"
-		if item.starts >= 4 {
-			state, detail = "failed", "执行环境多次中断，请重新派发"
-		}
 		if item.expiry <= now {
 			state, detail = "paused_auth", ErrSession.Error()
 		}
-		if item.until >= item.deadline {
+		if item.deadline > 0 && item.until >= item.deadline {
 			state, detail = "failed", ErrTimeout.Error()
 		}
 		if ledger != nil {
@@ -78,17 +75,10 @@ func (s *store) beginRound(ctx context.Context, l lease) error {
 		if err := s.reserveRound(ctx, tx, l.session.UserID, l.agent, l.cfg); err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE runs SET rounds=rounds+1,phase='thinking',draft='',updated=?
-			WHERE task=? AND agent=? AND rounds<?`, nowMS(), l.task, l.agent, maxRounds)
+		_, err := tx.ExecContext(ctx, `UPDATE runs SET rounds=rounds+1,phase='thinking',draft='',updated=?
+			WHERE task=? AND agent=?`, nowMS(), l.task, l.agent)
 		if err != nil {
 			return err
-		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return ErrSteps
 		}
 		return emitTask(ctx, tx, l.task)
 	})
@@ -96,6 +86,9 @@ func (s *store) beginRound(ctx context.Context, l lease) error {
 
 // 群聊与坐席共用日、月预算。提交前预留整轮上限，超时不返还。
 func (s *store) reserveRound(ctx context.Context, tx *sql.Tx, owner int64, agent string, cfg ModelConfig) error {
+	if cfg.DailyTokens == 0 && cfg.MonthlyTokens == 0 {
+		return nil
+	}
 	now := time.Now()
 	day := now.Format("2006-01-02")
 	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
@@ -109,7 +102,8 @@ func (s *store) reserveRound(ctx context.Context, tx *sql.Tx, owner int64, agent
 		return err
 	}
 	reserve := int64(cfg.ContextTokens)
-	if daily+reserve > cfg.DailyTokens || monthly+reserve > cfg.MonthlyTokens {
+	if cfg.DailyTokens > 0 && (daily > cfg.DailyTokens || reserve > cfg.DailyTokens-daily) ||
+		cfg.MonthlyTokens > 0 && (monthly > cfg.MonthlyTokens || reserve > cfg.MonthlyTokens-monthly) {
 		return ErrBudget
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO token_budgets VALUES(?,?,?,?) ON CONFLICT(owner,agent,day)

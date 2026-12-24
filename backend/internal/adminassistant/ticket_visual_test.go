@@ -158,7 +158,7 @@ func TestTicketVisualApprovalUsesExistingSlotAndBudget(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, s.beginVisualRound(ctx, l, uuid.NewString()), ErrConflict)
 	limited := l
-	limited.cfg.DailyTokens = 0
+	limited.cfg.DailyTokens = 1
 	require.ErrorIs(t, s.beginVisualRound(ctx, limited, approval), ErrBudget)
 	require.NoError(t, s.beginVisualRound(ctx, l, approval))
 	var count int

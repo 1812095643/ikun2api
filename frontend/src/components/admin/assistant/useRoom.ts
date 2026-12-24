@@ -54,6 +54,22 @@ export function useRoom() {
     return router.replace({ name: 'AdminAssistant', query: id ? { room: id } : {} })
   }
 
+  async function renameConversation(id: string, title: string) {
+    if (!title.trim()) throw new Error('会话名称不能为空')
+    await assistant.rename(id, title.trim())
+    conversations.value = conversations.value.map(item => item.id === id ? { ...item, title: title.trim() } : item)
+    if (room.value?.conversation.id === id) room.value.conversation.title = title.trim()
+  }
+
+  async function deleteConversation(id: string) {
+    await assistant.remove(id)
+    conversations.value = conversations.value.filter(item => item.id !== id)
+    if (current.value === id) {
+      room.value = undefined
+      await select()
+    }
+  }
+
   async function sync(id: string, ctrl: AbortController, delay = 1000) {
     if (disposed || ctrl.signal.aborted) return
     try {
@@ -144,6 +160,6 @@ export function useRoom() {
     clearInterval(timer)
     stream?.abort()
   })
-  return { current, room, status, configs, conversations, label, tasks, messages, select, send, act, load, report,
+  return { current, room, status, configs, conversations, label, tasks, messages, select, renameConversation, deleteConversation, send, act, load, report,
     connecting, disconnected, problem, sending, acting, receiptsChanged }
 }

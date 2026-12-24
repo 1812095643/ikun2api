@@ -95,7 +95,11 @@ func (w *worker) poll(agent string, slots int, reportCheck *time.Time) {
 
 func (w *worker) execute(l lease) {
 	// 一个任务最多使用一个心跳协程；租约、发起人的会话或协调器任一失效便中断推理。
-	parent, stop := context.WithDeadlineCause(w.r.ctx, time.UnixMilli(l.deadline), ErrTimeout)
+	parent := w.r.ctx
+	stop := func() {}
+	if l.deadline > 0 {
+		parent, stop = context.WithDeadlineCause(w.r.ctx, time.UnixMilli(l.deadline), ErrTimeout)
+	}
 	defer stop()
 	authorized, expire := context.WithDeadlineCause(parent, l.session.ExpiresAt, ErrSession)
 	defer expire()
@@ -189,7 +193,7 @@ func (w *worker) run(ctx context.Context, l lease) (err error) {
 		return err
 	}
 	var extra []transcriptLine
-	for round := 0; round < maxRounds; round++ {
+	for {
 		if err = r.check(ctx, l); err != nil {
 			return err
 		}
@@ -241,11 +245,10 @@ func (w *worker) run(ctx context.Context, l lease) (err error) {
 		}
 		extra = append(extra, transcriptLine{Role: "assistant", Call: result.Call}, transcriptLine{Role: "tool", Call: result.Call, Text: value})
 	}
-	return ErrSteps
 }
 
 func workerBudget(ctx context.Context) (context.Context, func()) {
 	return httputil.WithRequestBodyMemoryBudget(ctx, assistantMemoryBudget)
 }
 
-var assistantMemoryBudget = httputil.NewBodyMemoryBudget(8 << 20)
+var assistantMemoryBudget = httputil.NewBodyMemoryBudget(320 << 20)

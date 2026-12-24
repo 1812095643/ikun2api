@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +32,9 @@ func (s *upgradeSafety) Prepare(ctx context.Context, binary, backupDir string) e
 	}
 	// Match the upstream updater: do not drain or cancel active requests here.
 	// Replacing the executable is followed by the explicit restart action.
+	if err := checkSnapshotSpace(ctx, filepath.Dir(backupDir)); err != nil {
+		return err
+	}
 	SetUpgradePhase("backing_up", "")
 	return os.MkdirAll(backupDir, 0700)
 }
@@ -83,7 +84,7 @@ func WriteUpgradeBackup(ctx context.Context, dumper DBDumper, dataDir, backupDir
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	for _, name := range []string{"data", "database.sql", "database.sql.sha256", "environment.private.json"} {
+	for _, name := range []string{"data", upgradeGzipFile, upgradeSQLHash, "environment.private.json"} {
 		// 只替换本次任务名下的未完成快照；不会移除完整备份、清单或旧程序。
 		target := filepath.Join(backupDir, name)
 		if err := os.RemoveAll(target); err != nil {
@@ -93,6 +94,10 @@ func WriteUpgradeBackup(ctx context.Context, dumper DBDumper, dataDir, backupDir
 			return err
 		}
 	}
+	// 旧版中断后重试，只有新快照就绪才移除同一任务的旧 SQL 残片。
+	if err := os.Remove(filepath.Join(backupDir, upgradeSQLFile)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	return os.WriteFile(filepath.Join(backupDir, "COMPLETE"), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0600)
 }
 
@@ -101,26 +106,16 @@ func backupUpgradeDatabase(ctx context.Context, dumper DBDumper, staging string)
 	if err != nil {
 		return fmt.Errorf("无法开始数据库备份：%w", err)
 	}
-	target, err := os.OpenFile(filepath.Join(staging, "database.sql"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	target, err := os.OpenFile(filepath.Join(staging, upgradeGzipFile), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		stream.Close()
 		return err
 	}
-	hash := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(target, hash), stream)
-	closeErr := stream.Close()
-	syncErr := target.Sync()
-	fileErr := target.Close()
-	if err := errors.Join(copyErr, closeErr, syncErr, fileErr, ctx.Err()); err != nil {
+	digest, copyErr := compressUpgradeSQL(ctx, target, stream)
+	if err := errors.Join(copyErr, stream.Close(), target.Close(), ctx.Err()); err != nil {
 		return fmt.Errorf("数据库备份未完成，更新已停止：%w", err)
 	}
-	if n == 0 {
-		return fmt.Errorf("数据库备份为空，更新已停止")
-	}
-	if err := os.WriteFile(filepath.Join(staging, "database.sql.sha256"), []byte(hex.EncodeToString(hash.Sum(nil))), 0600); err != nil {
-		return err
-	}
-	return nil
+	return os.WriteFile(filepath.Join(staging, upgradeSQLHash), []byte(digest), 0600)
 }
 
 func boundedUpgradeOutput(b []byte) string {
@@ -134,6 +129,7 @@ func backupUpgradeConfig(source, dest string) error {
 }
 
 func backupUpgradeConfigContext(ctx context.Context, source, dest string) error {
+	budget := snapshotSpaceGuard{ctx: ctx, dir: dest}
 	// 保留配置、密钥和用户附件；日志与可重建的运行程序由各自机制保留，避免每次重复数 GB。
 	return filepath.WalkDir(source, func(path string, d os.DirEntry, err error) error {
 		if ctx.Err() != nil {
@@ -179,7 +175,7 @@ func backupUpgradeConfigContext(ctx context.Context, source, dest string) error 
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(out, in)
+		_, err = io.Copy(io.MultiWriter(&budget, out), in)
 		if err == nil {
 			err = out.Sync()
 		}

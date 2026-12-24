@@ -22,6 +22,12 @@ type modelChoice struct {
 	Group   string `json:"group"`
 }
 
+type modelOption struct {
+	Name            string `json:"name"`
+	ContextWindow   int64  `json:"context_window,omitempty"`
+	MaxOutputTokens int64  `json:"max_output_tokens,omitempty"`
+}
+
 type RuntimeLimits struct {
 	Slots         int `json:"slots"`
 	RetentionDays int `json:"retention_days"`
@@ -75,6 +81,35 @@ func (r *Runtime) choices(ctx context.Context, user int64, page int) (any, error
 		list = append(list, modelChoice{k.ID, k.Name, *k.GroupID, k.Group.Name})
 	}
 	return map[string]any{"items": list, "more": p != nil && p.Total > int64(page*100)}, nil
+}
+
+func (r *Runtime) modelsForKey(ctx context.Context, user, keyID int64) ([]modelOption, error) {
+	if keyID < 1 || r.catalog == nil {
+		return nil, ErrInput
+	}
+	key, err := r.models.GetByID(ctx, keyID)
+	if err != nil || key == nil || key.UserID != user || key.TeamID != 0 || key.GroupID == nil ||
+		key.Group == nil || key.Group.ID != *key.GroupID || key.Group.Status != service.StatusActive ||
+		!key.IsActive() || key.IsExpired() || key.IsQuotaExhausted() || len(key.RouteGroupIDs) > 0 {
+		return nil, ErrModel
+	}
+	names := r.catalog.GetAvailableModels(ctx, key.GroupID, key.Group.Platform)
+	if key.Group.ModelAllowlistEnabled() {
+		names = key.Group.ModelAllowlist.FilterForListing(names)
+	}
+	if len(names) > 2048 {
+		names = names[:2048]
+	}
+	models := make([]modelOption, 0, len(names))
+	for _, name := range names {
+		item := modelOption{Name: name}
+		if price := r.pricing.GetIdentifiedModelPricing(name); price != nil {
+			item.ContextWindow = price.ContextWindow
+			item.MaxOutputTokens = price.MaxOutputTokens
+		}
+		models = append(models, item)
+	}
+	return models, nil
 }
 
 // 只接收小尺寸本地图片，解码后重编码，丢弃原文件名、附加数据和元信息。

@@ -1257,7 +1257,8 @@ func (s *PricingService) mergeFallbackPricingData(data map[string]*LiteLLMModelP
 	if s == nil || s.cfg == nil || strings.TrimSpace(s.cfg.Pricing.FallbackFile) == "" {
 		return data
 	}
-	fallbackBody, err := readPricingFallback(s.cfg.Pricing.FallbackFile)
+	path := s.cfg.Pricing.FallbackFile
+	fallbackBody, err := readPricingFallback(path)
 	if err != nil {
 		logger.LegacyPrintf("service.pricing", "[Pricing] Fallback merge skipped: %v", err)
 		return data
@@ -1266,6 +1267,19 @@ func (s *PricingService) mergeFallbackPricingData(data map[string]*LiteLLMModelP
 	if err != nil {
 		logger.LegacyPrintf("service.pricing", "[Pricing] Fallback merge parse skipped: %v", err)
 		return data
+	}
+	// 网页升级只换二进制，旧镜像里的默认文件可能仍在。仅从新版程序补齐或
+	// 替换人民币面值价卡，其余条目沿用原文件；两边解析时均会应用显式改价。
+	if isBundledModelPricingPath(path) && !bytes.Equal(fallbackBody, resources.ModelPrices) {
+		bundled, parseErr := s.parsePricingData(resources.ModelPrices)
+		if parseErr != nil {
+			logger.LegacyPrintf("service.pricing", "[Pricing] Bundled regional prices skipped: %v", parseErr)
+		}
+		for name, card := range bundled {
+			if card.nominalCNY {
+				fallbackData[name] = card
+			}
+		}
 	}
 	merged := 0
 	for modelName, pricing := range fallbackData {
@@ -1317,10 +1331,23 @@ func warnDroppedLongContextLadders(old, next map[string]*LiteLLMModelPricing) {
 	logger.LegacyPrintf("service.pricing", "[Pricing] Long-context ladder dropped for %d model(s) after reload: %s (verify catalog/override data if unintended)", total, strings.Join(dropped, ", "))
 }
 
-// 只在默认资源文件缺失时使用内嵌副本，不替换显式指定的自定义文件。
+func isBundledModelPricingPath(path string) bool {
+	bundled := filepath.Join("resources", "model-pricing", "model_prices_and_context_window.json")
+	if filepath.IsAbs(path) {
+		absolute, err := filepath.Abs(bundled)
+		if err != nil {
+			return false
+		}
+		bundled = absolute
+	}
+	rel, err := filepath.Rel(bundled, path)
+	return err == nil && rel == "."
+}
+
+// 只在默认资源文件缺失时使用完整内嵌副本，不替换显式指定的自定义文件。
 func readPricingFallback(path string) ([]byte, error) {
 	body, err := os.ReadFile(path)
-	if os.IsNotExist(err) && filepath.Clean(path) == filepath.Join("resources", "model-pricing", "model_prices_and_context_window.json") {
+	if os.IsNotExist(err) && isBundledModelPricingPath(path) {
 		return resources.ModelPrices, nil
 	}
 	return body, err

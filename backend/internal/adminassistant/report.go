@@ -122,7 +122,7 @@ func (w *worker) workReport(agent string) bool {
 	if err != nil || d == nil {
 		return false
 	}
-	parent, cancel := context.WithTimeout(r.ctx, 60*time.Second)
+	parent, cancel := context.WithCancel(r.ctx)
 	defer cancel()
 	ctx, interrupt := context.WithCancelCause(parent)
 	w.mu.Lock()

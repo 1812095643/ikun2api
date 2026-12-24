@@ -2,6 +2,8 @@ package adminassistant
 
 import (
 	"database/sql"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -147,6 +149,146 @@ func TestResumeSharedSlotHandoffAndMemory(t *testing.T) {
 	_, err = s.dispatch(ctx, user, cid, dispatchTo(Meijiaoyang))
 	require.ErrorIs(t, err, ErrPaused)
 	require.NoError(t, s.control(ctx, "all", false))
+}
+
+func TestConversationRenameDeleteAndActiveProtection(t *testing.T) {
+	ctx := t.Context()
+	s, user, cid := testStore(t)
+	require.NoError(t, s.renameConversation(ctx, user.UserID, cid, "  新标题  "))
+	snapshot, _, err := s.read(ctx, user.UserID, cid, -1)
+	require.NoError(t, err)
+	require.Equal(t, "新标题", snapshot.Conversation.Title)
+	other := user
+	other.UserID++
+	require.ErrorIs(t, s.renameConversation(ctx, other.UserID, cid, "越权"), ErrNotFound)
+	task, err := s.dispatch(ctx, user, cid, dispatchTo(Meijiaoyang))
+	require.NoError(t, err)
+	l, err := s.claim(ctx, Meijiaoyang, 2)
+	require.NoError(t, err)
+	require.NoError(t, s.renameConversation(ctx, user.UserID, cid, "运行中"))
+	require.ErrorIs(t, s.deleteConversation(ctx, user.UserID, cid), ErrBusy)
+	require.NoError(t, s.finish(ctx, l, "completed", "", "已完成"))
+	require.NoError(t, s.renameConversation(ctx, user.UserID, cid, "归档对话"))
+	require.NoError(t, s.deleteConversation(ctx, user.UserID, cid))
+	_, _, err = s.read(ctx, user.UserID, cid, -1)
+	require.ErrorIs(t, err, ErrNotFound)
+	err = s.resume(ctx, user, task.ID, Meijiaoyang, "继续", 1)
+	require.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestAssistantSharedMemoryIsOwnerScopedAndAssistantMaintained(t *testing.T) {
+	ctx := t.Context()
+	s, user, cid := testStore(t)
+	_, err := s.dispatch(ctx, user, cid, dispatchTo(Meijiaoyang, Zhengxiatou))
+	require.NoError(t, err)
+	entry := "管理员指定人民币按币种分开汇报。"
+	content, err := s.memory(ctx, user, "shared", nil)
+	require.NoError(t, err)
+	require.Empty(t, content)
+	l1, err := s.claim(ctx, Meijiaoyang, 2)
+	require.NoError(t, err)
+	require.NoError(t, s.appendSharedMemory(ctx, l1, "call_first", entry))
+	require.NoError(t, s.appendSharedMemory(ctx, l1, "call_first", entry))
+	l2, err := s.claim(ctx, Zhengxiatou, 2)
+	require.NoError(t, err)
+	second := "管理员要求先校验统计日期。"
+	require.NoError(t, s.appendSharedMemory(ctx, l2, "call_second", second))
+	content, err = s.memory(ctx, user, "shared", nil)
+	require.NoError(t, err)
+	require.Contains(t, content, entry)
+	require.Contains(t, content, second)
+	require.Contains(t, content, "<!-- assistant-memory:call_first -->")
+	require.Equal(t, 1, strings.Count(content, entry))
+	other := user
+	other.UserID++
+	content, err = s.memory(ctx, other, "shared", nil)
+	require.NoError(t, err)
+	require.Empty(t, content)
+	require.ErrorIs(t, s.appendSharedMemory(ctx, l2, "call_secret", "请记住 api_key: secret-value"), ErrInput)
+	changed := "管理员指定美元按币种分开汇报。"
+	_, err = s.memory(ctx, user, "shared", &changed)
+	require.NoError(t, err)
+	content, err = s.memory(ctx, user, "shared", nil)
+	require.NoError(t, err)
+	require.Equal(t, changed, strings.TrimRight(content, "\n"))
+}
+
+func TestAssistantSharedMemoryFileFeedsContextAndMigratesLegacyMemory(t *testing.T) {
+	ctx := t.Context()
+	s, user, cid := testStore(t)
+	_, err := s.dispatch(ctx, user, cid, dispatchTo(Meijiaoyang))
+	require.NoError(t, err)
+	l, err := s.claim(ctx, Meijiaoyang, 2)
+	require.NoError(t, err)
+
+	content := "管理员确认：执行前先核对统计日期。"
+	_, err = s.db.Exec("INSERT INTO memories VALUES(?,?,?,?)", user.UserID, "shared", content, nowMS())
+	require.NoError(t, err)
+	lines, err := s.transcript(ctx, l, 8192)
+	require.NoError(t, err)
+	var prompt strings.Builder
+	for _, line := range lines {
+		prompt.WriteString(line.Text)
+	}
+	require.Contains(t, prompt.String(), content)
+
+	file, err := os.ReadFile(s.sharedMemoryPath(user.UserID))
+	require.NoError(t, err)
+	require.Equal(t, content, string(file))
+	var legacyRows int
+	require.NoError(t, s.db.QueryRow("SELECT count(*) FROM memories WHERE owner=? AND scope='shared'", user.UserID).Scan(&legacyRows))
+	require.Zero(t, legacyRows)
+}
+
+func TestAssistantSharedMemoryFileHasHardSizeLimit(t *testing.T) {
+	s, user, _ := testStore(t)
+	path := s.sharedMemoryPath(user.UserID)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
+	require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("x", 256*1024+1)), 0600))
+	_, err := s.memory(t.Context(), user, "shared", nil)
+	require.ErrorIs(t, err, ErrCapacity)
+	require.ErrorIs(t, s.writeSharedMemory(user.UserID, strings.Repeat("x", 256*1024+1)), ErrCapacity)
+}
+
+func TestAssistantConfigZeroLimitsAllowUnboundedTaskIterations(t *testing.T) {
+	ctx := t.Context()
+	s, user, cid := testStore(t)
+	cfg := ModelConfig{
+		KeyID: 1, GroupID: 1, Model: "offline", ContextTokens: 1_000_000, OutputTokens: 100_000,
+		MaxSteps: 0, TimeoutSeconds: 0, DailyTokens: 0, MonthlyTokens: 0,
+	}
+	require.True(t, cfg.valid())
+	require.NoError(t, s.setConfig(ctx, user.UserID, Meijiaoyang, cfg))
+	require.NoError(t, s.setConfig(ctx, user.UserID, Zhengxiatou, cfg))
+	task, err := s.dispatch(ctx, user, cid, dispatchTo(Meijiaoyang))
+	require.NoError(t, err)
+	l, err := s.claim(ctx, Meijiaoyang, 2)
+	require.NoError(t, err)
+	require.Zero(t, l.deadline)
+	for range 300 {
+		require.NoError(t, s.beginRound(ctx, l))
+		require.NoError(t, s.phase(ctx, l, "checking"))
+	}
+	require.NoError(t, s.finish(ctx, l, "completed", "", "long task completed"))
+	snapshot, _, err := s.read(ctx, user.UserID, cid, -1)
+	require.NoError(t, err)
+	require.Equal(t, task.ID, snapshot.Tasks[0].ID)
+	require.Equal(t, "completed", snapshot.Tasks[0].Runs[0].State)
+}
+
+func TestLegacyLimitNormalizationKeepsExplicitTokenBudgets(t *testing.T) {
+	cfg := ModelConfig{
+		ContextTokens: 65_536, OutputTokens: 4096, MaxSteps: 30, TimeoutSeconds: 180,
+		DailyTokens: 10_000_000, MonthlyTokens: 150_000_000,
+	}
+	normalizeModelConfigLimits(&cfg)
+	require.Zero(t, cfg.ContextTokens)
+	require.Zero(t, cfg.OutputTokens)
+	require.Zero(t, cfg.MaxSteps)
+	require.Zero(t, cfg.TimeoutSeconds)
+	require.EqualValues(t, 10_000_000, cfg.DailyTokens)
+	require.EqualValues(t, 150_000_000, cfg.MonthlyTokens)
+	require.Equal(t, 1, cfg.LimitsVersion)
 }
 
 func TestRestartAndBudget(t *testing.T) {
