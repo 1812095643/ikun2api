@@ -81,7 +81,7 @@ func (w *worker) prepareTicket(ctx context.Context, j *ticketJob) error {
 	if len(items) == 0 {
 		return ErrNoKnowledge
 	}
-	if len(items) > 1 && items[0].score == items[1].score && items[0].Content != items[1].Content {
+	if len(items) > 1 && (q.HasImage || items[0].exact && items[1].exact) && items[0].score == items[1].score && items[0].Content != items[1].Content {
 		r.markManual(*j, "匹配到多条不同答复，请人工核对")
 		return nil
 	}
@@ -93,20 +93,39 @@ func (w *worker) prepareTicket(ctx context.Context, j *ticketJob) error {
 		j.Content = q.autoAnswer(items)
 	}
 	automatic := j.Content != ""
+	if !automatic {
+		// 审稿模式和管理员手动重试都只生成草稿，公开指引不额外消耗模型额度。
+		j.Content = guideAnswer(items)
+	}
 	if automatic && q.HasImage {
 		// 仅在整句命中获准问法时留存匹配依据，供发送事务重新检索；图中原文不入库。
 		j.ImageMatch = normalizedQuestion(q.ImageIssue)
 	} else if !automatic && q.HasImage && len(items) == 1 && items[0].exact {
 		// 仅审稿模式直接提供已发布答案，无需为了改写再请求一次模型。
 		j.Content = items[0].Content
-	} else if !automatic {
-		req, e := ticketPrompt(cfg, q, items)
+	} else if j.Content == "" {
+		var allowed []int
+		if j.allowAuto && !q.HasImage {
+			allowed = q.approvedAnswers(items)
+		}
+		req, e := ticketPrompt(cfg, q, items, allowed)
 		if e != nil {
 			return e
 		}
 		j.Content, e = w.supportRound(ctx, j, cfg, req)
 		if e != nil {
 			return e
+		}
+		if len(allowed) > 0 && strings.HasPrefix(j.Content, "{") {
+			var selection struct {
+				Answers []int `json:"answers"`
+			}
+			if decodeStrict([]byte(j.Content), &selection) != nil || len(selection.Answers) == 0 {
+				return ErrNoKnowledge
+			}
+			j.Choices = selection.Answers
+			j.Content = q.autoAnswer(items, j.Choices...)
+			automatic = j.Content != ""
 		}
 		if !validText(j.Content, maxReply, false) || strings.Contains(j.Content, "NEED_HUMAN") || redactQuestion(j.Content) != j.Content {
 			return ErrNoKnowledge

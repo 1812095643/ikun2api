@@ -60,7 +60,7 @@ async function save() {
         <Spin :spinning="loading">
           <div v-if="seat" class="seat-form">
             <div class="setting">
-              <div><strong>AI 接待</strong><p>坐席会读取用户最新一条消息的文字和图片，按已发布知识起草。识图使用所选模型和额度。</p></div>
+              <div><strong>AI 接待</strong><p>查价、接入和用量查询有内置指引。识图、匹配知识和起草回复会使用所选模型的额度。</p></div>
               <Switch v-model:checked="seat.enabled" aria-label="AI 接待" :disabled="saving || (!seat.enabled && blocked)" />
             </div>
             <div class="people" role="group" aria-label="选择接待坐席">
@@ -85,7 +85,7 @@ async function save() {
             <div class="setting">
               <div>
                 <strong>自动答复常见问题</strong>
-                <p>文字或截图唯一命中获准问法时，自动发送已审核的原文。图文冲突、看不清或涉及账务、安全时转人工。</p>
+                <p>坐席可理解口语问法，组合已获准的答复和站内指引。关闭后只生成草稿。账务争议和账号安全问题由人工处理。</p>
               </div>
               <Switch v-model:checked="seat.auto_reply_enabled" aria-label="自动答复常见问题" :disabled="!seat.enabled || saving || blocked" />
             </div>

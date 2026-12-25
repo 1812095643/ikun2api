@@ -21,7 +21,7 @@ var (
 	imageIssuePattern      = regexp.MustCompile(`^[\p{L}\p{N} ._+()（）？！?!：:-]{2,96}$`)
 )
 
-// 没有实质内容的附图说明不当成独立问题，也不放宽普通文字自动回复的整句规则。
+// 没有实质内容的附图说明不当成独立问题。
 func imageCaption(text string) bool {
 	switch normalizedQuestion(text) {
 	case "", "如图", "见图", "看图", "见截图", "见附件", "如图所示", "请看图", "请看截图", "帮我看看", "这是怎么回事", "这是什么问题", "怎么解决", "怎么处理", "这是什么报错", "如图报错", "怎么回事", "这个怎么解决", "麻烦看下", "帮忙看看":
@@ -32,13 +32,13 @@ func imageCaption(text string) bool {
 
 func safeImageIssue(text string) bool {
 	return imageIssuePattern.MatchString(text) && !strings.Contains(strings.ToUpper(text), "NEED_HUMAN") &&
-		!sensitiveTicket.MatchString(text) && redactQuestion(text) == text
+		!needsHumanCheck(text) && redactQuestion(text) == text
 }
 
 // 图像识别只提供短检索词。含有实际问题的正文也必须唯一命中同一条知识，不能被图中内容覆盖。
 func (q ticketQuestion) matches(ctx context.Context, db knowledgeReader) ([]knowledgeItem, error) {
 	if !q.HasImage {
-		return supportMatches(ctx, db, q.Text)
+		return q.textMatches(ctx, db)
 	}
 	if q.manualReason() != "" {
 		return nil, errSupportImageUnclear
@@ -125,7 +125,7 @@ func (j ticketJob) verifyImages(ctx context.Context, db knowledgeReader, lock bo
 	return nil
 }
 
-// 用户重复发送同一问题的截图时转人工，避免反复自动答复。
+// 同一问题换说法或换截图追问时，不重复发送相同的自动答复。
 func (j ticketJob) checkPreviousAnswer(ctx context.Context, db ticketReader, content string) error {
 	var repeated bool
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workspace_ticket_messages

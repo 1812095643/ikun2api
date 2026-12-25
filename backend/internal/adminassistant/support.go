@@ -34,9 +34,10 @@ type ticketJob struct {
 	ticketDraft
 }
 type ticketDraft struct {
-	// 仅在本地记录附件编号及自动发送时匹配的核准问法，不保存原图或模型分析。
+	// 仅在本地记录附件编号、核准问法及所选知识序号，不保存原图或模型分析。
 	ImageIDs   []string       `json:"image_ids,omitempty"`
 	ImageMatch string         `json:"image_match,omitempty"`
+	Choices    []int          `json:"choices,omitempty"`
 	Name       string         `json:"agent_name,omitempty"`
 	Content    string         `json:"content,omitempty"`
 	Sources    []TicketSource `json:"sources,omitempty"`
@@ -251,6 +252,12 @@ func (j ticketJob) verifySources(ctx context.Context, db ticketReader) error {
 		return ErrConflict
 	}
 	for _, src := range j.Sources {
+		if strings.HasPrefix(src.ID, "guide:") {
+			if !knownGuide(src) {
+				return ErrConflict
+			}
+			continue
+		}
 		var valid bool
 		if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM workspace_ai_support_knowledge WHERE id=$1 AND revision=$2 AND status='published')", src.ID, src.Version).Scan(&valid); err != nil {
 			return err
@@ -262,23 +269,29 @@ func (j ticketJob) verifySources(ctx context.Context, db ticketReader) error {
 	return nil
 }
 
-// 自动答复只发送当前仍获准的知识库原文，绝不把识图输出或待审草稿直接发给用户。
+// 新增、撤回或调整候选顺序均使旧选择失效，不能让同一序号指向另一条答复。
 func (j ticketJob) automaticContent(ctx context.Context, db knowledgeReader, question ticketQuestion) (string, error) {
-	if !j.allowAuto || len(j.Sources) != 1 {
+	if !j.allowAuto {
 		return "", ErrConflict
 	}
 	matches, err := question.matches(ctx, db)
 	if err != nil {
 		return "", err
 	}
-	content := question.autoAnswer(matches)
-	if content == "" || content != j.Content || matches[0].TicketSource != j.Sources[0] {
+	if len(matches) != len(j.Sources) {
 		return "", ErrConflict
 	}
-	if question.HasImage {
-		if err = j.checkPreviousAnswer(ctx, db, content); err != nil {
-			return "", err
+	for i, item := range matches {
+		if item.TicketSource != j.Sources[i] {
+			return "", ErrConflict
 		}
+	}
+	content := question.autoAnswer(matches, j.Choices...)
+	if content == "" || content != j.Content {
+		return "", ErrConflict
+	}
+	if err = j.checkPreviousAnswer(ctx, db, content); err != nil {
+		return "", err
 	}
 	return content, nil
 }
@@ -350,6 +363,12 @@ func (r *Runtime) sendTicket(ctx context.Context, ticket, source int64, id strin
 		reply.Content, err = j.automaticContent(ctx, tx, question)
 		if err != nil {
 			return err
+		}
+		if len(j.Choices) > 0 {
+			reply.Sources = nil
+			for _, number := range j.Choices {
+				reply.Sources = append(reply.Sources, j.Sources[number-1])
+			}
 		}
 	}
 	if !r.CanRun() {

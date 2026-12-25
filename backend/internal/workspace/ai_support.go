@@ -307,7 +307,7 @@ func (h *Handler) changeKnowledge(c *gin.Context, status string) {
 			return
 		}
 		if !adminassistant.SafeAutomaticKnowledge(title, keywords, content) {
-			fail(c, badRequest("自动答复需要完整问法，且不能包含账务、安全事项、链接或个人信息。请改为仅供审稿。"))
+			fail(c, badRequest("每个关键词或问法至少需要两个字。含资金争议、账号操作、凭据、链接或个人信息的内容请改为仅供审稿。"))
 			return
 		}
 	}

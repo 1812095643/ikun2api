@@ -86,7 +86,7 @@ async function change(action: 'save' | 'publish' | 'retract' | 'remove', item = 
         </div>
         <Empty v-if="!busy && !filtered.length" :image="Empty.PRESENTED_IMAGE_SIMPLE"
           :description="items.length ? '没有匹配的知识' : '还没有知识，先添加一条常见问题吧'">
-          <p v-if="!items.length">草稿不会用于回复，审核发布后两位助理共用。</p>
+          <p v-if="!items.length">查价、接入和用量查询已有站内指引。自定义答复审核发布后，两位助理共用。</p>
         </Empty>
         <article v-for="item in filtered" :key="item.id">
           <div class="row">
@@ -118,8 +118,8 @@ async function change(action: 'save' | 'publish' | 'retract' | 'remove', item = 
         </div>
         <template v-if="mode === 'edit'">
           <label>标题<Input v-model:value="article.title" :maxlength="160" placeholder="例如：如何查看可用模型？" /></label>
-          <label>关键词与完整问法
-            <Input v-model:value="article.keywords" :maxlength="512" placeholder="多个问法用逗号分隔" />
+          <label>关键词与常见问法
+            <Input v-model:value="article.keywords" :maxlength="512" placeholder="例如：模型价格，怎么收费，费用怎么算" />
           </label>
           <label>对外答复
             <Textarea v-model:value="article.content" show-count :maxlength="3000" :auto-size="{ minRows: 6, maxRows: 12 }"
@@ -134,7 +134,7 @@ async function change(action: 'save' | 'publish' | 'retract' | 'remove', item = 
             <div>{{ article.content }}</div>
           </div>
           <Checkbox v-model:checked="allowAuto" :disabled="!article.keywords.trim()">允许这条低风险问答自动发送</Checkbox>
-          <p>自动答复只发送以上原文。可将截图里常见的错误码（如 429）单独列为问法，未勾选时仅供起草。</p>
+          <p>用户不必逐字匹配。坐席可选用这段原文，也可以和其他获准的答复组合发送。未勾选时仅供起草。</p>
         </template>
         <div class="row submit">
           <Button @click="open('list')">取消</Button>
