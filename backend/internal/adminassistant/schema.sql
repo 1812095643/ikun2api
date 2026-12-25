@@ -43,6 +43,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_unique_slot ON runs(agent) WHERE state='r
 CREATE INDEX IF NOT EXISTS runs_queue ON runs(agent, enqueued) WHERE state='queued';
 CREATE INDEX IF NOT EXISTS runs_open ON runs(state, updated) WHERE state IN ('queued','running','waiting_input','paused_auth');
 
+-- 每项任务最多一次加款。用户和金额在提问时固定，入账方式只能由本人在站内补充。
+CREATE TABLE IF NOT EXISTS credit_requests (
+    task TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    agent TEXT NOT NULL, user_id INTEGER NOT NULL, amount TEXT NOT NULL, identity_hash TEXT NOT NULL,
+    method TEXT NOT NULL DEFAULT '', approval TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS messages (
     pos INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -57,6 +64,14 @@ CREATE TABLE IF NOT EXISTS tool_receipts (
     receipt TEXT NOT NULL CHECK(length(CAST(receipt AS BLOB)) <= 65536)
 );
 CREATE INDEX IF NOT EXISTS receipts_task ON tool_receipts(task, created);
+
+-- 过程与事件流使用同一序号；回执仅保留引用，重连不依赖短期事件窗口。
+CREATE TABLE IF NOT EXISTS task_steps (
+    task TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL, agent TEXT NOT NULL, kind TEXT NOT NULL,
+    text TEXT NOT NULL, invocation TEXT, created INTEGER NOT NULL,
+    PRIMARY KEY(task, seq)
+);
 
 CREATE TABLE IF NOT EXISTS events (
     conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -115,6 +130,15 @@ CREATE TABLE IF NOT EXISTS im_origins (
  task TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE, binding TEXT NOT NULL, platform TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS im_origin_binding ON im_origins(binding);
+CREATE TABLE IF NOT EXISTS im_feishu_groups (
+ binding TEXT PRIMARY KEY REFERENCES im_bindings(id) ON DELETE CASCADE,
+ chat_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS im_feishu_replies (
+ task TEXT PRIMARY KEY REFERENCES im_origins(task) ON DELETE CASCADE,
+ binding TEXT NOT NULL REFERENCES im_feishu_groups(binding) ON DELETE CASCADE,
+ message_id TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS im_inbox (
  event_id TEXT PRIMARY KEY, binding TEXT NOT NULL, received INTEGER NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL
 );

@@ -15,6 +15,7 @@ import (
 )
 
 type Review struct {
+	Automatic  bool           `json:"automatic,omitempty"`
 	ID         string         `json:"id"`
 	Invocation string         `json:"invocation"`
 	Tool       string         `json:"tool"`
@@ -33,7 +34,7 @@ func safeParams(args map[string]any) map[string]any {
 	result := map[string]any{}
 	for k, v := range args {
 		switch k {
-		case "id", "group_id", "user_id", "account_id", "query", "rule_id", "model", "platform", "status", "page", "page_size", "from", "to", "start_date", "end_date", "type", "date", "agent", "limit", "offset", "time_range", "sort", "start_at", "end_at", "start_time", "end_time", "payment_type", "order_type", "easypay_review", "window", "source", "pricing_source", "event", "locale":
+		case "id", "group_id", "user_id", "api_key_id", "account_id", "query", "rule_id", "model", "platform", "status", "page", "page_size", "from", "to", "start_date", "end_date", "type", "date", "agent", "limit", "offset", "time_range", "sort", "start_at", "end_at", "start_time", "end_time", "payment_type", "order_type", "easypay_review", "window", "source", "pricing_source", "event", "locale", "period", "timezone":
 			if inner, ok := v.(map[string]any); ok {
 				result[k] = safeParams(inner)
 			} else if s, ok := v.(string); !ok || !secretLike.MatchString(s) {
@@ -49,9 +50,16 @@ func safeParams(args map[string]any) map[string]any {
 func (r *Runtime) requestReview(ctx context.Context, l lease, grant string, s agenttools.ToolSpec, args map[string]any) error {
 	now := time.Now()
 	card := Review{Tool: s.Name, Title: s.Description, Invocation: uuid.NewString(), StepUp: s.Approval == agenttools.ApprovalStepUp, Preview: map[string]any{}}
+	card.Automatic = l.automatic(s)
 	var version any = map[string]any{"revision": l.revision}
 	body, _ := args["body"].(map[string]any)
 	switch s.Name {
+	case creditTool:
+		plan, err := r.previewCredit(ctx, l, &card, args)
+		if err != nil {
+			return err
+		}
+		version = changeObject(plan)
 	case ticketImageTool, ticketAvatarTool:
 		if l.session.binding != "" || s.Risk != agenttools.RiskSensitiveRead {
 			return ErrTool
@@ -177,8 +185,27 @@ func (r *Runtime) requestReview(ctx context.Context, l lease, grant string, s ag
 		if err := activeLease(ctx, tx, l); err != nil {
 			return err
 		}
+		if card.Tool == creditTool {
+			res, err := tx.ExecContext(ctx, `UPDATE credit_requests SET approval=? WHERE task=? AND agent=? AND method<>'' AND approval=''`, card.ID, l.task, l.agent)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				return ErrConflict
+			}
+		}
+		if card.Automatic {
+			if err := requireAssistantEnabled(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO reviews VALUES(?,?,?,?,?)", l.task, l.agent, card.ID, string(data), card.Expires); err != nil {
 			return err
+		}
+		if !card.Automatic {
+			if err := saveStep(ctx, tx, l, "approval", card.Title); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE runs SET state='waiting_input',phase='approval',detail='等待管理员确认',draft='',question='',lease_until=0,updated=? WHERE task=? AND agent=?`, nowMS(), l.task, l.agent); err != nil {
 			return err
@@ -200,10 +227,43 @@ type LotteryReviewer func(context.Context, int64, int64, []byte) (map[string]any
 func (r *Runtime) ConfigureLotteryReview(review LotteryReviewer) { r.lotteryReview = review }
 
 func (r *Runtime) decide(ctx context.Context, session Session, task, agent string, d decision) (err error) {
+	return r.decideReview(ctx, session, task, agent, d, nil)
+}
+
+func (w *worker) completeAutomatic(parent context.Context, l lease) {
+	ctx, cancel := context.WithTimeout(parent, 29*time.Second)
+	defer cancel()
+	var id string
+	if err := w.r.store.db.QueryRowContext(ctx, `SELECT v.approval FROM reviews v JOIN runs r USING(task,agent)
+		WHERE r.task=? AND r.agent=? AND r.generation=? AND r.state='waiting_input' AND r.phase='approval'
+		AND json_extract(v.card,'$.automatic')=1`, l.task, l.agent, l.generation).Scan(&id); err != nil {
+		return
+	}
+	yes := true
+	err := w.r.decideReview(ctx, l.session, l.task, l.agent, decision{ID: id, Approve: &yes}, w)
+	if err == nil {
+		return
+	}
+	// 校验阶段被拒绝时结束这张自动卡；已提交、停止或已转待核实的状态不得覆盖。
+	end, stop := context.WithTimeout(context.Background(), 2*time.Second)
+	defer stop()
+	_ = w.r.store.tx(end, func(tx *sql.Tx) error {
+		var pending bool
+		if e := tx.QueryRowContext(end, `SELECT EXISTS(SELECT 1 FROM reviews v JOIN runs r USING(task,agent)
+			WHERE v.approval=? AND r.state='waiting_input' AND r.phase='approval')`, id).Scan(&pending); e != nil || !pending {
+			return e
+		}
+		return recordFinish(end, tx, l, "failed", publicError(err).Error(), "", nowMS())
+	})
+}
+
+func (r *Runtime) decideReview(ctx context.Context, session Session, task, agent string, d decision, automatic *worker) (err error) {
 	if !isAgent(agent) || !validID(task) || !validID(d.ID) || d.Approve == nil {
 		return ErrInput
 	}
-	if !r.decisions.TryLock() {
+	if automatic != nil {
+		r.decisions.Lock()
+	} else if !r.decisions.TryLock() {
 		return ErrBusy
 	}
 	locked := true
@@ -216,15 +276,19 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 	l.task, l.agent, l.session.UserID = task, agent, session.UserID
 	var raw, config string
 	var exp, rev int64
-	e := r.store.db.QueryRowContext(ctx, `SELECT v.card,t.conversation,COALESCE((SELECT binding FROM im_origins WHERE task=v.task),''),r.session_id,r.token_version,r.session_exp,r.config,r.revision,a.revision
+	e := r.store.db.QueryRowContext(ctx, `SELECT v.card,t.conversation,COALESCE(o.binding,''),COALESCE(o.platform='feishu_group',0),r.session_id,r.token_version,r.session_exp,r.config,r.revision,a.revision
  FROM reviews v JOIN runs r ON r.task=v.task AND r.agent=v.agent JOIN tasks t ON t.id=r.task JOIN conversations c ON c.id=t.conversation
+ LEFT JOIN im_origins o ON o.task=v.task
  JOIN agent_settings a ON a.agent=r.agent AND a.owner=c.owner
  WHERE v.approval=? AND v.task=? AND v.agent=? AND c.owner=? AND r.state='waiting_input' AND r.phase='approval'`, d.ID, task, agent, session.UserID).
-		Scan(&raw, &l.conversation, &l.session.binding, &l.session.ID, &l.session.Version, &exp, &config, &l.revision, &rev)
+		Scan(&raw, &l.conversation, &l.session.binding, &l.group, &l.session.ID, &l.session.Version, &exp, &config, &l.revision, &rev)
 	if e != nil {
 		return lookup(e)
 	}
 	l.session.ExpiresAt = time.UnixMilli(exp)
+	if l.group && session.binding != "" {
+		return ErrTool
+	}
 	if l.session.binding != "" {
 		r.imGate.RLock()
 		defer r.imGate.RUnlock()
@@ -240,6 +304,10 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 	if !ok || !r.available(spec, l.cfg.Permission) {
 		return ErrTool
 	}
+	if card.Automatic != (automatic != nil) || card.Automatic && (!l.automatic(spec) || !*d.Approve ||
+		session.ID != l.session.ID || session.binding != "" || automatic.r != r || !r.CanRun()) {
+		return ErrTool
+	}
 	d.Evidence = strings.TrimSpace(d.Evidence)
 	if !validateEvidence(spec.Name, *d.Approve, d.Evidence) {
 		return ErrInput
@@ -252,13 +320,16 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 		if session.binding != "" || l.session.binding != "" || !r.CanRun() {
 			return ErrTool
 		}
-		r.workGate.RLock()
-		defer r.workGate.RUnlock()
-		visualWorker = r.reserveVisualWorker(agent)
+		visualWorker = automatic
 		if visualWorker == nil {
-			return ErrBusy
+			r.workGate.RLock()
+			defer r.workGate.RUnlock()
+			visualWorker = r.reserveVisualWorker(agent)
+			if visualWorker == nil {
+				return ErrBusy
+			}
+			defer visualWorker.busy.Unlock()
 		}
-		defer visualWorker.busy.Unlock()
 	}
 	platform := ""
 	if session.binding != "" {
@@ -321,7 +392,7 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 		return e
 	}
 	state, detail := "failed", "审批已中断，未提交业务操作"
-	receipt := toolEvent{Platform: platform, TaskID: task, Agent: agent, Invocation: card.Invocation, Name: spec.Name, Actor: session.UserID, Result: json.RawMessage("null")}
+	receipt := toolEvent{Platform: platform, TaskID: task, Agent: agent, Invocation: card.Invocation, Name: spec.Name, Actor: session.UserID, Result: json.RawMessage("null"), Automatic: card.Automatic}
 	start := time.Now()
 	defer func() {
 		receipt.Duration = time.Since(start).Milliseconds()
@@ -334,6 +405,21 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 			err = ErrUnavailable
 		}
 	}()
+	if card.Automatic && spec.Risk == agenttools.RiskWrite {
+		// 两位助理或恢复后的模型可能再次发出同一个变更。比较已绑定参数，排除每次生成的幂等键。
+		var duplicate bool
+		if e = r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM admin_ai_tool_approvals a
+			JOIN admin_ai_tool_operations o ON o.approval_id=a.id JOIN admin_ai_tool_approvals curr ON curr.id=$1
+			WHERE a.task_id=curr.task_id AND a.tool_name=curr.tool_name AND a.admin_user_id=curr.admin_user_id
+			AND o.status IN ('executing','completed','uncertain')
+			AND (a.arguments_json-'idempotency_key')=(curr.arguments_json-'idempotency_key'))`, card.ID).Scan(&duplicate); e != nil {
+			return ErrUnavailable
+		}
+		if duplicate {
+			state, detail = "review_required", "同一任务已有相同变更记录，已阻止重复提交，请核对执行详情"
+			return nil
+		}
+	}
 	if e = r.ledger.DecideApproval(ctx, d.ID, session.UserID, session.ID, *d.Approve, spec.Approval == agenttools.ApprovalStepUp, time.Now()); e != nil {
 		return ErrConflict
 	}
@@ -403,6 +489,10 @@ func (r *Runtime) decide(ctx context.Context, session Session, task, agent strin
 		}
 	} else if errors.Is(e, errDeclined) || errors.Is(e, ErrConflict) {
 		status, state, detail = agenttools.OperationFailed, "failed", "业务条件不满足或对象已变化，请重新预览"
+		if spec.Risk == agenttools.RiskSensitiveRead {
+			receipt.Result = json.RawMessage(`{"status":"查询条件不满足，未获得结果。请向管理员补问，不能用其他对象或全站统计替代。"}`)
+			state = "query_declined"
+		}
 	} else if e == nil {
 		status = agenttools.OperationCompleted
 		receipt.Success = true
@@ -439,6 +529,12 @@ func (r *Runtime) executeReview(ctx context.Context, l lease, s agenttools.ToolS
 	var override any
 	var match string
 	switch s.Name {
+	case creditTool:
+		var err error
+		ctx, override, err = approvedCredit(ctx, l, args, version, op)
+		if err != nil {
+			return nil, err
+		}
 	case "admin_affiliate_user_rates_update":
 		var plan struct {
 			Expected *service.AffiliateOverrides `json:"expected"`
@@ -487,6 +583,14 @@ func (r *Runtime) executeReview(ctx context.Context, l lease, s agenttools.ToolS
 	}
 	projected := projectTool(s.Name, result)
 	switch s.Name {
+	case creditTool:
+		row, _ := result.(map[string]any)
+		balance, ok := row["balance"].(float64)
+		if !ok || row["id"] != args["id"] {
+			return nil, ErrUnavailable
+		}
+		body := override.(map[string]any)
+		projected = map[string]any{"user_id": args["id"], "credited": body["balance"], "balance": balance, "gift": body["gift"], "on_account": body["on_account"]}
 	case "admin_model_metadata_save", "admin_model_catalog_price_save":
 		row, _ := projected.(map[string]any)
 		if row["saved"] != true {
@@ -525,40 +629,44 @@ func (r *Runtime) executeReview(ctx context.Context, l lease, s agenttools.ToolS
 
 func (s *store) finishReview(ctx context.Context, l lease, state, detail string, event toolEvent) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		body, e := json.Marshal(event)
-		if e != nil {
-			return e
-		}
-		if _, e = tx.ExecContext(ctx, "INSERT INTO tool_receipts(task,invocation,created,receipt) VALUES(?,?,?,?)", l.task, event.Invocation, nowMS(), string(body)); e != nil {
-			return e
-		}
-		if e = emit(ctx, tx, l.conversation, "tool", event); e != nil {
+		if e := saveReceipt(ctx, tx, l, event); e != nil {
 			return e
 		}
 		text := ""
-		if event.Success && state == "completed" {
-			if isTicketVisual(event.Name) {
-				var result struct {
-					Analysis string `json:"analysis"`
-				}
-				if json.Unmarshal(event.Result, &result) != nil || result.Analysis == "" {
-					return ErrTool
-				}
-				params, _ := event.Params.(map[string]any)
-				text = fmt.Sprintf("%s#%v\n%s", ticketVisualPrefix, params["id"], result.Analysis)
-			} else {
-				text = fmt.Sprintf("%s · %s", event.Name, snippet(string(event.Result), 4096))
+		if event.Success && state == "completed" && isTicketVisual(event.Name) {
+			var result struct {
+				Analysis string `json:"analysis"`
 			}
+			if json.Unmarshal(event.Result, &result) != nil || result.Analysis == "" {
+				return ErrTool
+			}
+			params, _ := event.Params.(map[string]any)
+			text = fmt.Sprintf("%s#%v\n%s", ticketVisualPrefix, params["id"], result.Analysis)
 		}
 		var current, phase string
 		if e := tx.QueryRowContext(ctx, "SELECT state,phase FROM runs WHERE task=? AND agent=?", l.task, l.agent).Scan(&current, &phase); e != nil {
 			return e
 		}
 		if current == "review_required" && phase == "confirming" {
+			// 工具完成不等于任务完成。回执、消费当前卡片和续跑同一任务必须一同提交。
+			if _, e := tx.ExecContext(ctx, "DELETE FROM reviews WHERE task=? AND agent=?", l.task, l.agent); e != nil {
+				return e
+			}
+			if (event.Success && state == "completed") || state == "query_declined" {
+				if text != "" {
+					if e := addMessage(ctx, tx, l.conversation, l.task, l.agent, text); e != nil {
+						return e
+					}
+				}
+				if _, e := tx.ExecContext(ctx, "UPDATE runs SET enqueued=? WHERE task=? AND agent=?", nowMS(), l.task, l.agent); e != nil {
+					return e
+				}
+				return recordFinish(ctx, tx, l, "queued", "已收到回执，继续处理", "", nowMS())
+			}
 			return recordFinish(ctx, tx, l, state, detail, text, nowMS())
 		}
 		if current == "stopped" && state == "review_required" {
-			if _, e = tx.ExecContext(ctx, "UPDATE runs SET state='review_required',phase='',detail=?,updated=? WHERE task=? AND agent=? AND state='stopped'", detail, nowMS(), l.task, l.agent); e != nil {
+			if _, e := tx.ExecContext(ctx, "UPDATE runs SET state='review_required',phase='',detail=?,updated=? WHERE task=? AND agent=? AND state='stopped'", detail, nowMS(), l.task, l.agent); e != nil {
 				return e
 			}
 		}

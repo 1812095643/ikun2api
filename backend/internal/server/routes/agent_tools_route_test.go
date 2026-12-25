@@ -108,6 +108,41 @@ func TestAssistantRequiresSingleBearer(t *testing.T) {
 	}
 }
 
+func TestNotificationChannelWritesRequireManagedAdminWithoutTOTP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		method, role string
+		managed      bool
+		want         int
+	}{
+		{service.AuditAuthMethodJWT, service.RoleAdmin, true, 503},
+		{service.AuditAuthMethodJWT, service.RoleUser, true, 403},
+		{service.AuditAuthMethodJWT, service.RoleAdmin, false, 403},
+		{service.AuditAuthMethodAdminAPIKey, service.RoleAdmin, true, 403},
+		{"worker", service.RoleAdmin, true, 403},
+	} {
+		router := gin.New()
+		group := router.Group("/admin", func(c *gin.Context) {
+			setAgentToolAdminSession(c)
+			c.Set("auth_method", tc.method)
+			c.Set(string(middleware.ContextKeyUserRole), tc.role)
+			c.Set(string(middleware.ContextKeySessionManaged), tc.managed)
+		})
+		// 不连接生产通知服务：合规请求应到达渠道处理器，由它报告服务未就绪，而非卡在 TOTP。
+		h := &handler.Handlers{Admin: &handler.AdminHandlers{Ops: admin.NewOpsHandler(nil), Setting: &admin.SettingHandler{}}}
+		registerSettingsRoutes(group, h, func(c *gin.Context) { c.AbortWithStatus(403) })
+		for _, method := range []string{"PUT", "DELETE"} {
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(method, "/admin/settings/notifications/channels/feishu", nil)
+			req.Header.Set("Authorization", "Bearer test")
+			router.ServeHTTP(w, req)
+			if w.Code != tc.want || tc.want == 503 && !strings.Contains(w.Body.String(), "通知服务暂不可用") {
+				t.Fatalf("%s %s/%s 受管=%v: %d %s", method, tc.method, tc.role, tc.managed, w.Code, w.Body.String())
+			}
+		}
+	}
+}
+
 func TestAssistantRegistryMatchesRealAdminRoutes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := &handler.Handlers{Admin: &handler.AdminHandlers{}, Teams: &handler.TeamHandlers{Admin: &admin.TeamHandler{}}, Workspace: &workspace.Handler{}, Invoices: &handler.InvoiceHandler{}}

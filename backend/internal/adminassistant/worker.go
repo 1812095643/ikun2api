@@ -136,6 +136,12 @@ func (w *worker) execute(l lease) {
 		w.mu.Unlock()
 	}()
 	err := w.run(ctx, l)
+	if err == nil && l.cfg.Permission == "full" && l.session.binding == "" && w.r.CanRun() {
+		// 预览已释放运行租约，先停心跳，再用本执行槽消费本站预授权。不会额外启动 Worker。
+		cancel(nil)
+		<-done
+		w.completeAutomatic(authorized, l)
+	}
 	if err == nil || w.r.ctx.Err() != nil {
 		return
 	}
@@ -176,6 +182,11 @@ func (w *worker) run(ctx context.Context, l lease) (err error) {
 	if err = r.check(ctx, l); err != nil {
 		return err
 	}
+	if l.generation > 1 && l.session.binding == "" {
+		if pending, e := r.continueCredit(ctx, l); pending || e != nil {
+			return e
+		}
+	}
 	grant, err := r.newGrant(ctx, l)
 	if err != nil {
 		return err
@@ -192,7 +203,10 @@ func (w *worker) run(ctx context.Context, l lease) (err error) {
 	if err != nil {
 		return err
 	}
-	var extra []transcriptLine
+	extra, err := r.restoreTools(ctx, l, &req, budget)
+	if err != nil {
+		return err
+	}
 	for {
 		if err = r.check(ctx, l); err != nil {
 			return err

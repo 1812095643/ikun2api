@@ -5,7 +5,8 @@ import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { useClipboard } from '@/composables/useClipboard'
 import { useChatText } from '@/composables/workspace/chat/useChatText'
-const props = defineProps<{ text: string; writing: boolean }>()
+import '@/styles/chat-answer.css'
+const props = defineProps<{ text: string; writing: boolean; disableLinks?: boolean }>()
 const { tr } = useChatText(), { copyToClipboard } = useClipboard()
 const root = ref<HTMLElement>()
 const escape = (value: string) => value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
@@ -13,7 +14,7 @@ const markdown = new Marked({ breaks: true, gfm: true, renderer: {
   html: ({text}) => escape(text), image: ({text}) => escape(text),
   link({href, tokens}) {
     const label = this.parser.parseInline(tokens)
-    return /^https?:\/\//i.test(href) ? `<a href="${escape(href)}" rel="noreferrer noopener">${label}</a>` : label
+    return !props.disableLinks && /^https?:\/\//i.test(href) ? `<a href="${escape(href)}" rel="noreferrer noopener">${label}</a>` : label
   },
 }})
 const html = computed(() => DOMPurify.sanitize(markdown.parse(props.text, { async:false }), {

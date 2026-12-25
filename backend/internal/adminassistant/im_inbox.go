@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -95,13 +96,16 @@ func (r *Runtime) connectIM() {
 	}
 }
 
-// 接收回调只认来自固定应用的稳定用户、原私聊和新事件，不调用模型或等待管理操作。
+// 收件只接受已验证应用的新事件。群消息必须匹配发送人自己的私聊授权，不能代绑或审批。
 func (r *Runtime) acceptIM(ctx context.Context, c domain.Channel, ev notify.IMEvent) error {
 	if !r.CanRun() || !c.AssistantIM() || !validText(ev.Text, 4096, true) || ev.Created < nowMS()-300000 || ev.Created > nowMS()+60000 || ev.ID == "" || ev.Chat == "" || ev.Sender == "" {
 		return nil
 	}
 	ev.Text = strings.TrimSpace(ev.Text)
 	pair := strings.HasPrefix(ev.Text, "绑定 ")
+	if ev.Group && (c.Kind != "feishu_app" || pair || ev.Action != "" || ev.Message != "") {
+		return nil
+	}
 	if pair && (len(ev.Text) != len("绑定 ")+32 || ev.Action != "") {
 		return nil
 	}
@@ -118,6 +122,12 @@ func (r *Runtime) acceptIM(ctx context.Context, c domain.Channel, ev notify.IMEv
 		if pair {
 			err = tx.QueryRowContext(ctx, `SELECT id FROM im_bindings WHERE channel=? AND stamp=? AND challenge=? AND active=0 AND sender='' AND deadline>?`,
 				c.ID, imStamp(c), imHash(strings.TrimPrefix(ev.Text, "绑定 ")), nowMS()).Scan(&id)
+		} else if ev.Group {
+			err = tx.QueryRowContext(ctx, `SELECT b.id FROM im_bindings b LEFT JOIN im_feishu_groups g ON g.binding=b.id
+ WHERE b.channel=? AND b.stamp=? AND b.platform='feishu_app' AND b.active=1 AND b.sender=? AND b.chat<>?
+ AND b.expires>? AND b.created<=? AND json_extract(b.options,'$.mode') IN ('request','approve')
+ AND json_extract(b.options,'$.group')=1 AND (g.binding IS NULL OR g.chat_hash=?)`,
+				c.ID, imStamp(c), ev.Sender, ev.Chat, nowMS(), ev.Created, imHash(ev.Chat)).Scan(&id)
 		} else {
 			chat := ev.Chat
 			if c.Kind == "dingtalk" && ev.Action != "" {
@@ -170,7 +180,10 @@ func (r *Runtime) acceptIM(ctx context.Context, c domain.Channel, ev notify.IMEv
 			state = "paired"
 		} else {
 			// 不保存事件的原始报文、附件、回调 URL 和身份字段。
-			input := imCommand{Text: ev.Text}
+			input := imCommand{Text: ev.Text, Created: ev.Created}
+			if ev.Group {
+				input.GroupHash, input.ReplyTo = imHash(ev.Chat), ev.ID
+			}
 			if ev.Action != "" {
 				err = tx.QueryRowContext(ctx, `UPDATE im_outbox SET action='' WHERE binding=? AND action=? AND message=? AND state='accepted'
      AND stage='waiting_approval' AND EXISTS(SELECT 1 FROM reviews a JOIN runs r ON a.task=r.task AND a.agent=r.agent
@@ -192,7 +205,10 @@ func (r *Runtime) acceptIM(ctx context.Context, c domain.Channel, ev notify.IMEv
 	return e
 }
 
-type imCommand struct{ Text, Task, Agent, Approval string }
+type imCommand struct {
+	Text, Task, Agent, Approval, GroupHash, ReplyTo string
+	Created                                         int64
+}
 
 func (r *Runtime) processIM() {
 	ticker := time.NewTicker(250 * time.Millisecond)
@@ -241,6 +257,13 @@ func (r *Runtime) processOneIM(ctx context.Context) {
 	if e == ErrSession || e == ErrTool {
 		return
 	}
+	if cmd.GroupHash != "" {
+		// 无效指令只在本人已锁定的群回复用法，不泄露其他会话是否存在。
+		_, _ = r.store.db.ExecContext(ctx, `INSERT OR IGNORE INTO im_outbox(binding,task,agent,stage,updated,state,due)
+			SELECT ?,?,?,'group_help',?,'pending',? WHERE EXISTS(SELECT 1 FROM im_feishu_groups WHERE binding=? AND chat_hash=?)
+			AND (SELECT count(*) FROM im_outbox WHERE state='pending')<128`, id, cmd.ReplyTo, b.Options.Agent, nowMS(), nowMS(), id, cmd.GroupHash)
+		return
+	}
 	_, _ = r.store.db.ExecContext(ctx, `INSERT OR REPLACE INTO im_outbox(binding,task,agent,stage,updated,state,due)
  SELECT ?,'',?,'help',?,'pending',? WHERE EXISTS(SELECT 1 FROM im_bindings WHERE id=? AND active=1)`, id, b.Options.Agent, nowMS(), nowMS(), id)
 }
@@ -250,7 +273,7 @@ func (r *Runtime) runIM(ctx context.Context, b imBinding, cmd imCommand, event s
 		return ErrSession
 	}
 	if cmd.Approval != "" {
-		if b.Options.Mode != "approve" {
+		if b.Options.Mode != "approve" || cmd.GroupHash != "" {
 			return ErrTool
 		}
 		yes := true
@@ -261,12 +284,15 @@ func (r *Runtime) runIM(ctx context.Context, b imBinding, cmd imCommand, event s
 	if !b.live() || !r.imCurrent(ctx, b) || b.session().check(ctx, r.auth) != nil {
 		return ErrSession
 	}
+	if cmd.GroupHash != "" && !b.allowsFeishuGroup() {
+		return ErrSession
+	}
 	parts := strings.Fields(cmd.Text)
 	if len(parts) == 0 {
 		return ErrInput
 	}
 	switch parts[0] {
-	case "取消", "停止", "补充", "继续", "状态":
+	case "取消", "停止", "补充", "继续", "状态", "过程", "选择":
 		if len(parts) < 2 || len(parts[1]) < 8 {
 			return ErrInput
 		}
@@ -274,7 +300,9 @@ func (r *Runtime) runIM(ctx context.Context, b imBinding, cmd imCommand, event s
 		var updated int64
 		var n int
 		e := r.store.db.QueryRowContext(ctx, `SELECT count(*),o.task,r.agent,r.updated FROM im_origins o JOIN runs r ON r.task=o.task
-  WHERE o.binding=? AND substr(o.task,1,?)=?`, b.ID, len(parts[1]), parts[1]).Scan(&n, &task, &agent, &updated)
+  LEFT JOIN im_feishu_groups g ON g.binding=o.binding
+  WHERE o.binding=? AND substr(o.task,1,?)=? AND ((?='' AND o.platform=?) OR (o.platform=? AND g.chat_hash=?))`,
+			b.ID, len(parts[1]), parts[1], cmd.GroupHash, b.Platform, feishuGroup, cmd.GroupHash).Scan(&n, &task, &agent, &updated)
 		if e != nil || n != 1 {
 			return ErrNotFound
 		}
@@ -288,17 +316,58 @@ func (r *Runtime) runIM(ctx context.Context, b imBinding, cmd imCommand, event s
 				r.cancelReview(task, agent)
 			}
 			return e
-		case "状态":
-			_, e = r.store.db.ExecContext(ctx, `UPDATE im_outbox SET state='pending',due=?,attempts=0,action='' WHERE binding=? AND task=? AND state NOT IN ('sending','uncertain')`, nowMS(), b.ID, task)
+		case "状态", "过程":
+			if len(parts) != 2 {
+				return ErrInput
+			}
+			if b.Platform == "feishu_app" {
+				_, e = r.store.db.ExecContext(ctx, `UPDATE im_outbox SET state='pending',due=?,attempts=0,action=''
+					WHERE binding=? AND task=? AND agent=? AND state NOT IN ('sending','uncertain')`, nowMS(), b.ID, task, agent)
+				return e
+			}
+			// 不支持原地更新的渠道只按需发进度。独立指针不覆盖原公告的卡片身份或确认动作。
+			_, e = r.store.db.ExecContext(ctx, `INSERT INTO im_outbox(binding,task,agent,stage,updated,state,due)
+				SELECT ?,?,'','status',?,'pending',? WHERE (SELECT count(*) FROM im_outbox WHERE state='pending')<128
+				ON CONFLICT(binding,task,agent) DO UPDATE SET state='pending',due=excluded.due,updated=excluded.updated,attempts=0
+				WHERE im_outbox.state NOT IN ('sending','uncertain')`, b.ID, task, nowMS(), nowMS())
 			return e
+		case "选择":
+			// 企微的事件可能只有秒级精度。迟到的上一轮选择不应用于新问题。
+			if len(parts) != 3 || len(parts[2]) != 1 || cmd.Created > 0 && cmd.Created+999 < updated {
+				return ErrInput
+			}
+			index, err := strconv.Atoi(parts[2])
+			if err != nil || index < 1 || index > 5 {
+				return ErrInput
+			}
+			var current Task
+			if err = r.store.tx(ctx, func(tx *sql.Tx) error {
+				var e error
+				current, e = loadTask(ctx, tx, task)
+				return e
+			}); err != nil {
+				return err
+			}
+			if len(current.Runs) != 1 || current.Runs[0].Phase != "options" || current.Runs[0].Updated != updated {
+				return ErrConflict
+			}
+			_, options := r.imQuestion(ctx, task, current.Runs[0])
+			if index > len(options) {
+				return ErrInput
+			}
+			return r.store.resume(ctx, b.session(), task, agent, options[index-1], updated)
 		default:
 			if len(parts) < 3 {
 				return ErrInput
 			}
 			return r.store.resume(ctx, b.session(), task, agent, strings.Join(parts[2:], " "), updated)
 		}
-	case "确认", "发布", "批准", "同意", "绑定", "帮助":
+	case "确认", "批准", "同意", "绑定", "帮助":
 		return ErrInput
+	case "发布":
+		if len(parts) < 2 || !strings.Contains(cmd.Text, "公告") {
+			return ErrInput
+		}
 	}
 	target := b.Options.Agent
 	for _, a := range agents {
@@ -311,7 +380,8 @@ func (r *Runtime) runIM(ctx context.Context, b imBinding, cmd imCommand, event s
 		}
 	}
 	// 同一事件在同一会话内还有第二道请求幂等；即使进程中断也不重新提交审批。
-	_, e := r.store.dispatch(ctx, b.session(), b.Options.Room, Dispatch{RequestID: uuid.NewSHA1(uuid.NameSpaceOID, []byte(event)).String(), Text: cmd.Text, Agents: []string{target}})
+	_, e := r.store.dispatch(ctx, b.session(), b.Options.Room, Dispatch{RequestID: uuid.NewSHA1(uuid.NameSpaceOID, []byte(event)).String(), Text: cmd.Text, Agents: []string{target},
+		groupHash: cmd.GroupHash, replyTo: cmd.ReplyTo})
 	return e
 }
 func (s *store) configIM(ctx context.Context, owner int64, agent string) (cfg ModelConfig, rev int64, e error) {

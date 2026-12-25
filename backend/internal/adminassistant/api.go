@@ -40,7 +40,7 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 	}
 	if r.disabled.Load() {
 		switch action {
-		case "im_list", "im_revoke", "status", "toggle", "limits", "get_config", "set_config", "avatar", "upload", "choices", "models", "list", "create", "rename", "delete", "snapshot", "receipts", "get_memory", "set_memory":
+		case "im_list", "im_revoke", "status", "toggle", "limits", "get_config", "set_config", "avatar", "upload", "choices", "models", "list", "create", "rename", "delete", "snapshot", "steps", "receipts", "get_memory", "set_memory":
 		default:
 			writeError(w, ErrUnavailable)
 			return
@@ -77,9 +77,7 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 	case "im_begin":
 		var opts imOptions
 		if err = readInput(ctx, w, req, &opts); err == nil {
-			if err = r.imStep(ctx, session); err == nil {
-				result, err = r.imBegin(ctx, session, opts)
-			}
+			result, err = r.imBegin(ctx, session, opts)
 		}
 	case "im_confirm":
 		var input struct {
@@ -172,7 +170,14 @@ func (r *Runtime) Serve(w http.ResponseWriter, req *http.Request, session Sessio
 	case "delete":
 		err = r.store.deleteConversation(ctx, session.UserID, id)
 	case "snapshot":
-		result, _, err = r.store.read(ctx, session.UserID, id, -1)
+		result, _, err = r.store.read(ctx, session.UserID, id, -1, req.URL.Query().Get("task"))
+	case "steps":
+		before, e := strconv.ParseInt(req.URL.Query().Get("before"), 10, 64)
+		if e != nil {
+			err = ErrInput
+			break
+		}
+		result, err = r.store.steps(ctx, session.UserID, id, before)
 	case "receipts":
 		offset := 0
 		if value := req.URL.Query().Get("offset"); value != "" {
@@ -439,6 +444,7 @@ func (r *Runtime) serveEvents(w http.ResponseWriter, req *http.Request, session 
 	defer stop()
 	poll := time.NewTicker(400 * time.Millisecond)
 	defer poll.Stop()
+	focus := req.URL.Query().Get("task")
 	first := true
 	nextAuth := time.Time{}
 	nextPing := time.Time{}
@@ -457,7 +463,7 @@ func (r *Runtime) serveEvents(w http.ResponseWriter, req *http.Request, session 
 			}
 			nextAuth = time.Now().Add(time.Second)
 		}
-		snapshot, events, err := r.store.read(callCtx, session.UserID, id, after)
+		snapshot, events, err := r.store.read(callCtx, session.UserID, id, after, focus)
 		release()
 		if !session.ExpiresAt.After(time.Now()) {
 			if first {

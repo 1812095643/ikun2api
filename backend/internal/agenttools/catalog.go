@@ -329,9 +329,9 @@ func addPoolUsageTools(tools *[]ToolSpec) {
 		sensitiveReadTool("admin_pool_account_requests", "pool", "查询号池账号请求脱敏摘要，不回传用户请求原文。", "/admin/pool/accounts/:id/requests", commonQuery(), "号池", "请求"),
 		readTool("admin_pool_usage", "pool", "查询实时号池用量。", "/admin/pool/usage", commonQuery(), "号池", "用量"),
 		sensitiveReadTool("admin_usage_list", "usage", "查询平台用量记录的脱敏字段，不回传用户原始请求正文。", "/admin/usage", usageQuery(), "用量", "记录"),
-		readTool("admin_usage_stats", "usage", "查询平台用量统计。", "/admin/usage/stats", usageQuery(), "用量", "统计"),
-		sensitiveReadTool("admin_usage_search_users", "usage", "搜索可用于用量筛选的用户；只返回最小脱敏身份字段。", "/admin/usage/search-users", searchQuery(), "用量", "用户"),
-		sensitiveReadTool("admin_usage_search_api_keys", "usage", "搜索可用于用量筛选的 API Key；不返回 Key 原文。", "/admin/usage/search-api-keys", searchQuery(), "用量", "key"),
+		readTool("admin_usage_stats", "usage", "查询请求数、Token 和实际扣费。按用户查询必须传 query.user_id，按密钥查询传 query.api_key_id；默认今日。", "/admin/usage/stats", usageQuery(), "用量", "统计"),
+		requireQuery(sensitiveReadTool("admin_usage_search_users", "usage", "用 query.search 定位用户，不代表用量。唯一命中后将 id 作为 admin_usage_stats 的 query.user_id。", "/admin/usage/search-users", map[string]any{"search": stringField("用户邮箱或名称", 200, 1)}, "用量", "用户"), "search"),
+		sensitiveReadTool("admin_usage_search_api_keys", "usage", "按用户 ID 或名称搜索用于筛选用量的 API Key；不返回 Key 原文。", "/admin/usage/search-api-keys", map[string]any{"search": textField("密钥名称", 200), "user_id": integerField("用户 ID", 1, 9007199254740991)}, "用量", "key"),
 		readTool("admin_usage_cleanup_tasks", "usage", "查询用量清理任务状态。", "/admin/usage/cleanup-tasks", commonQuery(), "清理", "用量"),
 	)
 }
@@ -514,10 +514,9 @@ func addApprovedWriteTools(tools *[]ToolSpec) {
 		}, "user_id", "group_ids", "base", "percent"), RiskWrite, ApprovalPreview, "下游", "倍率", "调价", "折扣"),
 		writeTool("admin_lottery_draft", "lottery", "核验资格及奖励总额并保存抽奖草稿，不会发布。", "POST", "/admin/workspace/lotteries", lotterySpecSchema(), RiskWrite, ApprovalPreview, "抽奖", "草稿"),
 		writeTool("admin_lottery_publish", "lottery", "发布已有抽奖草稿并联动公告，须二次验证。", "POST", "/admin/workspace/lotteries/:id/publish", objectSchema(map[string]any{}), RiskHigh, ApprovalStepUp, "抽奖", "发布"),
-		writeTool("admin_user_balance_adjust", "users", "变更真实余额，必须管理员预览确认、通过 step-up 二次验证，并同时绑定审批账本与 operation_key。此项只允许在用户管理中人工操作。", "POST", "/admin/users/:id/balance", map[string]any{
-			"balance": positiveNumberField("金额，必须为正数"), "operation": enumField("操作", "set", "add", "subtract"),
-			"notes": textField("原因", 2000), "gift": boolField("是否赠送"), "on_account": boolField("是否记账挂账"), "operation_key": stringField("业务幂等键", 64, 1),
-		}, RiskHigh, ApprovalStepUp, "余额", "资金"),
+		writeTool("admin_user_balance_adjust", "users", "给一位已明确的普通用户增加余额。先用 admin_users_list 定位，不确定时用 ask_admin 补问。提交 id 和金额后，系统会让管理员选择赠送、充值或跑付，再核对并二次验证。不得自行选择入账方式。", "POST", "/admin/users/:id/balance", objectSchemaWithRequired(map[string]any{
+			"balance": positiveNumberField("增加的额度，单位美元，最多八位小数"), "operation": enumField("仅增加余额", "add"),
+		}, "balance", "operation"), RiskHigh, ApprovalStepUp, "余额", "加钱", "加款", "加额度", "额度", "充值", "赠送", "跑付", "资金"),
 		previewTool("admin_downstream_pricing_preview", "downstreams", "预览默认下游倍率和消费等级调整，不直接改变业务数据。", "/admin/workspace/downstreams/pricing/preview", downstreamPricingBodySchema(), "倍率", "下游", "预览"),
 		writeTool("admin_announcement_draft", "announcements", "只允许创建不通知用户的公告草稿；禁止从这里设置为 active 或设置受众。", "POST", "/admin/announcements", map[string]any{
 			"title": stringField("公告标题", 200, 1), "content": stringField("公告正文", 20000, 1), "status": enumField("只能保存草稿", "draft"),

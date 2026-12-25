@@ -19,6 +19,7 @@ export function useRoom() {
   const acting = ref('')
   const receiptsChanged = ref(0)
   const current = computed(() => typeof route.query.room === 'string' && /^[a-f0-9-]{36}$/.test(route.query.room) ? route.query.room : '')
+  const target = computed(() => typeof route.query.task === 'string' && /^[a-f0-9-]{36}$/.test(route.query.task) ? route.query.task : '')
   const label = (id: Member) => configs[id]?.name || names[id]
   const tasks = computed(() => [...(room.value?.tasks || [])].sort((a, b) => a.created_at_ms - b.created_at_ms))
   const messages = (t: Task) => room.value?.messages.filter(m => m.task_id === t.id) || []
@@ -73,8 +74,9 @@ export function useRoom() {
   async function sync(id: string, ctrl: AbortController, delay = 1000) {
     if (disposed || ctrl.signal.aborted) return
     try {
-      if (room.value?.conversation.id !== id || disconnected.value && delay >= 8000) {
-        const data = await assistant.snapshot(id)
+      if (room.value?.conversation.id !== id || disconnected.value && delay >= 8000 ||
+        (target.value && !room.value.tasks.some(t => t.id === target.value))) {
+        const data = await assistant.snapshot(id, target.value)
         if (ctrl.signal.aborted) return
         room.value = { ...data, messages: data.messages || [], tasks: data.tasks || [] }
         receiptsChanged.value++
@@ -92,7 +94,7 @@ export function useRoom() {
           applyEvent(room.value, seq, event)
           if (event.event === 'tool') receiptsChanged.value++
         }
-      })
+      }, target.value)
     } catch (e) {
       if (ctrl.signal.aborted) return
       if ([401, 403, 404].includes((e as {status?: number}).status || 0)) {
@@ -120,7 +122,7 @@ export function useRoom() {
     connecting.value = !room.value
     void sync(id, stream)
   }
-  watch([current, () => status.value?.enabled, () => status.value?.ready], reconnect)
+  watch([current, target, () => status.value?.enabled, () => status.value?.ready], reconnect)
   async function send(text: string, agents: Member[], handoff: boolean) {
     if (sending.value || !status.value?.enabled || !text.trim() || !agents.length) return false
     sending.value = true

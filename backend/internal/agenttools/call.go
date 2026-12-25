@@ -62,6 +62,10 @@ func prepare(tool ToolSpec, arguments map[string]any) (PreparedCall, error) {
 	query := url.Values{}
 	if raw, ok := arguments["query"].(map[string]any); ok {
 		for key, value := range raw {
+			// 用量页的两个搜索接口读取 q；其他管理接口仍使用工具约定的 search。
+			if key == "search" && (tool.Name == "admin_usage_search_users" || tool.Name == "admin_usage_search_api_keys") {
+				key = "q"
+			}
 			query.Set(key, scalarString(value))
 		}
 	}

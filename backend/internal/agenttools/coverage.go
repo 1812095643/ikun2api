@@ -26,7 +26,7 @@ func Coverage() []PageCoverage {
 		{"assistant", "AI 助理", "/admin/ai-assistant", nil, []string{"人物与模型设置、记忆、审批和任务授权仅允许管理员本人操作"}, nil},
 		{"dashboard", "仪表盘", "/admin/dashboard", nil, []string{"批量回填聚合数据"}, nil},
 		{"ops", "运维监控", "/admin/ops", []string{"/admin/connections", "/admin/audit-logs"}, []string{"修改监控阈值和全局开关", "清理系统日志", "处理需要改变系统状态的事件", "QPS WebSocket 实时流仅在运维页面查看"}, []string{"GET /admin/ops/ws/qps"}},
-		{"users", "用户管理", "/admin/users", nil, []string{"创建用户", "改密码、角色或身份绑定", "批量禁用和余额变更"}, nil},
+		{"users", "用户管理", "/admin/users", nil, []string{"创建用户", "改密码、角色或身份绑定", "批量禁用、扣减或覆盖余额"}, nil},
 		{"teams", "团队管理", "/admin/teams", nil, []string{"团队余额、成员移除、解散团队"}, nil},
 		{"groups", "分组管理", "/admin/groups", nil, []string{"创建、删除和批量修改分组", "直接发布倍率和路由变更", "发布密钥推荐标签和分组顺序"}, nil},
 		{"accounts", "账号管理", "/admin/accounts", nil, []string{"导入、导出、查看或修改凭据", "重登、OAuth 授权、调整账号防护与批量删除", "已停用的打票历史、事件、失效记录及节奏设置不提供工具"}, []string{"GET /admin/accounts/data", "GET /admin/accounts/:id/codex-ticket-invalidations/:event_id"}},

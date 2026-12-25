@@ -12,6 +12,7 @@ const memoryEdited = ref(false)
 const busy = ref(false)
 const error = ref('')
 const receipts = ref<Receipt[]>([])
+const moreReceipts = ref(false)
 const query = ref('')
 const area = ref('')
 const entries = ref<ToolEntry[]>([])
@@ -32,14 +33,10 @@ async function load() {
       note.value = local?.content || ''
       memoryEdited.value = false
     } else if (props.panel === 'receipts' && props.task) {
-      const all: Receipt[] = []
-      for (let offset = 0; offset < 32; offset += 8) {
-        const batch = await assistant.receipts(props.task.id, offset)
-        if (generation !== turn) return
-        all.push(...batch)
-        if (batch.length < 8) break
-      }
-      receipts.value = all
+      const batch = await assistant.receipts(props.task.id, receipts.value.length)
+      if (generation !== turn) return
+      receipts.value.push(...batch)
+      moreReceipts.value = batch.length === 8
     } else if (props.panel === 'tools') {
       const result = await assistant.tools(query.value.trim(), area.value)
       if (turn !== generation) return
@@ -102,13 +99,14 @@ watch([query, area], (_, __, cleanup) => {
       <small>任务编号 · {{ task.id }}</small>
       <section v-for="r in receipts" :key="r.invocation_id">
         <strong>{{ task.runs.find(a => a.agent === r.agent)?.name || names[r.agent] }} · {{ r.ok ? '已完成' : '未确认成功' }}</strong>
-        <small>管理员 #{{ r.actor_id }} · {{ r.approval_platform ? imPlatforms[r.approval_platform] + "私聊" : "站内" }} · {{ r.duration_ms }} ms</small>
+        <small>管理员 #{{ r.actor_id }} · {{ r.automatic ? '完全访问' : r.approval_platform ? imPlatforms[r.approval_platform] : "站内" }} · {{ r.duration_ms }} ms</small>
         <code>{{ r.tool }}</code>
         <small v-if="r.operation_id">执行编号 · {{ r.operation_id }}</small>
         <pre v-if="r.parameters">{{ JSON.stringify(r.parameters, null, 2) }}</pre>
         <pre v-if="r.result">{{ JSON.stringify(r.result, null, 2) }}</pre>
       </section>
       <Empty v-if="!busy && !receipts.length" description="此任务尚无工具回执" />
+      <Button v-if="moreReceipts" :loading="busy" @click="load">查看更多回执</Button>
     </template>
     <Spin v-if="busy" />
   </div>

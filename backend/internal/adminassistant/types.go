@@ -82,19 +82,21 @@ type Message struct {
 }
 
 type RunStatus struct {
-	Name     string  `json:"name,omitempty"`
-	Avatar   string  `json:"avatar,omitempty"`
-	Approval *Review `json:"approval,omitempty"`
-	Agent    string  `json:"agent"`
-	State    string  `json:"state"`
-	Phase    string  `json:"phase"`
-	Question string  `json:"question,omitempty"`
-	Draft    string  `json:"draft,omitempty"`
-	Detail   string  `json:"detail,omitempty"`
-	Updated  int64   `json:"updated_at_ms"`
+	Name            string   `json:"name,omitempty"`
+	Avatar          string   `json:"avatar,omitempty"`
+	Approval        *Review  `json:"approval,omitempty"`
+	Agent           string   `json:"agent"`
+	State           string   `json:"state"`
+	Phase           string   `json:"phase"`
+	Question        string   `json:"question,omitempty"`
+	QuestionOptions []string `json:"question_options,omitempty"`
+	Draft           string   `json:"draft,omitempty"`
+	Detail          string   `json:"detail,omitempty"`
+	Updated         int64    `json:"updated_at_ms"`
 }
 
 type Task struct {
+	HistorySeq   int64            `json:"history_seq,omitempty"`
 	Platform     string           `json:"platform,omitempty"`
 	Report       *ReportReference `json:"report,omitempty"`
 	ID           string           `json:"id"`
@@ -120,6 +122,8 @@ type Dispatch struct {
 	Text         string   `json:"text"`
 	Agents       []string `json:"agents"`
 	AllowHandoff bool     `json:"allow_handoff"`
+	// 只由已验证的飞书事件提供，网页与模型均不能指定回复地址。
+	groupHash, replyTo string
 }
 
 type ModelConfig struct {
@@ -164,7 +168,7 @@ var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,127}$`)
 var credentialMemoryPattern = regexp.MustCompile(`(?i)(?:(?:api[_ -]?key|password|passwd|secret|bearer|access[_ -]?token|refresh[_ -]?token)\s*[:=]\s*[^\s]+|(?:sk|ghp|gho|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{8,})`)
 
 func (c ModelConfig) valid() bool {
-	return (c.Permission == "" || c.Permission == "chat" || c.Permission == "read" || c.Permission == "confirm") && (c.Avatar == "" || validID(c.Avatar)) && c.KeyID > 0 && c.GroupID > 0 && modelPattern.MatchString(c.Model) &&
+	return (c.Permission == "" || c.Permission == "chat" || c.Permission == "read" || c.Permission == "confirm" || c.Permission == "full") && (c.Avatar == "" || validID(c.Avatar)) && c.KeyID > 0 && c.GroupID > 0 && modelPattern.MatchString(c.Model) &&
 		validText(c.Name, 96, true) && validText(c.Personality, 2048, true) && validText(c.Address, 96, true) &&
 		c.ContextTokens >= 1 && c.OutputTokens >= 0 &&
 		(c.OutputTokens == 0 || c.OutputTokens <= c.ContextTokens) &&
@@ -187,12 +191,15 @@ func nowMS() int64 { return time.Now().UnixMilli() }
 // lease 只存在于协调器，跨进程回调只拿单轮凭据；Worker 无权直接写表。
 type lease struct {
 	terminal                  bool
+	group                     bool
 	handoff                   bool
 	task, conversation, agent string
 	session                   Session
 	cfg                       ModelConfig
 	revision, generation      int64
 	deadline                  int64
+	questionOptions           []string
+	creditChoice              bool
 }
 
 type Tool struct {

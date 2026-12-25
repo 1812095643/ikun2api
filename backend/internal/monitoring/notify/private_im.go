@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,9 +23,17 @@ import (
 type IMEvent struct {
 	ID, Sender, Chat, Text, Action, Message string
 	Created                                 int64
+	Group                                   bool
 }
 type IMPost struct {
 	Title, Body, URL, Action, Button, Previous string
+	ReplyTo                                    string
+	Stage, Hint                                string
+	Process                                    []IMStep
+}
+
+type IMStep struct {
+	Title, Detail string
 }
 type PrivateIM struct {
 	Channel  domain.Channel
@@ -33,6 +42,9 @@ type PrivateIM struct {
 	incoming func(context.Context, IMEvent) error
 	ready    atomic.Bool
 	received atomic.Int64
+	botMu    sync.Mutex
+	botID    string
+	botRetry time.Time
 	slots    chan struct{}
 	mu       sync.Mutex
 	socket   *websocket.Conn
@@ -49,6 +61,7 @@ func NewPrivateIM(center *Center, c domain.Channel, secrets map[string]string, r
 	return &PrivateIM{Channel: c, secret: copySecrets, sender: &Sender{Client: center.Sender.Client}, incoming: receive, slots: make(chan struct{}, 2), pending: map[string]chan int64{}}
 }
 func (p *PrivateIM) Close() {
+	p.ready.Store(false)
 	p.mu.Lock()
 	clear(p.secret)
 	if p.socket != nil {
@@ -56,6 +69,14 @@ func (p *PrivateIM) Close() {
 	}
 	p.mu.Unlock()
 }
+
+// 发送与长连接退出可能并发；不在网络调用期间持锁，也不让退出清理与读取同一张表竞争。
+func (p *PrivateIM) credentials() map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return maps.Clone(p.secret)
+}
+
 func (p *PrivateIM) Ready() bool     { return p.ready.Load() }
 func (p *PrivateIM) Received() int64 { return p.received.Load() }
 
@@ -255,10 +276,7 @@ func (p *PrivateIM) sendWecom(ctx context.Context, uid string, m IMPost) (Result
 	p.pending[id] = ch
 	p.mu.Unlock()
 	defer func() { p.mu.Lock(); delete(p.pending, id); p.mu.Unlock() }()
-	content := strings.NewReplacer("<", "＜", ">", "＞", "[", "［", "]", "］", "!", "！", "*", "＊", "_", "＿", "@", "＠").Replace(m.Title + "\n" + m.Body)
-	if m.URL != "" {
-		content += "\n[站内查看](" + m.URL + ")"
-	}
+	content := privateMarkdown(m)
 	if p.wecomWrite("aibot_send_msg", id, map[string]any{"chatid": uid, "msgtype": "markdown", "markdown": map[string]string{"content": content}}) != nil {
 		return Result{}, &Failure{Class: "uncertain", Uncertain: true}
 	}
@@ -277,6 +295,9 @@ func (p *PrivateIM) sendWecom(ctx context.Context, uid string, m IMPost) (Result
 }
 
 func (p *PrivateIM) SendPrivate(ctx context.Context, uid string, m IMPost) (Result, error) {
+	if m.ReplyTo != "" {
+		return Result{}, &Failure{Class: "target", Permanent: true}
+	}
 	if !p.Ready() || uid == "" {
 		return Result{}, &Failure{Class: "network"}
 	}
@@ -294,8 +315,10 @@ func (p *PrivateIM) SendPrivate(ctx context.Context, uid string, m IMPost) (Resu
 	if p.Channel.Kind == "feishu_app" {
 		target.Settings["type"] = "open_id"
 		msg.privateCard = privateCard(m)
+	} else if p.Channel.Kind == "dingtalk" && m.Stage != "" {
+		msg.privateMarkdown = privateMarkdown(m)
 	}
-	res, e := p.sender.Send(ctx, p.Channel, p.secret, target, msg, m.Previous)
+	res, e := p.sender.Send(ctx, p.Channel, p.credentials(), target, msg, m.Previous)
 	if e == nil && res.MessageID == "" {
 		return res, &Failure{Class: "uncertain", Uncertain: true}
 	}

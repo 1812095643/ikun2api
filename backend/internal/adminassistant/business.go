@@ -111,15 +111,15 @@ func (r *Runtime) available(s agenttools.ToolSpec, permission string) bool {
 	if permission == "" {
 		permission = "read"
 	}
-	if (permission != "read" && permission != "confirm") || s.Approval == agenttools.ApprovalManual {
+	if (permission != "read" && permission != "confirm" && permission != "full") || s.Approval == agenttools.ApprovalManual {
 		return false
 	}
 	if s.Risk == agenttools.RiskWrite || s.Risk == agenttools.RiskHigh {
-		if permission != "confirm" {
+		if permission != "confirm" && permission != "full" {
 			return false
 		}
 		switch s.Name {
-		case "admin_model_metadata_save", "admin_model_catalog_price_save", "admin_affiliate_user_rates_update", "admin_affiliate_policy_update", "admin_affiliate_first_recharge_update", "admin_announcement_publish", "admin_announcement_draft", "admin_lottery_draft", "admin_lottery_publish", "admin_downstream_discount", "admin_ops_alert_silence_create", "admin_payment_easypay_first_recharge_review":
+		case creditTool, "admin_model_metadata_save", "admin_model_catalog_price_save", "admin_affiliate_user_rates_update", "admin_affiliate_policy_update", "admin_affiliate_first_recharge_update", "admin_announcement_publish", "admin_announcement_draft", "admin_lottery_draft", "admin_lottery_publish", "admin_downstream_discount", "admin_ops_alert_silence_create", "admin_payment_easypay_first_recharge_review":
 		default:
 			return false
 		}
@@ -259,8 +259,12 @@ func (r *Runtime) imCanUse(ctx context.Context, spec agenttools.ToolSpec, l leas
 		return true
 	}
 	b, err := readBinding(ctx, r.store.db, l.session.binding)
-	if err != nil || !b.live() || !imTool(spec.Name) {
+	if err != nil || !b.live() || !b.matches(l.session) || b.Options.Mode == "notify" || !imTool(spec.Name) {
 		return false
+	}
+	// 群里可提出公告或抽奖草稿的预览，只有站内本人能确认，不依赖私聊卡片回调权限。
+	if l.group {
+		return b.allowsFeishuGroup() && (spec.Approval == agenttools.ApprovalNone || spec.Approval == agenttools.ApprovalPreview)
 	}
 	if spec.Approval != agenttools.ApprovalNone && (b.Options.Mode != "approve" || b.Platform == "wecom_bot" || !b.OptionsCards(r)) {
 		return false
@@ -286,6 +290,12 @@ func (r *Runtime) search(ctx context.Context, query string, l lease) []agenttool
 	return out
 }
 
+func (l lease) automatic(spec agenttools.ToolSpec) bool {
+	// 完全访问仅作用于当前管理员的站内任务，不转授给 IM，也不能代替二次验证和人工凭据。
+	return l.cfg.Permission == "full" && l.session.binding == "" && !l.group &&
+		spec.Approval == agenttools.ApprovalPreview && (spec.Risk == agenttools.RiskSensitiveRead || spec.Risk == agenttools.RiskWrite)
+}
+
 func discovered(spec agenttools.ToolSpec) Tool {
 	schema := spec.InputSchema
 	if isTicketVisual(spec.Name) {
@@ -294,7 +304,10 @@ func discovered(spec agenttools.ToolSpec) Tool {
 		schema["required"] = []string{"id"}
 	}
 	if spec.Risk == agenttools.RiskWrite || spec.Risk == agenttools.RiskHigh {
-		delete(schema["properties"].(map[string]any), "idempotency_key")
+		schema = maps.Clone(schema)
+		fields := maps.Clone(schema["properties"].(map[string]any))
+		delete(fields, "idempotency_key")
+		schema["properties"] = fields
 		req := []string{}
 		for _, v := range schema["required"].([]string) {
 			if v != "idempotency_key" {
@@ -303,11 +316,17 @@ func discovered(spec agenttools.ToolSpec) Tool {
 		}
 		schema["required"] = req
 	}
-	info := spec.Description
-	if spec.Approval != agenttools.ApprovalNone {
-		info += " 只产生待确认卡片，由管理员决定。"
+	return Tool{spec.Name, spec.Description, schema}
+}
+
+func (l lease) discovery(spec agenttools.ToolSpec) Tool {
+	tool := discovered(spec)
+	if l.automatic(spec) {
+		tool.Description += " 当前站内完全访问已授权执行，严格按管理员明确意图调用。"
+	} else if spec.Approval != agenttools.ApprovalNone {
+		tool.Description += " 由管理员决定是否执行，确认后将返回真实回执。"
 	}
-	return Tool{spec.Name, info, schema}
+	return tool
 }
 
 func (r *Runtime) rotateTools(ctx context.Context, l lease, query string, req *roundRequest) (string, error) {
@@ -317,7 +336,7 @@ func (r *Runtime) rotateTools(ctx context.Context, l lease, query string, req *r
 		if s.Name == executableTools[0] || s.Name == executableTools[1] {
 			continue
 		}
-		req.Tools = append(req.Tools, discovered(s))
+		req.Tools = append(req.Tools, l.discovery(s))
 		names = append(names, s.Name)
 	}
 	return r.issueGrant(ctx, l, names, time.Now())

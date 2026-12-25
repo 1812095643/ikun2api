@@ -87,7 +87,7 @@ func (p *PrivateIM) dingFrame(ctx context.Context, data []byte) *payload.DataFra
 
 func (p *PrivateIM) dingCard(ctx context.Context, uid string, m IMPost) (Result, error) {
 	s := p.Channel.Settings
-	token, e := p.sender.accessToken(ctx, p.Channel, p.secret)
+	token, e := p.sender.accessToken(ctx, p.Channel, p.credentials())
 	if e != nil {
 		return Result{}, e
 	}

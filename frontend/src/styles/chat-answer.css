@@ -1,0 +1,21 @@
+.chat-answer { width:100%; min-width:0; line-height:1.75; white-space:normal }
+.chat-answer :is(p,ul,ol,blockquote,pre,table) { margin:0 0 1em }
+.chat-answer>:last-child { margin-bottom:0 }
+.chat-answer :is(h1,h2,h3,h4,h5,h6) { font-size:1.12em; margin:1em 0 .5em; line-height:1.5; font-weight:650 }
+.chat-answer h1 { font-size:1.35em }
+.chat-answer h2 { font-size:1.22em }
+.chat-answer ul,.chat-answer ol { padding-left:1.6em; list-style:revert }
+.chat-answer a { color:var(--accent); text-decoration:underline; text-underline-offset:3px }
+.chat-answer blockquote { border-left:3px solid var(--line); color:var(--muted); padding:0 14px }
+.chat-answer :not(pre)>code { font-size:.9em; border-radius:5px; padding:2px 5px; background:var(--soft) }
+.chat-answer pre { max-width:100%; background:var(--soft); border-radius:15px; overflow:hidden; font-size:13px }
+.chat-answer pre code,.chat-answer table,.chat-answer .katex-display { display:block; overflow:auto; max-width:100% }
+.chat-answer pre code { padding:16px; line-height:1.55 }
+.chat-code-head { display:flex; align-items:center; justify-content:space-between; padding:8px 10px 0 16px; font:13px/1.4 system-ui,sans-serif }
+.chat-code-head button { display:flex; padding:6px; color:var(--muted) }
+.chat-code-head svg { width:15px; height:15px }
+.chat-answer :is(td,th) { border-bottom:1px solid var(--line); padding:7px 12px; white-space:nowrap }
+.chat-answer .hljs-keyword,.chat-answer .hljs-literal { color:light-dark(#a51359,#f5a6cf) }
+.chat-answer .hljs-string,.chat-answer .hljs-attr { color:light-dark(#137347,#8fdeb0) }
+.chat-answer .hljs-number,.chat-answer .hljs-title { color:var(--accent) }
+.chat-answer .hljs-comment { color:var(--muted) }

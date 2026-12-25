@@ -760,6 +760,7 @@ func registerPromoCodeRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAuth middleware.StepUpAuthMiddleware) {
 	adminSettings := admin.Group("/settings")
 	registerScopedAdminKeyRoutes(adminSettings, h, stepUpAuth)
+	// 渠道管理只接受当前受管的管理员网页登录会话，不要求站点或个人开启 TOTP。
 	channels := adminSettings.Group("/notifications/channels", func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
 		if !assistantHTTPJWT(c) {
@@ -767,8 +768,8 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		}
 	})
 	channels.GET("", h.Admin.Ops.ListNotificationChannels)
-	channels.PUT("/:id", h.Admin.Setting.RequireChannelVerification, h.Admin.Ops.SaveNotificationChannel)
-	channels.DELETE("/:id", h.Admin.Setting.RequireChannelVerification, h.Admin.Ops.DeleteNotificationChannel)
+	channels.PUT("/:id", h.Admin.Ops.SaveNotificationChannel)
+	channels.DELETE("/:id", h.Admin.Ops.DeleteNotificationChannel)
 	channels.POST("/:id/test", h.Admin.Ops.TestNotificationChannel)
 	{
 		adminSettings.GET("", h.Admin.Setting.GetSettings)

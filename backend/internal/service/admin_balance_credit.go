@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"fmt"
 	"math"
@@ -16,6 +17,34 @@ import (
 type BalanceCreditSQL interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// 仅助理发起的加款携带此约束。审批记录不保留完整邮箱，落账时在原有事务内锁定并重验收款人。
+type AssistantCredit struct {
+	UserID   int64  `json:"user_id"`
+	Amount   string `json:"amount"`
+	Source   string `json:"source"`
+	Identity string `json:"identity"`
+}
+
+type expectedCreditKey struct{}
+
+func WithExpectedCredit(ctx context.Context, credit AssistantCredit) context.Context {
+	return context.WithValue(ctx, expectedCreditKey{}, credit)
+}
+
+func AssistantCreditRecipient(ctx context.Context, db BalanceCreditSQL, id int64, lock bool) (identity, label, balance string, err error) {
+	query := `SELECT email,username,balance::text FROM users WHERE id=$1 AND deleted_at IS NULL AND role='user' AND status='active'`
+	if lock {
+		query += " FOR UPDATE"
+	}
+	var email, name string
+	err = receivableOne(ctx, db, query, []any{id}, func(row *sql.Rows) error { return row.Scan(&email, &name, &balance) })
+	if err != nil {
+		return "", "", "", err
+	}
+	identity = fmt.Sprintf("%x", sha256.Sum256([]byte(email+"\x00"+name)))
+	return identity, strings.TrimSpace(name + " " + MaskEmail(email)), balance, nil
 }
 
 // CreditAdminBalanceTx 的调用方负责提交事务；余额和流水任一写入未完成必须一起回滚。
@@ -38,6 +67,12 @@ func creditBalanceTx(ctx context.Context, tx BalanceCreditSQL, userID int64, amo
 	}
 	if source != "manual" && source != "gift" && source != "lottery" && source != "on_account" {
 		return 0, 0, fmt.Errorf("充值来源无法识别")
+	}
+	if expected, ok := ctx.Value(expectedCreditKey{}).(AssistantCredit); ok {
+		identity, _, _, e := AssistantCreditRecipient(ctx, tx, userID, true)
+		if e != nil || identity != expected.Identity || userID != expected.UserID || value.String() != expected.Amount || source != expected.Source {
+			return 0, 0, fmt.Errorf("收款人或入账条件已变化，请重新核对")
+		}
 	}
 	filter := " AND deleted_at IS NULL"
 	if includeDeleted {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/agenttools"
@@ -23,7 +24,9 @@ func object(fields map[string]any, required ...string) map[string]any {
 func textField(max int) map[string]any { return map[string]any{"type": "string", "maxLength": max} }
 func roundTools(l lease) []Tool {
 	tools := []Tool{
-		{"ask_admin", "有歧义或缺少必要信息时暂停，等待当前管理员在此任务中补充。", object(map[string]any{"question": textField(1500)}, "question")},
+		{"ask_admin", "缺少必要信息时暂停，在原任务提问。可提供 2 到 5 个简短选项。加款方式由加款工具专门询问，不要重复询问。", object(map[string]any{
+			"question": textField(1500), "options": map[string]any{"type": "array", "items": textField(80), "minItems": 2, "maxItems": 5},
+		}, "question")},
 		{"tool_search", "搜索管理业务工具，关键词请用简短词语，命中的工具将在下一轮可用。", object(map[string]any{"query": textField(256)}, "query")},
 		{"team_status", "查看本群另一个助理是否正在执行以及同任务的当前公开进度，不读取其他会话。", object(map[string]any{})},
 	}
@@ -150,9 +153,23 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 			return "", false, ErrTool
 		}
 	case "ask_admin":
-		if decodeStrict(raw, &params) != nil || len(call.Arguments) != 1 || !validText(params.Question, 1500, false) {
+		var question struct {
+			Text    string   `json:"question"`
+			Options []string `json:"options"`
+		}
+		if decodeStrict(raw, &question) != nil || !validText(question.Text, 1500, false) || len(question.Options) == 1 || len(question.Options) > 5 {
 			return "", false, ErrTool
 		}
+		seen := map[string]bool{}
+		for _, option := range question.Options {
+			option = strings.TrimSpace(option)
+			if !validText(option, 240, false) || seen[option] || secretLike.MatchString(option) {
+				return "", false, ErrTool
+			}
+			seen[option] = true
+			l.questionOptions = append(l.questionOptions, option)
+		}
+		params.Question = question.Text
 	case "handoff":
 		if decodeStrict(raw, &params) != nil || len(call.Arguments) != 1 || !validText(params.Brief, 1500, false) {
 			return "", false, ErrTool
@@ -195,13 +212,16 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 	var value any
 	switch call.Name {
 	case "ask_admin":
+		if e := r.store.recordTool(ctx, l, call, started, json.RawMessage(`{"status":"等待管理员补充"}`), true); e != nil {
+			return "", false, e
+		}
 		return "", true, r.store.finish(ctx, l, "waiting_input", "等待管理员补充", params.Question)
 	case "handoff":
 		target := Meijiaoyang
 		if l.agent == target {
 			target = Zhengxiatou
 		}
-		return "", true, r.store.handoff(ctx, l, target, params.Brief)
+		return "", true, r.store.handoff(ctx, l, target, params.Brief, call)
 	case "team_status":
 		value, err = r.store.teamStatus(ctx, l)
 	case "tool_search":
@@ -232,6 +252,9 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 		}
 		if agenttools.ValidateCall(spec, call.Arguments) != nil {
 			return "", false, ErrTool
+		}
+		if spec.Name == creditTool {
+			return "", true, r.askCreditMethod(ctx, l, call)
 		}
 		if spec.Approval != agenttools.ApprovalNone {
 			return "", true, r.requestReview(ctx, l, grant, spec, call.Arguments)
@@ -271,8 +294,9 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 		value = map[string]string{"status": "暂未查到真实结果"}
 	}
 	payload, mErr := json.Marshal(value)
-	if mErr != nil || len(payload) > maxResult-1024 {
-		return "", false, ErrCapacity
+	if mErr != nil || len(payload) > 60<<10 {
+		payload = json.RawMessage(`{"status":"结果过大，请缩小筛选范围或分页查询"}`)
+		success = false
 	}
 	// 工具回执与流事件同事务，仅保留白名单业务字段；不会展示模型隐藏推理。
 	e := r.store.recordTool(ctx, l, call, started, payload, success)
@@ -280,6 +304,9 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 }
 
 type toolEvent struct {
+	Label      string          `json:"label,omitempty"`
+	Automatic  bool            `json:"automatic,omitempty"`
+	Created    int64           `json:"created_at_ms,omitempty"`
 	Platform   string          `json:"approval_platform,omitempty"`
 	Params     any             `json:"parameters,omitempty"`
 	Actor      int64           `json:"actor_id,omitempty"`
@@ -300,28 +327,21 @@ func (s *store) recordTool(ctx context.Context, l lease, call *toolCall, start t
 		}
 		platform := ""
 		if l.session.binding != "" {
-			if err := tx.QueryRowContext(ctx, "SELECT platform FROM im_bindings WHERE id=? AND owner=?", l.session.binding, l.session.UserID).Scan(&platform); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT o.platform FROM im_origins o JOIN im_bindings b ON b.id=o.binding WHERE o.task=? AND b.id=? AND b.owner=?", l.task, l.session.binding, l.session.UserID).Scan(&platform); err != nil {
 				return ErrSession
 			}
 		}
 		event := toolEvent{Platform: platform, TaskID: l.task, Agent: l.agent, Invocation: call.ID, Name: call.Name, Duration: time.Since(start).Milliseconds(), Success: success, Result: body, Params: safeParams(call.Arguments), Actor: l.session.UserID}
-		raw, err := json.Marshal(event)
-		if err != nil || len(raw) > maxResult {
-			return ErrCapacity
-		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO tool_receipts(task,invocation,created,receipt) VALUES(?,?,?,?)", l.task, call.ID, nowMS(), string(raw)); err != nil {
-			return err
-		}
-		return emit(ctx, tx, l.conversation, "tool", event)
+		return saveReceipt(ctx, tx, l, event)
 	})
 }
 
 // 事件游标只负责短时重连；审查回执跟随所属任务保留，不能因其他任务刷屏而消失。
 func (s *store) receipts(ctx context.Context, owner int64, task string, offset int) ([]toolEvent, error) {
-	if !validID(task) || offset < 0 || offset > 30 {
+	if !validID(task) || offset < 0 {
 		return nil, ErrInput
 	}
-	var result []toolEvent
+	result := []toolEvent{}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var ok bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks t JOIN conversations c ON t.conversation=c.id

@@ -17,14 +17,44 @@ import (
 )
 
 type imOptions struct {
-	Channel string `json:"channel"`
-	Room    string `json:"room"`
-	Mode    string `json:"mode"`
-	Agent   string `json:"agent"`
-	Minutes int    `json:"minutes"`
-	Amounts bool   `json:"amounts"`
-	Web     bool   `json:"web"`
+	Channel      string `json:"channel"`
+	Room         string `json:"room"`
+	Mode         string `json:"mode"`
+	Agent        string `json:"agent"`
+	Minutes      int    `json:"minutes"`
+	Amounts      bool   `json:"amounts"`
+	Web          bool   `json:"web"`
+	Group        bool   `json:"group,omitempty"`
+	GroupAmounts bool   `json:"group_amounts,omitempty"`
 }
+
+const feishuGroup = "feishu_group"
+
+func (b imBinding) allowsFeishuGroup() bool {
+	return b.live() && b.Platform == "feishu_app" && b.Options.Group &&
+		(b.Options.Mode == "request" || b.Options.Mode == "approve")
+}
+
+// 只有开通过群指令的本人首次在群内真正派单时才锁定群。群成员不共享身份；
+// 换群需要重新配对，撤销私聊时会级联删除群授权与原消息路由。
+func attachFeishuGroup(ctx context.Context, tx *sql.Tx, b imBinding, task string, req Dispatch) error {
+	if !b.allowsFeishuGroup() || len(req.groupHash) != 64 || req.groupHash == imHash(b.chat) || req.replyTo == "" {
+		return ErrSession
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO im_feishu_groups(binding,chat_hash) VALUES(?,?)", b.ID, req.groupHash); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO im_feishu_replies(task,binding,message_id)
+		SELECT ?,binding,? FROM im_feishu_groups WHERE binding=? AND chat_hash=?`, task, req.replyTo, b.ID, req.groupHash)
+	if err != nil {
+		return err
+	}
+	if n, e := res.RowsAffected(); e != nil || n != 1 {
+		return ErrSession
+	}
+	return nil
+}
+
 type imBinding struct {
 	ID                      string    `json:"id"`
 	Owner                   int64     `json:"-"`
@@ -34,6 +64,7 @@ type imBinding struct {
 	Expires                 int64     `json:"expires"`
 	Deadline                int64     `json:"deadline"`
 	Active                  bool      `json:"active"`
+	GroupLinked             bool      `json:"group_linked"`
 	Delivery                string    `json:"delivery"`
 	LastTask                string    `json:"last_task"`
 	sessionID, sender, chat string
@@ -84,21 +115,6 @@ func readBinding(ctx context.Context, db imReader, id string) (b imBinding, err 
 	return
 }
 
-func (r *Runtime) imStep(ctx context.Context, s Session) error {
-	if r.totp == nil || r.users == nil {
-		return ErrUnavailable
-	}
-	u, err := r.users.GetByID(ctx, s.UserID)
-	if err != nil || !u.TotpEnabled {
-		return errNoTotp
-	}
-	ok, err := r.totp.HasStepUpGrant(ctx, s.UserID, s.ID)
-	if err != nil || !ok {
-		return errStepUp
-	}
-	return nil
-}
-
 // 渠道版本与更新时间同时锁定，删除后用相同编号重建也不能复活旧绑定。
 func (r *Runtime) imCurrent(ctx context.Context, b imBinding) bool {
 	if !r.CanRun() || b.Expires <= nowMS() || r.db == nil {
@@ -143,12 +159,13 @@ func (r *Runtime) imList(ctx context.Context, owner int64) (any, error) {
 		}
 	}
 	rows, err := r.store.db.QueryContext(ctx, `SELECT id,options,platform,active,expires,deadline,
- COALESCE((SELECT state FROM im_outbox WHERE binding=b.id ORDER BY updated DESC LIMIT 1),''),
- COALESCE((SELECT task FROM im_outbox WHERE binding=b.id ORDER BY updated DESC LIMIT 1),'')
+ EXISTS(SELECT 1 FROM im_feishu_groups WHERE binding=b.id),
+ COALESCE((SELECT state FROM im_outbox WHERE binding=b.id AND stage<>'group_help' ORDER BY updated DESC LIMIT 1),''),
+ COALESCE((SELECT task FROM im_outbox WHERE binding=b.id AND stage<>'group_help' ORDER BY updated DESC LIMIT 1),'')
  FROM im_bindings b WHERE owner=? AND expires>? AND (active OR deadline>?) ORDER BY created DESC`, owner, nowMS(), nowMS())
 	bindings, e := collect(rows, err, func(row *sql.Rows, b *imBinding) error {
 		var opts string
-		if e := row.Scan(&b.ID, &opts, &b.Platform, &b.Active, &b.Expires, &b.Deadline, &b.Delivery, &b.LastTask); e != nil {
+		if e := row.Scan(&b.ID, &opts, &b.Platform, &b.Active, &b.Expires, &b.Deadline, &b.GroupLinked, &b.Delivery, &b.LastTask); e != nil {
 			return e
 		}
 		return json.Unmarshal([]byte(opts), &b.Options)
@@ -173,6 +190,7 @@ func (r *Runtime) imBegin(ctx context.Context, s Session, o imOptions) (imPair, 
 func (r *Runtime) beginBinding(ctx context.Context, s Session, o imOptions, c domain.Channel) (imPair, error) {
 	if !isAgent(o.Agent) || !validID(o.Room) || o.Minutes < 5 || o.Minutes > 480 || !c.AssistantIM() || c.ID != o.Channel ||
 		(o.Mode != "notify" && o.Mode != "request" && o.Mode != "approve") || (o.Mode == "approve" && c.Settings["im_cards"] != "true") ||
+		(o.Group && (c.Kind != "feishu_app" || o.Mode == "notify")) || (o.GroupAmounts && (!o.Group || !o.Amounts)) ||
 		(o.Amounts && c.Settings["im_amounts"] != "true") {
 		return imPair{}, ErrInput
 	}
@@ -218,10 +236,8 @@ func (r *Runtime) beginBinding(ctx context.Context, s Session, o imOptions, c do
 	return pair, err
 }
 
+// 绑定靠发起时的管理员会话和机器人私聊回传的一次性配对码确认，不依赖登录用的 TOTP。
 func (r *Runtime) imConfirm(ctx context.Context, s Session, id, proof string) error {
-	if e := r.imStep(ctx, s); e != nil {
-		return e
-	}
 	r.decisions.Lock()
 	defer r.decisions.Unlock()
 	r.imGate.Lock()
@@ -311,4 +327,4 @@ func (r *Runtime) expireIM(ctx context.Context) {
 	_, _ = r.store.db.ExecContext(ctx, "DELETE FROM im_outbox WHERE updated<? AND state NOT IN ('pending','sending')", nowMS()-24*3600000)
 }
 
-var errIMSkip = errors.New("已忽略不属于当前私聊的事件")
+var errIMSkip = errors.New("已忽略不属于当前授权会话的事件")

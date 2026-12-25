@@ -8,13 +8,10 @@ import BusinessDrawer from '@/components/admin/business/BusinessDrawer.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { notificationsAPI, type ChannelKind, type NotificationChannel, type NotificationChannelInput, type NotificationTarget } from '@/api/admin/notifications'
-import { isStepUpBlocked, isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
-import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 
 const props = defineProps<{ show: boolean; channel?: NotificationChannel | null; targets: NotificationTarget[]; references?: string[] }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const { t } = useI18n()
-const step = useStepUp()
 const form = ref<NotificationChannelInput | null>(null), saving = shallowRef(false), error = shallowRef(''), testing = shallowRef(''), testResult = shallowRef(''), testTargetID = shallowRef('')
 const kinds: ChannelKind[] = ['email', 'feishu_webhook', 'feishu_app', 'lark_webhook', 'lark_app', 'telegram', 'wecom', 'wecom_bot', 'dingtalk', 'qq', 'webhook']
 const kindOptions = computed(() => kinds.map(value => ({ value, label: t(`admin.ops.enhanced.channels.${value}`) })))
@@ -56,7 +53,7 @@ async function save(andTest = false) {
   try {
     const wanted = form.value.targets.find(item => item.id === testTargetID.value) || form.value.targets[0]
     const input: NotificationChannelInput = JSON.parse(JSON.stringify(form.value))
-    const result = await step.run(() => notificationsAPI.saveChannel(input))
+    const result = await notificationsAPI.saveChannel(input)
     emit('saved')
     if (!andTest) { emit('close'); return }
     const savedChannel = result.channels.find(item => item.id === form.value?.id)
@@ -67,7 +64,7 @@ async function save(andTest = false) {
     if (target) { testTargetID.value = target.id; await test(target); emit('saved') }
   }
   catch (e: any) {
-    if (!isStepUpCancelled(e)) error.value = isStepUpBlocked(e) ? t('stepUp.notEnabled') : e?.message || t('admin.ops.enhanced.saveError')
+    error.value = e?.message || t('admin.ops.enhanced.saveError')
   }
   finally { saving.value = false }
 }
@@ -92,12 +89,12 @@ async function test(target: NotificationTarget) {
       <div v-for="key in secretFields" :key="key"><div class="mb-1 flex items-center justify-between"><label class="input-label !mb-0">{{ privateOnly ? 'Secret' : t(`admin.ops.enhanced.secretFields.${key}`) }}</label><AntCheckbox v-if="form.secret_configured.includes(key)" :checked="form.clear_secrets.includes(key)" @change="clearSecret(key, !!$event.target.checked)">{{ t('admin.ops.enhanced.clearSecret') }}</AntCheckbox></div><AntInput v-model:value="form.secrets[key]" type="password" autocomplete="new-password" :disabled="form.clear_secrets.includes(key)" :placeholder="form.secret_configured.includes(key) ? t('admin.ops.enhanced.keepSecret') : ''" /></div>
       <section v-if="canChat" class="im-settings">
         <div class="flex items-center justify-between gap-3">
-          <strong>{{ privateOnly ? '企业微信智能机器人 · 仅私聊' : '接入 AI 助理私聊' }}</strong>
-          <AntSwitch v-if="!privateOnly" aria-label="接入 AI 助理私聊" :checked="form.settings.assistant_im === 'true'" @change="v => setChat(!!v)" />
+          <strong>{{ privateOnly ? '企业微信智能机器人 · 仅私聊' : form.kind === 'feishu_app' ? '接入 AI 助理 · 私聊与管理群' : '接入 AI 助理私聊' }}</strong>
+          <AntSwitch v-if="!privateOnly" :aria-label="form.kind === 'feishu_app' ? '接入 AI 助理私聊与管理群' : '接入 AI 助理私聊'" :checked="form.settings.assistant_im === 'true'" @change="v => setChat(!!v)" />
         </div>
         <template v-if="form.settings.assistant_im">
-          <p>{{ privateOnly ? '请使用企业内部智能机器人的 API 长连接模式，不是群 Webhook。' : form.kind === 'feishu_app' ? '自建应用开启长连接，订阅接收消息 im.message.receive_v1，并授权机器人发送私聊消息。' : '企业应用机器人开启 Stream 模式，并授权机器人发送单聊消息。' }}</p>
-          <label><span class="ops-input-label">{{ form.kind === 'feishu_app' ? '租户标识 Tenant Key' : '企业标识 Corp ID' }}</span><AntInput v-model:value="form.settings.tenant_id" required autocomplete="off" placeholder="只接收此企业应用的私聊" /></label>
+          <p>{{ privateOnly ? '请使用企业内部智能机器人的 API 长连接模式，不是群 Webhook。' : form.kind === 'feishu_app' ? '以应用身份发送消息并读取单聊，长连接订阅 im.message.receive_v1。管理群另需「获取群组中用户@机器人消息」，无需读取全群消息。' : '企业应用机器人开启 Stream 模式，并授权机器人发送单聊消息。' }}</p>
+          <label><span class="ops-input-label">{{ form.kind === 'feishu_app' ? '租户标识 Tenant Key' : '企业标识 Corp ID' }}</span><AntInput v-model:value="form.settings.tenant_id" required autocomplete="off" placeholder="只接收此企业应用的消息" /></label>
           <AntCheckbox :checked="form.settings.im_amounts === 'true'" @change="e => { if (form && e.target.checked) form.settings.im_amounts = 'true'; else if (form) delete form.settings.im_amounts }">允许本人另行授权接收经营金额</AntCheckbox>
           <AntCheckbox v-if="!privateOnly" :checked="form.settings.im_cards === 'true'" @change="e => { if (form && e.target.checked) form.settings.im_cards = 'true'; else if (form) { delete form.settings.im_cards; delete form.settings.card_template } }">已开通可信卡片回调，允许授权公告确认</AntCheckbox>
           <template v-if="form.settings.im_cards">
@@ -107,9 +104,9 @@ async function test(target: NotificationTarget) {
             </template>
             <p v-else>请订阅 card.action.trigger 回调。未开通时只在站内确认。</p>
           </template>
-          <p>启用后，在「AI 助理 → 外部接入」绑定本人私聊，同时验证收发。群聊始终不能派活。</p>
+          <p>启用后，在「AI 助理 → 外部接入」绑定本人私聊。{{ form.kind === 'feishu_app' ? '每位管理员可单独授权一个飞书管理群。' : '此平台仅支持私聊派任务。' }}</p>
         </template>
-        <p v-if="channel?.settings.assistant_im" class="text-amber-600">保存渠道会使现有私聊授权失效，管理员需重新绑定。</p>
+        <p v-if="channel?.settings.assistant_im" class="text-amber-600">保存渠道会使现有助理授权失效，管理员需重新绑定。</p>
       </section>
       <div v-if="!privateOnly" class="flex items-center justify-between border-t border-gray-100 pt-3 dark:border-dark-700"><h4 class="text-sm font-medium">{{ t('admin.ops.enhanced.targets') }}</h4><AntButton type="text" size="small" v-if="!webhook" :disabled="form.targets.length >= 50" @click="addTarget">{{ t('common.add') }}</AntButton></div>
       <div v-for="(target, index) in form.targets" :key="target.id" class="space-y-2 rounded-xl bg-gray-50 p-3 dark:bg-dark-800">
@@ -129,7 +126,6 @@ async function test(target: NotificationTarget) {
     </form>
     <template #footer><AntSelect v-if="form && form.targets.length > 1" v-model:value="testTargetID" :options="form.targets.map(item => ({ value: item.id, label: item.name || item.address }))" class="mr-auto w-40" /><AntButton @click="emit('close')">{{ t('common.cancel') }}</AntButton><AntButton v-if="!privateOnly && form?.targets.length" :disabled="saving || !!testing || !form?.name.trim() || !form?.targets.length" @click="save(true)">{{ t('admin.ops.enhanced.saveAndTest') }}</AntButton><AntButton type="primary" :disabled="saving || !form?.name.trim()" @click="save()">{{ t(saving ? 'common.saving' : 'common.save') }}</AntButton></template>
   </BusinessDrawer>
-  <TotpStepUpDialog :controller="step" drawer />
 </template>
 <style scoped>
 .ops-input-label { display:block; font-size:13px; margin-bottom:6px; color:var(--ikun-text) }

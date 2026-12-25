@@ -2,8 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card, Tag, Spin, Popconfirm } from 'ant-design-vue'
-import { isStepUpBlocked, isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
-import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { ApiOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { notificationsAPI, type ChannelList, type NotificationChannel } from '@/api/admin/notifications'
 import { assistant, assistantIM, type IMChannel } from '@/api/admin/assistant'
@@ -37,13 +35,12 @@ async function load() {
   catch { error.value = '暂时无法读取通知渠道，请刷新重试。' }
   finally { busy.value = false }
 }
-const step = useStepUp()
 async function remove(channel: NotificationChannel) {
   try {
-    await step.run(() => notificationsAPI.remove(channel))
+    await notificationsAPI.remove(channel)
     await load()
   } catch (e: any) {
-    if (!isStepUpCancelled(e)) error.value = isStepUpBlocked(e) ? t('stepUp.notEnabled') : e?.message || '请刷新后重试'
+    error.value = e?.message || '请刷新后重试'
   }
 }
 onMounted(load)
@@ -94,7 +91,6 @@ onMounted(load)
   </Card>
   <NotificationChannelDialog v-if="open" :show="open" :channel="selected" :targets="data.targets"
     :references="items.find(item => item.channel.id === selected?.id)?.references" @close="open = false" @saved="load" />
-  <TotpStepUpDialog :controller="step" drawer />
 </template>
 
 <style scoped>

@@ -64,6 +64,8 @@ func FailureText(class string) string {
 
 type Message struct {
 	privateCard            any
+	privateMarkdown        string
+	replyTo                string
 	EmailVariables         map[string]string `json:"-"`
 	Title, Text, DetailURL string
 	Event                  domain.Incident
@@ -166,6 +168,9 @@ func (s *Sender) send(ctx context.Context, c domain.Channel, secrets map[string]
 			method = http.MethodPatch
 			endpoint = base + "/open-apis/im/v1/messages/" + url.PathEscape(previous)
 			body = map[string]any{"content": string(card)}
+		} else if m.replyTo != "" {
+			endpoint = base + "/open-apis/im/v1/messages/" + url.PathEscape(m.replyTo) + "/reply"
+			body = map[string]any{"msg_type": "interactive", "content": string(card), "uuid": m.replyTo}
 		} else {
 			targetType := t.Settings["type"]
 			if targetType == "" {
@@ -192,6 +197,10 @@ func (s *Sender) send(ctx context.Context, c domain.Channel, secrets map[string]
 		headers["x-acs-dingtalk-access-token"] = token
 		payload := map[string]any{"robotCode": c.Settings["robot_code"], "msgKey": "sampleText"}
 		param, _ := json.Marshal(map[string]any{"content": text})
+		if m.privateMarkdown != "" && t.Settings["type"] == "user" {
+			payload["msgKey"] = "sampleMarkdown"
+			param, _ = json.Marshal(map[string]string{"title": m.Title, "text": m.privateMarkdown})
+		}
 		payload["msgParam"] = string(param)
 		if t.Settings["type"] == "group" {
 			endpoint = "https://api.dingtalk.com/v1.0/robot/groupMessages/send"

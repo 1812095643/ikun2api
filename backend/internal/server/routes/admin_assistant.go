@@ -88,6 +88,7 @@ func registerAdminAssistant(admin *gin.RouterGroup, r *adminassistant.Runtime, w
 	bind(http.MethodGet, "/conversations/:id/events", "events")
 	bind(http.MethodPost, "/conversations/:id/tasks", "dispatch")
 	bind(http.MethodGet, "/tasks/:id/receipts", "receipts")
+	bind(http.MethodGet, "/tasks/:id/steps", "steps")
 	bind(http.MethodPost, "/tasks/:id/stop", "stop")
 	bind(http.MethodPost, "/tasks/:id/agents/:agent/stop", "stop")
 	bind(http.MethodPost, "/tasks/:id/agents/:agent/resume", "resume")

@@ -22,13 +22,14 @@ func (s *store) claim(ctx context.Context, agent string, slots int) (l lease, er
 		var expiry, activeSince, elapsed int64
 		var raw string
 		err := tx.QueryRowContext(ctx, `SELECT r.task,t.conversation,r.agent,c.owner,r.session_id,r.token_version,r.session_exp,
-			r.revision,r.config,r.generation,t.active_since,t.elapsed,COALESCE((SELECT binding FROM im_origins WHERE task=r.task),''),
+			r.revision,r.config,r.generation,t.active_since,t.elapsed,COALESCE(o.binding,''),COALESCE(o.platform='feishu_group',0),
 			t.allow_handoff AND (SELECT count(*) FROM runs WHERE task=r.task)=1
 			FROM runs r JOIN tasks t ON t.id=r.task JOIN conversations c ON c.id=t.conversation
+			LEFT JOIN im_origins o ON o.task=r.task
 			WHERE r.state='queued' AND (?='' OR r.agent=?) AND NOT EXISTS (
 				SELECT 1 FROM controls WHERE paused=1 AND agent IN ('all',r.agent))
 			ORDER BY r.enqueued,r.task,r.agent LIMIT 1`, agent, agent).Scan(&l.task, &l.conversation, &l.agent, &l.session.UserID, &l.session.ID,
-			&l.session.Version, &expiry, &l.revision, &raw, &l.generation, &activeSince, &elapsed, &l.session.binding, &l.handoff)
+			&l.session.Version, &expiry, &l.revision, &raw, &l.generation, &activeSince, &elapsed, &l.session.binding, &l.group, &l.handoff)
 		if err != nil {
 			return lookup(err)
 		}
@@ -71,6 +72,11 @@ func (s *store) claim(ctx context.Context, agent string, slots int) (l lease, er
 			lease_until=?,deadline=?,starts=starts+1 WHERE task=? AND agent=?`, now, l.generation, leaseUntil, l.deadline, l.task, l.agent)
 		if err != nil {
 			return err
+		}
+		if l.generation == 1 {
+			if err = saveStep(ctx, tx, l, "phase", "开始处理"); err != nil {
+				return err
+			}
 		}
 		return emitTask(ctx, tx, l.task)
 	})
@@ -138,6 +144,9 @@ func (s *store) phase(ctx context.Context, l lease, phase string) error {
 		if l.cfg.MaxSteps > 0 && count >= l.cfg.MaxSteps {
 			return ErrSteps
 		}
+		if err := archiveDraft(ctx, tx, l); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE runs SET phase=?,draft='',updated=?,steps=steps+1 WHERE task=? AND agent=?`,
 			phase, nowMS(), l.task, l.agent); err != nil {
 			return err
@@ -188,11 +197,36 @@ func (s *store) finish(ctx context.Context, l lease, state, detail, result strin
 
 func recordFinish(ctx context.Context, tx *sql.Tx, l lease, state, detail, result string, now int64) error {
 	question := ""
+	phase := ""
+	if state == "failed" || state == "paused_auth" || state == "review_required" {
+		if err := archiveDraft(ctx, tx, l); err != nil {
+			return err
+		}
+		if state == "paused_auth" {
+			if err := saveStep(ctx, tx, l, "phase", detail); err != nil {
+				return err
+			}
+		}
+	}
 	if state == "waiting_input" {
 		question = result
+		if err := saveStep(ctx, tx, l, "question", question); err != nil {
+			return err
+		}
+		if len(l.questionOptions) > 0 {
+			options, err := json.Marshal(l.questionOptions)
+			if err != nil {
+				return err
+			}
+			phase = "options"
+			if l.creditChoice {
+				phase = "credit_choice"
+			}
+			question = string(options) + "\n" + result
+		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE runs SET state=?,phase='',detail=?,question=?,draft='',lease_until=0,updated=? WHERE task=? AND agent=?`,
-		state, detail, question, now, l.task, l.agent); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE runs SET state=?,phase=?,detail=?,question=?,draft='',lease_until=0,updated=? WHERE task=? AND agent=?`,
+		state, phase, detail, question, now, l.task, l.agent); err != nil {
 		return err
 	}
 	if (state == "completed" || state == "waiting_input") && result != "" {
@@ -206,7 +240,7 @@ func recordFinish(ctx context.Context, tx *sql.Tx, l lease, state, detail, resul
 	return emitTask(ctx, tx, l.task)
 }
 
-func (s *store) handoff(ctx context.Context, l lease, agent, brief string) error {
+func (s *store) handoff(ctx context.Context, l lease, agent, brief string, calls ...*toolCall) error {
 	if !isAgent(agent) || l.agent == agent || !validText(brief, 2048, false) {
 		return ErrInput
 	}
@@ -233,7 +267,26 @@ func (s *store) handoff(ctx context.Context, l lease, agent, brief string) error
 		if err := insertRun(ctx, tx, l.session, l.task, agent, now); err != nil {
 			return err
 		}
-		if err := addMessage(ctx, tx, l.conversation, l.task, l.agent, "交接给 "+agent+"："+brief); err != nil {
+		// 交接是模型发起的，不继承另一位助理的免确认权限。
+		if _, err := tx.ExecContext(ctx, `UPDATE runs SET config=json_set(config,'$.permission','confirm')
+			WHERE task=? AND agent=? AND json_extract(config,'$.permission')='full'`, l.task, agent); err != nil {
+			return err
+		}
+		if len(calls) > 0 {
+			value, _ := json.Marshal(map[string]string{"agent": agent})
+			if err := saveReceipt(ctx, tx, l, toolEvent{TaskID: l.task, Agent: l.agent, Actor: l.session.UserID, Invocation: calls[0].ID, Name: "handoff", Success: true, Result: value}); err != nil {
+				return err
+			}
+		}
+		var name string
+		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(json_extract(config,'$.name'),'') FROM runs WHERE task=? AND agent=?", l.task, agent).Scan(&name); err != nil {
+			return err
+		}
+		notice := "交接给 " + supportName(agent, ModelConfig{Name: name}) + "：" + brief
+		if err := addMessage(ctx, tx, l.conversation, l.task, l.agent, notice); err != nil {
+			return err
+		}
+		if err := saveStep(ctx, tx, l, "handoff", notice); err != nil {
 			return err
 		}
 		return recordFinish(ctx, tx, l, "completed", "已交接", "", now)
@@ -245,13 +298,13 @@ func (s *store) resume(ctx context.Context, session Session, task, agent, text s
 		return ErrInput
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		var cid, state string
+		var cid, state, initialPermission string
 		var updated int64
 		var paused bool
-		err := tx.QueryRowContext(ctx, `SELECT t.conversation,r.state,r.updated,
+		err := tx.QueryRowContext(ctx, `SELECT t.conversation,r.state,r.updated,COALESCE(json_extract(r.config,'$.permission'),''),
 			EXISTS(SELECT 1 FROM controls WHERE paused=1 AND agent IN ('all',r.agent))
 			FROM runs r JOIN tasks t ON t.id=r.task JOIN conversations c ON c.id=t.conversation
-			WHERE r.task=? AND r.agent=? AND c.owner=? AND r.phase NOT IN ('approval','confirming')`, task, agent, session.UserID).Scan(&cid, &state, &updated, &paused)
+			WHERE r.task=? AND r.agent=? AND c.owner=? AND r.phase NOT IN ('approval','confirming')`, task, agent, session.UserID).Scan(&cid, &state, &updated, &initialPermission, &paused)
 		if err != nil {
 			return lookup(err)
 		}
@@ -285,12 +338,23 @@ func (s *store) resume(ctx context.Context, session Session, task, agent, text s
 		if err != nil {
 			return err
 		}
+		if cfg.Permission == "full" && initialPermission != "full" {
+			cfg.Permission = "confirm"
+		}
+		if state == "waiting_input" {
+			if err := chooseCreditMethod(ctx, tx, session, task, agent, text, cfg.Permission); err != nil {
+				return err
+			}
+		}
 		raw, err := json.Marshal(cfg)
 		if err != nil {
 			return err
 		}
 		now := max(nowMS(), updated+1)
 		if text != "" {
+			if err = saveStep(ctx, tx, lease{conversation: cid, task: task, agent: agent}, "supplement", text); err != nil {
+				return err
+			}
 			if err = addMessage(ctx, tx, cid, task, "", text); err != nil {
 				return err
 			}

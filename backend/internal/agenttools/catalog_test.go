@@ -122,7 +122,7 @@ func TestWriteCallCannotBePreparedWithoutApprovalExecutor(t *testing.T) {
 		t.Fatal("找不到余额调整工具定义")
 	}
 	_, err := PrepareCall(tool, map[string]any{
-		"id": float64(8), "body": map[string]any{"balance": float64(5), "operation": "add", "operation_key": "operation-1"},
+		"id": float64(8), "body": map[string]any{"balance": float64(5), "operation": "add"},
 		"idempotency_key": "operation-1",
 	})
 	if err == nil {
@@ -163,7 +163,7 @@ func TestToolSearchAndStrictValidation(t *testing.T) {
 	}
 	valid := map[string]any{
 		"id":              float64(8),
-		"body":            map[string]any{"balance": float64(5), "operation": "add", "operation_key": "operation-1"},
+		"body":            map[string]any{"balance": float64(5), "operation": "add"},
 		"idempotency_key": "operation-1",
 	}
 	if err := ValidateCall(tool, valid); err != nil {

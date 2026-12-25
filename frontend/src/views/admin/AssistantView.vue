@@ -81,6 +81,11 @@ function toggle(id: Member) {
 }
 const mentions = computed(() => members.filter(id => text.value.includes('@' + label(id))))
 const recipients = computed(() => mentions.value.length ? mentions.value : selected.value)
+const permissionLabel = computed(() => {
+  const modes = new Set(recipients.value.map(id => configs[id]?.permission || 'read'))
+  if (modes.size > 1) return modes.has('full') ? '含完全访问' : '各自权限'
+  return modes.has('full') ? '完全访问' : modes.has('confirm') ? '审批执行' : modes.has('chat') ? '仅对话' : '只读查询'
+})
 const missing = computed(() => recipients.value.find(id => !configs[id]?.key_id))
 async function submit() {
   if (!text.value.trim() || sending.value || !status.value?.enabled) return
@@ -120,8 +125,16 @@ function scrollEnd() {
   if (chat.value) chat.value.scrollTop = chat.value.scrollHeight
   follow.value = true
 }
-watch(() => room.value?.conversation.seq, async () => {
-  if (follow.value) { await nextTick(); scrollEnd() }
+const linkedTask = computed(() => tasks.value.find(t => t.id === route.query.task)?.id)
+watch([current, () => room.value?.conversation.seq, linkedTask], async ([, , target], [, , previous]) => {
+  if (target && target !== previous) {
+    await nextTick()
+    const row = chat.value?.querySelector<HTMLElement>('[data-task-id="' + target + '"]')
+    if (row && chat.value) {
+      chat.value.scrollTop += row.getBoundingClientRect().top - chat.value.getBoundingClientRect().top - 16
+      onScroll()
+    }
+  } else if (follow.value) { await nextTick(); scrollEnd() }
 })
 </script>
 
@@ -163,7 +176,7 @@ watch(() => room.value?.conversation.seq, async () => {
           </div>
         </div>
         <div v-else class="conversation">
-          <TaskCard v-for="task in tasks" :key="task.id" :task="task" :messages="messages(task)" :busy="acting" :reading="reading" :enabled="!!status?.enabled"
+          <TaskCard v-for="task in tasks" :key="task.id" :data-task-id="task.id" :task="task" :messages="messages(task)" :busy="acting" :reading="reading" :enabled="!!status?.enabled"
             @inspect="inspect = task; panel = 'receipts'"
             @stop="id => act(task.id, () => assistant.stop(task.id, id))"
             @decide="(run, ok, evidence) => decide(task, run, ok, evidence)"
@@ -184,7 +197,7 @@ watch(() => room.value?.conversation.seq, async () => {
           <Textarea ref="input" v-model:value="text" :disabled="sending" :maxlength="2000" :bordered="false" :auto-size="{ minRows: 2, maxRows: 5 }" placeholder="输入任务，或 @ 指定助理…" @press-enter="enter" />
           <div class="send-line">
             <Button type="text" size="small" @click="configure(recipients[0])">
-              <FileSearchOutlined />{{ configs[recipients[0]]?.permission === 'confirm' ? '审批执行' : configs[recipients[0]]?.permission === 'chat' ? '仅对话' : '只读查询' }}
+              <FileSearchOutlined />{{ permissionLabel }}
             </Button>
             <small>Enter 发送 · Shift + Enter 换行</small>
             <Button v-if="status?.enabled && missing" type="primary" shape="round" @click="configure(missing)">配置模型</Button>

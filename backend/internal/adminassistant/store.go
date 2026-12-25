@@ -232,17 +232,26 @@ func loadTask(ctx context.Context, tx *sql.Tx, id string) (Task, error) {
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT r.agent,r.state,r.phase,r.question,r.draft,r.detail,r.updated,
         COALESCE(json_extract(r.config,'$.name'),''), COALESCE(json_extract(r.config,'$.avatar'),''), COALESCE(v.card,'')
-        FROM runs r LEFT JOIN reviews v ON v.task=r.task AND v.agent=r.agent WHERE r.task=? ORDER BY r.agent`, id)
+        FROM runs r LEFT JOIN reviews v ON v.task=r.task AND v.agent=r.agent AND r.phase IN ('approval','confirming') WHERE r.task=? ORDER BY r.agent`, id)
 	task.Runs, err = collect(rows, err, func(r *sql.Rows, x *RunStatus) error {
 		var card string
 		if err := r.Scan(&x.Agent, &x.State, &x.Phase, &x.Question, &x.Draft, &x.Detail, &x.Updated, &x.Name, &x.Avatar, &card); err != nil {
 			return err
 		}
+		if x.State == "waiting_input" && (x.Phase == "options" || x.Phase == "credit_choice") {
+			choices, question, ok := strings.Cut(x.Question, "\n")
+			if !ok || json.Unmarshal([]byte(choices), &x.QuestionOptions) != nil {
+				return ErrInput
+			}
+			x.Question = question
+		}
 		if card != "" {
 			if err := json.Unmarshal([]byte(card), &x.Approval); err != nil {
 				return err
 			}
-			if x.Phase == "approval" {
+			if x.Approval.Automatic {
+				x.State, x.Detail = "executing", "完全访问 · 正在执行"
+			} else if x.Phase == "approval" {
 				x.State = "waiting_approval"
 			} else if x.Phase == "confirming" {
 				x.State = "executing"
@@ -267,17 +276,12 @@ func emitTask(ctx context.Context, tx *sql.Tx, id string) error {
 	return emit(ctx, tx, t.Conversation, "task", t)
 }
 
-func (s *store) readSnapshot(ctx context.Context, tx *sql.Tx, c Conversation) (Snapshot, error) {
+func (s *store) readSnapshot(ctx context.Context, tx *sql.Tx, c Conversation, focus string) (Snapshot, error) {
 	result := Snapshot{Conversation: c, Tasks: []Task{}}
-	rows, err := tx.QueryContext(ctx, `SELECT pos,task,agent,text,created FROM messages WHERE conversation=? ORDER BY pos DESC LIMIT 32`, c.ID)
-	result.Messages, err = collect(rows, err, func(r *sql.Rows, m *Message) error { return r.Scan(&m.Pos, &m.TaskID, &m.Agent, &m.Text, &m.Created) })
-	if err != nil {
-		return result, err
-	}
-	slices.Reverse(result.Messages)
-	rows, err = tx.QueryContext(ctx, `SELECT id FROM tasks WHERE conversation=? ORDER BY EXISTS (
+	// 私聊通知可能指向较早的任务。只在已校验归属的当前会话内优先取回它。
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM tasks WHERE conversation=? ORDER BY (id=?) DESC, EXISTS (
 		SELECT 1 FROM runs WHERE task=tasks.id AND state IN ('queued','running','waiting_input','paused_auth','review_required')
-		) DESC,created DESC LIMIT 32`, c.ID)
+		) DESC,created DESC LIMIT 32`, c.ID, focus)
 	ids, err := collect(rows, err, func(r *sql.Rows, id *string) error { return r.Scan(id) })
 	if err != nil {
 		return result, err
@@ -287,14 +291,33 @@ func (s *store) readSnapshot(ctx context.Context, tx *sql.Tx, c Conversation) (S
 		if err != nil {
 			return result, err
 		}
+		if err = tx.QueryRowContext(ctx, "SELECT COALESCE(max(seq),0) FROM task_steps WHERE task=?", id).Scan(&task.HistorySeq); err != nil {
+			return result, err
+		}
+		// 按任务取原始问题和每位助理的最后回复，长任务的过程另行分页，不挤掉其他任务的结果。
+		rows, err := tx.QueryContext(ctx, `SELECT pos,task,agent,text,created FROM messages WHERE task=? AND pos IN (
+			SELECT min(pos) FROM messages WHERE task=? AND agent=''
+			UNION ALL SELECT max(pos) FROM messages WHERE task=? AND agent<>'' GROUP BY agent
+			UNION ALL SELECT pos FROM messages WHERE task=? AND agent<>'' AND text LIKE ?
+		) ORDER BY pos`, id, id, id, id, ticketVisualPrefix+"%")
+		messages, err := collect(rows, err, func(r *sql.Rows, m *Message) error { return r.Scan(&m.Pos, &m.TaskID, &m.Agent, &m.Text, &m.Created) })
+		if err != nil {
+			return result, err
+		}
+		result.Messages = append(result.Messages, messages...)
 		result.Tasks = append(result.Tasks, task)
 	}
+	slices.SortFunc(result.Messages, func(a, b Message) int { return int(a.Pos - b.Pos) })
 	return result, nil
 }
 
 // 快照与事件批次读取同一个数据库版本，避免重连时跳过发生在快照期间的事件。
-func (s *store) read(ctx context.Context, owner int64, id string, after int64) (snapshot *Snapshot, events []Event, err error) {
-	if !validID(id) || after < -1 {
+func (s *store) read(ctx context.Context, owner int64, id string, after int64, target ...string) (snapshot *Snapshot, events []Event, err error) {
+	var focus string
+	if len(target) > 0 {
+		focus = target[0]
+	}
+	if !validID(id) || after < -1 || focus != "" && !validID(focus) {
 		return nil, nil, ErrInput
 	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
@@ -303,7 +326,7 @@ func (s *store) read(ctx context.Context, owner int64, id string, after int64) (
 			return e
 		}
 		if after < 0 || after > c.Seq || c.Seq-after > maxEvents {
-			v, e := s.readSnapshot(ctx, tx, c)
+			v, e := s.readSnapshot(ctx, tx, c, focus)
 			snapshot = &v
 			return e
 		}
@@ -315,7 +338,7 @@ func (s *store) read(ctx context.Context, owner int64, id string, after int64) (
 			return err
 		})
 		if e == nil && after < c.Seq && (len(events) == 0 || events[0].Seq != after+1) {
-			v, err := s.readSnapshot(ctx, tx, c)
+			v, err := s.readSnapshot(ctx, tx, c, focus)
 			snapshot, events = &v, nil
 			return err
 		}
@@ -615,8 +638,17 @@ func (s *store) dispatch(ctx context.Context, owner Session, cid string, req Dis
 			if e != nil || !b.live() || b.Options.Mode == "notify" || b.Options.Room != cid || !b.matches(owner) || req.AllowHandoff || len(req.Agents) != 1 {
 				return ErrSession
 			}
-			if _, e = tx.ExecContext(ctx, "INSERT INTO im_origins VALUES(?,?,?)", id, b.ID, b.Platform); e != nil {
+			platform := b.Platform
+			if req.groupHash != "" {
+				platform = feishuGroup
+			}
+			if _, e = tx.ExecContext(ctx, "INSERT INTO im_origins VALUES(?,?,?)", id, b.ID, platform); e != nil {
 				return e
+			}
+			if platform == feishuGroup {
+				if e = attachFeishuGroup(ctx, tx, b, id, req); e != nil {
+					return e
+				}
 			}
 		}
 		for _, agent := range req.Agents {

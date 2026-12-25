@@ -4,9 +4,8 @@ import NotificationChannelDialog from '../NotificationChannelDialog.vue'
 
 const api = vi.hoisted(() => ({ saveChannel: vi.fn(), testChannel: vi.fn() }))
 vi.mock('@/api/admin/notifications', () => ({ notificationsAPI: api }))
-vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-const global = { stubs: { BusinessDrawer: { template: '<div><slot /><slot name="footer" /></div>' }, AntSelect: true, AntSwitch: true, TotpStepUpDialog: true } }
+const global = { stubs: { BusinessDrawer: { template: '<div><slot /><slot name="footer" /></div>' }, AntSelect: true, AntSwitch: true } }
 beforeEach(() => { vi.clearAllMocks(); api.saveChannel.mockResolvedValue({ channels: [], targets: [] }) })
 
 describe('通知渠道编辑', () => {

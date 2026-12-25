@@ -27,7 +27,7 @@ export interface AgentConfig {
   personality: string
   address: string
   avatar?: string
-  permission?: 'chat' | 'read' | 'confirm'
+  permission?: 'chat' | 'read' | 'confirm' | 'full'
   context_tokens: number
   output_tokens: number
   max_steps: number
@@ -40,21 +40,32 @@ export interface KeyChoice { id: number; name: string; group: string; group_id: 
 export interface Conversation { id: string; title: string; seq: number; updated_at_ms: number }
 export interface Message { pos: number; task_id: string; agent?: Member; text: string; created_at_ms: number }
 export interface Approval {
+  automatic?: boolean
   id: string; tool: string; title: string; expires_at_ms: number; step_up: boolean
   preview: Record<string, unknown>
 }
 export interface Run {
   agent: Member; state: string; phase: string; updated_at_ms: number
-  question?: string; draft?: string; detail?: string; name?: string; avatar?: string; approval?: Approval
+  question?: string; question_options?: string[]; draft?: string; detail?: string; name?: string; avatar?: string; approval?: Approval
 }
 export function isVisual(run: Run) {
   return run.approval?.tool === 'admin_workspace_ticket_image' || run.approval?.tool === 'admin_workspace_ticket_avatar'
 }
-export interface Task { platform?: string; report?: { incident_id: string; revision: number; account_id?: number }; id: string; conversation_id: string; created_at_ms: number; runs: Run[] }
+export interface Task {
+  platform?: string; report?: { incident_id: string; revision: number; account_id?: number }
+  id: string; conversation_id: string; created_at_ms: number; runs: Run[]
+  history_seq?: number; steps?: TaskStep[]
+}
 export interface Snapshot { conversation: Conversation; messages: Message[]; tasks: Task[] }
 export interface Receipt {
+  created_at_ms?: number; automatic?: boolean; label?: string
   invocation_id: string; task_id: string; tool: string; agent: Member; duration_ms: number; ok: boolean
   result: unknown; parameters?: unknown; operation_id?: string; actor_id?: number; approval_platform?: string
+}
+export interface TaskStep {
+  seq: number; task_id: string; agent: Member; created_at_ms: number
+  kind: 'note' | 'tool' | 'approval' | 'question' | 'supplement' | 'handoff' | 'phase'
+  text?: string; receipt?: Receipt
 }
 export interface ToolEntry { name: string; description: string; page: string; approval: string; risk: string; available: boolean }
 export interface Area { page: string; label: string; route: string; manual_functions?: string[] }
@@ -93,6 +104,7 @@ export interface SupportDraft {
   reason?: string
 }
 export type StreamItem = { event: 'snapshot'; data: Snapshot } | { event: 'task'; data: Task } |
+  { event: 'step'; data: TaskStep } |
   { event: 'conversation'; data: { title: string } } |
   { event: 'reply_delta'; data: { task_id: string; agent: Member; text: string } } |
   { event: 'message'; data: Message } | { event: 'tool'; data: Receipt }
@@ -110,13 +122,14 @@ export const assistant = {
   create: async (title: string) => (await apiClient.post<Conversation>(base + '/conversations', { title })).data,
   rename: (id: string, title: string) => apiClient.patch(base + '/conversations/' + id, { title }),
   remove: (id: string) => apiClient.delete(base + '/conversations/' + id),
-  snapshot: (id: string) => get<Snapshot>('/conversations/' + id),
+  snapshot: (id: string, task?: string) => get<Snapshot>('/conversations/' + id, task ? { task } : undefined),
   dispatch: (id: string, request_id: string, text: string, agents: Member[], allow_handoff: boolean) =>
     apiClient.post<Task>(base + '/conversations/' + id + '/tasks', { request_id, text, agents, allow_handoff }),
   stop: (task: string, id?: Member) => apiClient.post(base + (id ? agentPath(task, id) : '/tasks/' + task) + '/stop'),
   resume: (task: string, run: Run, text: string) => apiClient.post(base + agentPath(task, run.agent) + '/resume', { text, updated_at_ms: run.updated_at_ms }),
   decision: (task: string, run: Run, approve: boolean, evidence?: string) => apiClient.post(base + agentPath(task, run.agent) + '/decision', { approval_id: run.approval?.id, approve, evidence }),
   receipts: (task: string, offset: number) => get<Receipt[]>('/tasks/' + task + '/receipts', { offset }),
+  steps: (task: string, before: number) => get<{ items: TaskStep[]; more: boolean }>('/tasks/' + task + '/steps', { before }),
   tools: (q: string, page: string) => get<{ tools: ToolEntry[]; coverage: Area[] }>('/tools', { q, page, limit: 512 }),
   config: (id: Member) => get<AgentConfig>('/settings/' + id),
   save: (id: Member, cfg: AgentConfig) => apiClient.put(base + '/settings/' + id, cfg),
@@ -150,7 +163,22 @@ export function applyEvent(room: Snapshot, seq: number, item: StreamItem) {
   } else if (item.event === 'task') {
     const index = room.tasks.findIndex(t => t.id === item.data.id)
     if (index < 0) room.tasks.push(item.data)
-    else room.tasks[index] = item.data
+    else {
+      const { history_seq, steps } = room.tasks[index]
+      room.tasks[index] = { ...item.data, history_seq, steps }
+    }
+  } else if (item.event === 'step' || item.event === 'tool') {
+    const task = room.tasks.find(t => t.id === item.data.task_id)
+    if (!task) throw new Error('任务需要重新同步')
+    const step: TaskStep = item.event === 'tool'
+      ? { seq, task_id: task.id, agent: item.data.agent, kind: 'tool', created_at_ms: item.data.created_at_ms || task.created_at_ms, receipt: item.data }
+      : { ...item.data, seq }
+    task.steps ||= []
+    task.steps.push(step)
+    if (step.kind === 'note') {
+      const run = task.runs.find(r => r.agent === step.agent)
+      if (run) run.draft = ''
+    }
   } else if (item.event === 'conversation') {
     room.conversation.title = item.data.title
   } else if (item.event === 'reply_delta') {
@@ -161,8 +189,9 @@ export function applyEvent(room: Snapshot, seq: number, item: StreamItem) {
   room.conversation.seq = seq
 }
 
-export async function subscribe(room: string, after: number, signal: AbortSignal, onItem: (seq: number, item: StreamItem) => void) {
+export async function subscribe(room: string, after: number, signal: AbortSignal, onItem: (seq: number, item: StreamItem) => void, task?: string) {
   const url = new URL(buildApiUrl(base + '/conversations/' + room + '/events'), location.origin)
+  if (task) url.searchParams.set('task', task)
   const token = localStorage.getItem('auth_token')
   if (url.origin !== location.origin || !token) throw new Error('请使用当前站点的管理员登录')
   const res = await fetch(url, { signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
@@ -184,9 +213,28 @@ export async function subscribe(room: string, after: number, signal: AbortSignal
   } finally { await reader.cancel() }
 }
 
-export const imPlatforms: Record<string, string> = { feishu_app: '飞书', dingtalk: '钉钉', wecom_bot: '企业微信' }
+export const imPlatforms: Record<string, string> = { feishu_app: '飞书私聊', feishu_group: '飞书管理群', dingtalk: '钉钉私聊', wecom_bot: '企业微信私聊' }
 export interface IMChannel { id: string; name: string; platform: string; ready: boolean; cards: boolean; amounts: boolean; received: number; count: number }
-export interface IMBinding { id: string; platform: string; options: {channel:string;room:string;mode:string;agent:string;minutes:number;amounts:boolean;web:boolean}; expires: number; active:boolean; delivery:string; last_task:string }
+export interface IMBinding {
+  id: string
+  platform: string
+  options: {
+    channel: string
+    room: string
+    mode: string
+    agent: Member
+    minutes: number
+    amounts: boolean
+    web: boolean
+    group?: boolean
+    group_amounts?: boolean
+  }
+  expires: number
+  active: boolean
+  group_linked: boolean
+  delivery: string
+  last_task: string
+}
 export interface IMBindings { channels: IMChannel[]; bindings: IMBinding[] }
 export interface IMPair { id:string; challenge:string; deadline:number }
 export const assistantIM = {

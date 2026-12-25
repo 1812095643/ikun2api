@@ -126,6 +126,16 @@ func projectTool(name string, value any) any {
 	}
 	row, _ := value.(map[string]any)
 	switch name {
+	case "admin_usage_search_users":
+		return rowsOf(value, 30, func(user map[string]any) map[string]any {
+			return columns(user, "id deleted")
+		})
+	case "admin_usage_search_api_keys":
+		return rowsOf(value, 30, func(key map[string]any) map[string]any {
+			return columns(key, "id user_id name")
+		})
+	case "admin_usage_stats":
+		return columns(row, "total_requests total_tokens total_input_tokens total_output_tokens total_cache_tokens total_cache_creation_tokens total_cache_read_tokens total_cost total_actual_cost total_account_cost average_duration_ms")
 	case "admin_model_metadata":
 		items := rowsOf(value, 1, modelSummary)
 		if len(items) == 0 {

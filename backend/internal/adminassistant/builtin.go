@@ -171,6 +171,9 @@ func builtinReply(input *json.Decoder, output *json.Encoder) (roundResult, error
 		if json.Unmarshal([]byte(arguments.String()), &call.Arguments) != nil || call.Arguments == nil {
 			return roundResult{}, ErrTool
 		}
+		if err := flush(); err != nil {
+			return roundResult{}, err
+		}
 		return roundResult{Kind: "call", Call: call}, nil
 	}
 	if finish != "stop" || name != "" || arguments.Len() != 0 || flush() != nil {

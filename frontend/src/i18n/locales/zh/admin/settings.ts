@@ -67,7 +67,7 @@ export default {
         paymentProviders: '支付服务商',
         rechargeBonus: '充值优惠',
         notificationChannels: '通知渠道',
-        channelsHint: '统一管理运维告警、主动汇报与企业私聊应用。邮件沿用本站 SMTP，群 Webhook 仅发送。更改渠道需要二次验证。',
+        channelsHint: '统一管理运维告警、主动汇报与助理接入。邮件沿用本站 SMTP，群 Webhook 仅发送。',
         notificationRules: '通知规则',
       },
       modelTrace: {

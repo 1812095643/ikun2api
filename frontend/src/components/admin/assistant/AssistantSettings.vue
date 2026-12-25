@@ -145,8 +145,9 @@ function limitMax(field: keyof AgentConfig): number | undefined {
     </div>
     <label>性格与语气<Textarea v-model:value="draft.personality" :auto-size="{ minRows: 2, maxRows: 6 }" :maxlength="500" placeholder="例如：先给结论，再列出核对依据。" /></label>
     <label>工具权限
-      <Segmented v-model:value="draft.permission" block :options="[{ label: '仅对话', value: 'chat' }, { label: '只读查询', value: 'read' }, { label: '审批执行', value: 'confirm' }]" />
-      <small>{{ draft.permission === 'chat' ? '不读取管理数据。' : '敏感查询需确认，写入必须审批。不会获得系统命令权限。' }}</small>
+      <Segmented v-model:value="draft.permission" block :options="[{ label: '仅对话', value: 'chat' }, { label: '只读查询', value: 'read' }, { label: '审批执行', value: 'confirm' }, { label: '完全访问', value: 'full' }]" />
+      <small v-if="draft.permission === 'full'" class="full-hint">站内敏感查询、识图和普通白名单写入将直接执行，包括发布公告和调整专属倍率。余额加款、调价等高风险操作仍需二次验证，不改变外部接入权限。</small>
+      <small v-else>{{ draft.permission === 'chat' ? '不读取管理数据。' : draft.permission === 'confirm' ? '敏感查询和写入需逐次确认。' : '只允许查询，敏感查询需确认。' }}</small>
     </label>
     <label>站内分组与个人 Key
       <Select :value="draft.key_id || undefined" show-search option-filter-prop="label" placeholder="选择已绑定分组的个人 Key" :options="choices" :loading="modelsLoading" @change="v => chooseKey(Number(v))" />
@@ -167,7 +168,10 @@ function limitMax(field: keyof AgentConfig): number | undefined {
     </div>
     <small>预算为模型调用预留的 Token 上限。修改模型或设置后，未完成任务需重新核对授权。</small>
     <Alert v-if="problem || !status?.ready" type="warning" show-icon :message="problem || '助理服务暂不可用，请在系统设置中重新检查。'" />
-    <Button type="primary" :disabled="!status?.ready" :loading="busy" @click="save"><SaveOutlined />保存设置</Button>
+    <Popconfirm v-if="draft.permission === 'full' && config?.permission !== 'full'" title="允许该助理直接执行站内白名单操作？" ok-text="开启并保存" cancel-text="取消" @confirm="save">
+      <Button type="primary" :disabled="!status?.ready" :loading="busy"><SaveOutlined />保存设置</Button>
+    </Popconfirm>
+    <Button v-else type="primary" :disabled="!status?.ready" :loading="busy" @click="save"><SaveOutlined />保存设置</Button>
   </div>
 </template>
 
@@ -178,11 +182,13 @@ function limitMax(field: keyof AgentConfig): number | undefined {
 .identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pause { margin-left: auto; }
 .agent-form small { font-size: 12px; opacity: .7; }
+.agent-form .full-hint { opacity: 1; color: var(--ikun-text); line-height: 1.65; }
 .agent-form :deep(.ant-btn) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .agent-form :deep(.ant-btn > span) { margin: 0; }
 .agent-form :deep(.ant-select) { min-width: 0; }
 .agent-form :deep(.ant-segmented-item-label) { padding-inline: 5px; font-size: 13px; }
 @media (max-width: 400px) {
+  .agent-form :deep(.ant-segmented-group) { display: grid; grid-template-columns: repeat(2, 1fr); }
   .pairs { gap: 8px; }
   .agent-form label { font-size: 12px; }
 }

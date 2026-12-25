@@ -151,7 +151,8 @@ func TestAssistantCatalogApprovalPostgres(t *testing.T) {
 	card := Review{Tool: spec.Name, Invocation: uuid.NewString(), Preview: map[string]any{}}
 	version, err := modelChange(&card, body, service.ModelMetadataItem{})
 	require.NoError(t, err)
-	snap, err := agenttools.BuildApprovalPreview(agenttools.ApprovalPreviewRequest{TaskID: l.task, InvocationID: card.Invocation, AgentID: l.agent, AdminUserID: user.UserID, SessionID: user.ID, Tool: spec, Arguments: args, Target: card.Preview, ResourceVersion: version, ExpiresAt: time.UnixMilli(l.deadline)}, time.Now())
+	// 不限时任务没有 deadline；审批仍按实际执行路径使用独立的短期有效期。
+	snap, err := agenttools.BuildApprovalPreview(agenttools.ApprovalPreviewRequest{TaskID: l.task, InvocationID: card.Invocation, AgentID: l.agent, AdminUserID: user.UserID, SessionID: user.ID, Tool: spec, Arguments: args, Target: card.Preview, ResourceVersion: version, ExpiresAt: time.Now().Add(10 * time.Minute)}, time.Now())
 	require.NoError(t, err)
 	require.NoError(t, ledger.CreateTaskApproval(ctx, auth, grant, snap, time.Now()))
 	require.Error(t, ledger.DecideApproval(ctx, snap.ID, user.UserID, user.ID, true, false, time.Now()))

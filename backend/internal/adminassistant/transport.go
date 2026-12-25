@@ -52,8 +52,9 @@ type modelPayload struct {
 	StreamOptions struct {
 		Usage bool `json:"include_usage"`
 	} `json:"stream_options"`
-	Output int         `json:"max_completion_tokens"`
-	Tools  []modelTool `json:"tools,omitempty"`
+	Output   int         `json:"max_completion_tokens"`
+	Tools    []modelTool `json:"tools,omitempty"`
+	Parallel *bool       `json:"parallel_tool_calls,omitempty"`
 }
 
 type modelTool struct {
@@ -103,6 +104,13 @@ func verifiedPayload(request roundRequest, first roundResult) ([]byte, error) {
 		} else if len(m.Calls) > 0 || m.Role == "tool" && (expected.Call == nil || m.CallID != expected.Call.ID) || m.Role != "tool" && m.CallID != "" {
 			return nil, ErrWorker
 		}
+	}
+	// 按单次调用核对授权和回执，显式要求模型串行选择工具，避免并行返回时整轮丢失。
+	if payload.Parallel != nil {
+		return nil, ErrWorker
+	}
+	if len(payload.Tools) != 0 {
+		payload.Parallel = new(bool)
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil || len(raw) > maxRoundBody || request.Output > 0 && len(raw)+request.Output+256 > request.Context {

@@ -108,11 +108,11 @@ async function run(socket, signal) {
     if (!await completion) throw Error()
     const calls = event.message.content.filter(part => part.type === 'toolCall')
     if (calls.length > 1 || (event.reason === 'toolUse' && !calls.length)) throw Error()
+    if (pending) await send({kind:'delta', text:pending})
     if (calls.length) {
       const { name, arguments: args } = calls[0]
       await send({ kind:'call', call:{ name, arguments:args } })
     } else {
-      if (pending) await send({kind:'delta', text:pending})
       await send({kind:'done'})
     }
     return
