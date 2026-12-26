@@ -35,7 +35,6 @@ function isCodexClient(client: CcSwitchClientType): boolean {
 
 export function getCcSwitchFormats(client: CcSwitchClientType, group: CcSwitchGroup | null): CcSwitchApiFormat[] {
   if (!group || group.platform === 'typesafe') return []
-  if (group.platform === 'openai_bps') return isCodexClient(client) ? ['openai_responses'] : []
   if (group.claude_code_only) {
     if (client !== 'claude' && !(client === 'claude-desktop' && group.allow_claude_desktop)) return []
     if (group.platform === 'openai' && !group.allow_messages_dispatch) return []
@@ -56,7 +55,7 @@ export function getCcSwitchClients(group: CcSwitchGroup | null) {
 export function defaultCcSwitchClient(group: CcSwitchGroup | null): CcSwitchClientType {
   if (group?.claude_code_only) return 'claude'
   const preferred: Partial<Record<GroupPlatform, CcSwitchClientType>> = {
-    openai: 'codex', qwen: 'codex', openai_bps: 'codex', gemini: 'gemini', grok: 'grokbuild'
+    openai: 'codex', qwen: 'codex', gemini: 'gemini', grok: 'grokbuild'
   }
   return (group && preferred[group.platform]) || getCcSwitchClients(group)[0]?.value || 'claude'
 }
@@ -66,7 +65,7 @@ export function defaultCcSwitchFormat(client: CcSwitchClientType, group: CcSwitc
   const preferred = (client === 'claude' || client === 'claude-desktop') && formats.includes('anthropic') ? 'anthropic'
     : isCodexClient(client) || client === 'grokbuild' ? 'openai_responses'
     : client === 'gemini' || client === 'agy' ? 'gemini_native'
-      : group?.platform === 'openai' || group?.platform === 'qwen' || group?.platform === 'openai_bps' || group?.platform === 'grok' ? 'openai_responses'
+      : group?.platform === 'openai' || group?.platform === 'qwen' || group?.platform === 'grok' ? 'openai_responses'
         : group?.platform === 'gemini' ? 'gemini_native' : 'anthropic'
   return formats.includes(preferred) ? preferred : formats[0] || 'anthropic'
 }

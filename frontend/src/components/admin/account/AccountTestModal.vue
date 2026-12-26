@@ -269,7 +269,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'completed', accountId: number): void
 }>()
 
 const terminalRef = ref<HTMLElement | null>(null)
@@ -319,7 +318,7 @@ const uploadAudioDataURL = ref('')
 const uploadAudioName = ref('')
 const imageFileInput = ref<HTMLInputElement | null>(null)
 const audioFileInput = ref<HTMLInputElement | null>(null)
-const isOpenAIAccount = computed(() => (props.account?.platform === 'openai' || props.account?.platform === 'openai_bps'))
+const isOpenAIAccount = computed(() => props.account?.platform === 'openai')
 const isGrokAccount = computed(() => props.account?.platform === 'grok')
 const supportsManualTestType = computed(() => ['openai', 'gemini', 'antigravity'].includes(props.account?.platform || ''))
 const testKindOptions = computed(() => [
@@ -346,12 +345,6 @@ const testEndpointOptions = computed(() => {
       { value: 'responses', label: t('admin.accounts.testEndpoints.responses') },
       { value: 'chat_completions', label: t('admin.accounts.testEndpoints.chatCompletions') },
       { value: 'anthropic', label: t('admin.accounts.testEndpoints.messages') }
-    ]
-  }
-  if (platform === 'openai_bps') {
-    return [
-      { value: 'auto', label: t('admin.accounts.testEndpoints.responses') },
-      { value: 'compact', label: t('admin.accounts.openai.testModeCompact') }
     ]
   }
   return []
@@ -780,9 +773,6 @@ const scrollToBottom = async () => {
 
 const startTest = async () => {
   if (!props.account || !canStartTest.value) return
-  const testedAccountId = props.account.id
-  const testedBPS = props.account.platform === 'openai_bps'
-
   resetState()
   status.value = 'connecting'
   addLine(t('admin.accounts.startingTestForAccount', { name: props.account.name }), 'text-blue-400')
@@ -887,7 +877,7 @@ const startTest = async () => {
     }
     if (status.value === 'connecting') {
       status.value = 'error'
-      errorMessage.value = t(testedBPS ? 'admin.accounts.bps.testInterrupted' : 'admin.accounts.testStreamInterrupted')
+      errorMessage.value = t('admin.accounts.testStreamInterrupted')
     }
   } catch (error: unknown) {
     if (controller.signal.aborted) return
@@ -901,7 +891,6 @@ const startTest = async () => {
 
   } finally {
     if (controller === abortController) abortController = null
-    if (testedBPS) emit('completed', testedAccountId)
   }
 }
 
@@ -910,10 +899,6 @@ const handleEvent = (event: {
   text?: string
   model?: string
   code?: string
-  upstream_status?: number
-  upstream_error_code?: string
-  upstream_model?: string
-  request_id?: string
   success?: boolean
   error?: string
   metrics?: AccountTestMetrics
@@ -924,7 +909,7 @@ const handleEvent = (event: {
 }) => {
   switch (event.type) {
     case 'test_start':
-      addLine(t(props.account?.platform === 'openai_bps' ? 'admin.accounts.bps.requestingUpstream' : 'admin.accounts.connectedToApi'), props.account?.platform === 'openai_bps' ? 'text-cyan-400' : 'text-green-400')
+      addLine(t('admin.accounts.connectedToApi'), 'text-green-400')
       if (event.model) {
         addLine(t('admin.accounts.usingModel', { model: event.model }), 'text-cyan-400')
       }
@@ -986,12 +971,6 @@ const handleEvent = (event: {
       }
       break
 
-    case 'upstream_response':
-      if (event.upstream_status) addLine(`${t('admin.accounts.bps.upstreamResponse')}: HTTP ${event.upstream_status}`, event.upstream_status >= 400 ? 'text-red-400' : 'text-cyan-400')
-      if (event.upstream_model) addLine(`${t('admin.accounts.bps.upstreamModelLabel')}: ${event.upstream_model}`, 'text-gray-400')
-      if (event.request_id) addLine(`${t('admin.accounts.bps.requestIdLabel')}: ${event.request_id}`, 'text-gray-400')
-      break
-
     case 'status':
       if (event.text) {
         addLine(event.text, 'text-cyan-300')
@@ -1010,7 +989,6 @@ const handleEvent = (event: {
         errorMessage.value = t('admin.accounts.testImageNoOutput')
       } else if (event.success) {
         status.value = 'success'
-        if (props.account?.platform === 'openai_bps') addLine(t('admin.accounts.bps.testSucceeded'), 'text-green-400')
       } else {
         status.value = 'error'
         errorMessage.value = event.error || t('admin.accounts.testFailed')
@@ -1019,10 +997,6 @@ const handleEvent = (event: {
 
     case 'error':
       testMetrics.value = event.metrics || null
-      if (props.account?.platform === 'openai_bps') {
-        const code = event.upstream_error_code || event.code
-        if (code) addLine(`${t('admin.accounts.bps.errorCode')}: ${code}`, 'text-red-400')
-      }
       status.value = 'error'
       errorMessage.value = event.code === 'image_no_output' ? t('admin.accounts.testImageNoOutput') : event.error || t('common.unknownError')
       if (streamingContent.value) {

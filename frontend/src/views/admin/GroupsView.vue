@@ -164,7 +164,7 @@
                   <EditOutlined aria-hidden="true" /><span>{{ t("common.edit") }}</span>
                 </button>
                 <template v-if="!authStore.isSimpleMode">
-                  <button v-if="row.platform !== 'openai_bps'" type="button" data-testid="group-duplicate" :disabled="duplicatingGroupIds.has(row.id)"
+                  <button type="button" data-testid="group-duplicate" :disabled="duplicatingGroupIds.has(row.id)"
                     :title="t(duplicatingGroupIds.has(row.id) ? 'admin.groups.duplicating' : 'admin.groups.duplicate')"
                     @click="handleDuplicate(row)">
                     <LoadingOutlined v-if="duplicatingGroupIds.has(row.id)" spin aria-hidden="true" />
@@ -238,7 +238,7 @@
                 t("admin.groups.form.platform")
               }}</label>
               <AntSelect class="w-full" option-label-prop="brandLabel" id="create-group-platform" v-model:value="createForm.platform"
-                :options="createPlatformOptions"
+                :options="editorPlatformOptions"
                 data-tour="group-form-platform"
                 @change="createForm.copy_accounts_from_group_ids = []"
               >
@@ -3629,11 +3629,7 @@ function withPlatformBrands<T extends string>(options: readonly { value: T; labe
 }
 
 const editorPlatformOptions = computed(() => withPlatformBrands(platformOptions.value));
-const createPlatformOptions = computed(() => editorPlatformOptions.value.filter(option => option.value !== "openai_bps"));
-
-const compositeRoutePlatformOptions = computed(() => withPlatformBrands(CONCRETE_PLATFORM_OPTIONS.filter(
-  ({ value }) => value !== "openai_bps" || (compositeRouteEditingId.value !== null && compositeRouteForm.target_platform === value),
-)));
+const compositeRoutePlatformOptions = computed(() => withPlatformBrands(CONCRETE_PLATFORM_OPTIONS));
 
 const compositeRouteEndpointOptions = computed(() => [
   { value: "any", label: t("admin.groups.compositeRoutes.endpoints.any") },
@@ -4827,7 +4823,7 @@ const loadEditorGroupOptions = async () => {
 };
 
 const openCreateModal = () => {
-  const platform = createPlatformOptions.value.find(({ value }) => value === filters.platform)?.value;
+  const platform = editorPlatformOptions.value.find(({ value }) => value === filters.platform)?.value;
   showCreateModal.value = true;
   void loadEditorGroupOptions();
   if (platform && platform !== createForm.platform) {

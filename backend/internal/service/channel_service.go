@@ -732,16 +732,33 @@ func RemovePreviousResponseIDFromBody(body []byte) []byte {
 
 // validateChannelConfig 校验渠道的定价和映射配置（冲突检测 + 区间校验 + 计费模式校验）。
 // Create 和 Update 共用此函数，避免重复。
-func validateChannelConfig(pricing []ChannelModelPricing, mapping map[string]map[string]string) error {
-	if err := validatePricingEntries(pricing); err != nil {
+func validateChannelConfig(channel *Channel) error {
+	for platform := range channel.ModelMapping {
+		if !domain.IsGroupPlatform(platform) {
+			return infraerrors.BadRequest("INVALID_CHANNEL_PLATFORM", "模型映射包含不支持的平台")
+		}
+	}
+	search, _ := channel.FeaturesConfig[featureKeyWebSearchEmulation].(map[string]any)
+	for platform := range search {
+		if !domain.IsGroupPlatform(platform) {
+			return infraerrors.BadRequest("INVALID_CHANNEL_PLATFORM", "联网搜索配置包含不支持的平台")
+		}
+	}
+	if err := validatePricingEntries(channel.ModelPricing); err != nil {
 		return err
 	}
-	return validateNoConflictingMappings(mapping)
+	return validateNoConflictingMappings(channel.ModelMapping)
 }
 
 // validatePricingEntries 校验定价条目（冲突检测 + 区间校验 + 计费模式校验），
 // 同时用于主渠道定价和 account_stats_pricing_rules 的内部定价。
 func validatePricingEntries(pricing []ChannelModelPricing) error {
+	for _, entry := range pricing {
+		// 兼容旧版空平台的统计价和组合分组自己的定价。
+		if entry.Platform != "" && !domain.IsGroupPlatform(entry.Platform) {
+			return infraerrors.BadRequest("INVALID_CHANNEL_PLATFORM", "模型定价包含不支持的平台")
+		}
+	}
 	if err := validateNoConflictingModels(pricing); err != nil {
 		return err
 	}
@@ -934,7 +951,7 @@ func (s *ChannelService) Create(ctx context.Context, input *CreateChannelInput) 
 	}
 	channel.normalizeBillingModelSource()
 
-	if err := validateChannelConfig(channel.ModelPricing, channel.ModelMapping); err != nil {
+	if err := validateChannelConfig(channel); err != nil {
 		return nil, err
 	}
 	if err := validateAccountStatsPricingRules(channel.AccountStatsPricingRules); err != nil {
@@ -976,7 +993,7 @@ func (s *ChannelService) Update(ctx context.Context, id int64, input *UpdateChan
 		return nil, err
 	}
 
-	if err := validateChannelConfig(channel.ModelPricing, channel.ModelMapping); err != nil {
+	if err := validateChannelConfig(channel); err != nil {
 		return nil, err
 	}
 	if err := validateAccountStatsPricingRules(channel.AccountStatsPricingRules); err != nil {

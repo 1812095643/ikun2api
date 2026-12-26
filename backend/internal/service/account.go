@@ -215,12 +215,6 @@ func (a *Account) IsSchedulable() bool {
 	if a.IsProxyQuarantined() {
 		return false
 	}
-	if a.IsOpenAIBPS() {
-		state := a.OpenAIBPSCredentialState(time.Now())
-		if state.Status == "expired" || state.Status == "revoked" || state.Status == "auth_failed" {
-			return false
-		}
-	}
 	if !a.IsActive() || !a.Schedulable || a.UpstreamRatePaused() {
 		return false
 	}
@@ -2186,9 +2180,6 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 	}
 	if !a.IsOpenAICompatible() {
 		return false
-	}
-	if a.Platform == PlatformOpenAIBPS {
-		return capability == OpenAIEndpointCapabilityResponses
 	}
 	if a.IsGrok() {
 		switch capability {

@@ -81,18 +81,14 @@ cd frontend && pnpm install
 - 接入 TypeSafe/Jev 原生 System One、充值赠送/折扣阶梯、Claude 配额重置、
   余额在途预留、API Key 创建限制与分组排序、模型归属检查、邮件验证码原子消费、
   公共订单验证限速、风险用户白名单及用量/消费趋势。
-- 保留 OpenAI BPS、Codex 票据/诊断、请求时区、GPT-6.1 Sol 原生描述与推理约束、
+- 保留 Codex 票据/诊断、请求时区、GPT-6.1 Sol 原生描述与推理约束、
   OAuth 刷新和压缩、Claude 原始用户指纹、按分组选中的文件请求审计、
   托管 Responses Web Search，以及计费任务满队列同步兜底。
 - 软删除 API Key 仍更新保留行的计数，但不恢复凭据或状态；物理不存在的 Key
   跳过其计数，不回滚已经接受请求的用户余额/订阅结算。数据库错误仍回滚。
-- 新 TypeSafe 约束迁移使用 `247_add_typesafe_platform.sql`，在本地已有
-  `245_openai_bps_platform.sql` 之后执行，约束同时包含 `openai_bps` 和 `typesafe`。
-  不改历史迁移校验和；新增充值迁移按完整文件名独立记录。
+- 保留 TypeSafe 的历史迁移及校验和；新增平台只使用当前的平台清单，不恢复已下线平台。
 - 自动合并的模型目录、价格表和客户端配置可能产生重复项；合并时必须去重，
   并保留调用方显式值优先、API key 与 OAuth/Lite 分离等本地契约。
-- TypeSafe → OpenAI BPS 切换时必须重置账号类型为 OAuth，不能遗留 TypeSafe 的
-  API Key 必填表单；BPS 的风险确认与保存后测试流程保持不变。
 - 含真实 token 的 cyber 拒绝请求也会计费；必须在启动异步计费前取得余额预留引用，
   HTTP 使用请求 context，WS 使用当前有效的预留 context，提交结束后才归还。
   仅记录风控事件而不计费时不额外持有余额预留。
@@ -102,7 +98,7 @@ cd frontend && pnpm install
 - System One 接入同一按分组选中的文件审计，使用 `typesafe_systemone` 协议；
   保留原生 state/questions、回答、用量及数值精度，不虚构聊天角色；管理端支持对应协议过滤。
 - 默认/各认证来源的平台配额矩阵与清洗均复用后端支持的完整平台集合，
-  保存无关设置不能删除 BPS、TypeSafe 或国产供应商的既有值；`0` 与 `null` 保持不同语义。
+  保存无关设置不能删除 TypeSafe 或国产供应商的既有值；`0` 与 `null` 保持不同语义。
 - 账号优先级快捷编辑不增加后端没有的 `1..9999` 限制，保留旧值和一步增减；
   Claude 不可逆重置请求使用与 Codex 重置一致的 90 秒客户端超时。
 - 充值优惠阶梯的编辑与提交复用同一错误校验；可见的重复阈值或非法比例会阻止保存，

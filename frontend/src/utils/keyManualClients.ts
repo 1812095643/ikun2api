@@ -11,7 +11,6 @@ export function getKeyManualClients(
   if (claudeCodeOnly) return ['claude']
   switch (platform) {
     case 'typesafe': return ['systemone']
-    case 'openai_bps': return ['codex']
     case 'qwen': return ['codex', 'claude', 'opencode']
     case 'openai': return allowMessagesDispatch ? ['codex', 'codex-ws', 'claude', 'opencode'] : ['codex', 'codex-ws', 'opencode']
     case 'gemini': return ['gemini', 'codex', 'opencode']

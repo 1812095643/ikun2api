@@ -19,7 +19,7 @@ const concretePlatforms = listPlatformIds()
 describe('platform option catalogs', () => {
   it('exposes every concrete account platform', () => {
     expect(CONCRETE_PLATFORM_OPTIONS.map((option) => option.value)).toEqual(concretePlatforms)
-    expect(concretePlatforms).toContain('openai_bps')
+    expect(concretePlatforms).not.toContain('openai_bps')
   })
 
   it('adds composite for group-backed filters', () => {
@@ -47,10 +47,10 @@ describe('platform catalog with a newly registered platform', () => {
     expect(listPlatformIds()).toEqual(concretePlatforms)
     expect(compositePrecedencePlatformIds()).toEqual([
       'anthropic', 'gemini', 'openai', 'antigravity', 'grok',
-      'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'openai_bps', 'typesafe', 'command_code', 'cline', 'ollama_cloud', 'qwen'
+      'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'typesafe', 'command_code', 'cline', 'ollama_cloud', 'qwen'
     ])
     expect(CONCRETE_PLATFORM_OPTIONS.map((option) => option.label)).toEqual([
-      'Anthropic', 'OpenAI BPS', 'OpenAI', 'Gemini', 'Antigravity', 'Grok',
+      'Anthropic', 'OpenAI', 'Gemini', 'Antigravity', 'Grok',
       'Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax', 'OpenCode', 'Qwen', 'TypeSafe / Jev', 'Command Code', 'Cline', 'Ollama Cloud'
     ])
     expect(platformLabel('zhipu')).toBe('Zhipu GLM')

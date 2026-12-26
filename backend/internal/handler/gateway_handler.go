@@ -1588,10 +1588,6 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 
-	if platform == service.PlatformOpenAIBPS {
-		writeModelsList(c, platform, service.OpenAIBPSDefaultModels())
-		return
-	}
 	// Fallback to default models
 	if platform == service.PlatformOpenAI {
 		writeModelsListResponse(c, filterDefaultModels(openai.DefaultModels, filter, func(m openai.Model) string { return m.ID }))
@@ -1739,9 +1735,6 @@ func (h *GatewayHandler) compositeAvailableModels(ctx context.Context, groupID *
 	models := make([]string, 0)
 	schedulablePlatforms := h.gatewayService.GetSchedulablePlatforms(ctx, groupID)
 	for _, platform := range domain.CompositePrecedencePlatformIDs() {
-		if platform == service.PlatformOpenAIBPS {
-			continue // BPS catalogs use the explicit-route validation below.
-		}
 		if platform == service.PlatformTypeSafe && !includeSystemOne {
 			continue
 		}
@@ -1772,17 +1765,22 @@ func (h *GatewayHandler) compositeAvailableModels(ctx context.Context, groupID *
 	if !includeSystemOne {
 		endpoint = service.CompositeRouteEndpointResponses
 	}
-	if routeModels, err := h.gatewayService.GetCompositeRouteModels(ctx, groupID, endpoint, includeSystemOne); err == nil {
-		for _, model := range routeModels {
-			if _, ok := seen[model]; !ok {
-				seen[model] = struct{}{}
-				models = append(models, model)
-			}
+	routeModels, err := h.gatewayService.GetCompositeRouteModels(ctx, groupID, endpoint, includeSystemOne)
+	if err != nil {
+		return nil, err
+	}
+	for _, model := range routeModels {
+		if _, ok := seen[model]; !ok {
+			seen[model] = struct{}{}
+			models = append(models, model)
 		}
 	}
-	models, err := h.gatewayService.CompleteCompositeBPSModelCatalog(ctx, groupID, models)
-	if err != nil || includeSystemOne || groupID == nil {
-		return models, err
+	// 未配置目录时沿用组合分组的默认模型；经过过滤的空列表则不得回退。
+	if len(models) == 0 {
+		return nil, nil
+	}
+	if includeSystemOne || groupID == nil {
+		return models, nil
 	}
 	return h.gatewayService.FilterCompositeCodexModels(ctx, *groupID, models)
 }
@@ -1792,7 +1790,7 @@ func writeModelsList(c *gin.Context, platform string, modelIDs []string) {
 		writeModelsListResponse(c, service.QwenModels(modelIDs))
 		return
 	}
-	if platform == service.PlatformOpenAI || platform == service.PlatformOpenAIBPS {
+	if platform == service.PlatformOpenAI {
 		writeOpenAIModelsList(c, modelIDs)
 		return
 	}
@@ -1813,7 +1811,7 @@ func writeModelsList(c *gin.Context, platform string, modelIDs []string) {
 }
 
 func writeAllowlistedModelsList(c *gin.Context, platform string, modelIDs []string) {
-	if platform == service.PlatformOpenAI || platform == service.PlatformOpenAIBPS {
+	if platform == service.PlatformOpenAI {
 		writeOpenAIModelsList(c, modelIDs)
 		return
 	}
@@ -1933,8 +1931,6 @@ func defaultCodexModelIDsForPlatform(platform string) []string {
 
 func defaultModelIDsForPlatform(platform string) []string {
 	switch platform {
-	case service.PlatformOpenAIBPS:
-		return service.OpenAIBPSDefaultModels()
 	case service.PlatformOpenAI:
 		return openai.DefaultModelIDs()
 	case service.PlatformGemini:

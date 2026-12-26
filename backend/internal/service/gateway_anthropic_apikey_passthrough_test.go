@@ -2064,6 +2064,75 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_Non2xxRecordsOllamaActivity(t
 	require.True(t, ok, "Anthropic passthrough non-2xx on Ollama account must record activity via handleErrorResponse")
 }
 
+func TestClaude56TemperatureOAuthAndAccountProbe(t *testing.T) {
+	for _, model := range []string{"claude-sonnet-5-6", "claude-opus-5-6", "anthropic/claude-opus-5.6", "claude-sonnet-5-6@20261201"} {
+		t.Run(model, func(t *testing.T) {
+			for _, field := range []string{"", `"temperature":1,`, `"temperature":0,`, `"temperature":null,`} {
+				body := []byte(`{"model":"` + model + `",` + field + `"max_tokens":64,"tools":[],"messages":[{"role":"user","content":"hi"}]}`)
+				out, _ := normalizeClaudeOAuthRequestBody(body, model, claudeOAuthNormalizeOptions{})
+				require.False(t, gjson.GetBytes(out, "temperature").Exists(), string(out))
+				require.Equal(t, "hi", gjson.GetBytes(out, "messages.0.content").String())
+			}
+			payload, err := createTestPayload(model)
+			require.NoError(t, err)
+			require.NotContains(t, payload, "temperature")
+		})
+	}
+	for model, want := range map[string]string{"claude-sonnet-5-5": "1", "claude-opus-5-5": "", "claude-sonnet-5-60": "1"} {
+		out, _ := normalizeClaudeOAuthRequestBody([]byte(`{"messages":[]}`), model, claudeOAuthNormalizeOptions{})
+		require.Equal(t, want, gjson.GetBytes(out, "temperature").Raw, model)
+	}
+}
+
+func TestClaude56TemperatureFollowsMappedModel(t *testing.T) {
+	for _, tc := range []struct{ public, upstream, want string }{
+		{"alias", "claude-sonnet-5-6", ""},
+		{"alias", "claude-opus-5-6", ""},
+		{"claude-opus-5-6", "claude-sonnet-4-6", "0.3"},
+	} {
+		t.Run(tc.upstream, func(t *testing.T) {
+			account := newAnthropicAPIKeyAccountForTest()
+			account.Credentials["model_mapping"] = map[string]any{tc.public: tc.upstream}
+			upstream := &anthropicHTTPUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK, Header: make(http.Header),
+				Body: io.NopCloser(strings.NewReader(`{"type":"message","content":[],"usage":{"input_tokens":1,"output_tokens":1}}`)),
+			}}
+			svc := &GatewayService{cfg: &config.Config{}, httpUpstream: upstream, rateLimitService: &RateLimitService{}, deferredService: &DeferredService{}}
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			body := []byte(`{"model":"` + tc.public + `","temperature":0.3,"max_tokens":64,"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"weather","input_schema":{"type":"object","properties":{"temperature":{"type":"number"}}}}]}`)
+			parsed := &ParsedRequest{Model: tc.public, Body: NewRequestBodyRef(body)}
+			_, err := svc.Forward(context.Background(), c, account, parsed)
+			require.NoError(t, err)
+			require.Equal(t, tc.upstream, gjson.GetBytes(upstream.lastBody, "model").String())
+			require.Equal(t, tc.want, gjson.GetBytes(upstream.lastBody, "temperature").Raw)
+			require.Equal(t, "number", gjson.GetBytes(upstream.lastBody, "tools.0.input_schema.properties.temperature.type").String())
+		})
+	}
+}
+
+func TestClaude56TemperatureNativeAndBedrock(t *testing.T) {
+	body := []byte(`{"model":"claude-sonnet-5-6","temperature":1,"max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`)
+	account := newAnthropicAPIKeyAccountForTest()
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	svc := &GatewayService{cfg: &config.Config{}}
+	req, _, err := svc.buildUpstreamRequest(context.Background(), c, account, body, "key", "apikey", "claude-sonnet-5-6", false, false)
+	require.NoError(t, err)
+	native, _, err := (&OpenAIGatewayService{}).buildNativeAnthropicUpstreamRequest(context.Background(), c, account, body, "key", "https://example.org/v1/messages")
+	require.NoError(t, err)
+	for _, r := range []*http.Request{req, native} {
+		wire, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		require.NoError(t, r.Body.Close())
+		require.False(t, gjson.GetBytes(wire, "temperature").Exists())
+		require.Equal(t, "64", gjson.GetBytes(wire, "max_tokens").Raw)
+	}
+	bedrock, err := PrepareBedrockRequestBodyWithTokens(body, "global.anthropic.claude-opus-5-6", nil, false)
+	require.NoError(t, err)
+	require.False(t, gjson.GetBytes(bedrock, "temperature").Exists())
+}
+
 func TestOpus55RejectsUnsupportedParametersBeforeMimicry(t *testing.T) {
 	for _, typ := range []string{AccountTypeOAuth, AccountTypeAPIKey} {
 		for _, field := range []string{`"thinking":{"type":"disabled"}`, `"thinking":{"type":"enabled","budget_tokens":1024}`, `"tool_choice":{"type":"any"}`, `"tool_choice":{"type":"tool","name":"lookup"}`} {

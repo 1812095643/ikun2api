@@ -35,7 +35,7 @@ func OpenAIOAuthRecoveryFingerprint(account *Account) string {
 
 func IsOpenAIOAuthReloginAccount(account *Account) bool {
 	return account != nil && account.IsOpenAIOAuth() && !account.IsShadow() &&
-		!account.IsOpenAIPersonalAccessToken() && !account.IsOpenAIAgentIdentity() && !account.IsOpenAIBPS() &&
+		!account.IsOpenAIPersonalAccessToken() && !account.IsOpenAIAgentIdentity() &&
 		!strings.HasPrefix(strings.TrimSpace(account.GetOpenAIAccessToken()), "at-")
 }
 

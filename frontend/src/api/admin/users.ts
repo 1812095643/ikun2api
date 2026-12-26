@@ -364,7 +364,7 @@ export async function bindUserAuthIdentity(
 /**
  * Platform quota types
  */
-// Quota platforms share the backend platform catalog, including local BPS.
+// 配额平台统一由后端平台清单提供。
 export const PLATFORM_QUOTA_PLATFORMS: PlatformQuotaPlatform[] = listPlatformIds()
 export function platformQuotaPlatforms(): PlatformQuotaPlatform[] {
   return listPlatformIds()

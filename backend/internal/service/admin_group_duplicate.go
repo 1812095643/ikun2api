@@ -220,8 +220,8 @@ func (s *adminServiceImpl) DuplicateGroup(ctx context.Context, id int64, actorSc
 		return nil, errors.New("group duplicate repository is not configured")
 	}
 
-	if source.Platform == PlatformOpenAIBPS {
-		return nil, errBPSGroupRetired
+	if source.Platform != PlatformComposite && !isConcreteRequestPlatform(source.Platform) {
+		return nil, errUnsupportedGroupPlatform
 	}
 	duplicate := cloneGroupForDuplicate(source, duplicateGroupOperationID(id, actorScope, operationKey))
 	sanitizeGroupReasoningEffortPolicy(duplicate)

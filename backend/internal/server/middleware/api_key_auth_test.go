@@ -563,6 +563,14 @@ func TestAPIKeyAuthRejectsUnavailableGroup(t *testing.T) {
 			wantStatus: http.StatusOK,
 		},
 		{
+			name:       "已下线平台的旧分组快照不能通过鉴权",
+			group:      &service.Group{ID: groupID, Platform: "openai_bps", Status: service.StatusActive, Hydrated: true},
+			wantStatus: http.StatusForbidden,
+			wantCode:   "GROUP_DISABLED",
+			wantMarked: true,
+			wantReject: IngressRejectGroupDisabled,
+		},
+		{
 			name: "disabled group is forbidden",
 			group: &service.Group{
 				ID:       groupID,

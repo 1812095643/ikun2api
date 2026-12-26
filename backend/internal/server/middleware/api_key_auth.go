@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
+	"github.com/MACOS-DO/sub4api/internal/domain"
 	"github.com/MACOS-DO/sub4api/internal/pkg/claude"
 	"github.com/MACOS-DO/sub4api/internal/pkg/ctxkey"
 	"github.com/MACOS-DO/sub4api/internal/pkg/ip"
@@ -481,6 +482,10 @@ func validateAPIKeyGroupAvailable(apiKey *service.APIKey) (string, string, bool)
 	group := apiKey.Group
 	if group == nil || strings.EqualFold(group.Status, "deleted") {
 		return "GROUP_DELETED", "API Key 所属分组已删除", false
+	}
+	// 旧快照中的已下线平台不得回落到默认网关。
+	if group.Platform != "" && !domain.IsGroupPlatform(group.Platform) {
+		return "GROUP_DISABLED", "API Key 所属平台已停用，请重新选择分组", false
 	}
 	if !group.IsActive() {
 		return "GROUP_DISABLED", "API Key 所属分组已停用", false

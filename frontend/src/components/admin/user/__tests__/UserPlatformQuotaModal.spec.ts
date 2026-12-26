@@ -123,7 +123,7 @@ describe('UserPlatformQuotaModal', () => {
     }
     const rows = w.findAll('tbody tr.ant-table-row')
     expect(rows.map(row => row.find('td').text())).toEqual([
-      'anthropic', 'openai_bps', 'openai', 'gemini', 'antigravity', 'grok',
+      'anthropic', 'openai', 'gemini', 'antigravity', 'grok',
       'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'qwen', 'typesafe', 'command_code', 'cline', 'ollama_cloud',
     ])
     for (const row of rows) {
@@ -137,7 +137,7 @@ describe('UserPlatformQuotaModal', () => {
     'saves edits to %s without erasing existing platform limits', async (platform) => {
       const existing: PlatformQuotaUpdateItem[] = [
         { platform: 'openai', daily_limit_usd: 10, weekly_limit_usd: 20, monthly_limit_usd: 100 },
-        ...(['openai_bps', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'qwen', 'typesafe','command_code','cline','ollama_cloud'] as const).map(p => ({
+        ...(['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'qwen', 'typesafe','command_code','cline','ollama_cloud'] as const).map(p => ({
           platform: p, daily_limit_usd: 0, weekly_limit_usd: null, monthly_limit_usd: 50,
         })),
       ]

@@ -3,6 +3,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 
 	"github.com/MACOS-DO/sub4api/internal/domain"
@@ -14,7 +15,7 @@ import (
 // Ollama Cloud 按其合并前的手写实现补入。
 var (
 	legacyAllPlatforms = []string{
-		PlatformAnthropic, PlatformOpenAIBPS, PlatformOpenAI, PlatformGemini, PlatformAntigravity, PlatformGrok,
+		PlatformAnthropic, PlatformOpenAI, PlatformGemini, PlatformAntigravity, PlatformGrok,
 		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformQwen, PlatformTypeSafe,
 		PlatformCommandCode,
 		PlatformCline,
@@ -22,7 +23,7 @@ var (
 	}
 	legacySchedulerSnapshotPlatforms = []string{
 		PlatformAnthropic, PlatformGemini, PlatformOpenAI, PlatformAntigravity, PlatformGrok,
-		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformOpenAIBPS, PlatformTypeSafe,
+		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformTypeSafe,
 		PlatformCommandCode,
 		PlatformCline,
 		PlatformOllamaCloud, PlatformQwen,
@@ -42,12 +43,12 @@ func legacyIsCNProvider(platform string) bool {
 }
 
 func legacyIsOpenAICompatible(platform string) bool {
-	return platform == PlatformOpenAI || platform == PlatformOpenAIBPS || platform == PlatformGrok || legacyIsCNProvider(platform) || platform == PlatformOpenCodeGo || platform == PlatformCommandCode || platform == PlatformCline || platform == PlatformOllamaCloud || platform == PlatformQwen
+	return platform == PlatformOpenAI || platform == PlatformGrok || legacyIsCNProvider(platform) || platform == PlatformOpenCodeGo || platform == PlatformCommandCode || platform == PlatformCline || platform == PlatformOllamaCloud || platform == PlatformQwen
 }
 
 func legacyNormalizeOpenAICompatiblePlatform(platform string) string {
 	switch platform {
-	case PlatformOpenAIBPS, PlatformGrok, PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformQwen, PlatformCommandCode, PlatformCline, PlatformOllamaCloud:
+	case PlatformGrok, PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformQwen, PlatformCommandCode, PlatformCline, PlatformOllamaCloud:
 		return platform
 	}
 	return PlatformOpenAI
@@ -58,7 +59,7 @@ func legacyIsUpstreamBillingProbeIdentity(platform, accountType string) bool {
 		return false
 	}
 	switch platform {
-	case PlatformOpenAIBPS, PlatformOpenAI, PlatformAnthropic, PlatformGemini, PlatformAntigravity, PlatformGrok,
+	case PlatformOpenAI, PlatformAnthropic, PlatformGemini, PlatformAntigravity, PlatformGrok,
 		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo,
 		PlatformTypeSafe, PlatformQwen, PlatformCommandCode, PlatformCline, PlatformOllamaCloud:
 		return true
@@ -98,6 +99,21 @@ func TestPlatformListDerivedListsMatchLegacy(t *testing.T) {
 		}
 	}
 	require.Equal(t, legacyMultiProtocolProviders, multiProtocol)
+}
+
+func TestPlatformListRejectsRetiredProvider(t *testing.T) {
+	const retired = "openai_bps"
+	require.False(t, domain.IsGroupPlatform(retired))
+	require.Error(t, validateNewAccountPlatform(retired))
+	require.Error(t, validateChannelConfig(&Channel{ModelMapping: map[string]map[string]string{retired: {"old": "alias"}}}))
+	require.Error(t, validateChannelConfig(&Channel{ModelPricing: []ChannelModelPricing{{Platform: retired}}}))
+	require.Error(t, validateChannelConfig(&Channel{FeaturesConfig: map[string]any{featureKeyWebSearchEmulation: map[string]any{retired: true}}}))
+	resolver := NewCompositeRouteResolver(compositeRouteRepoStub{routes: []CompositeModelRoute{{
+		GroupID: 7, Enabled: true, MatchType: CompositeRouteMatchExact, PublicModel: "gpt-5", TargetPlatform: retired,
+	}}})
+	decision, err := resolver.Resolve(context.Background(), 7, "gpt-5", CompositeRouteEndpointResponses)
+	require.Error(t, err)
+	require.False(t, decision.Matched, "旧路由不能静默回退至普通 OpenAI")
 }
 
 func TestPlatformListDerivedPredicatesMatchLegacy(t *testing.T) {

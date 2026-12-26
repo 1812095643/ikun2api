@@ -72,7 +72,7 @@ describe('KeyGroupPicker', () => {
   it('按厂商分区，个人倍率（含零倍率）优先排序，并可用厂商或说明搜索', async () => {
     const wrapper = render([
       group(1, '标准线路', 'openai', 0.5),
-      group(2, '专享线路', 'openai_bps', 2),
+      group(2, '专享线路', 'openai', 2),
       group(3, '其他标准线路', 'openai', 1),
       group(4, 'Gemini 线路', 'gemini', 0.3, { description: '低延迟' }),
     ], { 2: 0 })

@@ -129,13 +129,13 @@ func TestUserPlatformQuotaRepository_BulkInsertInitial_CNProvidersAllowed(t *tes
 		{UserID: userID, Platform: "zhipu", DailyLimitUSD: &daily},
 		{UserID: userID, Platform: "deepseek", DailyLimitUSD: &daily},
 		{UserID: userID, Platform: "minimax", DailyLimitUSD: &daily},
-		{UserID: userID, Platform: "openai_bps", DailyLimitUSD: &daily},
+		{UserID: userID, Platform: "qwen", DailyLimitUSD: &daily},
 		{UserID: userID, Platform: "typesafe", DailyLimitUSD: &daily},
 	}
 	require.NoError(t, repo.BulkInsertInitial(txCtx, records),
-		"provider quotas must accept both existing BPS and newly added TypeSafe rows")
+		"平台配额必须支持千问和 TypeSafe")
 
-	for _, platform := range []string{"kimi", "zhipu", "deepseek", "minimax", "openai_bps", "typesafe"} {
+	for _, platform := range []string{"kimi", "zhipu", "deepseek", "minimax", "qwen", "typesafe"} {
 		rec, err := repo.GetByUserPlatform(txCtx, userID, platform)
 		require.NoError(t, err)
 		require.NotNil(t, rec, "%s 配额行应已写入", platform)

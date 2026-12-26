@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 34 // 组合渠道约束及分组 8K 定价
+const apiKeyAuthSnapshotVersion = 35 // 平台下线后重新读取密钥状态和智能路由分组
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int

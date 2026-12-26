@@ -506,7 +506,6 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		return nil, err
 	}
 	accountExtra = MergeOpenAICodexTicketExtra(accountExtra, nil)
-	delete(accountExtra, OpenAIBPSCredentialStateExtraKey)
 	delete(accountExtra, ClaudeCodeRiskExtraKey)
 	delete(accountExtra, ClaudeCodeMonitorExtraKey)
 	if input.Platform == PlatformTypeSafe && input.Type != AccountTypeAPIKey {
@@ -684,9 +683,6 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if err := s.ValidateAccountGroupBindings(ctx, groupIDs); err != nil {
 		return nil, err
 	}
-	if err := s.validateBPSGroupBindings(ctx, account.Platform, groupIDs); err != nil {
-		return nil, err
-	}
 	if account.Type == AccountTypeWeb {
 		if account.Platform != PlatformAnthropic {
 			return nil, errors.New("Web 仅支持 Anthropic 账号")
@@ -807,9 +803,6 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 			return nil, err
 		}
 	}
-	previousBPSIdentity := OpenAIBPSCredentialSnapshotFromAccount(account)
-	previousBPSDiagnostic := account.Extra[OpenAIBPSCredentialStateExtraKey]
-	previousBPSManagedError := isManagedBPSCredentialError(account)
 	previousTierEndpoint := account.GetCredential("base_url")
 	previousProbeIdentity := upstreamBillingProbeIdentity(account)
 	previousOllamaUsageIdentity := ollamaCloudUsageIdentity(account)
@@ -846,9 +839,6 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if input.Name != "" {
 		account.Name = input.Name
 	}
-	if account.IsOpenAIBPS() && input.Type != "" && input.Type != AccountTypeOAuth {
-		return nil, infraerrors.BadRequest("BPS_INVALID_ACCOUNT_TYPE", "OpenAI BPS requires an Access Token account")
-	}
 	if input.Type != "" {
 		account.Type = input.Type
 	}
@@ -860,27 +850,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	} else if len(input.Credentials) > 0 {
 		// 敏感子键采用"incoming 没提供就保留"的合并语义：前端响应已脱敏，
 		// 全对象 PUT 编辑时不会再带回 token，避免覆盖时清空已有凭证。
-		if account.IsOpenAIBPS() {
-			creds, err := NormalizeOpenAIBPSCredentials(account.Type, input.Credentials, account.Credentials)
-			if err != nil {
-				return nil, err
-			}
-			input.Credentials = creds
-			if (previousBPSIdentity.AccessToken != stringValue(creds["access_token"]) || previousBPSIdentity.AccountID != stringValue(creds["chatgpt_account_id"])) && previousBPSManagedError {
-				account.Status = StatusActive
-				account.ErrorMessage = ""
-				// The edit form echoes the old automatic error status. A token
-				// replacement recovers it while preserving explicit disablement.
-				if input.Status == StatusError {
-					input.Status = StatusActive
-				}
-			}
-		}
-		if account.IsOpenAIBPS() {
-			account.Credentials = input.Credentials
-		} else {
-			account.Credentials = MergePreservingSensitiveCreds(account.Credentials, input.Credentials)
-		}
+		account.Credentials = MergePreservingSensitiveCreds(account.Credentials, input.Credentials)
 		// 校验并规范化请求头覆写配置（header 名小写化、格式检查）
 		if err := NormalizeHeaderOverrideCredentials(account.Credentials); err != nil {
 			return nil, err
@@ -1133,9 +1103,6 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		if err := s.validateGroupIDsExist(ctx, *input.GroupIDs); err != nil {
 			return nil, err
 		}
-		if err := s.validateBPSGroupBindings(ctx, account.Platform, *input.GroupIDs); err != nil {
-			return nil, err
-		}
 		if err := s.ValidateAccountGroupBindings(ctx, *input.GroupIDs); err != nil {
 			return nil, err
 		}
@@ -1148,16 +1115,6 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		}
 	}
 
-	if account.IsOpenAIBPS() {
-		// This extra key is server-managed, including updates sent from stale forms.
-		delete(account.Extra, OpenAIBPSCredentialStateExtraKey)
-		if OpenAIBPSCredentialSnapshotFromAccount(account) == previousBPSIdentity && previousBPSDiagnostic != nil {
-			if account.Extra == nil {
-				account.Extra = map[string]any{}
-			}
-			account.Extra[OpenAIBPSCredentialStateExtraKey] = previousBPSDiagnostic
-		}
-	}
 	// B2-③ 保存期无价门禁：ollama_cloud 账号的可出站模型名必须全部可定价。
 	// 放在全部字段/Extra 变更应用完、任何写操作之前，credentials（含
 	// model_mapping）与 extra（含 allowed_models）读到的都是本次请求生效后的状态。
@@ -1248,7 +1205,6 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 	updates = MergeOpenAICodexTicketExtra(updates, nil)
 	updates = sanitizedCodexFingerprintExtraUpdates(updates)
 	updates = stripOpenAIAutoResetCreditManagedExtra(updates, true)
-	delete(updates, OpenAIBPSCredentialStateExtraKey)
 	delete(updates, ClaudeCodeRiskExtraKey)
 	delete(updates, ClaudeCodeMonitorExtraKey)
 	delete(updates, UpstreamBillingProbeEnabledExtraKey)
@@ -1336,7 +1292,6 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	if allowlistErr != nil {
 		return nil, allowlistErr
 	}
-	delete(input.Extra, OpenAIBPSCredentialStateExtraKey)
 	delete(input.Extra, ClaudeCodeRiskExtraKey)
 	delete(input.Extra, ClaudeCodeMonitorExtraKey)
 	// Managed probe/session state may only enter through dedicated typed endpoints.
@@ -1462,9 +1417,6 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 					return nil, err
 				}
 			}
-			if acc != nil && acc.IsOpenAIBPS() {
-				return nil, infraerrors.BadRequest("BPS_BULK_CREDENTIALS_UNSUPPORTED", "Edit BPS credentials individually so workspace and expiry metadata are validated per account")
-			}
 			if acc != nil && acc.IsCredentialShadow() {
 				return nil, infraerrors.Newf(http.StatusBadRequest, "SPARK_SHADOW_NO_CREDENTIALS",
 					"spark shadow account %d cannot hold credentials; manage credentials on the parent account", acc.ID)
@@ -1484,15 +1436,6 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		}
 	}
 
-	if input.GroupIDs != nil {
-		for _, a := range cachedTargets {
-			if a != nil {
-				if err := s.validateBPSGroupBindings(ctx, a.Platform, *input.GroupIDs); err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
 	// 预加载账号平台信息（混合渠道检查需要）。
 	platformByID := map[int64]string{}
 	if needMixedChannelCheck {

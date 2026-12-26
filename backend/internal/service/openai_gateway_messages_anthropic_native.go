@@ -224,6 +224,7 @@ func (s *OpenAIGatewayService) buildNativeAnthropicUpstreamRequest(
 		return nil, nil, err
 	}
 
+	body = omitUnsupportedClaudeTemperature(body, gjson.GetBytes(body, "model").String())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err

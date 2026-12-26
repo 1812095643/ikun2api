@@ -1954,7 +1954,7 @@ func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, gro
 	for i := range accounts {
 		account := &accounts[i]
 		platform := strings.TrimSpace(account.Platform)
-		if platform == PlatformOpenAIBPS || !isConcreteRequestPlatform(platform) {
+		if !isConcreteRequestPlatform(platform) {
 			continue
 		}
 		switch CompositeAccountClaimStrength(account, model) {

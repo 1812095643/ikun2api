@@ -40,9 +40,7 @@ describe('模型抽屉和价目表', () => {
     expect(modelOfferReferenceSummary(perRequest)).toMatchObject({ source: 'original', input: '—', output: '—' })
   })
 
-  it('只显示网关入口，BPS 不会标成支持 Chat Completions', () => {
-    const result = modelGatewayProtocols({ group: { ...group, platform: 'openai_bps' }, model })
-    expect(result.map(item => item.path)).toEqual(['/v1/responses'])
+  it('生图模型只显示生图入口', () => {
     expect(modelGatewayProtocols({ group, model: { ...model, name: 'gpt-image-1' } }).map(item => item.path)).toEqual(['/v1/images/generations'])
   })
 })

@@ -13,7 +13,7 @@ import { platformLabel } from '@/utils/platformColors'
 const props = defineProps<{ entry: ModelEntry; currency?: ModelPlazaCurrency; creditsPerCny?: number }>()
 const emit = defineEmits<{ detail: [] }>()
 const copied = ref(false), copyError = ref(false)
-const isOpenAi = computed(() => props.entry.platform === 'openai' || props.entry.platform === 'openai_bps')
+const isOpenAi = computed(() => props.entry.platform === 'openai')
 const { t } = useI18n()
 const metadata = computed(() => props.entry.offers.find(offer => offer.model.metadata)?.model.metadata)
 const rules = computed(() => [...new Set(props.entry.offers.flatMap(({ group, model }) => [
@@ -104,7 +104,7 @@ async function copy() {
 }
 .model-card > :deep(.ant-card-body) { display: flex; flex-direction: column; height: 100%; padding: 21px; }
 .model-card[data-platform='anthropic'] { --model-accent: #d18a6c; }
-.model-card[data-platform='openai'], .model-card[data-platform='openai_bps'] { --model-accent: #4cab8c; }
+.model-card[data-platform='openai'] { --model-accent: #4cab8c; }
 .model-card[data-platform='gemini'] { --model-accent: #6b9cde; }
 .model-card.ant-card:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--model-accent) 45%, var(--ws-line)), var(--ikun-card-hover-shadow); }
 .model-card :deep(:is(.capability-description, .capability-specs, .capability-chip)) { color: var(--ws-muted); }

@@ -234,10 +234,9 @@ func NewAccountService(accountRepo AccountRepository, groupRepo GroupRepository,
 	}
 }
 
-// 已有 BPS 账号保留原有读写和转发能力，关闭新建入口。
 func validateNewAccountPlatform(platform string) error {
-	if platform == PlatformOpenAIBPS {
-		return infraerrors.BadRequest("BPS_RETIRED", "OpenAI BPS 已停止新增账号")
+	if !isConcreteRequestPlatform(platform) {
+		return infraerrors.BadRequest("UNSUPPORTED_ACCOUNT_PLATFORM", "请使用平台清单中的账号类型")
 	}
 	return nil
 }
@@ -581,9 +580,6 @@ func (s *AccountService) TestCredentials(ctx context.Context, id int64) error {
 	case PlatformGrok:
 		// Grok OAuth credentials are validated via token exchange/refresh and request-path probes.
 		return nil
-	case PlatformOpenAIBPS:
-		_, err := NormalizeOpenAIBPSCredentials(account.Type, account.Credentials, nil)
-		return err
 	case PlatformTypeSafe:
 		// TypeSafe credentials are API keys; inference failures drive health and cooldown state.
 		return nil

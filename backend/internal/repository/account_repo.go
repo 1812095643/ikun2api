@@ -545,7 +545,7 @@ func (r *accountRepository) updateLockedAccount(
 	account.Extra = extra
 
 	schedulable := account.Schedulable
-	if account.Status == service.StatusError && !account.IsOpenAIBPS() {
+	if account.Status == service.StatusError {
 		schedulable = false
 	}
 
@@ -812,7 +812,6 @@ func lockAndMergeAccountProbeExtra(
 	}
 	extra := service.MergeOpenAICodexTicketExtra(copyJSONMap(normalizeJSONMap(account.Extra)), currentExtra)
 	extra = service.MergeProxyFailureGuardExtra(extra, currentExtra)
-	extra = service.MergeOpenAIBPSCredentialStateExtra(account, extra, currentExtra, identityUnchanged)
 	extra = preserveClaudeCodeRiskExtra(extra, currentExtra)
 	for _, key := range []string{service.AccountAutomationKey, service.AccountAutomationStateKey} {
 		delete(extra, key)

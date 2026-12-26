@@ -8,13 +8,6 @@
       "litellm_provider": "anthropic"
     },
     {
-      "id": "openai_bps",
-      "display_name": "OpenAI BPS",
-      "gateway": "openai",
-      "cn_provider": false,
-      "litellm_provider": "openai"
-    },
-    {
       "id": "openai",
       "display_name": "OpenAI",
       "gateway": "openai",
@@ -349,7 +342,6 @@
     "deepseek",
     "minimax",
     "opencode_go",
-    "openai_bps",
     "typesafe",
     "command_code",
     "cline",

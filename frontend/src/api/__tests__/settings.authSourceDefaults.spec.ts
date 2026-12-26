@@ -12,7 +12,7 @@ import { listPlatformIds } from "@/constants/platformCatalog";
 
 /** 与后端 AllowedQuotaPlatforms 一致的全部具体平台（平台清单）。 */
 const quotaPlatforms = [
-  "anthropic", "openai_bps", "openai", "gemini", "antigravity", "grok",
+  "anthropic", "openai", "gemini", "antigravity", "grok",
   "kimi", "zhipu", "deepseek", "minimax", "opencode_go", "qwen", "typesafe", "command_code", "cline", "ollama_cloud",
 ];
 
@@ -95,9 +95,7 @@ describe("normalizePlatformQuotasMap", () => {
     const result = normalizePlatformQuotasMap();
     expect(listPlatformIds()).toEqual(quotaPlatforms);
     expect(Object.keys(result)).toEqual(quotaPlatforms);
-    for (const v of Object.values(result)) {
-      expect(v).toEqual({ daily: null, weekly: null, monthly: null });
-    }
+    expect(result).toEqual(allNullQuotas);
   });
 
   it("预置 ollama_cloud 配额在 normalize 后保留（不再被旧 5 平台列表丢弃）", () => {
@@ -190,8 +188,6 @@ describe("sanitizePlatformQuotasMap", () => {
   it("缺失平台填充为全 null", () => {
     const result = sanitizePlatformQuotasMap({});
     expect(Object.keys(result)).toEqual(quotaPlatforms);
-    for (const v of Object.values(result)) {
-      expect(v).toEqual({ daily: null, weekly: null, monthly: null });
-    }
+    expect(result).toEqual(allNullQuotas);
   });
 });

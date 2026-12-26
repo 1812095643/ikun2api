@@ -24,7 +24,6 @@ const props = withDefaults(defineProps<{ platform: string; size?: number }>(), {
 const logos = new Map<string, { src: string; darkSrc?: string }>([
   ['anthropic', { src: claude }],
   ['openai', { src: openai }],
-  ['openai_bps', { src: openai }],
   ['gemini', { src: gemini }],
   ['antigravity', { src: antigravity }],
   ['grok', { src: grok }],

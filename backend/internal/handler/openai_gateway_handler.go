@@ -325,7 +325,7 @@ func openAIResponsesRequiredCapability(imageIntent bool, platform string) servic
 // required by an image or Responses request. needsResponses includes both the
 // legacy /responses/compact endpoint and native remote compaction v2.
 func openAIResponsesRequiredCapabilityForRequest(imageIntent bool, needsResponses bool, platform string) service.OpenAIEndpointCapability {
-	if platform == service.PlatformOpenAIBPS || (needsResponses && platform == service.PlatformOpenAI) {
+	if needsResponses && platform == service.PlatformOpenAI {
 		return service.OpenAIEndpointCapabilityResponses
 	}
 	return openAIResponsesRequiredCapability(imageIntent, platform)
@@ -488,11 +488,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	if isOpenAILegacyCompactPath(c) && gjson.GetBytes(body, "stream").Bool() {
 		service.MarkOpenAICompactClientStream(c)
 	}
-	if openAICompatibleRequestPlatform(c.Request.Context(), apiKey) != service.PlatformOpenAIBPS {
-		body, ok = h.normalizeOpenAIResponsesCompactRequest(c, reqLog, body)
-		if !ok {
-			return
-		}
+	body, ok = h.normalizeOpenAIResponsesCompactRequest(c, reqLog, body)
+	if !ok {
+		return
 	}
 	legacyCompact := service.IsOpenAIResponsesCompactPath(c)
 	nativeV2 := isBareOpenAIResponsesPath(c) && isOpenAIRemoteCompactionV2Request(body)
@@ -529,17 +527,15 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 	ingressBodyChanged := false
-	if openAICompatibleRequestPlatform(c.Request.Context(), apiKey) != service.PlatformOpenAIBPS {
-		if cappedBody, changed, err := applyOpenAIReasoningEffortPolicyForRequestWithFields(
-			c, apiKey, body, reqModel,
-			ingressFields.ReasoningEffort, ingressFields.ReasoningEffortTop, ingressFields.OutputConfigEffort,
-		); err != nil {
-			respondOpenAIReasoningEffortPolicyError(c, err, h.errorResponse)
-			return
-		} else if changed {
-			body = cappedBody
-			ingressBodyChanged = true
-		}
+	if cappedBody, changed, err := applyOpenAIReasoningEffortPolicyForRequestWithFields(
+		c, apiKey, body, reqModel,
+		ingressFields.ReasoningEffort, ingressFields.ReasoningEffortTop, ingressFields.OutputConfigEffort,
+	); err != nil {
+		respondOpenAIReasoningEffortPolicyError(c, err, h.errorResponse)
+		return
+	} else if changed {
+		body = cappedBody
+		ingressBodyChanged = true
 	}
 	if normalizedBody, changed := normalizeCodexUntrustedContext(body); changed {
 		body = normalizedBody
@@ -588,10 +584,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 	}()
 	previousResponseID := ingressFields.PreviousResponseID
-	if previousResponseID != "" && openAICompatibleRequestPlatform(c.Request.Context(), apiKey) == service.PlatformOpenAIBPS {
-		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "BPS requires complete input history; previous_response_id is not supported")
-		return
-	}
 	if previousResponseID != "" {
 		previousResponseIDKind := service.ClassifyOpenAIPreviousResponseIDKind(previousResponseID)
 		reqLog = reqLog.With(
@@ -675,7 +667,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	))
 
 	// 提前校验 function_call_output 是否具备可关联上下文，避免上游 400。
-	if openAICompatibleRequestPlatform(c.Request.Context(), apiKey) != service.PlatformOpenAIBPS && !h.validateFunctionCallOutputRequest(c, body, reqLog) {
+	if !h.validateFunctionCallOutputRequest(c, body, reqLog) {
 		return
 	}
 
@@ -687,13 +679,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	// Get subscription info (may be nil)
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 	requestPlatform := openAICompatibleRequestPlatform(c.Request.Context(), apiKey)
-	if requestPlatform == service.PlatformOpenAIBPS {
-		if err := h.gatewayService.PrepareOpenAIBPSRouting(c, sessionHashBody); err != nil {
-			service.WriteOpenAIBPSError(c, err)
-			return
-		}
-	}
-
 	videoRead, videoRelease, videoHandled := h.prepareResponsesVideoRead(c, reqLog, apiKey, subject, body, reqModel, legacyCompact, nativeV2, requestPlatform)
 	if videoRelease != nil {
 		defer videoRelease()
@@ -850,10 +835,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),
 				zap.Int("excluded_account_count", len(failedAccountIDs)),
 			)
-			if requestPlatform == service.PlatformOpenAIBPS && service.OpenAIBPSHasBinding(c.Request.Context()) {
-				service.WriteOpenAIBPSAccountUnavailable(c)
-				return
-			}
 			if videoRead && lastFailoverErr == nil && videoSkippedIncompatible {
 				h.handleStreamingAwareError(c, http.StatusUnprocessableEntity, "invalid_request_error", openaivideo.ErrUnsupported.Error(), streamStarted)
 				return

@@ -9,7 +9,7 @@ import (
 func TestAllPlatformsIncludesEveryConcretePlatform(t *testing.T) {
 	require.ElementsMatch(t, []string{
 		"anthropic",
-		"openai", "openai_bps",
+		"openai",
 		"gemini",
 		"antigravity",
 		"grok",
@@ -21,6 +21,6 @@ func TestAllPlatformsIncludesEveryConcretePlatform(t *testing.T) {
 		"typesafe",
 		"command_code",
 		"cline",
-		"ollama_cloud",
+		"ollama_cloud", "qwen",
 	}, AllPlatforms())
 }

@@ -243,7 +243,6 @@ func RegisterGatewayRoutes(
 	gateway.Use(groupModelAllowlist)
 	gateway.Use(rejectConflictingFields)
 	gateway.Use(compositeTarget)
-	gateway.Use(openAIBPSEndpointGuard)
 	gateway.Use(requireGroupAnthropic)
 	{
 		// /v1/messages: auto-route based on group platform
@@ -421,7 +420,7 @@ func RegisterGatewayRoutes(
 	// 根路径别名共用中间件链：白名单准入在 apiKeyAuth 之后、compositeTarget
 	// 之前，避免逐条路由手工维护链导致漏挂。
 	rootRoute := func(method, path string, limit gin.HandlerFunc, handler gin.HandlerFunc) {
-		r.Handle(method, path, clientRequestID, observation, connectionDiagnostics, limit, smartRoute, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), bridgeGroupAccess, smartRouteGuard, groupModelAllowlist, rejectConflictingFields, compositeTarget, openAIBPSEndpointGuard, requireGroupAnthropic, handler)
+		r.Handle(method, path, clientRequestID, observation, connectionDiagnostics, limit, smartRoute, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), bridgeGroupAccess, smartRouteGuard, groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic, handler)
 	}
 	for _, prefix := range []string{"/api/v3", "/v3", "/v1", ""} {
 		rootRoute(http.MethodPost, prefix+"/contents/generations/tasks", bodyLimit, h.OpenAIGateway.SeedanceTasks)
@@ -440,7 +439,7 @@ func RegisterGatewayRoutes(
 	rootRoute(http.MethodGet, "/models/:model", bodyLimit, h.Gateway.Models)
 	rootRoute(http.MethodPost, "/messages/count_tokens", bodyLimit, countTokensHandler)
 	codexDirect := r.Group("/backend-api/codex")
-	codexDirect.Use(clientRequestID, observation, connectionDiagnostics, groupBodyLimit, smartRoute, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), bridgeGroupAccess, smartRouteGuard, groupModelAllowlist, rejectConflictingFields, compositeTarget, openAIBPSEndpointGuard, requireGroupAnthropic)
+	codexDirect.Use(clientRequestID, observation, connectionDiagnostics, groupBodyLimit, smartRoute, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), bridgeGroupAccess, smartRouteGuard, groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic)
 	{
 		codexDirect.POST("/realtime/calls", h.OpenAIGateway.Live)
 		codexDirect.GET("/:call_id", h.OpenAIGateway.LiveSideband)
@@ -1067,7 +1066,7 @@ func RegisterWebChatStream(r *gin.RouterGroup, h *handler.Handlers, chat *handle
 	r.POST("/stream", middleware.RequestBodyLimit(cfg.Gateway.MaxBodySize, budget), chat.Stream,
 		handler.InboundEndpointMiddleware(), middleware.BridgeGroupAccess(), middleware.APIKeySmartRouteGuard(matcher),
 		middleware.GroupModelAllowlist(), middleware.RejectConflictingRequestFields(), compositeTargetPlatformMiddleware(resolver),
-		openAIBPSEndpointGuard, middleware.RequireGroupAssignment(settings, middleware.AnthropicErrorWriter), func(c *gin.Context) {
+		middleware.RequireGroupAssignment(settings, middleware.AnthropicErrorWriter), func(c *gin.Context) {
 			dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.ChatCompletions, h.Gateway.ChatCompletions)
 		})
 }

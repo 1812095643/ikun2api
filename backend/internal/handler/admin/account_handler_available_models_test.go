@@ -149,6 +149,31 @@ func TestAccountHandlerGetAvailableModels_GrokDefaultsToXAIModelsWithoutMapping(
 	require.Contains(t, ids, "grok-build-0.1")
 }
 
+func TestAccountHandlerGetAvailableModels_Claude56ConnectionTests(t *testing.T) {
+	for _, typ := range []string{service.AccountTypeOAuth, service.AccountTypeSetupToken, service.AccountTypeAPIKey} {
+		t.Run(typ, func(t *testing.T) {
+			svc := &availableModelsAdminService{stubAdminService: newStubAdminService(), account: service.Account{ID: 42, Platform: service.PlatformAnthropic, Type: typ}}
+			rec := httptest.NewRecorder()
+			setupAvailableModelsRouter(svc).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/42/models", nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+			var resp struct {
+				Data []struct {
+					ID          string `json:"id"`
+					DisplayName string `json:"display_name"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+			labels := map[string]string{}
+			for _, row := range resp.Data {
+				require.NotContains(t, labels, row.ID)
+				labels[row.ID] = row.DisplayName
+			}
+			require.Equal(t, "Claude Sonnet 5.6", labels["claude-sonnet-5-6"])
+			require.Equal(t, "Claude Opus 5.6", labels["claude-opus-5-6"])
+		})
+	}
+}
+
 func TestAccountHandlerGetAvailableModels_OpenAIOAuthUsesExplicitModelMapping(t *testing.T) {
 	svc := &availableModelsAdminService{
 		stubAdminService: newStubAdminService(),

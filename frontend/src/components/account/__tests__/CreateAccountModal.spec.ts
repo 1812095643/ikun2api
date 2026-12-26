@@ -930,9 +930,8 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(wrapper.find('[data-testid="platform-button-ollama_cloud"]').exists()).toBe(false)
   })
 
-  it('千问替换 BPS，仅填写 API Key，默认使用百炼 Responses', async () => {
+  it('千问仅填写 API Key，默认使用百炼 Responses', async () => {
     const wrapper = mountModal()
-    expect(wrapper.text()).not.toContain('OpenAI BPS')
     await wrapper.get('[data-testid="platform-button-qwen"]').trigger('click')
     expect(wrapper.find('[data-tour="account-form-type"]').exists()).toBe(false)
     expect(wrapper.getComponent(ModelWhitelistSelectorStub).props('syncCredentials')).toMatchObject({ platform: 'qwen', api_key: '' })

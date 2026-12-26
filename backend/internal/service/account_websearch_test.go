@@ -88,7 +88,7 @@ func TestGetWebSearchEmulationMode_MissingField(t *testing.T) {
 
 func TestGetWebSearchEmulationMode_SupportedPlatforms(t *testing.T) {
 	for _, platform := range []string{
-		PlatformAnthropic, PlatformOpenAI, PlatformOpenAIBPS, PlatformGrok,
+		PlatformAnthropic, PlatformOpenAI, PlatformGrok,
 		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax,
 		PlatformOpenCodeGo, PlatformAntigravity,
 	} {
@@ -115,7 +115,7 @@ func TestGetWebSearchEmulationMode_UnsupportedPlatform(t *testing.T) {
 }
 
 func TestGetWebSearchEmulationMode_NonAPIKeyType(t *testing.T) {
-	for _, platform := range []string{PlatformAnthropic, PlatformOpenAI, PlatformOpenAIBPS, PlatformAntigravity} {
+	for _, platform := range []string{PlatformAnthropic, PlatformOpenAI, PlatformAntigravity} {
 		t.Run(platform, func(t *testing.T) {
 			a := &Account{
 				Platform: platform,

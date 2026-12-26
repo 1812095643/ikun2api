@@ -11,10 +11,6 @@ export interface KeyGroupEntry {
   models: string[]
 }
 
-function vendorOf(platform: GroupPlatform): GroupPlatform {
-  return platform === 'openai_bps' ? 'openai' : platform
-}
-
 // 只有当前用户可绑定的分组能进入列表。广场只按 ID 补充模型名称和专属倍率。
 export function keyGroupCatalog(
   groups: Group[], offers: Map<number, ModelPlazaGroup>, rates: Record<number, number>,
@@ -26,7 +22,7 @@ export function keyGroupCatalog(
     return index < 0 ? vendors.length : index
   }
   return groups.map((group): KeyGroupEntry => {
-    const vendor = vendorOf(group.platform)
+    const vendor = group.platform
     const offer = offers.get(group.id)
     const personalRate = rates[group.id] ?? offer?.user_rate_multiplier ?? null
     const rate = personalRate ?? group.rate_multiplier

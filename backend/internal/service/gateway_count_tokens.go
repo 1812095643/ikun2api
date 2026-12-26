@@ -69,7 +69,7 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 	}
 
 	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() {
-		passthroughBody := parsed.Body.Bytes()
+		passthroughBody := omitUnsupportedClaudeTemperature(parsed.Body.Bytes(), validationModel)
 		passthroughModel := parsed.Model
 		if reqModel := parsed.Model; reqModel != "" {
 			if mappedModel := account.GetMappedModel(reqModel); mappedModel != reqModel {
@@ -637,6 +637,7 @@ func (s *GatewayService) buildCountTokensRequestAnthropicVertex(
 
 // buildCountTokensRequest 构建 count_tokens 上游请求
 func (s *GatewayService) buildCountTokensRequest(ctx context.Context, c *gin.Context, account *Account, body []byte, token, tokenType, modelID string, mimicClaudeCode bool) (*http.Request, []byte, error) {
+	body = omitUnsupportedClaudeTemperature(body, modelID)
 	cleanBody, err := sanitizeClaudePrivacyBody(body)
 	if err != nil {
 		return nil, nil, err

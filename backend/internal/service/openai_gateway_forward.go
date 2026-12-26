@@ -42,9 +42,6 @@ func (s *OpenAIGatewayService) forwardWithoutHostedWebSearch(ctx context.Context
 	if openaivideo.File(ctx) != nil {
 		return s.forwardOpenAICodexVideoRead(ctx, c, account, body)
 	}
-	if account.IsOpenAIBPS() {
-		return s.forwardOpenAIBPS(ctx, c, account, body)
-	}
 	beginUpstreamResponseModelObservation(c)
 	body = s.normalizeOpenAIRequestLocale(ctx, account, body, "http")
 	originalReasoningBody := body

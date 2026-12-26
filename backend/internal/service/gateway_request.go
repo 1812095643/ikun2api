@@ -752,6 +752,14 @@ func isClaude55SignedThinkingModel(model string) bool {
 	return claude.PreservesThinkingSignatures(model)
 }
 
+// 5.6 即使收到 SDK 默认的 temperature=1 也会拒绝，按映射后的型号移除，不修改其他采样参数。
+func omitUnsupportedClaudeTemperature(body []byte, model string) []byte {
+	if claude.Claude56ModelID(model) != "" && gjson.GetBytes(body, "temperature").Exists() {
+		body, _ = deleteJSONPathBytes(body, "temperature")
+	}
+	return body
+}
+
 // validateClaude55Request rejects settings that the upstream cannot honor.
 // Call before OAuth mimicry can remove tool_choice or alter thinking defaults.
 func validateClaude55Request(body []byte, model string) error {
@@ -759,7 +767,8 @@ func validateClaude55Request(body []byte, model string) error {
 		return nil
 	}
 	if claude.Claude56ModelID(model) != "" {
-		for _, field := range []string{"temperature", "top_p", "top_k", "thinking.budget_tokens"} {
+		// temperature 会在构造上游请求时移除，其他不兼容参数仍然拒绝。
+		for _, field := range []string{"top_p", "top_k", "thinking.budget_tokens"} {
 			if res := gjson.GetBytes(body, field); res.Exists() && res.Type != gjson.Null {
 				return fmt.Errorf("%s does not support %s; omit it", model, field)
 			}

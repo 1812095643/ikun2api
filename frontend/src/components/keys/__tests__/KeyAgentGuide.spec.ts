@@ -156,7 +156,6 @@ describe('密钥接入指南', () => {
     for (const extra of [
       { platform: 'anthropic', claude_code_only: true },
       { platform: 'openai', bridge_required: true },
-      { platform: 'openai_bps' },
       { platform: 'typesafe' },
     ]) {
       const wrapper = render(key(extra))

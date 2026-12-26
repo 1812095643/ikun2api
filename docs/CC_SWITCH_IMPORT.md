@@ -14,7 +14,7 @@
 ## 实现边界
 
 - KeysView 只负责选中 Key；CcSwitchImportDialog 复用 BaseDialog、Select 和主题，负责显示表单；useCcSwitchImport 负责模型读取、取消和状态；ccswitchImport 负责独立配置生成及验证。
-- 目标应用独立于分组厂商，按分组限制过滤客户端。TypeSafe 不生成错误的通用协议；OpenAI BPS 保留 Codex 路径。
+- 目标应用独立于分组厂商，按分组限制过滤客户端。TypeSafe 不生成错误的通用协议。
 - 原生 Claude 可不固定模型。其他客户端从当前 Key 的目录选择，只有唯一模型或有效的分组默认模型才自动选中；不硬编码某个发布时的“最新模型”。目录失败允许手动填写。
 - Claude Desktop v4.0.25 的 parser 不接受直接供应商深链接。页面明确显示两步流程，先 app=claude，再由 CCS Desktop 页面迁入；不得改成不存在的 app 值或宣称已经直接导入 Desktop。
 - OpenCode/Pi/OpenClaw/Hermes 的深链接目前只导入一个模型，完整模型属性不由该协议透传。导入后可在 CCS 扩展更多模型；本站不伪造未验证的上下文窗口、价格或能力。

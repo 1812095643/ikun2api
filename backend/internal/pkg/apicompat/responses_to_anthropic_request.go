@@ -79,8 +79,11 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest, options ...ResponsesToAn
 	// Resolve the upstream model before conversion: client aliases need not
 	// identify a Claude model.
 	if isAdaptiveModel {
-		if claude.Claude56ModelID(req.Model) != "" && (req.Temperature != nil || req.TopP != nil) {
-			return nil, fmt.Errorf("%s does not support temperature or top_p; omit both", req.Model)
+		if claude.Claude56ModelID(req.Model) != "" {
+			out.Temperature = nil
+			if req.TopP != nil {
+				return nil, fmt.Errorf("%s does not support top_p; omit it", req.Model)
+			}
 		}
 		var choice struct {
 			Type string `json:"type"`

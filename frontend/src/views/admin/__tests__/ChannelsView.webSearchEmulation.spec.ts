@@ -15,7 +15,7 @@ describe('ChannelsView web_search_emulation platform whitelist', () => {
   const en = readFileSync(resolve('src/i18n/locales/en/admin/channels.ts'), 'utf8')
 
   it('declares the whitelist aligned with the backend platform whitelist', () => {
-    for (const platform of ['anthropic', 'antigravity', 'openai', 'openai_bps', 'grok', 'kimi', 'deepseek', 'opencode_go', 'minimax', 'zhipu']) {
+    for (const platform of ['anthropic', 'antigravity', 'openai', 'grok', 'kimi', 'deepseek', 'opencode_go', 'minimax', 'zhipu']) {
       expect(supportsWebSearchEmulation(platform)).toBe(true)
     }
     for (const platform of ['gemini', 'typesafe', 'unknown', undefined]) {

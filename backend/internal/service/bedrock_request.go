@@ -217,6 +217,7 @@ func PrepareBedrockRequestBody(body []byte, modelID string, betaHeader string) (
 // PrepareBedrockRequestBodyWithTokens prepares a Bedrock request using pre-resolved beta tokens.
 // ccCompat 启用 CC 兼容模式时额外处理 thinking 类型转换和 tool_use.id 清理。
 func PrepareBedrockRequestBodyWithTokens(body []byte, modelID string, betaTokens []string, ccCompat bool) ([]byte, error) {
+	body = omitUnsupportedClaudeTemperature(body, modelID)
 	var err error
 
 	betaTokens = filterBedrockBetaTokens(betaTokens)

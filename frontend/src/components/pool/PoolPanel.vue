@@ -116,7 +116,6 @@ const platformOptions = computed(() => [
   { value: '', label: t('admin.pool.filters.allPlatform') },
   { value: 'anthropic', label: 'Anthropic' },
   { value: 'openai', label: 'OpenAI' },
-  { value: 'openai_bps', label: 'OpenAI BPS' },
   { value: 'gemini', label: 'Gemini' },
   { value: 'antigravity', label: 'Antigravity' },
   { value: 'grok', label: 'Grok' },

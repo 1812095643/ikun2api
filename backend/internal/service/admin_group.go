@@ -297,8 +297,6 @@ func compositeRouteFromInput(groupID int64, input CompositeRouteInput) (*Composi
 
 func defaultModelsListCandidateIDs(platform string) []string {
 	switch platform {
-	case PlatformOpenAIBPS:
-		return OpenAIBPSDefaultModels()
 	case PlatformOpenAI:
 		return openai.DefaultModelIDs()
 	case PlatformGemini:
@@ -419,11 +417,11 @@ func normalizeUpdateGroupInputForSimpleMode(input *UpdateGroupInput) {
 	*input = UpdateGroupInput{Name: input.Name, Description: input.Description, I18n: input.I18n}
 }
 
-var errBPSGroupRetired = infraerrors.BadRequest("BPS_RETIRED", "OpenAI BPS 已停止新增分组")
+var errUnsupportedGroupPlatform = infraerrors.BadRequest("INVALID_GROUP_PLATFORM", "请选择可用的分组平台")
 
 func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupInput) (*Group, error) {
-	if input.Platform == PlatformOpenAIBPS {
-		return nil, errBPSGroupRetired
+	if !domain.IsGroupPlatform(NormalizeGroupPlatform(input.Platform)) {
+		return nil, errUnsupportedGroupPlatform
 	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && NormalizeGroupPlatform(input.Platform) == PlatformComposite {
 		return nil, infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "composite groups are not supported in simple mode")
@@ -823,8 +821,8 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 
 	// 渠道缓存里存了 groupID → platform 的映射，改了平台要让它失效（见函数末尾）
 	previousPlatform := group.Platform
-	if input.Platform == PlatformOpenAIBPS && previousPlatform != PlatformOpenAIBPS {
-		return nil, errBPSGroupRetired
+	if input.Platform != "" && !domain.IsGroupPlatform(input.Platform) {
+		return nil, errUnsupportedGroupPlatform
 	}
 
 	if input.Name != "" {

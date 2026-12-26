@@ -1734,7 +1734,7 @@ func filterSchedulerCredentials(credentials map[string]any) map[string]any {
 	}
 	// Candidate-list admission evaluates the account override before hydrating
 	// the full account. Dropping it silently falls back to the platform threshold.
-	// BPS 和 video_read 候选过滤需要在凭据加载前取得账号身份及能力元数据。
+	// video_read 候选过滤需要在凭据加载前取得账号身份及能力元数据。
 	// access_token 与 refresh_token 不写入此投影。
 	keys := []string{"model_mapping", "compact_model_mapping", "api_key", "project_id", "oauth_type", "plan_type", "account_scheduling_threshold", "chatgpt_account_id", "openai_capabilities", "expires_at", "base_url", "auth_mode", service.GeminiExplicitCacheUpstreamCredentialKey, service.GeminiExplicitCacheUpstreamMaxTTLCredentialKey, "account_mode", "api_protocol", "api_base_urls"}
 	filtered := make(map[string]any)
@@ -1757,7 +1757,6 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		service.ProxyFailureGuardExtraKey,
 		service.AccountModelAllowlistExtraKey,
 		service.CNAPIKeyPassthroughExtraKey,
-		service.OpenAIBPSCredentialStateExtraKey,
 		// Anthropic shared-window and Fable-only threshold checks run on this
 		// projection. UpdateExtra refreshes both payloads without a bucket rebuild.
 		"session_window_utilization",

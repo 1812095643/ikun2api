@@ -88,8 +88,8 @@ func (r *CompositeRouteResolver) ListExactPublicModels(ctx context.Context, grou
 	}
 	models := make([]string, 0, len(routes))
 	for _, route := range routes {
-		if route.TargetPlatform == PlatformOpenAIBPS {
-			continue // The local BPS catalog separately validates routes and live credentials.
+		if !isConcreteRequestPlatform(route.TargetPlatform) {
+			continue
 		}
 		if route.Enabled && route.MatchType == CompositeRouteMatchExact &&
 			(endpoint == "" || normalizeCompositeRouteEndpoint(route.Endpoint) == CompositeRouteEndpointAny || normalizeCompositeRouteEndpoint(route.Endpoint) == endpoint) {
@@ -145,6 +145,9 @@ func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, mod
 			return decision, fmt.Errorf("list composite routes: %w", err)
 		}
 		if route, ok := matchCompositeRoute(routes, model, endpoint); ok {
+			if !isConcreteRequestPlatform(route.TargetPlatform) {
+				return decision, fmt.Errorf("unsupported composite route platform %q", route.TargetPlatform)
+			}
 			upstreamModel := strings.TrimSpace(route.UpstreamModel)
 			if upstreamModel == "" {
 				upstreamModel = model

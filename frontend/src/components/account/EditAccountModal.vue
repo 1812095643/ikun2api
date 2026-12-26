@@ -31,7 +31,6 @@
           {{ t('admin.accounts.upstreamBilling.autoSyncGroupHint') }}
         </p>
       </div>
-      <OpenAIBPSAccountFields v-if="account.platform === 'openai_bps'" v-model="bpsDraft" editing :expires-at="String(account.credentials?.expires_at ?? '')" :credential-state="account.bps_credential_state" :account-status="account.status" :schedulable="account.schedulable" />
 
       <!-- API Key fields (only for apikey type) -->
       <div v-if="account.platform === 'anthropic' && account.type === 'web'">
@@ -2433,12 +2432,8 @@
     <template v-if="account" #footer>
       <div class="account-form-actions">
         <AntButton :disabled="saving" @click="handleClose">{{ t('common.cancel') }}</AntButton>
-        <AntButton v-if="account.platform === 'openai_bps'" html-type="submit" form="edit-account-form"
-          :disabled="saving" data-testid="bps-save-and-test" @click="bpsTestAfterSave = true">
-          {{ t('admin.accounts.bps.saveAndTest') }}
-        </AntButton>
         <AntButton type="primary" html-type="submit" form="edit-account-form" :loading="saving"
-          data-tour="account-form-submit" @click="bpsTestAfterSave = false">
+          data-tour="account-form-submit">
           {{ t(saving ? 'admin.accounts.updating' : 'common.save') }}
         </AntButton>
       </div>
@@ -2471,9 +2466,7 @@ import { RadioButton as AntRadioButton, RadioGroup as AntRadioGroup } from 'ant-
 import AntTooltip from 'ant-design-vue/es/tooltip'
 import { CheckCircleOutlined, InfoCircleOutlined, SwapOutlined } from '@ant-design/icons-vue'
 import AntCheckbox from 'ant-design-vue/es/checkbox'
-import OpenAIBPSAccountFields from './OpenAIBPSAccountFields.vue'
 import { CODEX_TICKET_ENABLED } from '@/utils/featureFlags'
-import { newBPSAccountDraft, bpsCredentials } from '@/utils/openaiBps'
 import { ref, reactive, computed, watch, nextTick, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -2637,7 +2630,6 @@ function supportsClaudeSchedulingControls(account: Account | null): boolean {
 
 const emit = defineEmits<{
   close: []
-  test: [account: Account]
   updated: [account: Account]
   'codex-tickets': []
 }>()
@@ -3682,8 +3674,6 @@ const mixedChannelWarningMessageText = computed(() => {
   return mixedChannelWarningRawMessage.value
 })
 
-const bpsDraft = ref(newBPSAccountDraft())
-const bpsTestAfterSave = ref(false)
 
 const webSK = ref('')
 watch(() => props.account?.id, () => { webSK.value = '' })
@@ -3794,8 +3784,6 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   mixedChannelWarningDetails.value = null
   mixedChannelWarningRawMessage.value = ''
   mixedChannelWarningAction.value = null
-  bpsDraft.value = newBPSAccountDraft(newAccount.credentials)
-  bpsTestAfterSave.value = false
   form.name = newAccount.name
   form.notes = newAccount.notes || ''
   form.proxy_id = newAccount.proxy_id
@@ -4877,10 +4865,8 @@ const submitUpdateAccount = async (accountID: number, updatePayload: Record<stri
     let updatedAccount = await adminAPI.accounts.update(accountID, withAntigravityConfirmFlag(updatePayload))
     updatedAccount = await persistGrokMediaEligibility(accountID, updatedAccount)
     appStore.showSuccess(t('admin.accounts.accountUpdated'))
-    const openBPSTest = updatedAccount.platform === 'openai_bps' && bpsTestAfterSave.value
     emit('updated', updatedAccount)
     handleClose()
-    if (openBPSTest) emit('test', updatedAccount)
   } catch (error: any) {
     if (error.status === 409 && error.error === 'mixed_channel_warning' && needsMixedChannelCheck()) {
       openMixedChannelDialog({
@@ -4971,10 +4957,6 @@ const prepareSubmission = async () => {
       if (upstreamBillingRateSyncEnabled.value) {
         delete updatePayload.rate_multiplier
       }
-    }
-
-    if (props.account.platform === 'openai_bps') {
-      updatePayload.credentials = bpsCredentials(bpsDraft.value)
     }
 
     // For apikey type, handle credentials update

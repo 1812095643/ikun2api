@@ -64,7 +64,6 @@ describe('Magpie provider import protocol', () => {
   it('honors client and protocol restrictions without offering a bypass', () => {
     expect(getMagpieFormats(group('anthropic', { claude_code_only: true, allow_claude_desktop: true }))).toEqual([])
     expect(getMagpieFormats(group('typesafe'))).toEqual([])
-    expect(getMagpieFormats(group('openai_bps'))).toEqual([])
     expect(getMagpieFormats({ ...group(), bridge_required: true })).toEqual([])
     expect(getMagpieFormats(null)).toEqual([])
     expect(getMagpieFormats(group('openai'))).toEqual(['openai_responses', 'openai_chat'])

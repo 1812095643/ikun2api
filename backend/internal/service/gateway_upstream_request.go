@@ -50,6 +50,7 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 	if err := checkAnthropicMessagesCredential(account); err != nil {
 		return nil, nil, err
 	}
+	body = omitUnsupportedClaudeTemperature(body, modelID)
 	cleanBody, err := sanitizeClaudePrivacyBody(body)
 	if err != nil {
 		return nil, nil, err

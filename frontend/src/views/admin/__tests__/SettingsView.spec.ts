@@ -2459,7 +2459,6 @@ describe("admin SettingsView platform quota matrix", () => {
     cline: { daily: null, weekly: null, monthly: null },
     anthropic: { daily: 10, weekly: 50, monthly: 200 },
     openai: { daily: null, weekly: 12.5, monthly: null },
-    openai_bps: { daily: 0, weekly: null, monthly: 30 },
     gemini: { daily: null, weekly: 20, monthly: 100 },
     antigravity: { daily: 5, weekly: null, monthly: 0 },
     grok: { daily: 4, weekly: 25, monthly: null },
@@ -2468,7 +2467,7 @@ describe("admin SettingsView platform quota matrix", () => {
     deepseek: { daily: null, weekly: 0, monthly: 70 },
     minimax: { daily: 6, weekly: 40, monthly: null },
     opencode_go: { daily: null, weekly: 35, monthly: 0 },
-    qwen: { daily: null, weekly: null, monthly: null },
+    qwen: { daily: 0, weekly: null, monthly: 30 },
     typesafe: { daily: 3, weekly: 0, monthly: null },
   };
   const authSources = ["email", "linuxdo", "oidc", "wechat", "github", "google", "dingtalk"] as const;
@@ -2616,7 +2615,7 @@ describe("admin SettingsView platform quota matrix", () => {
     const defaults = wrapper.get('[data-testid="default-platform-quotas"]');
     const email = wrapper.get('[data-testid="auth-source-email-panel"]').get("table");
 
-    await quotaInput(defaults, "openai_bps", "monthly").setValue("");
+    await quotaInput(defaults, "qwen", "monthly").setValue("");
     await quotaInput(defaults, "typesafe", "daily").setValue("0");
     await quotaInput(defaults, "deepseek", "monthly").setValue("-1");
     await quotaInput(email, "kimi", "weekly").setValue("");
@@ -2629,7 +2628,7 @@ describe("admin SettingsView platform quota matrix", () => {
     const payload = updateSettings.mock.calls[0][0];
     expect(payload.default_platform_quotas).toEqual({
       ...savedQuotas,
-      openai_bps: { ...savedQuotas.openai_bps, monthly: null },
+      qwen: { ...savedQuotas.qwen, monthly: null },
       typesafe: { ...savedQuotas.typesafe, daily: 0 },
       deepseek: { ...savedQuotas.deepseek, monthly: null },
     });

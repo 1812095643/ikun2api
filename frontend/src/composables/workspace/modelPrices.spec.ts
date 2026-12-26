@@ -35,7 +35,7 @@ function pricedModel(name = 'claude-sonnet-5-5', platform = 'anthropic'): ModelE
 describe('模型广场展示价格', () => {
   it.each([
     ['claude-sonnet-5-5', 'anthropic'], ['gpt-5.5', 'openai'],
-    ['gpt-5.5', 'openai_bps'], ['openai/gpt-5.5', 'openai'],
+    ['openai/gpt-5.5', 'openai'],
     ['anthropic.claude-sonnet-4-5', 'anthropic'], ['o3', 'openai']
   ])('%s 实付与官方参考价分离，按计费配置乘个人倍率', (name, platform) => {
     const value = pricedModel(name, platform)
