@@ -8,7 +8,7 @@ import type { Attachment, Draft } from '@/utils/chat/thread'
 import { useChatText } from '@/composables/workspace/chat/useChatText'
 
 const draft = defineModel<Draft>({ required: true })
-const props = defineProps<{ first: boolean; busy: boolean; disabled: boolean; vision: boolean; editing: boolean; model?: string; platform?: string; effort?: string; pickerOpen: boolean; locked: boolean }>()
+const props = defineProps<{ first: boolean; busy: boolean; disabled: boolean; vision: boolean; editing: boolean; model?: string; platform?: string; pickerOpen: boolean; locked: boolean }>()
 const emit = defineEmits<{ send: []; stop: []; settings: []; picker: []; cancel: []; notice: [code:string]; preview: [file: Attachment] }>()
 const { tr } = useChatText()
 const modelButton = ref<HTMLButtonElement>()
@@ -93,12 +93,12 @@ defineExpose({ focus, modelButton })
         <span v-if="processing" class="chat-spinner"/><ChatIcon v-else name="PlusComposer" :size="23" />
       </button>
       <button v-show="!locked" ref="modelButton" class="model-trigger" :disabled="busy || locked" aria-haspopup="dialog" :aria-expanded="pickerOpen"
-        :title="tr('选择模型与分组','Choose model and group')" @click="emit('picker')">
+        :title="model || tr('选择模型与分组','Choose model and group')" @click="emit('picker')">
         <PlatformBrandIcon v-if="platform" :platform="platform" :size="17" />
         <span>{{ model || tr('选择模型','Choose model') }}</span>
-        <small v-if="effort">{{ effort }}</small>
         <ChatIcon name="ChevronDownMd" :size="16" />
       </button>
+      <slot name="effort" />
       <button class="chat-icon chat-options" :disabled="busy || locked" :aria-label="tr('对话设置','Chat settings')"
         :title="tr('对话设置','Chat settings')" @click="emit('settings')"><ChatIcon name="SettingsSlider" :size="21" /></button>
       <button v-if="busy" class="chat-send" :title="tr('停止生成','Stop')" :aria-label="tr('停止生成','Stop')" @click="emit('stop')"><ChatIcon name="Stop" :size="24" /></button>

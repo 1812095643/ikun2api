@@ -29,6 +29,23 @@ export function useChat() {
   const putHash = () => router.replace({ path: '/chat', hash: current.value && !temporary.value ? `#c/${current.value.info.id}` : '' })
   const token = () => auth.user?.id === user.id && auth.token && auth.token === localStorage.getItem('auth_token') ? auth.token : ''
   const empty = computed(() => loaded.value && !catalog.value?.offers.length)
+  // 选择新分组、恢复历史和刷新报价都要校验档位，不能把旧分组的强度带进请求。
+  function reconcileSettings(o?: ChatOffer) {
+    if (!o) return
+    const cfg = { ...settings.value }
+    if (cfg.effort && !o.efforts?.includes(cfg.effort)) delete cfg.effort
+    if (!o.sampling) {
+      delete cfg.temperature
+      delete cfg.top_p
+    }
+    const meta = o.model.metadata
+    const context = meta?.context_window || meta?.catalog_context
+    if (cfg.max_output && ((meta?.max_output_tokens && cfg.max_output > meta.max_output_tokens) || (context && cfg.max_output >= context))) delete cfg.max_output
+    if (Object.keys(cfg).length !== Object.keys(settings.value).length) {
+      settings.value = cfg
+      notice.value = 'PARAMS'
+    }
+  }
   function restore(value?: Selection) {
     selected.value = value
     if (value && !offer.value) notice.value = 'OFFER'
@@ -36,6 +53,7 @@ export function useChat() {
     if (!value && choices.length && choices.every(o => o.group.id === choices[0].group.id && o.model.name === choices[0].model.name)) {
       selected.value = selectOffer(choices.find(o => o.funding_source === 'universal_subscription') ?? choices[0])
     }
+    reconcileSettings(offer.value)
   }
   function handleDisabled(error: unknown) {
     if ((error as { code?: string } | null)?.code !== 'CHAT_DISABLED') return false
@@ -57,6 +75,7 @@ export function useChat() {
       catalog.value = data
       if (selected.value && !offer.value) notice.value = 'OFFER'
       else if (notice.value === 'UNAVAILABLE') notice.value = ''
+      reconcileSettings(offer.value)
     } catch (error) {
       if (!disposed && seq === catalogVersion && !handleDisabled(error)) notice.value = 'UNAVAILABLE'
     }
@@ -66,11 +85,7 @@ export function useChat() {
     notice.value = ''
     hint.value = ''
     selected.value = selectOffer(o)
-    const cfg = settings.value
-    if ((cfg.effort && !o.efforts?.includes(cfg.effort)) || (!o.sampling && (cfg.temperature != null || cfg.top_p != null)) || (cfg.max_output && o.model.metadata?.max_output_tokens && cfg.max_output > o.model.metadata.max_output_tokens)) {
-      settings.value = { rounds: cfg.rounds, system: cfg.system }
-      notice.value = 'PARAMS'
-    }
+    reconcileSettings(o)
     if (current.value) {
       current.value.info.selection = selected.value
       current.value.info.settings = clone(settings.value)

@@ -1,5 +1,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import type { ChatOffer, Funding } from '@/api/chat'
+import { modelOfferSummary } from '@/components/workspace/models/modelOfferPricing'
 
 export function useChatText() {
   const { locale } = useI18n()
@@ -29,5 +31,13 @@ export function useChatText() {
     CHOOSE: tr('请选择可用的模型与分组。', 'Choose a model and group.'),
   }))
   const rateLabel = (rate: number) => `${Number(rate.toPrecision(10))}×`
-  return { tr, notices, zh, rateLabel }
+  const fundingLabel = (source: Funding) => source === 'balance' ? tr('余额','Balance') : tr('通用订阅','Subscription')
+  function offerPrice(o: ChatOffer) {
+    const summary = modelOfferSummary({ ...o.group, user_rate_multiplier: o.rate }, o.model)
+    const price = 'unit' in summary
+      ? `${summary.unit}${tr(' / 次',' / call')}`
+      : `${tr('输入','In')} ${summary.input} · ${tr('输出','Out')} ${summary.output} / 1M`
+    return price + (summary.hasLevels ? tr(' 起',' +') : '')
+  }
+  return { tr, notices, zh, rateLabel, fundingLabel, offerPrice }
 }

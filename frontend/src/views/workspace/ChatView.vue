@@ -7,6 +7,7 @@ import AntModal from 'ant-design-vue/es/modal'
 import AntDrawer from 'ant-design-vue/es/drawer'
 import AntAvatar from 'ant-design-vue/es/avatar'
 import ChatIcon from '@/components/workspace/chat/ChatIcon.vue'
+import ChatEffortSlider from '@/components/workspace/chat/ChatEffortSlider.vue'
 import ChatModelDialog from '@/components/workspace/chat/ChatModelDialog.vue'
 import { useMenuLabels } from '@/composables/useMenuLabels'
 import { useMenuVisibility } from '@/composables/useMenuVisibility'
@@ -28,11 +29,10 @@ import ChatAnswer from '@/components/workspace/chat/ChatAnswer.vue'
 import ChatMessageActions from '@/components/workspace/chat/ChatMessageActions.vue'
 import ChatThinking from '@/components/workspace/chat/ChatThinking.vue'
 import ChatPending from '@/components/workspace/chat/ChatPending.vue'
-import { modelOfferSummary } from '@/components/workspace/models/modelOfferPricing'
 import ModelOfferPricing from '@/components/workspace/models/ModelOfferPricing.vue'
 import '@/styles/chat.css'
 
-const app = useAppStore(), { tr, notices, zh, rateLabel } = useChatText(), { isDark, toggleTheme } = useLandingTheme(), { copyToClipboard } = useClipboard()
+const app = useAppStore(), { tr, notices, zh, rateLabel, fundingLabel, offerPrice } = useChatText(), { isDark, toggleTheme } = useLandingTheme(), { copyToClipboard } = useClipboard()
 const { local, favorites, busy, uncertain, loaded, catalog, empty, picker, retry, editing, settings, offer, path, notice, hint, chooseAndRetry, navigate, branch, send, stop, action, cancelEdit, applySettings, returnToConsole, refreshCatalog, favorite, putHash } = useChat()
 const { db, current, prefs, temporary, draft, list, limit, search, conflict, memory } = local
 const auth = useAuthStore()
@@ -47,13 +47,18 @@ const params = ref(false), form = ref(defaults()), storage = ref(false), used = 
 const answers = new Map<string, InstanceType<typeof ChatAnswer>>()
 const sidebar = computed(() => phone.value ? mobileOpen.value : !prefs.value.collapsed)
 const refreshing = ref(false)
+const showRoutes = ref(false)
+function openRoutes() {
+  showRoutes.value = true
+  picker.value = true
+}
+watch(picker, open => { if (!open) showRoutes.value = false })
 const pricing = ref(false)
 const sidebarToggle = ref<HTMLButtonElement>()
-const effort = computed(() => {
-  if (!offer.value?.efforts?.length) return ''
-  const levels: Record<string, string> = { low: tr('低','Low'), medium: tr('中','Medium'), high: tr('高','High') }
-  return levels[settings.value.effort ?? ''] ?? tr('默认','Default')
-})
+function changeEffort(effort?: string) {
+  if (busy.value || !offer.value || (effort && !offer.value.efforts?.includes(effort))) return
+  applySettings({ ...settings.value, effort })
+}
 async function refreshModels() {
   if (refreshing.value) return
   refreshing.value = true
@@ -90,13 +95,8 @@ const examples = computed(() => [
   ['Mail',tr('帮我润色一封邮件','Polish an email draft'),tr('请帮我把这封邮件写得更清晰自然。\n\n','Please make this email clear and natural.\n\n')],
   ['NotebookCheck',tr('整理会议纪要和待办事项','Summarize meeting notes and action items'),tr('请将以下内容整理成会议纪要，列出决定和待办事项。\n\n','Summarize the following meeting, highlighting decisions and next steps.\n\n')]
 ] as const)
-const funding = computed(() => !offer.value ? tr('计费方式','Billing') : offer.value.funding_source==='balance' ? tr('余额','Balance') : tr('通用订阅','Subscription'))
-const price = computed(() => {
-  const o=offer.value
-  if (!o) return ''
-  const s=modelOfferSummary({...o.group,user_rate_multiplier:o.rate},o.model)
-  return ('unit' in s ? `${s.unit}${tr(' / 次',' / call')}` : `${tr('输入','In')} ${s.input} · ${tr('输出','Out')} ${s.output} / 1M`) + (s.hasLevels ? tr(' 起',' +') : '')
-})
+const funding = computed(() => offer.value ? fundingLabel(offer.value.funding_source) : tr('计费方式','Billing'))
+const price = computed(() => offer.value ? offerPrice(offer.value) : '')
 function focus() { if (!phone.value) void nextTick(()=>composer.value?.focus()) }
 function latest() {
   follow.value=true
@@ -142,7 +142,7 @@ function openSettings() {
 function updateSettings(){
   const numeric = (n: unknown) => typeof n==='number' && Number.isFinite(n) ? n : undefined
   const cfg = form.value
-  applySettings({system:cfg.system,rounds:cfg.rounds,effort:cfg.effort||undefined,max_output:numeric(cfg.max_output),temperature:numeric(cfg.temperature),top_p:numeric(cfg.top_p)})
+  applySettings({system:cfg.system,rounds:cfg.rounds,effort:settings.value.effort,max_output:numeric(cfg.max_output),temperature:numeric(cfg.temperature),top_p:numeric(cfg.top_p)})
   params.value=false
 }
 async function showStorage() {
@@ -311,8 +311,13 @@ onBeforeUnmount(()=>{window.visualViewport?.removeEventListener('resize',viewpor
           <h1 v-if="first">{{ temporary ? tr('临时对话','Temporary chat') : tr('今天想一起完成什么？','What should we work on?') }}</h1>
           <p v-if="hint && !first" class="chat-hint">{{ hint }}</p>
           <ChatComposer ref="composer" v-model="draft" :first="first" :busy="busy" :locked="!loaded || empty" :disabled="!loaded || empty || conflict"
-            :vision="!!offer?.model.metadata?.capabilities?.includes('vision')" :editing="!!editing" :model="offer?.model.name" :platform="offer?.model.platform" :effort="effort" :picker-open="picker"
-            @notice="notice=$event" @picker="picker=true" @preview="preview=$event" @settings="openSettings()" @send="send()" @stop="stop" @cancel="cancelEdit"/>
+            :vision="!!offer?.model.metadata?.capabilities?.includes('vision')" :editing="!!editing" :model="offer?.model.name" :platform="offer?.model.platform" :picker-open="picker"
+            @notice="notice=$event" @picker="picker=true" @preview="preview=$event" @settings="openSettings()" @send="send()" @stop="stop" @cancel="cancelEdit">
+            <template #effort>
+              <ChatEffortSlider v-if="offer?.efforts?.length" :key="offer.offer_id" :model="offer.model.name" :levels="offer.efforts"
+                :effort="settings.effort" :disabled="busy || conflict || picker" @change="changeEffort" @picker="picker=true" />
+            </template>
+          </ChatComposer>
           <div class="work-strip">
             <template v-if="!loaded"><span class="chat-spinner"/>{{ tr('正在加载模型','Loading models') }}</template>
             <template v-else-if="empty">
@@ -322,11 +327,11 @@ onBeforeUnmount(()=>{window.visualViewport?.removeEventListener('resize',viewpor
               <button class="strip-end" :disabled="refreshing" @click="refreshModels"><ChatIcon name="ArrowRotateCw" :size="17" :class="{ 'is-spinning':refreshing }"/>{{ tr('刷新','Refresh') }}</button>
             </template>
             <template v-else>
-              <button class="strip-group" :disabled="busy" :title="offer?.group.name || tr('选择分组','Choose group')" @click="picker=true">
+              <button class="strip-group" :disabled="busy" :title="offer?.group.name || tr('选择分组','Choose group')" @click="openRoutes">
                 <ChatIcon name="Folder" :size="17"/><span>{{ offer?.group.name || tr('选择分组','Choose group') }}</span>
                 <b v-if="offer" class="chat-rate">{{ rateLabel(offer.rate) }}</b><ChatIcon name="ChevronDownMd" :size="14"/>
               </button>
-              <button v-if="offer" class="strip-funding" :disabled="busy" @click="picker=true"><ChatIcon name="CreditCard" :size="18"/>{{ funding }}</button>
+              <button v-if="offer" class="strip-funding" :disabled="busy" @click="openRoutes"><ChatIcon name="CreditCard" :size="18"/>{{ funding }}</button>
               <button v-else-if="menuVisible('/model-square')" class="strip-end" @click="$router.push('/model-square')"><ChatIcon name="Cube" :size="17"/>{{ tr('模型广场','Model square') }}</button>
               <button v-if="price" class="strip-end strip-price" :title="price" @click="pricing=true"><span>{{ price }}</span><ChatIcon name="InfoCircle" :size="16"/></button>
             </template>
@@ -343,7 +348,7 @@ onBeforeUnmount(()=>{window.visualViewport?.removeEventListener('resize',viewpor
       <footer class="chat-note">{{ temporary ? tr('临时对话不保存历史，使用记录保留费用。','Temporary chats leave no history. Usage is still billed.') : tr('对话仅保存在此浏览器。发送时将所需内容交给模型处理，按所选方案计费。','Chats stay in this browser. Sent content goes to the model and is billed at the selected rate.') }}</footer>
     </section>
   </main>
-  <ChatModelDialog v-if="picker" :anchor="composer?.modelButton" :mobile="phone" :offers="catalog?.offers || []" :disabled="busy"
+  <ChatModelDialog v-if="picker" :mobile="phone" :offers="catalog?.offers || []" :disabled="busy" :show-routes="showRoutes"
     :selection="!first ? current?.info.selection : undefined" :active="offer?.offer_id" :recent="prefs.recent" :favorites="favorites" :retrying="!!retry" :refreshing="refreshing"
     @choose="chooseAndRetry" @favorite="favorite" @refresh="refreshModels" @close="closePicker" />
   <AntDrawer root-class-name="chat-sheet" v-model:open="params" :title="tr('对话设置','Chat settings')" :placement="phone?'bottom':'right'" :width="440" height="85dvh">
@@ -351,7 +356,6 @@ onBeforeUnmount(()=>{window.visualViewport?.removeEventListener('resize',viewpor
       <label>{{ tr('系统提示词','System instructions') }}<textarea v-model="form.system" rows="4" :placeholder="tr('可选，指定回答风格或角色','Optional style or role')"/></label>
       <label>{{ tr('携带的历史','History') }}<select v-model="form.rounds"><option value="auto">{{ tr('自动','Auto') }}</option><option :value="0">{{ tr('仅本轮','Current turn only') }}</option><option v-for="n in [2,4,8,16,32]" :key="n" :value="n">{{ tr(`最近 ${n} 轮`,`Last ${n} turns`) }}</option></select></label>
       <label>{{ tr('最大输出 Token','Maximum output tokens') }}<input v-model.number="form.max_output" type="number" min="1" :max="offer?.model.metadata?.max_output_tokens || undefined" :placeholder="tr('不限','No extra limit')"></label>
-      <label v-if="offer?.efforts?.length">{{ tr('推理强度','Reasoning effort') }}<select v-model="form.effort"><option :value="undefined">{{ tr('模型默认','Model default') }}</option><option v-for="level in offer.efforts" :key="level" :value="level">{{ level }}</option></select></label>
       <template v-if="offer?.sampling">
         <label>{{ tr('温度','Temperature') }}<input v-model.number="form.temperature" type="number" min="0" max="2" step="0.01" :placeholder="tr('模型默认','Model default')"></label>
         <label>Top P<input v-model.number="form.top_p" type="number" min="0.01" max="1" step="0.01" :placeholder="tr('模型默认','Model default')"></label>
