@@ -545,7 +545,7 @@ func TestForwardAsChatCompletions_TwoRoundsReplaySignedThinkingWithToolNameRewri
 			gin.SetMode(gin.TestMode)
 			upstream := &httpUpstreamRecorder{responses: []*http.Response{sseResponse(renamedToolTurnSSE(signedThinking, signature)), sseResponse(finalTurn)}}
 			svc := &GatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
-			account := &Account{ID: 2, Platform: PlatformAnthropic, Type: AccountTypeOAuth, Concurrency: 1, Credentials: map[string]any{"access_token": "sk-test"}}
+			account := &Account{ID: 2, Platform: PlatformAnthropic, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true, Concurrency: 1, Credentials: map[string]any{"access_token": "sk-test"}}
 			forward := func(body string) *httptest.ResponseRecorder {
 				rec := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(rec)

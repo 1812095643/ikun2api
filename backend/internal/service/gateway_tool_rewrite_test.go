@@ -177,10 +177,11 @@ func TestApplyToolNameRewriteToBody_RenamesToolReferenceInToolResult(t *testing.
 	require.Contains(t, rw.Reverse, fakeGamma)
 	require.Equal(t, "gamma_fetch", rw.Reverse[fakeGamma])
 
-	// 响应侧 bytes 还原的 sanity check（映射来自 tools[]，与本次新增编辑无关）。
-	restored := restoreToolNamesInBytes(out, rw)
-	require.Equal(t, "gamma_fetch", gjson.GetBytes(restored, "tools.2.name").String())
-	require.Equal(t, "gamma_fetch", gjson.GetBytes(restored, "messages.1.content.0.content.1.tool_name").String())
+	// 响应只还原协议中的工具名，不遍历请求体或更改正文中的同名文字。
+	response := fmt.Sprintf(`{"type":"message","content":[{"type":"tool_use","name":%q},{"type":"text","text":%q}]}`, fakeGamma, fakeGamma)
+	restored := restoreToolNamesInBytes([]byte(response), rw)
+	require.Equal(t, "gamma_fetch", gjson.GetBytes(restored, "content.0.name").String())
+	require.Equal(t, fakeGamma, gjson.GetBytes(restored, "content.1.text").String())
 	require.Len(t, rw.Reverse, reverseBefore)
 }
 
