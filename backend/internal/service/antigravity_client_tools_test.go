@@ -38,7 +38,7 @@ func TestAntigravityClientToolsAcrossProtocols(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/stream=%t", protocol, stream), func(t *testing.T) {
 				requests := make(chan []byte, 1)
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					body, err := io.ReadAll(r.Body)
+					body, err := readUpstreamRequestBody(r)
 					if err != nil {
 						http.Error(w, "body", 400)
 						return
@@ -122,7 +122,7 @@ func TestAntigravityClientToolsNoneDisablesProviderSearch(t *testing.T) {
 	const model = "gemini-3.1-pro-high"
 	received := make(chan []byte, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
+		body, _ := readUpstreamRequestBody(r)
 		received <- body
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, "data: "+`{"response":{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}}`+"\n\n")
@@ -200,7 +200,7 @@ func TestAntigravityNativeCachedAndInvalidSystem(t *testing.T) {
 	var hits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		body, _ := io.ReadAll(r.Body)
+		body, _ := readUpstreamRequestBody(r)
 		req := gjson.GetBytes(body, "request")
 		if req.Get("cachedContent").Str != "cachedContents/owned" || req.Get("systemInstruction").Exists() || req.Get("tools").Exists() {
 			t.Errorf("unexpected cache projection: %s", req.Raw)
