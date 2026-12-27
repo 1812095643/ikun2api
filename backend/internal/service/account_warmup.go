@@ -97,32 +97,6 @@ func (s *AccountUsageService) RefreshClaudeForWarmup(ctx context.Context, a *Acc
 	return q, nil
 }
 
-// UnmarshalJSON records required field presence without changing normal UI semantics.
-func (r *ClaudeUsageResponse) UnmarshalJSON(data []byte) error {
-	type plain ClaudeUsageResponse
-	var decoded plain
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	valid := func(k string) bool {
-		var window map[string]json.RawMessage
-		if json.Unmarshal(fields[k], &window) != nil {
-			return false
-		}
-		var value *float64
-		return json.Unmarshal(window["utilization"], &value) == nil && value != nil
-	}
-	*r = ClaudeUsageResponse(decoded)
-	r.warmupFiveObserved = valid("five_hour")
-	r.warmupWeekObserved = valid("seven_day")
-	r.warmupSonnetObserved = valid("seven_day_sonnet")
-	r.warmupFableObserved = valid("seven_day_overage_included")
-	return nil
-}
 func (s *GatewayService) RefreshWarmupQuota(ctx context.Context, usage *AccountUsageService, id int64) (*WarmupQuota, error) {
 	a, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {

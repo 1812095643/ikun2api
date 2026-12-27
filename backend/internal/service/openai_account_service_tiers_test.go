@@ -335,7 +335,7 @@ func TestOpenAIAccountTierDowngradeCapsEachTurnCustomCharge(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, svc.RecordUsage(ctx, &OpenAIRecordUsageInput{APIKey: key, User: key.User, Account: account, Result: result}))
 
-	expected, err := svc.calculateOpenAIRecordUsageTokenCost(ctx, key, "gpt-6.1-sol", 1.1, time.Now(), result.Usage.billingUsageTokens(), requestedTier, "", nil, false, account)
+	expected, err := svc.calculateOpenAIRecordUsageTokenCost(ctx, key, "gpt-6.1-sol", 1.1, time.Now(), result.Usage.billingUsageTokens(), 0, false, requestedTier, "", nil, false, account)
 	require.NoError(t, err)
 	require.InDelta(t, expected.ActualCost, usageRepo.lastLog.ActualCost, 1e-12)
 	require.NotNil(t, usageRepo.lastLog.ServiceTierMultiplier)

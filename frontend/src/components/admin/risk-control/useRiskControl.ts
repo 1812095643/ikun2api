@@ -1025,9 +1025,12 @@ function useRiskControl(active: Readonly<Ref<boolean>>, recordsVisible: Readonly
   }
 
   function resultColor(row: ContentModerationLog): string {
-    if (['block', 'keyword_block', 'hash_block', 'cyber_policy', 'claude_safeguard'].includes(row.action)) return 'error'
+    if (['block', 'keyword_block', 'hash_block'].includes(row.action)) return 'error'
     // 上游图片安全拒绝仅记录命中，不算审核出错。
-    if (row.action === 'image_safety' || row.action === 'openai_safety') return 'warning'
+    if (row.action === 'image_safety') return 'warning'
+    if (['cyber_policy', 'claude_safeguard', 'openai_safety'].includes(row.action)) {
+      return row.mode === 'risk_control_log_only' || row.mode === 'cyber_log_only' ? 'warning' : 'error'
+    }
     if (row.action === 'error' || row.error) return 'warning'
     return row.flagged ? 'warning' : 'success'
   }

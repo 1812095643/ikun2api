@@ -945,11 +945,11 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		event := parseAnthropicSSEEvent(lines)
 		eventName := event.eventName
 		dataLine := event.data
-		if eventName == "error" {
+		if eventName == "error" || (eventName == "" && strings.HasPrefix(strings.TrimSpace(dataLine), "{") && strings.EqualFold(strings.TrimSpace(gjson.Get(dataLine, "type").String()), "error")) {
 			// Retry only if no bytes have reached the client. Once the
 			// upstream error event is on the wire, preserve it and stop
 			// rather than fail over and concatenate a second stream.
-			if c.Writer.Written() {
+			if OpenAICompactKeepaliveAdjustedWrittenSize(c) >= 0 {
 				return []string{event.rawBlock()}, dataLine, nil, &sseStreamErrorEventError{RawData: dataLine}
 			}
 			return nil, dataLine, nil, &sseStreamErrorEventError{RawData: dataLine}
@@ -1221,7 +1221,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				// usage 与首 token 时间按原事件算一次，还原器可能把这一事件拆成多个块或整段扣住。
 				if data != "" {
 					partial.ObserveAnthropic(data, "")
-					if firstTokenMs == nil && data != "[DONE]" {
+					if firstTokenMs == nil && data != "[DONE]" && !anthropicStreamDataIsPing(data) {
 						ms := int(time.Since(startTime).Milliseconds())
 						firstTokenMs = &ms
 					}

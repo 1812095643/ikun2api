@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,6 +145,24 @@ func (s *httpUpstreamStub) DoWithTLS(_ *http.Request, _ string, _ int64, _ int, 
 	return s.resp, s.err
 }
 
+// readUpstreamRequestBody 返回解压后的请求体，并把原始字节放回 req.Body 供后续读取。
+func readUpstreamRequestBody(req *http.Request) ([]byte, error) {
+	wire, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	req.Body = io.NopCloser(bytes.NewReader(wire))
+	if req.Header.Get("Content-Encoding") != "gzip" {
+		return wire, nil
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(wire))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+	return io.ReadAll(reader)
+}
+
 type queuedHTTPUpstreamStub struct {
 	responses     []*http.Response
 	errors        []error
@@ -154,9 +173,11 @@ type queuedHTTPUpstreamStub struct {
 
 func (s *queuedHTTPUpstreamStub) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
 	if req != nil && req.Body != nil {
-		body, _ := io.ReadAll(req.Body)
+		body, err := readUpstreamRequestBody(req)
+		if err != nil {
+			return nil, err
+		}
 		s.requestBodies = append(s.requestBodies, body)
-		req.Body = io.NopCloser(bytes.NewReader(body))
 	} else {
 		s.requestBodies = append(s.requestBodies, nil)
 	}
@@ -1420,7 +1441,11 @@ func TestHandleGeminiStreamingResponse_EventSeparatorIsExactlyOneBlankLine(t *te
 	require.NotNil(t, result)
 
 	body := rec.Body.String()
-	require.Equal(t, "data: "+first+"\n\ndata: "+second+"\n\n", body)
+	events := strings.Split(body, "\n\n")
+	require.Len(t, events, 3)
+	require.Empty(t, events[2])
+	require.JSONEq(t, first, strings.TrimPrefix(events[0], "data: "))
+	require.JSONEq(t, second, strings.TrimPrefix(events[1], "data: "))
 	require.NotContains(t, body, "\n\n\n", "events must be separated by exactly one blank line")
 
 	// 模拟 google-genai 的切帧方式：按 "\n\n" 切，每个非空 token 都必须以 "data" 为前缀

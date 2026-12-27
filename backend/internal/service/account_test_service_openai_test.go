@@ -327,7 +327,7 @@ func TestAccountTestService_DeepSeekCustomBaseURLUsesV1ResponsesPath(t *testing.
 	require.Equal(t, "https://relay.example.com/v1/responses", upstream.requests[0].URL.String())
 }
 
-func TestAccountTestService_DeepSeekResponsesRoutesToOpenAIProbe(t *testing.T) {
+func TestAccountTestService_DeepSeekResponsesRoutesToNativeProbe(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := newTestContext()
 

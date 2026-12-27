@@ -192,7 +192,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		if retryAfter > 0 {
 			c.Header("Retry-After", strconv.Itoa(retryAfter))
 		}
-		h.responsesErrorResponse(c, status, code, message)
+		h.responsesStreamingAwareError(c, status, code, message, streamStarted)
 		return
 	}
 
@@ -204,7 +204,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		if retryAfter > 0 {
 			c.Header("Retry-After", strconv.Itoa(retryAfter))
 		}
-		h.responsesErrorResponse(c, status, code, message)
+		h.responsesStreamingAwareError(c, status, code, message, streamStarted)
 		return
 	}
 	defer inflightRelease()
@@ -256,8 +256,8 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		// 续链只能由 OpenAI 兼容族归属账号服务（路由层已把这类请求收窄后交 OpenAI
 		// handler）；到达这里说明候选池无法承接，明确拒绝而不是静默丢弃上下文。
 		if strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String()) != "" {
-			h.responsesErrorResponse(c, http.StatusBadRequest, "invalid_request_error",
-				"previous_response_id is not supported for this composite model; resend the full conversation without previous_response_id")
+			h.responsesStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error",
+				"previous_response_id is not supported for this composite model; resend the full conversation without previous_response_id", streamStarted)
 			return
 		}
 	}
@@ -319,7 +319,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 					cls.Message = "No available accounts: " + err.Error()
 				}
 				cls = customizeCompositeNoAccountResponse(c, schedAPIKey, err, cls)
-				h.responsesErrorResponse(c, cls.Status, cls.ErrType, cls.Message)
+				h.responsesStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
 				return
 			}
 			action := fs.HandleSelectionExhausted(requestCtx)
@@ -463,7 +463,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		if !selection.Acquired {
 			if selection.WaitPlan == nil {
 				markOpsRoutingCapacityLimited(c)
-				h.responsesErrorResponse(c, http.StatusServiceUnavailable, "api_error", "No available accounts")
+				h.responsesStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available accounts", streamStarted)
 				return
 			}
 			var waitedAccount *service.Account
@@ -497,7 +497,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			reqLog.Debug("gateway.responses.account_slot_profit_vetoed", zap.Int64("account_id", account.ID), zap.String("reason", reason))
 			if fs.RecordProfitVeto(account.ID) == FailoverExhausted {
 				reqLog.Warn("gateway.responses.profit_veto_attempts_exhausted", zap.Int("profit_veto_count", fs.ProfitVetoCount()))
-				h.responsesErrorResponse(c, http.StatusServiceUnavailable, "api_error", profitVetoExhaustedMessage)
+				h.responsesStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", profitVetoExhaustedMessage, streamStarted)
 				return
 			}
 			continue
@@ -515,7 +515,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		accountReleaseFunc = wrapReleaseOnDone(slotCtx, accountReleaseFunc)
 
 		// 5. Forward request
-		writerSizeBeforeForward := c.Writer.Size()
+		writerSizeBeforeForward := service.OpenAICompactKeepaliveAdjustedWrittenSize(c)
 		forwardStart := time.Now()
 		observeGatewayForwardStart(c, forwardStart)
 		// 渠道模型映射只作用于本次账号尝试：池请求按选中平台的渠道映射（attempt
@@ -563,9 +563,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		if isPoolRequest {
 			attemptCtx = compositePoolAttemptContext(attemptCtx, account)
 		}
+		attemptCtx = compositePoolReasoningEffortContext(attemptCtx, c, schedAPIKey, account, body, false)
 		if account.Platform == service.PlatformGemini {
 			if h.geminiCompatService == nil {
-				h.responsesErrorResponse(c, http.StatusBadGateway, "upstream_error", "Gemini compatibility service is not configured")
+				h.responsesStreamingAwareError(c, http.StatusBadGateway, "upstream_error", "Gemini compatibility service is not configured", streamStarted)
 				if accountReleaseFunc != nil {
 					accountReleaseFunc()
 				}
@@ -574,7 +575,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			result, err = h.geminiCompatService.ForwardAsResponses(attemptCtx, c, account, forwardBody)
 		} else if shouldUseAntigravityCompat(account) {
 			if h.antigravityGatewayService == nil {
-				h.responsesErrorResponse(c, http.StatusBadGateway, "upstream_error", "Antigravity compatibility service is not configured")
+				h.responsesStreamingAwareError(c, http.StatusBadGateway, "upstream_error", "Antigravity compatibility service is not configured", streamStarted)
 				if accountReleaseFunc != nil {
 					accountReleaseFunc()
 				}
@@ -604,13 +605,19 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			accountReleaseFunc()
 		}
 		if delegated {
-			h.recordDelegatedCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil && delegatedResult == nil, body, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
+			h.recordDelegatedCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil && delegatedResult == nil, err, body, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
 		} else if service.GetOpsCyberPolicy(c) != nil {
 			quotaPlatformForCyber := service.QuotaPlatform(c.Request.Context(), apiKey)
 			if isPoolAttempt {
 				quotaPlatformForCyber = service.QuotaPlatform(attemptPolicy.AttemptCtx, apiKey)
 			}
 			h.recordGatewayCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil && result == nil, body, quotaPlatformForCyber, pricingAt, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
+		} else if service.GetOpsOpenAISafety(c) != nil {
+			if isUpstreamFailoverError(err) {
+				service.ClearOpsOpenAISafety(c)
+			} else {
+				h.recordGatewayOpenAISafetyIfMarked(c, apiKey, account, reqModel, body)
+			}
 		}
 
 		// 池委派 OpenAI 网关链的结果按 OpenAI 口径入账（见 submitDelegatedOpenAIUsage）。
@@ -652,7 +659,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			}
 			sessionID := service.ExtractClientSessionID(c)
 			cyberBlocked := service.GetOpsCyberPolicy(c) != nil
-			stampForwardRequestedReasoningEffort(res, service.RequestedReasoningEffortFromContext(c.Request.Context()))
+			stampForwardRequestedReasoningEffort(res, service.RequestedReasoningEffortFromContextForModels(c.Request.Context(), res.UpstreamModel, res.Model))
 			channelUsageFields := clientRequestedUsageFields(c, billingChannelMapping, reqModel, res.UpstreamModel)
 			usageTiming := gatewayRequestTiming(c, requestStart, bodyReadDone, forwardStart, fs.SwitchCount)
 			h.submitMandatoryUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
@@ -685,15 +692,25 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				return
 			}
 			var failoverErr *service.UpstreamFailoverError
+			if !delegated && service.IsReasoningEffortPolicyDenied(err) {
+				respondOpenAIReasoningEffortPolicyError(c, err, func(cc *gin.Context, status int, code, message string) {
+					if streamStarted {
+						h.handleStreamingAwareError(cc, status, code, message, true)
+					} else {
+						h.responsesErrorResponse(cc, status, code, message)
+					}
+				})
+				return
+			}
 			if errors.As(err, &failoverErr) {
 				webHeartbeatOnly := failoverErr.Reason == service.ClaudeWebAccountFailoverReason &&
 					failoverErr.SafeToFailoverAfterWrite && gatewayStreamHasOnlyHeartbeats(c)
 				webHeartbeatOnly = webHeartbeatOnly || service.HostedSearchHasOnlyHeartbeats(c)
-				if c.Writer.Size() != writerSizeBeforeForward && !webHeartbeatOnly {
+				if !openAIForwardMayFailover(c, writerSizeBeforeForward, failoverErr) && !webHeartbeatOnly {
 					h.handleResponsesFailoverExhausted(c, failoverErr, true)
 					return
 				}
-				streamStarted = streamStarted || webHeartbeatOnly
+				streamStarted = streamStarted || webHeartbeatOnly || c.Writer.Written()
 				action := fs.handleAccountFailure(requestCtx, h.gatewayService, account, failoverErr)
 				switch action {
 				case FailoverContinue:
@@ -766,12 +783,24 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 
 // responsesErrorResponse writes an error in OpenAI Responses API format.
 func (h *GatewayHandler) responsesErrorResponse(c *gin.Context, status int, code, message string) {
+	if securityAuditStreamCommitted(c) {
+		h.handleStreamingAwareError(c, status, code, message, true)
+		return
+	}
 	c.JSON(status, gin.H{
 		"error": gin.H{
 			"code":    code,
 			"message": message,
 		},
 	})
+}
+
+func (h *GatewayHandler) responsesStreamingAwareError(c *gin.Context, status int, code, message string, streamStarted bool) {
+	if streamStarted {
+		h.handleStreamingAwareError(c, status, code, message, true)
+		return
+	}
+	h.responsesErrorResponse(c, status, code, message)
 }
 
 // handleResponsesFailoverExhausted writes a failover-exhausted error in Responses format.

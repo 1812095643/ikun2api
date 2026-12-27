@@ -240,7 +240,7 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 		amt = o.Amount
 	}
 	orderCurrency := PaymentOrderCurrency(o)
-	if amt-o.Amount > paymentAmountToleranceForCurrency(orderCurrency) {
+	if paymentAmountExceedsByMoreThanTolerance(amt, o.Amount, orderCurrency) {
 		return nil, nil, infraerrors.BadRequest("REFUND_AMOUNT_EXCEEDED", "refund amount exceeds recharge")
 	}
 	ga := calculateGatewayRefundAmount(o.Amount, o.PayAmount, amt, orderCurrency)
@@ -265,7 +265,7 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	}
 	p := &RefundPlan{OrderID: oid, Order: o, RefundAmount: amt, GatewayAmount: ga, Reason: rr, Force: force, DeductBalance: deduct, DeductionType: payment.DeductionTypeNone}
 	if len(o.SubscriptionSnapshot) > 0 {
-		if math.Abs(amt-o.Amount) > paymentAmountToleranceForCurrency(orderCurrency) {
+		if paymentAmountDiffExceedsTolerance(amt, o.Amount, orderCurrency) {
 			return nil, nil, infraerrors.BadRequest("UNIVERSAL_PARTIAL_REFUND_UNSUPPORTED", "通用订阅按订单整期退款，请核对使用情况后全额处理")
 		}
 		used, err := s.subscriptionSvc.Universal().RefundState(ctx, o.ID)

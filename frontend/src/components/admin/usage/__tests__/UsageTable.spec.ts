@@ -21,6 +21,9 @@ import UsageTable from '../UsageTable.vue'
 const messages: Record<string, string> = {
   'admin.usage.userDeletedBadge': 'Deleted',
   'usage.costDetails': 'Cost Breakdown',
+  'usage.cacheTtlOverriddenLabel': 'TTL Override',
+  'usage.cacheTtlOverridden5m': 'Billed as 5m',
+  'usage.cacheTtlOverridden1h': 'Billed as 1h',
   'admin.usage.inputCost': 'Input Cost',
   'admin.usage.outputCost': 'Output Cost',
   'admin.usage.cacheCreationCost': 'Cache Creation Cost',

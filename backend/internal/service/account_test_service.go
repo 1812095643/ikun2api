@@ -367,14 +367,19 @@ func shouldUseStandardAnthropicAPIKeyProbe(account *Account) bool {
 	return isOfficialAnthropicAPIBaseURL(account.GetBaseURL())
 }
 
+// 兼容 Messages 协议不等于 Claude Code，普通模型测试不能携带客户端身份提示。
+func standardMessagesTestPayload(modelID string, prompts ...string) map[string]any {
+	return map[string]any{
+		"model":      modelID,
+		"messages":   []map[string]any{{"role": "user", "content": accountTestPrompt(prompts...)}},
+		"max_tokens": 128,
+		"stream":     true,
+	}
+}
+
 func createClaudeAccountTestPayload(account *Account, modelID string, prompts ...string) (map[string]any, error) {
 	if shouldUseStandardAnthropicAPIKeyProbe(account) {
-		return map[string]any{
-			"model":      modelID,
-			"messages":   []map[string]any{{"role": "user", "content": accountTestPrompt(prompts...)}},
-			"max_tokens": 128,
-			"stream":     true,
-		}, nil
+		return standardMessagesTestPayload(modelID, prompts...), nil
 	}
 	return createTestPayload(modelID, prompts...)
 }
@@ -510,11 +515,14 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 
 	// 按入站协议分流的多协议供应商（国产厂商等）：按账号协议选测试路径。
 	if account.RoutesProtocolByInbound() {
+		if strings.TrimSpace(modelID) == "" {
+			modelID = account.providerDefaultTestModel()
+		}
 		switch account.GetAPIProtocol() {
 		case APIProtocolAdaptive:
 			return s.testCNProviderAdaptiveConnection(c, account, modelID, prompt)
 		case APIProtocolResponses:
-			return s.testOpenAIAccountConnection(c, account, modelID, prompt, normalizeAccountTestMode(mode), testOpts.Endpoint)
+			return s.testNativeResponsesConnection(c, account, modelID, prompt)
 		case APIProtocolChatCompletions:
 			return s.testCNProviderChatCompletionsConnection(c, account, modelID, prompt)
 		case APIProtocolAnthropic:
@@ -1079,16 +1087,13 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	// 官方 Platform API Key 的连通性探测使用标准 Responses 请求，不伪装 Codex。
 	officialAPIKey := credentialAccount.IsOpenAIApiKey() && isOfficialOpenAIModelsBaseURL(apiURL)
 	payload := createOpenAITestPayload(upstreamTestModelID, isOAuth, prompt)
-	if officialAPIKey {
-		delete(payload, "instructions")
-	}
 	payloadBytes, _ := json.Marshal(payload)
 	payloadBytes = s.openaiGatewayService.applyExplicitOpenAILocale(ctx, account, payloadBytes, "http")
 
 	// Send test_start event once. A task-invalid Agent Identity response may
 	// restart this probe after registering a replacement task.
 	if !agentIdentityTaskRecoveryWasTried(ctx) {
-		s.sendEvent(c, TestEvent{Type: "test_start", Model: testModelID})
+		s.sendEvent(c, TestEvent{Type: "test_start", Model: testModelID, UpstreamModel: upstreamTestModelID})
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, bytes.NewReader(payloadBytes))
@@ -2895,6 +2900,7 @@ func createGeminiTestPayload(modelID string, prompt string) []byte {
 
 // processGeminiStream processes SSE stream from Gemini API
 func (s *AccountTestService) processGeminiStream(c *gin.Context, body io.Reader) error {
+	reportedModel := false
 	reader := bufio.NewReader(body)
 
 	for {
@@ -2928,6 +2934,9 @@ func (s *AccountTestService) processGeminiStream(c *gin.Context, body io.Reader)
 		// - Gemini CLI: {"response": {"candidates": [...]}}
 		if resp, ok := data["response"].(map[string]any); ok && resp != nil {
 			data = resp
+		}
+		if !reportedModel {
+			reportedModel = s.reportTestModel(c, data["modelVersion"])
 		}
 		if usage, ok := data["usageMetadata"].(map[string]any); ok {
 			cached := accountTestMetricValue(usage, "cachedContentTokenCount")
@@ -3004,10 +3013,9 @@ func createOpenAITestPayload(modelID string, isOAuth bool, prompts ...string) ma
 	// OAuth accounts using ChatGPT internal API require store: false
 	if isOAuth {
 		payload["store"] = false
+		// OAuth 端点要求提供指令，仅保留中性要求，不预设模型身份。
+		payload["instructions"] = "Answer the user's request."
 	}
-
-	// Codex and compatible upstreams use the default Codex instructions.
-	payload["instructions"] = openai.DefaultInstructions
 
 	return payload
 }
@@ -3033,6 +3041,7 @@ func createOpenAIChatCompletionsTestPayload(modelID string, prompt string) map[s
 
 // processClaudeStream processes the SSE stream from Claude API
 func (s *AccountTestService) processClaudeStream(c *gin.Context, body io.Reader) error {
+	reportedModel := false
 	reader := bufio.NewReader(body)
 
 	for {
@@ -3061,6 +3070,10 @@ func (s *AccountTestService) processClaudeStream(c *gin.Context, body io.Reader)
 			continue
 		}
 
+		if !reportedModel {
+			inner, _ := data["message"].(map[string]any)
+			reportedModel = s.reportTestModel(c, inner["model"])
+		}
 		eventType, _ := data["type"].(string)
 		if eventType == "message_start" {
 			if message, ok := data["message"].(map[string]any); ok {
@@ -3103,6 +3116,7 @@ func (s *AccountTestService) processClaudeStream(c *gin.Context, body io.Reader)
 // processOpenAIChatCompletionsStream processes SSE chunks from the
 // OpenAI-compatible Chat Completions API.
 func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, body io.Reader) error {
+	reportedModel := false
 	reader := bufio.NewReader(body)
 	seenJSON := false
 	seenFinish := false
@@ -3144,6 +3158,9 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 		var data map[string]any
 		if err := json.Unmarshal([]byte(jsonStr), &data); err != nil {
 			return s.sendErrorAndEnd(c, "Invalid Chat Completions response from /v1/chat/completions: expected JSON data")
+		}
+		if !reportedModel {
+			reportedModel = s.reportTestModel(c, data["model"])
 		}
 		seenJSON = true
 		if usage, ok := data["usage"].(map[string]any); ok {
@@ -3193,6 +3210,7 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 
 // processOpenAIStream processes the SSE stream from OpenAI Responses API
 func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader) error {
+	reportedModel := false
 	reader := bufio.NewReader(body)
 	seenText := false
 	var doneText, itemText strings.Builder
@@ -3221,6 +3239,10 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 			continue
 		}
 
+		if !reportedModel {
+			inner, _ := data["response"].(map[string]any)
+			reportedModel = s.reportTestModel(c, inner["model"])
+		}
 		eventType, _ := data["type"].(string)
 
 		switch eventType {
@@ -3603,6 +3625,16 @@ func (s *AccountTestService) testOpenAIImageOAuth(c *gin.Context, ctx context.Co
 
 	s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 	return nil
+}
+
+// 每条上游流只展示一次协议返回的模型名，不从生成内容推断模型。
+func (s *AccountTestService) reportTestModel(c *gin.Context, value any) bool {
+	model, ok := value.(string)
+	if !ok || len(model) > 256 || strings.TrimSpace(model) == "" || strings.ContainsAny(model, "\r\n\x00") {
+		return false
+	}
+	s.sendEvent(c, TestEvent{Type: "response_model", Model: strings.TrimSpace(model)})
+	return true
 }
 
 func (s *AccountTestService) sendEvent(c *gin.Context, event TestEvent) {

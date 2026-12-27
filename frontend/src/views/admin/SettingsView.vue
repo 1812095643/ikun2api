@@ -658,6 +658,20 @@
                       <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                         {{ t("admin.settings.registration.frontendUrlHint") }}
                       </p>
+                      <label for="frontend-url-allowlist" class="input-label mt-4">
+                        {{ t("admin.settings.registration.frontendUrlAllowlist") }}
+                      </label>
+                      <AntTextarea
+                        id="frontend-url-allowlist"
+                        v-model:value="frontendUrlAllowlistInput"
+                        data-testid="frontend-url-allowlist-input"
+                        class="settings-input"
+                        :rows="3"
+                        :placeholder="t('admin.settings.registration.frontendUrlAllowlistPlaceholder')"
+                      />
+                      <p class="input-hint">
+                        {{ t("admin.settings.registration.frontendUrlAllowlistHint") }}
+                      </p>
                     </div>
 
                     <!-- TOTP 2FA -->
@@ -8050,6 +8064,7 @@ const registrationEmailSuffixWhitelistTags = ref<string[]>([]);
 const registrationEmailSuffixWhitelistDraft = ref("");
 const forwardedClientIpHeaderDraft = ref("");
 const tablePageSizeOptionsInput = ref("10, 20, 50, 100");
+const frontendUrlAllowlistInput = ref("");
 
 // Admin API Key 状态
 const adminApiKeyLoading = ref(true);
@@ -8759,6 +8774,7 @@ const form = reactive<SettingsForm & { openai_request_timezone_settings: { auto_
     description: string;
   }>,
   frontend_url: "",
+  frontend_url_allowlist: [],
   smtp_host: "",
   smtp_port: 587,
   smtp_username: "",
@@ -9597,6 +9613,67 @@ function handleForwardedClientIpHeaderPaste(event: ClipboardEvent) {
   }
 }
 
+function formatFrontendUrlAllowlist(urls: string[] | null | undefined): string {
+  if (!Array.isArray(urls)) {
+    return "";
+  }
+  return urls
+    .map((entry) => String(entry || "").trim())
+    .filter((entry) => entry.length > 0)
+    .join("\n");
+}
+
+function parseFrontendUrlAllowlist(
+  raw: string,
+): { urls: string[]; invalidEntry: string | null } {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      continue;
+    }
+    if (trimmed.includes("#") || trimmed.includes("?") || /\s/.test(trimmed)) {
+      return { urls: [], invalidEntry: trimmed };
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return { urls: [], invalidEntry: trimmed };
+    }
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      !parsed.hostname
+    ) {
+      return { urls: [], invalidEntry: trimmed };
+    }
+    const schemeSepIdx = trimmed.indexOf("://");
+    const afterScheme =
+      schemeSepIdx >= 0 ? trimmed.slice(schemeSepIdx + 3) : "";
+    const authority = afterScheme.split(/[/?#]/)[0] || "";
+    if (
+      !authority ||
+      authority.includes("@") ||
+      authority.includes("*") ||
+      authority.includes("%") ||
+      authority.endsWith(":") ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.search !== "" ||
+      parsed.hash !== ""
+    ) {
+      return { urls: [], invalidEntry: trimmed };
+    }
+    const normalized = trimmed.replace(/\/+$/, "");
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      urls.push(normalized);
+    }
+  }
+  return { urls, invalidEntry: null };
+}
+
 // Quota notify email helpers
 const addQuotaNotifyEmail = () => {
   if (!form.account_quota_notify_emails) {
@@ -10110,6 +10187,12 @@ async function loadSettings() {
       settings.forwarded_client_ip_headers,
     );
     forwardedClientIpHeaderDraft.value = "";
+    form.frontend_url_allowlist = Array.isArray(settings.frontend_url_allowlist)
+      ? [...settings.frontend_url_allowlist]
+      : [];
+    frontendUrlAllowlistInput.value = formatFrontendUrlAllowlist(
+      form.frontend_url_allowlist,
+    );
     tablePageSizeOptionsInput.value = formatTablePageSizeOptions(
       Array.isArray(settings.table_page_size_options)
         ? settings.table_page_size_options
@@ -10487,6 +10570,18 @@ async function saveSettings() {
     // Optional URL fields: auto-clear invalid values so they don't cause backend 400 errors
     if (!isValidHttpUrl(form.frontend_url)) form.frontend_url = "";
     if (!isValidHttpUrl(form.doc_url)) form.doc_url = "";
+    const parsedFrontendUrlAllowlist = parseFrontendUrlAllowlist(
+      frontendUrlAllowlistInput.value,
+    );
+    if (parsedFrontendUrlAllowlist.invalidEntry) {
+      appStore.showError(
+        t("admin.settings.registration.frontendUrlAllowlistInvalid", {
+          url: parsedFrontendUrlAllowlist.invalidEntry,
+        }),
+      );
+      return;
+    }
+    form.frontend_url_allowlist = parsedFrontendUrlAllowlist.urls;
     syncWeChatConnectMode();
     const wechatStoredMode = deriveWeChatConnectStoredMode(
       form.wechat_connect_open_enabled,
@@ -10557,6 +10652,7 @@ async function saveSettings() {
       user_menu_layout: form.user_menu_layout,
       custom_endpoints: form.custom_endpoints,
       frontend_url: form.frontend_url,
+      frontend_url_allowlist: form.frontend_url_allowlist,
       smtp_host: form.smtp_host,
       smtp_port: form.smtp_port,
       smtp_username: form.smtp_username,
@@ -10914,6 +11010,12 @@ async function saveSettings() {
       updated.forwarded_client_ip_headers,
     );
     forwardedClientIpHeaderDraft.value = "";
+    form.frontend_url_allowlist = Array.isArray(updated.frontend_url_allowlist)
+      ? [...updated.frontend_url_allowlist]
+      : [];
+    frontendUrlAllowlistInput.value = formatFrontendUrlAllowlist(
+      form.frontend_url_allowlist,
+    );
     tablePageSizeOptionsInput.value = formatTablePageSizeOptions(
       Array.isArray(updated.table_page_size_options)
         ? updated.table_page_size_options

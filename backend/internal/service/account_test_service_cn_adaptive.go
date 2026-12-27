@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/MACOS-DO/sub4api/internal/pkg/claude"
 	"github.com/MACOS-DO/sub4api/internal/pkg/openai"
 	"github.com/gin-gonic/gin"
 )
@@ -70,10 +69,7 @@ func (s *AccountTestService) testCNProviderAdaptiveAnthropicConnection(c *gin.Co
 	}
 	apiURL := nativeAnthropicMessagesURL(account, baseURL)
 
-	payload, err := createTestPayload(testModelID, prompts...)
-	if err != nil {
-		return s.sendErrorAndEnd(c, "Failed to create adaptive Anthropic test payload")
-	}
+	payload := standardMessagesTestPayload(testModelID, prompts...)
 	payloadBytes, _ := json.Marshal(payload)
 
 	s.sendEvent(c, TestEvent{Type: "status", Text: "正在通过原生 /v1/messages 测试自适应 Anthropic 端点"})
@@ -84,10 +80,6 @@ func (s *AccountTestService) testCNProviderAdaptiveAnthropicConnection(c *gin.Co
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("anthropic-version", "2023-06-01")
-	for key, value := range claude.DefaultHeaders() {
-		req.Header.Set(key, value)
-	}
-	req.Header.Set("anthropic-beta", claude.APIKeyBetaHeader)
 	// Ollama Cloud Anthropic 兼容端点按 adaptive 实际选用的 Anthropic
 	// base_url 强制 Bearer，其余保持 extra/default 行为。
 	setAnthropicAPIKeyAuthHeader(req.Header, account, authToken, account.GetCNProtocolBaseURL(APIProtocolAnthropic))
@@ -117,6 +109,7 @@ func (s *AccountTestService) testCNProviderAdaptiveAnthropicConnection(c *gin.Co
 }
 
 func (s *AccountTestService) processCNProviderAdaptiveAnthropicStream(c *gin.Context, body io.Reader) error {
+	reportedModel := false
 	reader := bufio.NewReader(body)
 	for {
 		line, err := reader.ReadString('\n')
@@ -139,6 +132,10 @@ func (s *AccountTestService) processCNProviderAdaptiveAnthropicStream(c *gin.Con
 		var data map[string]any
 		if err := json.Unmarshal([]byte(jsonStr), &data); err != nil {
 			continue
+		}
+		if !reportedModel {
+			inner, _ := data["message"].(map[string]any)
+			reportedModel = s.reportTestModel(c, inner["model"])
 		}
 		switch eventType, _ := data["type"].(string); eventType {
 		case "content_block_delta":
@@ -174,9 +171,6 @@ func (s *AccountTestService) testCNProviderAdaptiveResponsesConnection(c *gin.Co
 	apiURL := buildOpenAIResponsesURLForPlatform(account.Platform, baseURL)
 
 	payload := createOpenAITestPayload(testModelID, false, prompts...)
-	// DeepSeek / Kimi / Ollama Cloud native Responses endpoints are stateless and
-	// do not need the OpenAI probe's synthetic instructions.
-	delete(payload, "instructions")
 	payloadBytes, _ := json.Marshal(payload)
 	payloadBytes, payloadErr := normalizeDeepSeekResponsesRequestBody(account, payloadBytes)
 	if payloadErr != nil {
@@ -192,7 +186,6 @@ func (s *AccountTestService) testCNProviderAdaptiveResponsesConnection(c *gin.Co
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("Authorization", "Bearer "+authToken)
-	applyOpenAICodexProbeHeaders(req.Header)
 	applyOpenCodeUpstreamUserAgent(account, apiURL, req.Header)
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	applyOpenCodeSessionHeader(c, account, apiURL, req.Header, payloadBytes)
@@ -238,7 +231,7 @@ func (s *AccountTestService) testCNProviderAnthropicConnection(c *gin.Context, a
 
 	testModelID := strings.TrimSpace(modelID)
 	if testModelID == "" {
-		testModelID = claude.DefaultTestModel
+		testModelID = account.providerDefaultTestModel()
 	}
 	testModelID = account.GetMappedModel(testModelID)
 
@@ -262,10 +255,7 @@ func (s *AccountTestService) testCNProviderAnthropicConnection(c *gin.Context, a
 	c.Writer.Header().Set("X-Accel-Buffering", "no")
 	c.Writer.Flush()
 
-	payload, err := createTestPayload(testModelID, prompts...)
-	if err != nil {
-		return s.sendErrorAndEnd(c, "Failed to create Anthropic test payload")
-	}
+	payload := standardMessagesTestPayload(testModelID, prompts...)
 	payloadBytes, _ := json.Marshal(payload)
 
 	s.sendEvent(c, TestEvent{Type: "test_start", Model: testModelID})
@@ -277,9 +267,6 @@ func (s *AccountTestService) testCNProviderAnthropicConnection(c *gin.Context, a
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("anthropic-version", "2023-06-01")
-	for key, value := range claude.DefaultHeaders() {
-		req.Header.Set(key, value)
-	}
 	// Ollama Cloud Anthropic 兼容端点按实际 base_url 强制 Bearer，其余保持
 	// extra/default 行为。
 	setAnthropicAPIKeyAuthHeader(req.Header, account, authToken, account.GetAnthropicProtocolBaseURL())

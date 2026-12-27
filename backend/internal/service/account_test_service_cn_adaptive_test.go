@@ -104,6 +104,64 @@ func TestAccountTestService_AdaptiveChatOnlyProvidersTestChatAndAnthropicEndpoin
 	require.Contains(t, recorder.Body.String(), "已通过原生 /v1/messages 验证")
 }
 
+func TestAccountTestService_DeepSeekTestsDoNotSetIdentity(t *testing.T) {
+	for _, protocol := range []string{APIProtocolChatCompletions, APIProtocolAnthropic, APIProtocolResponses, APIProtocolAdaptive} {
+		t.Run(protocol, func(t *testing.T) {
+			account := adaptiveCNAccountTestAccount(302, PlatformDeepseek)
+			account.Credentials["api_protocol"] = protocol
+			account.Credentials["base_url"] = "http://fixed.example"
+			account.Credentials["model_mapping"] = map[string]any{"alias": "deepseek-v4.1-flash-1017"}
+			cases := []struct {
+				protocol, path, frame string
+			}{
+				{APIProtocolChatCompletions, "messages.0.content", `data: {"model":"actual-model","choices":[{"delta":{"content":"hi"}}]}
+
+data: {"model":"actual-model","choices":[{"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+
+`},
+				{APIProtocolAnthropic, "messages.0.content", `data: {"type":"message_start","message":{"model":"actual-model"}}
+
+data: {"type":"message_stop"}
+
+`},
+				{APIProtocolResponses, "input.0.content.0.text", `data: {"type":"response.created","response":{"model":"actual-model"}}
+
+data: {"type":"response.output_text.delta","delta":"hi"}
+
+data: {"type":"response.completed","response":{"model":"actual-model"}}
+
+`},
+			}
+			var replies []*http.Response
+			var paths []string
+			for _, item := range cases {
+				if protocol != APIProtocolAdaptive && protocol != item.protocol {
+					continue
+				}
+				paths = append(paths, item.path)
+				replies = append(replies, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(item.frame))})
+			}
+			svc, up := adaptiveCNAccountTestService(account, replies...)
+			c, rec := newTestContext()
+			require.NoError(t, svc.TestAccountConnection(c, account.ID, "alias", "你是什么模型？", AccountTestModeDefault))
+			require.Len(t, up.bodies, len(paths))
+			for i, body := range up.bodies {
+				require.Equal(t, "deepseek-v4.1-flash-1017", gjson.GetBytes(body, "model").String())
+				require.Equal(t, "你是什么模型？", gjson.GetBytes(body, paths[i]).String())
+				for _, key := range []string{"system", "instructions", "metadata", "messages.1", "input.1"} {
+					require.False(t, gjson.GetBytes(body, key).Exists(), key)
+				}
+				require.Empty(t, up.requests[i].Header.Get("Originator"))
+				require.Empty(t, up.requests[i].Header.Get("anthropic-beta"))
+			}
+			require.Equal(t, len(paths), strings.Count(rec.Body.String(), `"type":"response_model"`))
+			require.Equal(t, len(paths), strings.Count(rec.Body.String(), "actual-model"))
+		})
+	}
+}
+
 func TestAccountTestService_AdaptiveDeepSeekAlsoTestsResponsesEndpoint(t *testing.T) {
 	account := adaptiveCNAccountTestAccount(302, PlatformDeepseek)
 	svc, upstream := adaptiveCNAccountTestService(

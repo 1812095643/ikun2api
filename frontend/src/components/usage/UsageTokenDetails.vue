@@ -71,7 +71,7 @@ const { t } = useI18n()
       <div v-if="row.cache_ttl_overridden" class="flex items-center justify-between gap-4">
         <span class="usage-detail-label flex items-center gap-1.5">
           {{ t('usage.cacheTtlOverriddenLabel') }}
-          <span class="inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-rose-500/20 text-rose-700 dark:text-rose-400 ring-1 ring-inset ring-rose-500/30">R-{{ row.cache_creation_1h_tokens > 0 ? '5m' : '1H' }}</span>
+          <span class="inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-rose-500/20 text-rose-700 dark:text-rose-400 ring-1 ring-inset ring-rose-500/30">R-{{ row.cache_creation_1h_tokens > 0 ? '1H' : '5m' }}</span>
         </span>
         <span class="font-medium text-rose-700 dark:text-rose-400">{{ row.cache_creation_1h_tokens > 0 ? t('usage.cacheTtlOverridden1h') : t('usage.cacheTtlOverridden5m') }}</span>
       </div>

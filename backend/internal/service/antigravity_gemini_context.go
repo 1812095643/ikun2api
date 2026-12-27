@@ -32,7 +32,11 @@ func buildAntigravityNativeBody(account *Account, model string, body []byte) ([]
 	if body, err = enableMixedGeminiToolInvocations(body); err != nil {
 		return nil, nil, err
 	}
-	return ensureGeminiFunctionCallThoughtSignatures(body), tools, nil
+	body = ensureGeminiFunctionCallIDs(body)
+	if !isClaudeModelName(model) {
+		body = ensureGeminiFunctionCallThoughtSignatures(body)
+	}
+	return body, tools, nil
 }
 
 // 使用显式缓存时，系统指令和工具属于缓存资源，网关没有可用于还原名称的本轮声明。

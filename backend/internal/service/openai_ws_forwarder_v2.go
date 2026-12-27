@@ -320,7 +320,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	hostedWindow, _ := ctx.Value(openAIWSHostedWindowContextKey{}).(string)
 	hostedReplayInput, hostedReplayComplete := s.prepareOpenAIWSHostedReplay(account, executionScope, payload, hostedWindow)
 	if hostedReplayComplete {
-		if digests := s.sessionInvalidEncryptedContentDigests(groupID, sessionHash); len(digests) > 0 {
+		if digests := s.invalidEncryptedContentDigestsForAccount(groupID, sessionHash, getAPIKeyIDFromContext(c), account.ID); len(digests) > 0 {
 			hostedReplayInput, _ = stripOpenAIInvalidEncryptedContentFromReplayItems(hostedReplayInput, digests)
 		}
 	}
@@ -794,6 +794,10 @@ readLoop:
 			}
 		case "response.incomplete":
 			MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, message, "")
+		default:
+			if IsOpenAIRefusalStreamEvent(eventType, message) {
+				MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, message, "")
+			}
 		}
 
 		if messageText, expired := openAIWSFailedConnectionLimit(eventType, message); expired {

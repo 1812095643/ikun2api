@@ -36,6 +36,7 @@ vi.mock('vue-i18n', async () => {
         if (key === 'admin.accounts.imagePreviewAlt' && params?.index) {
           return `test-image-${params.index}`
         }
+        if (params?.model || params?.prompt) return key + ':' + (params.model || params.prompt)
         return messages[key] || key
       }
     })
@@ -146,7 +147,8 @@ describe('AccountTestModal', () => {
 
   it('管理员测试完成后显示上游用量、缓存和速度指标', async () => {
     global.fetch = vi.fn().mockResolvedValue(createStreamResponse([
-      'data: {"type":"test_start","model":"gpt-test"}\n',
+      'data: {"type":"test_start","model":"gpt-test","upstream_model":"mapped-test"}\n',
+      'data: {"type":"response_model","model":"reported-test"}\n',
       'data: {"type":"content","text":"hello"}\n',
       'data: {"type":"test_complete","success":true,"metrics":{"usage_available":true,"input_tokens":24,"output_tokens":8,"cache_read_tokens":16,"cache_creation_tokens":4,"duration_ms":725,"first_token_ms":201,"tokens_per_second":12.4}}\n'
     ])) as any
@@ -158,6 +160,8 @@ describe('AccountTestModal', () => {
     await startButton!.trigger('click')
     await flushPromises()
 
+    expect(wrapper.text()).toContain('testOutboundModel:mapped-test')
+    expect(wrapper.text()).toContain('testResponseModel:reported-test')
     const metrics = wrapper.get('[data-test="account-test-metrics"]')
     expect(metrics.text()).toContain('admin.accounts.testUsageAndSpeed')
     expect(metrics.text()).toContain('24')

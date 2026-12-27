@@ -36,7 +36,7 @@ func TestAnthropicBridgesSampleSubscriptionWindows(t *testing.T) {
 				}}
 				repo := &sessionWindowMockRepo{}
 				svc := &GatewayService{cfg: &config.Config{}, httpUpstream: upstream, rateLimitService: newRateLimitServiceForTest(repo)}
-				account := &Account{ID: 42, Platform: PlatformAnthropic, Type: AccountTypeSetupToken, Credentials: map[string]any{"access_token": "test-token"}}
+				account := &Account{ID: 42, Platform: PlatformAnthropic, Type: AccountTypeSetupToken, Status: StatusActive, Schedulable: true, Credentials: map[string]any{"access_token": "test-token"}}
 				body := fmt.Sprintf(`{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hello"}],"stream":%t}`, stream)
 				if endpoint == "responses" {
 					body = fmt.Sprintf(`{"model":"claude-sonnet-4-5","input":"hello","stream":%t}`, stream)

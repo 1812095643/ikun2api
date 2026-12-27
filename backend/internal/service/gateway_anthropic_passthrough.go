@@ -654,10 +654,11 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	}
 	processCompleteEvent := func(lines []string) {
 		event := parseAnthropicSSEEvent(lines)
-		if isClientUncommitted() && (event.eventName == "ping" || strings.TrimSpace(gjson.Get(event.data, "type").String()) == "ping" || sseLinesOnlyComments(lines)) {
+		isPing := event.eventName == "ping" || strings.TrimSpace(gjson.Get(event.data, "type").String()) == "ping"
+		if isClientUncommitted() && (isPing || sseLinesOnlyComments(lines)) {
 			return
 		}
-		if event.hasData && strings.TrimSpace(event.data) != "" && event.eventName != "ping" {
+		if event.hasData && strings.TrimSpace(event.data) != "" && !isPing {
 			sawNonPingData = true
 		}
 		if event.hasData {
@@ -666,7 +667,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 			if data != "" && anthropicStreamEventIsTerminal(event.eventName, data) {
 				sawTerminalEvent = true
 			}
-			if firstTokenMs == nil && data != "" && data != "[DONE]" {
+			if firstTokenMs == nil && !isPing && data != "" && data != "[DONE]" {
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
 			}

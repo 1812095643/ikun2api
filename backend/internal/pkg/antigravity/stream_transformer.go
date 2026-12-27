@@ -40,8 +40,9 @@ type StreamingProcessor struct {
 	dropTextSignatures bool
 
 	// 累计 usage
-	usage      GeminiUsageMetadata
-	hasContent bool
+	usage         GeminiUsageMetadata
+	hasContent    bool
+	overrideUsage *ClaudeUsage
 
 	promptBlocked bool
 	// visibleContent 表示已开始过 text 或 tool_use 块（思考块不算）。
@@ -94,6 +95,9 @@ func usageToMap(u ClaudeUsage) map[string]any {
 
 func (p *StreamingProcessor) wireUsage() any {
 	u := p.usage.ClaudeUsage()
+	if p.overrideUsage != nil {
+		u = *p.overrideUsage
+	}
 	if p.usageMapHook == nil && p.usage.CachedContentTokenCount == nil && p.usage.CandidatesTokensDetails == nil {
 		return u
 	}
@@ -201,6 +205,9 @@ func (p *StreamingProcessor) ProcessLine(line string) []byte {
 // 则不补发任何结束事件，防止客户端收到没有 message_start 的残缺流。
 func (p *StreamingProcessor) Finish() ([]byte, *ClaudeUsage) {
 	usage := p.usage.ClaudeUsage()
+	if p.overrideUsage != nil {
+		usage = *p.overrideUsage
+	}
 
 	if !p.messageStartSent {
 		return nil, &usage
@@ -597,6 +604,13 @@ func (p *StreamingProcessor) emitFinish(finishReason string) []byte {
 	}
 
 	return result.Bytes()
+}
+
+// OverrideUsage sets authoritative cumulative usage counters before Finish()
+// serializes the terminal message_delta event.
+func (p *StreamingProcessor) OverrideUsage(u ClaudeUsage) {
+	copyUsage := u
+	p.overrideUsage = &copyUsage
 }
 
 // formatSSE 格式化 SSE 事件

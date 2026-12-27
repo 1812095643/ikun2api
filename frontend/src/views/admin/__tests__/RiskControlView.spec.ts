@@ -334,13 +334,13 @@ describe('admin RiskControlView', () => {
       endpoint: '/v1/responses',
       provider: 'openai',
       model: 'gpt-5.4',
-      mode: 'risk_control_log_only',
+      mode: 'post_upstream',
       action: 'openai_safety',
       highest_category: 'openai_safety:invalid_prompt',
       input_excerpt: 'flagged reasoning prompt',
       error: 'upstream_status=400 code=invalid_prompt\nYour prompt was flagged as potentially violating our usage policy.',
-      violation_count: 0,
-      email_sent: false,
+      violation_count: 2,
+      email_sent: true,
     }
     listLogs.mockResolvedValue({ items: [safeguardRow, oaiSafetyRow], total: 2, page: 1, page_size: 20, pages: 1 })
     const wrapper = mount(RiskControlView, { global: { stubs: { BusinessDrawer: BusinessDrawerStub, Icon: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
@@ -352,7 +352,7 @@ describe('admin RiskControlView', () => {
 
     const oaiBadge = wrapper.findAll('.ant-tag').find((el) => el.text() === 'admin.riskControl.action.openaiSafety')
     expect(oaiBadge).toBeDefined()
-    expect(oaiBadge!.classes()).toContain('ant-tag-warning')
+    expect(oaiBadge!.classes()).toContain('ant-tag-error')
 
     await findButtonByText(wrapper, 'audit https://target.example.com/api/login').trigger('click')
     await flushPromises()

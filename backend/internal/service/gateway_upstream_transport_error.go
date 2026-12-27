@@ -74,8 +74,8 @@ func (s *GatewayService) handleUpstreamTransportError(ctx context.Context, c *gi
 	if errors.Is(err, pkghttputil.ErrStreamResponseHeaderTimeout) {
 		tempUnscheduleAccountForDuration(ctx, s.accountRepo, account, gatewayStreamHeaderTimeoutTempUnschedDuration,
 			"upstream stream response header timeout (auto temp-unschedule 1m): "+safeErr)
-	} else if classifyUpstreamTransportError(err) != upstreamTransportTransient {
-		s.tempUnscheduleTransportError(ctx, account, safeErr)
+	} else if cooldown := classifyUpstreamTransportError(err).cooldown(); cooldown > 0 {
+		s.tempUnscheduleTransportError(ctx, account, safeErr, cooldown)
 	}
 
 	return &UpstreamFailoverError{
@@ -95,18 +95,22 @@ func (s *GatewayService) handleUpstreamTransportError(ctx context.Context, c *gi
 //   - "gateway.account_temp_unscheduled_transport" — DB write succeeded.
 //   - "gateway.account_temp_unschedule_transport_failed" — DB write attempted
 //     but returned an error (the account remains schedulable).
-func (s *GatewayService) tempUnscheduleTransportError(ctx context.Context, account *Account, safeErr string) {
+func (s *GatewayService) tempUnscheduleTransportError(ctx context.Context, account *Account, safeErr string, cooldown time.Duration) {
 	if s == nil {
 		return
 	}
-	tempUnscheduleAccountForTransportError(ctx, s.accountRepo, account, safeErr)
+	tempUnscheduleAccountForTransportError(ctx, s.accountRepo, account, safeErr, cooldown)
 }
 
 // tempUnscheduleAccountForTransportError is the repo-level implementation
 // shared by every forward path whose scheduler reads the persisted
 // temp-unschedulable state (Anthropic/Bedrock and Gemini).
-func tempUnscheduleAccountForTransportError(ctx context.Context, repo AccountRepository, account *Account, safeErr string) {
-	tempUnscheduleAccountForDuration(ctx, repo, account, gatewayTransportErrorTempUnschedDuration,
+func tempUnscheduleAccountForTransportError(ctx context.Context, repo AccountRepository, account *Account, safeErr string, cooldowns ...time.Duration) {
+	delay := gatewayTransportErrorTempUnschedDuration
+	if len(cooldowns) > 0 {
+		delay = cooldowns[0]
+	}
+	tempUnscheduleAccountForDuration(ctx, repo, account, delay,
 		"upstream transport error (proxy/network): "+safeErr)
 }
 

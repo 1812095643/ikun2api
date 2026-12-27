@@ -28,7 +28,7 @@ func TestGeminiNativeSSEKeepaliveDoesNotCountAsFirstToken(t *testing.T) {
 			c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
 			resp := &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(tc.wire))}
 			svc := &GeminiMessagesCompatService{}
-			out, err := svc.handleNativeStreamingResponse(c, resp, time.Now(), false, &Account{}, "")
+			out, err := svc.handleNativeStreamingResponse(c, resp, time.Now(), false, &Account{}, "", nil)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, rec.Body.String())
 			require.Equal(t, tc.hasOutput, out.firstTokenMs != nil)

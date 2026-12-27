@@ -866,7 +866,7 @@ const startTest = async () => {
           if (jsonStr) {
             try {
               const event = JSON.parse(jsonStr)
-              handleEvent(event)
+              handleEvent(event, requestBody)
             } catch (e) {
               console.error('Failed to parse SSE event:', e)
             }
@@ -898,6 +898,7 @@ const handleEvent = (event: {
   type: string
   text?: string
   model?: string
+  upstream_model?: string
   code?: string
   success?: boolean
   error?: string
@@ -906,12 +907,19 @@ const handleEvent = (event: {
   audio_url?: string
   video_url?: string
   mime_type?: string
-}) => {
+}, request: { model_id: string; prompt: string }) => {
+  if (streamingContent.value && ['status', 'response_model', 'test_complete', 'error'].includes(event.type)) {
+    addLine(streamingContent.value, 'text-green-300')
+    streamingContent.value = ''
+  }
   switch (event.type) {
     case 'test_start':
       addLine(t('admin.accounts.connectedToApi'), 'text-green-400')
-      if (event.model) {
-        addLine(t('admin.accounts.usingModel', { model: event.model }), 'text-cyan-400')
+      if (request.model_id) {
+        addLine(t('admin.accounts.testRequestedModel', { model: request.model_id }), 'text-cyan-400')
+      }
+      if (event.upstream_model || event.model) {
+        addLine(t('admin.accounts.testOutboundModel', { model: event.upstream_model || event.model }), 'text-cyan-400')
       }
       addLine(
         isGrokAccount.value
@@ -927,14 +935,18 @@ const handleEvent = (event: {
                     ? t('admin.accounts.grok.sendingSTTRequest')
                     : grokTestMode.value === 'realtime'
                       ? t('admin.accounts.grok.sendingRealtimeRequest')
-                      : t('admin.accounts.sendingTestMessage')
+                      : t('admin.accounts.testSentPrompt', { prompt: request.prompt || 'hi' })
           : supportsImageTest.value
             ? t('admin.accounts.sendingImageRequest')
-            : t('admin.accounts.sendingTestMessage'),
+            : t('admin.accounts.testSentPrompt', { prompt: request.prompt || 'hi' }),
         'text-gray-400'
       )
       addLine('', 'text-gray-300')
       addLine(t('admin.accounts.response'), 'text-yellow-400')
+      break
+
+    case 'response_model':
+      if (event.model) addLine(t('admin.accounts.testResponseModel', { model: event.model }), 'text-cyan-300')
       break
 
     case 'content':
@@ -979,11 +991,6 @@ const handleEvent = (event: {
 
     case 'test_complete':
       testMetrics.value = event.metrics || null
-      // Move streaming content to output lines
-      if (streamingContent.value) {
-        addLine(streamingContent.value, 'text-green-300')
-        streamingContent.value = ''
-      }
       if (event.success && supportsImageTest.value && generatedImages.value.length === 0) {
         status.value = 'error'
         errorMessage.value = t('admin.accounts.testImageNoOutput')
@@ -999,10 +1006,6 @@ const handleEvent = (event: {
       testMetrics.value = event.metrics || null
       status.value = 'error'
       errorMessage.value = event.code === 'image_no_output' ? t('admin.accounts.testImageNoOutput') : event.error || t('common.unknownError')
-      if (streamingContent.value) {
-        addLine(streamingContent.value, 'text-green-300')
-        streamingContent.value = ''
-      }
       break
   }
 }
