@@ -37,6 +37,11 @@ func sanitizeGrokResponsesModelInput(body []byte) ([]byte, error) {
 	if err := decoder.Decode(&items); err != nil {
 		return nil, fmt.Errorf("parse Grok Responses model input: %w", err)
 	}
+	return writeGrokResponsesModelInput(body, items)
+}
+
+// Both the HTTP decoder and the WebSocket bridge supply owned, decoded items.
+func writeGrokResponsesModelInput(body []byte, items []any) ([]byte, error) {
 	callIDs, outputIDs := pairGrokReplayCallIDs(items)
 	filtered := make([]any, 0, len(items))
 	pendingOutputImages := make([]grokToolOutputImage, 0)

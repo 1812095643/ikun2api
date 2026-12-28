@@ -1344,8 +1344,9 @@ func (r *contentModerationHandlerSettingRepo) Delete(ctx context.Context, key st
 }
 
 type contentModerationHandlerTestRepo struct {
-	mu   sync.Mutex
-	logs []service.ContentModerationLog
+	logged chan struct{}
+	mu     sync.Mutex
+	logs   []service.ContentModerationLog
 }
 
 func (r *contentModerationHandlerTestRepo) CreateLog(ctx context.Context, log *service.ContentModerationLog) error {
@@ -1353,6 +1354,10 @@ func (r *contentModerationHandlerTestRepo) CreateLog(ctx context.Context, log *s
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.logs = append(r.logs, *log)
+		select {
+		case r.logged <- struct{}{}:
+		default:
+		}
 	}
 	return nil
 }

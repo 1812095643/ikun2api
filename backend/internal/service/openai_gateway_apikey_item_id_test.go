@@ -167,7 +167,7 @@ func TestOpenAIGatewayService_SetupTokenLegacy_SanitizesAndTransforms(t *testing
 	require.Equal(t, "max", gjson.GetBytes(upstream.lastBody, "reasoning.effort").String())
 	require.False(t, gjson.GetBytes(upstream.lastBody, "reasoning.mode").Exists())
 	require.False(t, gjson.GetBytes(upstream.lastBody, "input.0.id").Exists())
-	require.Len(t, gjson.GetBytes(upstream.lastBody, "input").Array(), 1)
+	require.JSONEq(t, `[{"type":"custom_tool_call","call_id":"ctc_custom_1","name":"apply_patch","input":"patch"},{"type":"custom_tool_call_output","call_id":"ctc_custom_1","output":"aborted"}]`, gjson.GetBytes(upstream.lastBody, "input").Raw)
 }
 
 // TestOpenAIGatewayService_APIKeyPassthrough_StripsInvalidReasoningItemIDs

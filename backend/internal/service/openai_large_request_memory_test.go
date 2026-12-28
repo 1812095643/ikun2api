@@ -2,8 +2,13 @@ package service
 
 import (
 	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"regexp"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
@@ -33,6 +38,25 @@ func TestLargeNativeResponsesRemainsByteIdentical(t *testing.T) {
 		require.False(t, changed)
 		require.True(t, bytes.Equal(body, out))
 	}
+}
+
+// The Spark guard scans message history before deciding whether a full decode
+// is needed. Reading a large previous message must not copy the entire array.
+func TestSparkImageDetectionLargeMessageHistory(t *testing.T) {
+	if !runSparkAllocationTestIsolated(t) {
+		return
+	}
+	body := []byte(`{"messages":[{"role":"user","content":"`)
+	body = append(body, bytes.Repeat([]byte{'a'}, 8<<20)...)
+	body = append(body, []byte(`"},{"role":"user","content":[{"image_url":{"url":"https://example.test/photo"}}]}]}`)...)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	found := openAIRequestBodyMayContainImageInput(body)
+	runtime.ReadMemStats(&after)
+	require.True(t, found)
+	allocated := after.TotalAlloc - before.TotalAlloc
+	t.Logf("body=%d bytes, image detection allocated=%d bytes", len(body), allocated)
+	require.Less(t, allocated, uint64(1<<20))
 }
 
 func TestRawInputRewritePreservesImagesAndSurroundingFields(t *testing.T) {
@@ -112,4 +136,21 @@ func BenchmarkOpenAILargeNativeRequest(b *testing.B) {
 			}
 		})
 	}
+}
+
+func runSparkAllocationTestIsolated(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv("IKUN_SPARK_ALLOC_TEST_CHILD") == t.Name() {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 125*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+regexp.QuoteMeta(t.Name())+"$", "-test.count=1", "-test.timeout=120s", "-test.v")
+	cmd.Env = append(os.Environ(), "IKUN_SPARK_ALLOC_TEST_CHILD="+t.Name())
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("isolated allocation check: %v\n%s", err, output)
+	}
+	t.Logf("%s", output)
+	return false
 }

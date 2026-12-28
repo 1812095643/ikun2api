@@ -47,7 +47,7 @@ func TestAccountOpenAIImageTestSize(t *testing.T) {
 func TestOpenAIResponsesImageRequestSize(t *testing.T) {
 	require.Equal(t, "3840x2160", OpenAIResponsesImageRequestSize([]byte(`{"model":"gpt-5.4","tools":[{"type":"web_search"},{"type":"image_generation","size":"3840x2160"}]}`)))
 	require.Equal(t, "1024x1024", OpenAIResponsesImageRequestSize([]byte(`{"model":"gpt-5.4","size":"1024x1024","tools":[{"type":"image_generation"}]}`)))
-	require.Empty(t, OpenAIResponsesImageRequestSize([]byte(`{"model":"gpt-5.4","tools":[{"type":"image_generation"}]}`)))
+	require.Equal(t, "1024x1024", OpenAIResponsesImageRequestSize([]byte(`{"model":"gpt-5.4","tools":[{"type":"image_generation"}]}`)))
 }
 
 func newOpenAIImageSizeTestAccount(id int64, priority int, tiers ...string) Account {

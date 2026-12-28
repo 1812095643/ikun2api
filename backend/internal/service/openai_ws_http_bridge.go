@@ -2,6 +2,7 @@ package service
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -202,7 +203,26 @@ func skipOpenAIWSJSONSpace(payload []byte, i int) int {
 }
 
 func scanOpenAIWSJSONString(payload []byte, i int) int {
-	for i++; i < len(payload); i++ {
+	start := i + 1
+	if start >= len(payload) {
+		return len(payload)
+	}
+	// Skip long prompt and image data in bulk. Most strings end here.
+	offset := bytes.IndexByte(payload[start:], '"')
+	if offset < 0 {
+		return len(payload)
+	}
+	i = start + offset
+	if i == start || payload[i-1] != '\\' {
+		return i + 1
+	}
+	// Restart at the first backslash in this run to preserve escape parity.
+	// Walk escape pairs directly instead of searching again for every quote
+	// in embedded JSON and other heavily escaped content.
+	for i > start && payload[i-1] == '\\' {
+		i--
+	}
+	for ; i < len(payload); i++ {
 		switch payload[i] {
 		case '\\':
 			i++
@@ -241,6 +261,14 @@ func skipOpenAIWSJSONValue(payload []byte, i int) int {
 }
 
 func prepareOpenAIWSHTTPBridgeBody(account *Account, payload []byte) ([]byte, error) {
+	body, err := decodeOpenAIWSHTTPBridgeBody(account, payload)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(body)
+}
+
+func decodeOpenAIWSHTTPBridgeBody(account *Account, payload []byte) (map[string]any, error) {
 	var body map[string]any
 	if err := decodeOpenAIJSONUseNumber(payload, &body); err != nil {
 		return nil, err
@@ -253,7 +281,7 @@ func prepareOpenAIWSHTTPBridgeBody(account *Account, payload []byte) ([]byte, er
 	delete(body, "previous_response_id")
 	deleteOpenAIResponsesNoneReasoningEffortFromObject(account, body)
 	body["stream"] = true
-	return json.Marshal(body)
+	return body, nil
 }
 
 type openAIWSToolCallReplayCollector struct {
@@ -480,7 +508,8 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 	responseModelObserver := &upstreamResponseModelObserver{}
 
-	body, err := prepareOpenAIWSHTTPBridgeBody(account, payload)
+	inheritedState, _ := openAIWSHTTPBridgeToolStateFromContext(c)
+	body, textInput, err := prepareWSBridgeTurnBody(account, payload, inheritedState)
 	if err != nil {
 		return nil, fmt.Errorf("prepare http bridge body: %w", err)
 	}
@@ -505,19 +534,27 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		}
 		stageCodexFingerprintIDs(c, fpIDs)
 	}
-	grokIntentSourceBody := append([]byte(nil), body...)
-	_, grokExplicitToolsField := openAIWSHTTPBridgeRawField(grokIntentSourceBody, "tools")
-	grokExplicitToolIntent := account.Platform == PlatformGrok && hasGrokResponsesToolIntent(grokIntentSourceBody)
+	var grokIntentSourceBody []byte
 	var clientToolMapping apicompat.ResponsesClientToolMapping
 	functionToolUpstream := (account.Platform == PlatformOpenAI && account.Type == AccountTypeAPIKey) || account.Platform == PlatformGrok
-	if functionToolUpstream {
+	// The body has been decoded and re-encoded, so even escaped tool keys
+	// are literal here. Without declarations or inherited mappings the API
+	// key adapter is a no-op. Grok can promote declarations out of input.
+	if functionToolUpstream && account.Platform == PlatformOpenAI &&
+		len(inheritedState.LoweredTools) == 0 && !hasResponsesClientToolMapping(inheritedState.ClientMapping) &&
+		!bytes.Contains(body, []byte(`"tools"`)) {
+		setOpenAIWSHTTPBridgeToolState(c, openAIWSHTTPBridgeToolState{})
+	} else if functionToolUpstream {
+		var grokExplicitToolsField, grokExplicitToolIntent bool
 		if account.Platform == PlatformGrok {
+			grokIntentSourceBody = append([]byte(nil), body...)
+			_, grokExplicitToolsField = openAIWSHTTPBridgeRawField(grokIntentSourceBody, "tools")
+			grokExplicitToolIntent = hasGrokResponsesToolIntent(grokIntentSourceBody)
 			body, err = sanitizeGrokResponsesInput(body)
 			if err != nil {
 				return nil, fmt.Errorf("sanitize Grok WS HTTP bridge input: %w", err)
 			}
 		}
-		inheritedState, _ := openAIWSHTTPBridgeToolStateFromContext(c)
 		inheritedLoweredTools := decodeOpenAIWSHTTPBridgeLoweredTools(inheritedState.LoweredTools)
 		body, clientToolMapping, err = adaptResponsesClientToolsForFunctionUpstreamWithMapping(
 			body,
@@ -545,7 +582,8 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			LoweredTools:  loweredTools,
 		})
 	}
-	if account.Platform != PlatformGrok && isOpenAIResponsesLiteWebSocketPayload(payload) {
+	responsesLite := account.Platform != PlatformGrok && isOpenAIResponsesLiteWebSocketPayload(payload)
+	if responsesLite {
 		liteBody, liteChanged, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(body, account)
 		if liteErr != nil {
 			return nil, fmt.Errorf("normalize responses Lite payload: %w", liteErr)
@@ -571,7 +609,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		if buildErr != nil {
 			return nil, buildErr
 		}
-		if account.Platform != PlatformGrok && isOpenAIResponsesLiteWebSocketPayload(payload) {
+		if responsesLite {
 			upstreamReq.Header.Set(responsesLiteHeader, "true")
 		}
 		if err := applyMappedGPT55LiteCompatibility(upstreamReq, account, requestBody); err != nil {
@@ -581,7 +619,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 	if account.Platform == PlatformGrok {
 		upstreamModel := resolveGrokWSUpstreamModel(account, body, originalModel)
-		body, err = patchGrokResponsesBody(body, upstreamModel)
+		body, err = textInput.patchGrokBody(body, upstreamModel)
 		if err != nil {
 			return nil, err
 		}
@@ -1113,12 +1151,12 @@ func resolveGrokWSCacheIdentity(c *gin.Context, account *Account, seedPayload, c
 	if getAPIKeyIDFromContext(c) <= 0 || isOpenAIResponsesCompactPath(c) {
 		return "", nil
 	}
-	body, err := prepareOpenAIWSHTTPBridgeBody(account, seedPayload)
+	body, textInput, err := prepareWSBridgeTurnBody(account, seedPayload, openAIWSHTTPBridgeToolState{})
 	if err != nil {
 		return "", err
 	}
 	upstreamModel := resolveGrokWSUpstreamModel(account, currentPayload, originalModel)
-	body, err = patchGrokResponsesBody(body, upstreamModel)
+	body, err = textInput.patchGrokBody(body, upstreamModel)
 	if err != nil {
 		return "", err
 	}

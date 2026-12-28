@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -146,14 +147,23 @@ func TestOpenAIResponsesOrphanPrecheckLargeEscapedContent(t *testing.T) {
 		return
 	}
 
-	body := []byte(`{"vendor":"` + strings.Repeat(`\n\"`, 1<<16) + `","input":[{"content":"` + strings.Repeat(`\n\"`, 1<<16) + `","type":"message"}]}`)
+	escaped := strings.Repeat(`\n\"`, 1<<16)
+	body := []byte(`{"vendor":"` + escaped + `","input":[{"content":"` + escaped + `","type":"message"}]}`)
 	require.False(t, openAIResponsesInputMayNeedOrphanCleanup(body))
-	allocations := testing.AllocsPerRun(5, func() {
+	// Under -race, sync.Pool randomly drops json.Valid's scanner. Sample
+	// enough calls to stabilize the per-call average across pool misses.
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	allocations := testing.AllocsPerRun(160, func() {
 		if openAIResponsesInputMayNeedOrphanCleanup(body) {
 			panic("unexpected cleanup candidate")
 		}
 	})
+	runtime.ReadMemStats(&after)
 	require.Zero(t, allocations, "large borrowed strings must not be unescaped or copied")
+	// Even a single decoded string (two bytes per four escaped bytes)
+	// must exceed the entire sample's allocation budget.
+	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(len(escaped)/2))
 }
 
 func FuzzOpenAIResponsesOrphanPrecheck(f *testing.F) {

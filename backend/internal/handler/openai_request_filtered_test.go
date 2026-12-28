@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -299,6 +300,7 @@ type filteredRedirectTransport struct {
 	hosts      []string
 	disabled   []bool
 	redirectAt int
+	resetAt    int
 }
 
 func (u *filteredRedirectTransport) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
@@ -314,6 +316,9 @@ func (u *filteredRedirectTransport) Do(req *http.Request, _ string, _ int64, _ i
 func (u *filteredRedirectTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	defer r.Body.Close()
 	u.hosts = append(u.hosts, r.URL.Hostname())
+	if len(u.hosts) == u.resetAt {
+		return nil, syscall.ECONNRESET
+	}
 	resp := &http.Response{StatusCode: 400, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(filteredEnvelope)), Request: r}
 	if len(u.hosts) == u.redirectAt {
 		resp.StatusCode = http.StatusTemporaryRedirect
@@ -323,6 +328,21 @@ func (u *filteredRedirectTransport) RoundTrip(r *http.Request) (*http.Response, 
 		resp.Header.Set("Location", "https://other.example/v1/responses")
 	}
 	return resp, nil
+}
+
+// A reset before headers normally permits replay. The alternate host has
+// already consumed the retry budget and must not receive the request twice.
+func TestResponsesRequestFilteredAlternateConnectionReset(t *testing.T) {
+	transport := &filteredRedirectTransport{resetAt: 2}
+	fixture := &filteredFixture{}
+	h, _ := newRequestFilteredHandler(t, filteredAccounts(2), transport, fixture)
+	c, rec := newAstraProFailoverContext(t, `{"model":"gpt-5.1","input":"hello"}`)
+	h.Responses(c)
+
+	require.Equal(t, []string{"a.example", "b.example"}, transport.hosts)
+	require.Equal(t, []bool{true, true}, transport.disabled)
+	require.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+	require.Empty(t, fixture.logs.created)
 }
 
 func TestResponsesRequestFilteredRedirect(t *testing.T) {

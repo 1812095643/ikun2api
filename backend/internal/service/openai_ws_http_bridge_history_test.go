@@ -371,10 +371,13 @@ func TestOpenAIWSHTTPBridgeSharedItemsCountedOnceForLargeFrame(t *testing.T) {
 
 	// Between limit/2 and limit, so counting the shared items twice would overflow.
 	bigSize := ResponsesWSBridgeHistoryLimit * 5 / 8
-	big := strings.Repeat("z", bigSize)
+	// Build the 40 MiB fixture before starting the two-turn I/O deadline.
+	firstFrame := []byte(`{"type":"response.create","model":"grok","input":[{"type":"message","role":"user","content":"` +
+		strings.Repeat("z", bigSize) + `"}]}`)
 
 	done := make(chan error, 1)
 	wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
 		conn, err := coderws.Accept(w, r, nil)
 		if err != nil {
 			done <- err
@@ -397,7 +400,16 @@ func TestOpenAIWSHTTPBridgeSharedItemsCountedOnceForLargeFrame(t *testing.T) {
 	defer cancel()
 	client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(wsServer.URL, "http"), nil)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = client.CloseNow() })
+	t.Cleanup(func() {
+		// The upgraded connection outlives httptest.Server.Close. Even if a
+		// read fails, release the process-wide history before the next test.
+		_ = client.CloseNow()
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Error("bridge did not release shared history during cleanup")
+		}
+	})
 	client.SetReadLimit(1 << 20)
 
 	read := func(id string) {
@@ -405,8 +417,7 @@ func TestOpenAIWSHTTPBridgeSharedItemsCountedOnceForLargeFrame(t *testing.T) {
 		require.NoError(t, readErr)
 		require.Equal(t, id, gjson.GetBytes(frame, "response.id").String())
 	}
-	require.NoError(t, client.Write(ctx, coderws.MessageText,
-		[]byte(fmt.Sprintf(`{"type":"response.create","model":"grok","input":[{"type":"message","role":"user","content":%q}]}`, big))))
+	require.NoError(t, client.Write(ctx, coderws.MessageText, firstFrame))
 	read("resp_first")
 	require.Greater(t, sharedResponsesWSBridgeHistory.bytes.Load()-processBytes, int64(bigSize))
 	require.Less(t, sharedResponsesWSBridgeHistory.bytes.Load()-processBytes, int64(ResponsesWSBridgeHistoryLimit))

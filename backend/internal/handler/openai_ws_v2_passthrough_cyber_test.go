@@ -354,6 +354,10 @@ func TestOpenAIResponsesWebSocket_CyberBillingHoldsInflightAfterSessionReturns(t
 	}))
 	t.Cleanup(upstream.Close)
 	f := newCyberInflightHandlerFixture(t, upstream.URL, nil)
+	// A nil worker pool deliberately runs mandatory billing synchronously.
+	f.handler.usageRecordWorkerPool = newUsageRecordTestPool(t)
+	f.moderationRepo.logged = make(chan struct{}, 1)
+	t.Cleanup(f.billingRepo.commit) // unblock the worker before stopping the pool
 	handlerDone := make(chan struct{})
 	router := gin.New()
 	router.GET("/openai/v1/responses", func(c *gin.Context) {
@@ -381,20 +385,26 @@ func TestOpenAIResponsesWebSocket_CyberBillingHoldsInflightAfterSessionReturns(t
 	require.Equal(t, "error", gjson.GetBytes(event, "type").String())
 	require.Equal(t, "cyber_policy", gjson.GetBytes(event, "error.code").String())
 
-	// The interrupted turn takes raw RecordCyberPolicyUsageLog, not the
-	// normal successful-turn mandatory task. Its real DB commit stays blocked
-	// while the WS handler exits.
+	// Keep the billing commit blocked while the WebSocket handler exits.
 	f.assertBillingStarted(t)
 	_ = client.CloseNow()
+	deadline := time.After(3 * time.Second)
 	select {
 	case <-handlerDone:
-	case <-time.After(3 * time.Second):
+	case <-deadline:
 		t.Fatal("websocket handler did not return while cyber billing was blocked")
 	}
 	select {
 	case <-upstreamDone:
-	case <-time.After(3 * time.Second):
+	case <-deadline:
 		t.Fatal("upstream websocket did not close")
+	}
+	// A completed turn schedules usage and moderation independently. Neither
+	// the billing worker nor handler exit guarantees that CreateLog has run.
+	select {
+	case <-f.moderationRepo.logged:
+	case <-deadline:
+		t.Fatal("cyber moderation log was not written while billing was blocked")
 	}
 	f.assertBillingHeldAfterHandlerReturns(t)
 	f.assertBillingCommitReleasesHold(t)

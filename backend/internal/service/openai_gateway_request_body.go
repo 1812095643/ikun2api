@@ -3345,7 +3345,7 @@ func openAIRequestBodyMayContainImageInput(body []byte) bool {
 	}
 	root := parseRawJSONView(body)
 	input := root.Get("input")
-	messages := root.Get("messages.#-1")
+	messages := root.Get("messages")
 	return openAIJSONValueMayContainImageInput(input) || openAIJSONValueMayContainImageInput(messages)
 }
 

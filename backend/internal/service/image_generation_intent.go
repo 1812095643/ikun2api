@@ -21,7 +21,12 @@ func isOpenAIResponsesLiteHeader(value string) bool {
 }
 
 func isOpenAIResponsesLiteWebSocketPayload(body []byte) bool {
-	if len(body) == 0 || !gjson.ValidBytes(body) {
+	// A missing ASCII key rules out Lite unless a JSON key could be
+	// Unicode-escaped. Ingress still validates the frame independently.
+	if !bytes.Contains(body, []byte(responsesLiteWSMetadataKey)) && !bytes.Contains(body, jsonUnicodeEscapeBytes) {
+		return false
+	}
+	if !gjson.ValidBytes(body) {
 		return false
 	}
 	return isOpenAIResponsesLiteHeader(gjson.GetBytes(body, "client_metadata."+responsesLiteWSMetadataKey).String())

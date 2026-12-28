@@ -14,10 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/MACOS-DO/sub4api/internal/config"
 	middleware2 "github.com/MACOS-DO/sub4api/internal/server/middleware"
 	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/MACOS-DO/sub4api/internal/testutil"
+	"github.com/MACOS-DO/sub4api/internal/testutil/subscriptiontest"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -265,10 +267,22 @@ func grokMediaSlotContext(ctx context.Context, generation bool) (*gin.Context, *
 	return c, w
 }
 
+// Legacy media tasks have an owner binding but no separate funding snapshot.
+func mockGrokFundingLookup(t *testing.T, h *OpenAIGatewayHandler) func(string, int64) {
+	t.Helper()
+	client, m := subscriptiontest.Client(t)
+	h.billingCacheService = service.ProvideBillingCacheService(nil, nil, nil, nil, nil, nil, h.cfg, nil, client)
+	t.Cleanup(h.billingCacheService.Stop)
+	return func(task string, keyID int64) {
+		m.ExpectQuery("FROM universal_media_funding").WithArgs(task, 10, keyID).WillReturnRows(sqlmock.NewRows([]string{"source", "hold_id", "subscription_id", "amount"}))
+	}
+}
+
 func TestGrokMediaLookupSlotLifecycle(t *testing.T) {
 	for _, scenario := range []string{"normal", "mismatch acquired", "mismatch wait", "full", "queue full", "cancel while waiting", "wait then acquired", "upstream error", "cancel", "panic"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, slots, bindings, upstream := newGrokMediaSlotHandler(t, false, strings.HasPrefix(scenario, "mismatch"))
+			lookup := mockGrokFundingLookup(t, h)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if scenario == "full" || scenario == "mismatch wait" || scenario == "queue full" || scenario == "cancel while waiting" {
@@ -299,6 +313,9 @@ func TestGrokMediaLookupSlotLifecycle(t *testing.T) {
 			}
 			for range 20 {
 				c, w := grokMediaSlotContext(ctx, false)
+				if ctx.Err() == nil {
+					lookup("task", 20)
+				}
 				h.GrokVideoStatus(c)
 				slots.assertReleased(t)
 				if strings.HasPrefix(scenario, "mismatch") {
@@ -391,6 +408,8 @@ func TestGrokMediaVideoLookupOwnerIsolation(t *testing.T) {
 			case "task":
 				c.Params = gin.Params{{Key: "request_id", Value: "other-task"}}
 			}
+			lookup := mockGrokFundingLookup(t, h)
+			lookup(c.Param("request_id"), key.ID)
 			h.GrokVideoStatus(c)
 			require.Equal(t, http.StatusNotFound, w.Code)
 			slots.assertReleased(t)

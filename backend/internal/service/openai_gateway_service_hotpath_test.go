@@ -804,17 +804,37 @@ func TestOpenAIGatewayService_Forward_CodexSparkRejectsEscapedInputImage(t *test
 		},
 		Extra: map[string]any{"use_responses_api": true},
 	}
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/openai/v1/responses", nil)
-	SetOpenAIClientTransport(c, OpenAIClientTransportHTTP)
-
-	body := []byte(`{"model":"gpt-5.3-codex-spark","stream":false,"input":[{"type":"input_` + "\\u0069" + `mage","file_id":"file_1"}]}`)
-	result, err := svc.Forward(context.Background(), c, account, body)
-	require.Error(t, err)
-	require.Nil(t, result)
-	require.Nil(t, upstream.lastReq)
-	require.Equal(t, http.StatusBadRequest, rec.Code)
+	for _, tc := range []struct {
+		name   string
+		fields string
+		image  bool
+	}{
+		{"escaped input image", `"input":[{"type":"input_\u0069mage","file_id":"file_1"}]`, true},
+		{"image in current message", `"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://example.test/image"}}]}]`, true},
+		{"image in previous message", `"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://example.test/image"}}]},{"role":"user","content":"continue"}]`, true},
+		{"text mentions image types", `"messages":[{"role":"user","content":"explain image_url and input_image"}]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/openai/v1/responses", nil)
+			SetOpenAIClientTransport(c, OpenAIClientTransportHTTP)
+			body := []byte(`{"model":"gpt-5.3-codex-spark","stream":false,` + tc.fields + `}`)
+			require.Equal(t, tc.image, openAIRequestBodyMayContainImageInput(body))
+			upstream.lastReq = nil
+			result, err := svc.Forward(context.Background(), c, account, body)
+			if tc.image {
+				require.Error(t, err)
+				require.Nil(t, result)
+				require.Nil(t, upstream.lastReq)
+				require.Equal(t, http.StatusBadRequest, rec.Code)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, upstream.lastReq)
+			require.Equal(t, http.StatusOK, rec.Code)
+		})
+	}
 }
 
 func TestOpenAIGatewayService_Forward_CodexBridgeInjectionSetsImageBilling(t *testing.T) {

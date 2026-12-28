@@ -132,3 +132,45 @@ func openAIUpstreamResetRetryAllowed(
 	}
 	return OpenAICompactKeepaliveAdjustedWrittenSize(c) == outputSizeBefore
 }
+
+type openAIResetReplay struct{ request *http.Request }
+
+// 只重放已完成转换的请求，避免重建 turn_id 和时间戳。读回失败时保留原错误路径。
+func (r *openAIResetReplay) prepare(req *http.Request) bool {
+	if req == nil || req.GetBody == nil {
+		return false
+	}
+	body, err := req.GetBody()
+	if err != nil || body == nil {
+		if body != nil {
+			_ = body.Close()
+		}
+		return false
+	}
+	clone := req.Clone(req.Context())
+	clone.Body = body
+	r.request = clone
+	return true
+}
+
+// take binds the replay to the new attempt's cancellation and transport settings.
+// The original request metadata stays intact, but single-use assertions must be renewed.
+func (r *openAIResetReplay) take(ctx context.Context, s *OpenAIGatewayService, account *Account, token string) (*http.Request, error) {
+	req := r.request
+	r.request = nil
+	if ticket := req.Context().Value(codexTicketRequestContextKey{}); ticket != nil {
+		ctx = context.WithValue(ctx, codexTicketRequestContextKey{}, ticket)
+	}
+	req = WithOpenAIAccountHTTPTransport(req.WithContext(ctx), account)
+	if s.isAgentIdentityAccount(ctx, account) {
+		auth, err := s.buildOpenAIAuthenticationHeaders(ctx, account, token)
+		if err != nil {
+			_ = req.Body.Close()
+			return nil, err
+		}
+		for key, values := range auth {
+			req.Header[key] = values
+		}
+	}
+	return req, nil
+}

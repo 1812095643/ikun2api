@@ -184,7 +184,8 @@ func TestGPTImage26NativeOptions(t *testing.T) {
 		upstream := &httpUpstreamRecorder{resp: openAIImagesJSONResponse()}
 		_, err = newOpenAIImagesTestService(upstream).ForwardImages(context.Background(), c, newOpenAIImagesAPIKeyAccount(), body, parsed, "")
 		require.NoError(t, err)
-		require.JSONEq(t, string(body), string(upstream.lastBody), "API-key requests must retain the original options")
+		want := `{"model":"gpt-image-2.6-sunburst","prompt":"draw","quality":"medium","size":"1024x1024",` + options + `}`
+		require.JSONEq(t, want, string(upstream.lastBody), "API-key requests must retain the original options alongside defaults")
 	}
 	for _, multipartInput := range []bool{false, true} {
 		t.Run(fmt.Sprintf("markup/multipart=%t", multipartInput), func(t *testing.T) {

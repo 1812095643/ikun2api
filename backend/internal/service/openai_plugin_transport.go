@@ -50,6 +50,9 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 	}
 	retry.Header.Set("Authorization", "Bearer "+token)
 	response, err = s.doOpenAIUpstreamOnce(retry, proxyURL, account)
+	if retry.GetBody == nil {
+		request.GetBody = nil
+	}
 	if err == nil && response != nil && response.StatusCode == http.StatusUnauthorized && request.URL != nil && strings.HasSuffix(strings.TrimRight(request.URL.Path, "/"), "/responses") {
 		// A tool-specific endpoint may deny access independently of inference.
 		// Only the Responses endpoint establishes rejection of the repaired auth.
@@ -74,6 +77,9 @@ func (s *OpenAIGatewayService) doOpenAIUpstreamOnce(request *http.Request, proxy
 		return nil, err
 	}
 	response, err := s.httpUpstream.Do(wireRequest, proxyURL, account.ID, account.Concurrency)
+	if wireRequest.GetBody == nil {
+		request.GetBody = nil
+	}
 	s.observeCodexTicketHTTPResponse(snapshot, response)
 	return response, err
 }

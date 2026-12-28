@@ -58,6 +58,9 @@ func (u *openAIResetRetryUpstream) Do(req *http.Request, _ string, _ int64, _ in
 			req.Body = io.NopCloser(bytes.NewReader(body))
 		}
 	}
+	if attempt == 0 {
+		time.Sleep(2 * time.Millisecond)
+	} // 跨越毫秒边界，验证重试不重建请求元数据。
 	if u.clearGetBody {
 		req.GetBody = nil
 	}
@@ -334,4 +337,12 @@ func TestOpenAIStreamReadErrorMarksConnectionResetOnlyBeforeOutput(t *testing.T)
 			require.False(t, c.Writer.Written(), "no client-visible byte before the first output")
 		})
 	}
+}
+
+func TestOpenAIResetReplayRewindFailure(t *testing.T) {
+	var replay openAIResetReplay
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.GetBody = func() (io.ReadCloser, error) { return nil, io.ErrUnexpectedEOF }
+	require.False(t, replay.prepare(req))
+	require.Nil(t, replay.request)
 }
