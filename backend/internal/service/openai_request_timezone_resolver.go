@@ -213,6 +213,7 @@ func (s *OpenAIGatewayService) normalizeOpenAIRequestLocale(ctx context.Context,
 	if account == nil || !account.IsOpenAI() {
 		return body
 	}
+	account = resolveAccountRequestLocale(ctx, account)
 	// 保留或省略时不必探测代理；显式覆盖已经带有经过校验的时区。
 	if account.hasExplicitOpenAILocale() {
 		switch account.getExtraString(openAIRequestTimezoneModeExtraKey) {

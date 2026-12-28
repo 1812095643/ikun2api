@@ -3,13 +3,15 @@ import AntInput from 'ant-design-vue/es/input'
 import AntSelect from 'ant-design-vue/es/select'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ProxyLocalePreview from './ProxyLocalePreview.vue'
 import OpenAIRequestTimezoneField from './OpenAIRequestTimezoneField.vue'
 import type { OpenAIRequestLocale } from '@/utils/openaiRequestLocale'
 
-const props = defineProps<{ modelValue: OpenAIRequestLocale }>()
+const props = defineProps<{ modelValue: OpenAIRequestLocale; proxyId?: number | null }>()
 const emit = defineEmits<{ 'update:modelValue': [value: OpenAIRequestLocale] }>()
 const { t } = useI18n()
 const modes = computed(() => [
+  { value: 'proxy', label: t('admin.accounts.openai.requestLocaleProxy') },
   { value: 'preserve', label: t('admin.accounts.openai.requestLocalePreserve') },
   { value: 'omit', label: t('admin.accounts.openai.requestLocaleOmit') }
 ])
@@ -27,10 +29,10 @@ function patch(change: Partial<OpenAIRequestLocale>) {
   emit('update:modelValue', { ...props.modelValue, ...change })
 }
 function selectZone(value: unknown) {
-  if (value === 'inherit' || value === 'preserve' || value === 'omit' || value === 'override') patch({ timezoneMode: value })
+  if (value === 'proxy' || value === 'inherit' || value === 'preserve' || value === 'omit' || value === 'override') patch({ timezoneMode: value })
 }
 function selectCountry(value: unknown) {
-  if (value === 'preserve' || value === 'omit' || value === 'override_if_present' || value === 'override') patch({ countryMode: value })
+  if (value === 'proxy' || value === 'preserve' || value === 'omit' || value === 'override_if_present' || value === 'override') patch({ countryMode: value })
 }
 </script>
 
@@ -48,6 +50,7 @@ function selectCountry(value: unknown) {
     <OpenAIRequestTimezoneField v-if="modelValue.timezoneMode === 'inherit' || modelValue.timezoneMode === 'override'"
       :bordered="false" :model-value="modelValue.timezone" :allow-inherit="modelValue.timezoneMode === 'inherit'"
       :label="t('admin.accounts.openai.requestTimezoneValue')" @update:model-value="patch({ timezone: $event })" />
+    <ProxyLocalePreview v-if="modelValue.timezoneMode === 'proxy' || modelValue.countryMode === 'proxy'" :proxy-id="proxyId" class="col-span-full" />
   </div>
 </template>
 

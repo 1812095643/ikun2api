@@ -43,6 +43,7 @@ func ProvideRouter(
 	settingService *service.SettingService,
 	compositeResolver *service.CompositeRouteResolver,
 	redisClient *redis.Client,
+	proxyLocale *service.ProxyLocaleResolver,
 ) *gin.Engine {
 	if cfg.Server.Mode == "release" {
 		gin.SetMode(gin.ReleaseMode)
@@ -51,6 +52,10 @@ func ProvideRouter(
 	r := gin.New()
 	r.Use(middleware2.Recovery())
 	r.Use(middleware2.UpgradeMaintenance())
+	r.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(service.ContextWithProxyLocaleResolver(c.Request.Context(), proxyLocale))
+		c.Next()
+	})
 	configureTrustedProxies(r, cfg.Server)
 
 	// Wire up websearch Manager builder so it initializes on startup and rebuilds on config save.

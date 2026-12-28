@@ -362,6 +362,20 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
+  it('编辑 Claude 账号从手动切换为跟随代理，仅清除手动时区', async () => {
+    const account = { ...buildAccount(), platform: 'anthropic', extra: { claude_request_timezone_mode: 'override', claude_request_timezone: 'Asia/Tokyo', custom: true } }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const field = wrapper.getComponent({ name: 'RequestTimezoneField' })
+    expect(field.props('modelValue')).toEqual({ timezoneMode: 'override', timezone: 'Asia/Tokyo' })
+    field.vm.$emit('update:modelValue', { timezoneMode: 'proxy', timezone: 'Asia/Tokyo' })
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0][1].extra).toMatchObject({ claude_request_timezone_mode: 'proxy', custom: true })
+    expect(updateAccountMock.mock.calls[0][1].extra).not.toHaveProperty('claude_request_timezone')
+  })
+
   it('Claude OAuth 修改限流冷却不会改变旧账号的 RPM 开关', async () => {
     const account = {
       ...buildAccount(), platform: 'anthropic', type: 'oauth', credentials: {},

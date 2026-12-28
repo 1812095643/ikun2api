@@ -996,6 +996,36 @@ func (h *AccountHandler) GetOpenAIRequestTimezones(c *gin.Context) {
 	})
 }
 
+// ResolveRequestLocale 只查询已配置的出口，不向模型发送请求。
+func (h *AccountHandler) ResolveRequestLocale(c *gin.Context) {
+	var input struct {
+		ProxyID *int64 `json:"proxy_id"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.BadRequest(c, "Invalid proxy selection")
+		return
+	}
+	proxyURL := ""
+	if input.ProxyID != nil {
+		if *input.ProxyID <= 0 {
+			response.BadRequest(c, "Invalid proxy selection")
+			return
+		}
+		proxy, err := h.adminService.GetProxy(c.Request.Context(), *input.ProxyID)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		proxyURL = proxy.URL()
+	}
+	value, err := service.ResolveRequestProxyLocale(c.Request.Context(), proxyURL)
+	if err != nil {
+		response.BadRequest(c, "Unable to resolve exit country and timezone; automatic fields will be omitted")
+		return
+	}
+	response.Success(c, value)
+}
+
 func (h *AccountHandler) GetByID(c *gin.Context) {
 	accountID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

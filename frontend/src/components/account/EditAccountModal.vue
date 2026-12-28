@@ -1930,7 +1930,8 @@
         </label>
       </div>
 
-      <OpenAIRequestLocaleFields v-if="account?.platform === 'openai' && (account.type === 'oauth' || account.type === 'setup-token')" v-model="openAIRequestLocale" />
+      <RequestTimezoneField v-if="account?.platform === 'anthropic'" v-model="claudeRequestTimezone" :proxy-id="form.proxy_id" />
+      <OpenAIRequestLocaleFields :proxy-id="form.proxy_id" v-else-if="account?.platform === 'openai' && (account.type === 'oauth' || account.type === 'setup-token')" v-model="openAIRequestLocale" />
       <OpenAIRequestTimezoneField v-else-if="account?.platform === 'openai'" v-model="openAIRequestTimezone" />
 
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->
@@ -2502,6 +2503,8 @@ import ConfirmDialog from '@/components/admin/account/AccountConfirmDialog.vue'
 import { claudeSubscriptionLabels, readClaudeSubscriptionLabel, type ClaudeSubscriptionLabel } from '@/utils/planType'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
+import RequestTimezoneField from '@/components/account/RequestTimezoneField.vue'
+import { readClaudeRequestTimezone, writeClaudeRequestTimezone } from '@/utils/claudeRequestTimezone'
 import OpenAIRequestLocaleFields from '@/components/account/OpenAIRequestLocaleFields.vue'
 import { readOpenAIRequestLocale, writeOpenAIRequestLocale } from '@/utils/openaiRequestLocale'
 import OpenAIRequestTimezoneField from '@/components/account/OpenAIRequestTimezoneField.vue'
@@ -3330,6 +3333,7 @@ const customBaseUrl = ref('')
 // OpenAI 自动透传开关（OAuth/API Key）
 const openaiPassthroughEnabled = ref(false)
 const openAIRequestTimezone = ref('')
+const claudeRequestTimezone = ref(readClaudeRequestTimezone())
 const openAIRequestLocale = ref(readOpenAIRequestLocale())
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
@@ -3855,6 +3859,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   // Load OpenAI passthrough toggle (OpenAI OAuth/SetupToken/API Key)
   openaiPassthroughEnabled.value = false
   openAIRequestTimezone.value = ''
+  claudeRequestTimezone.value = readClaudeRequestTimezone(extra)
   openAIRequestLocale.value = readOpenAIRequestLocale()
   openaiPassthroughModelFilterEnabled.value = false
   openaiFlattenNamespacesEnabled.value = false
@@ -5776,6 +5781,12 @@ const prepareSubmission = async () => {
         delete newExtra.upstream_request_id_header
       }
       updatePayload.extra = newExtra
+    }
+
+    if (props.account.platform === 'anthropic') {
+      const extra = { ...(updatePayload.extra || props.account.extra || {}) }
+      writeClaudeRequestTimezone(extra, claudeRequestTimezone.value)
+      updatePayload.extra = extra
     }
 
     if (

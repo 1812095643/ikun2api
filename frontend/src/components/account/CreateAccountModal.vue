@@ -1763,7 +1763,8 @@
         </label>
       </div>
 
-      <OpenAIRequestLocaleFields v-if="form.platform === 'openai' && accountCategory === 'oauth-based'" v-model="openAIRequestLocale" />
+      <RequestTimezoneField v-if="form.platform === 'anthropic'" v-model="claudeRequestTimezone" :proxy-id="form.proxy_id ?? claudeDefaultProxyId" />
+      <OpenAIRequestLocaleFields :proxy-id="form.proxy_id" v-else-if="form.platform === 'openai' && accountCategory === 'oauth-based'" v-model="openAIRequestLocale" />
       <OpenAIRequestTimezoneField v-else-if="form.platform === 'openai'" v-model="openAIRequestTimezone" />
 
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->
@@ -2441,6 +2442,8 @@ import AccountDrawer from '@/components/admin/account/AccountDrawer.vue'
 import ConfirmDialog from '@/components/admin/account/AccountConfirmDialog.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
+import RequestTimezoneField from '@/components/account/RequestTimezoneField.vue'
+import { readClaudeRequestTimezone, writeClaudeRequestTimezone } from '@/utils/claudeRequestTimezone'
 import OpenAIRequestLocaleFields from '@/components/account/OpenAIRequestLocaleFields.vue'
 import { readOpenAIRequestLocale, writeOpenAIRequestLocale } from '@/utils/openaiRequestLocale'
 import OpenAIRequestTimezoneField from '@/components/account/OpenAIRequestTimezoneField.vue'
@@ -2607,8 +2610,11 @@ const withUpstreamRequestIdHeader = <T extends Record<string, unknown> | undefin
     extra = { ...(extra || {}), model_allowlist: { ...claudeModelAllowlist.value, models: [...claudeModelAllowlist.value.models] } } as unknown as T
   }
   const name = upstreamRequestIdHeader.value.trim()
-  if (!name) return extra
-  return { ...(extra || {}), upstream_request_id_header: name }
+  if (form.platform !== 'anthropic' && !name) return extra
+  const result: Record<string, unknown> = { ...extra }
+  if (form.platform === 'anthropic') writeClaudeRequestTimezone(result, claudeRequestTimezone.value)
+  if (name) result.upstream_request_id_header = name
+  return result
 }
 
 const baseUrlHint = computed(() => {
@@ -3191,6 +3197,7 @@ const interceptWarmupRequests = ref(false)
 const autoPauseOnExpired = ref(true)
 const openaiPassthroughEnabled = ref(false)
 const openAIRequestTimezone = ref('')
+const claudeRequestTimezone = ref(readClaudeRequestTimezone())
 const openAIRequestLocale = ref(readOpenAIRequestLocale())
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
@@ -4171,6 +4178,7 @@ const resetForm = () => {
   form.notes = ''
   form.platform = 'anthropic'
   openAIRequestTimezone.value = ''
+  claudeRequestTimezone.value = readClaudeRequestTimezone()
   openAIRequestLocale.value = readOpenAIRequestLocale()
   form.type = 'oauth'
   form.credentials = {}

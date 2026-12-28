@@ -439,7 +439,11 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		}
 	}
 
-	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {
+	wire, wireErr := s.codexWSWirePayload(ctx, payload, account)
+	if wireErr != nil {
+		return nil, wireErr
+	}
+	if err := lease.WriteJSONWithContextTimeout(ctx, wire, s.openAIWSWriteTimeout()); err != nil {
 		lease.MarkBroken()
 		logOpenAIWSModeInfo(
 			"write_request_fail account_id=%d conn_id=%s cause=%s payload_bytes=%d",

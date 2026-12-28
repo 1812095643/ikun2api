@@ -277,6 +277,18 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
   afterEach(() => vi.useRealTimers())
 
+  it('新建 Claude 账号时保存跟随代理的时区策略', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'admin.accounts.claudeConsole')
+    wrapper.getComponent({ name: 'RequestTimezoneField' }).vm.$emit('update:modelValue', { timezoneMode: 'proxy', timezone: '' })
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Claude auto locale')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0][0].extra).toMatchObject({ claude_request_timezone_mode: 'proxy' })
+    expect(createAccountMock.mock.calls[0][0].extra).not.toHaveProperty('openai_request_timezone_mode')
+  })
+
   it('fills the name and notes from the unsaved API key and its adaptive Chat URL', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'Kimi')

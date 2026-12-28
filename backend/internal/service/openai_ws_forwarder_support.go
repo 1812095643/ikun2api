@@ -95,7 +95,11 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarmPayload(
 	connID := strings.TrimSpace(lease.ConnID())
 	prewarmPayloadJSON := payloadAsJSONBytes(prewarmPayload)
 
-	if err := lease.WriteJSONWithContextTimeout(ctx, prewarmPayload, s.openAIWSWriteTimeout()); err != nil {
+	wire, err := s.codexWSWirePayload(ctx, prewarmPayload, account)
+	if err != nil {
+		return err
+	}
+	if err := lease.WriteJSONWithContextTimeout(ctx, wire, s.openAIWSWriteTimeout()); err != nil {
 		lease.MarkBroken()
 		logOpenAIWSModeInfo(
 			"prewarm_write_fail account_id=%d conn_id=%s cause=%s",
@@ -218,6 +222,18 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarmPayload(
 
 func payloadAsJSON(payload map[string]any) string {
 	return string(payloadAsJSONBytes(payload))
+}
+
+// 预热、重放和正式请求共用最终出口策略，不修改会话缓存里的原始载荷。
+func (s *OpenAIGatewayService) codexWSWirePayload(ctx context.Context, payload map[string]any, account *Account) (any, error) {
+	if !account.hasExplicitOpenAILocale() || (account.getExtraString(openAIRequestTimezoneModeExtraKey) != requestLocaleProxy && account.getExtraString(openAIRequestCountryModeExtraKey) != requestLocaleProxy) {
+		return payload, nil
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(s.normalizeOpenAIRequestLocale(ctx, account, body, "ws")), nil
 }
 
 func payloadAsJSONBytes(payload map[string]any) []byte {

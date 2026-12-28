@@ -32,6 +32,9 @@ func isAllowedOpenAIRequestCountry(country string) bool {
 }
 
 func ValidateOpenAIRequestTimezoneExtra(platform string, extra map[string]any) error {
+	if err := ValidateClaudeRequestTimezoneExtra(platform, extra); err != nil {
+		return infraerrors.New(http.StatusBadRequest, "INVALID_CLAUDE_REQUEST_TIMEZONE", err.Error())
+	}
 	for _, setting := range []struct {
 		modeKey, valueKey, code string
 		allowed                 func(string) bool
@@ -43,7 +46,7 @@ func ValidateOpenAIRequestTimezoneExtra(platform string, extra map[string]any) e
 		if raw, exists := extra[setting.modeKey]; exists {
 			var ok bool
 			mode, ok = raw.(string)
-			validMode := (setting.modeKey == openAIRequestTimezoneModeExtraKey && mode == openAIRequestTimezoneInherit) || mode == openAIRequestLocalePreserve || mode == openAIRequestLocaleOmit || mode == openAIRequestLocaleOverride || (setting.modeKey == openAIRequestCountryModeExtraKey && mode == openAIRequestCountryOverrideIfPresent)
+			validMode := mode == requestLocaleProxy || (setting.modeKey == openAIRequestTimezoneModeExtraKey && mode == openAIRequestTimezoneInherit) || mode == openAIRequestLocalePreserve || mode == openAIRequestLocaleOmit || mode == openAIRequestLocaleOverride || (setting.modeKey == openAIRequestCountryModeExtraKey && mode == openAIRequestCountryOverrideIfPresent)
 			if !ok || !validMode || platform != PlatformOpenAI {
 				return infraerrors.New(http.StatusBadRequest, setting.code, setting.modeKey+" must be a supported locale mode for an OpenAI account")
 			}

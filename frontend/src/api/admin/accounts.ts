@@ -1190,6 +1190,11 @@ export async function refreshOpenCodeGoUsage(id: number): Promise<OpenCodeGoUsag
   return data
 }
 
+export async function resolveRequestLocale(proxyId: number | null): Promise<{ ip: string; country: string; timezone: string; checked_at: string }> {
+  const { data } = await apiClient.post('/admin/accounts/request-locale/resolve', { proxy_id: proxyId })
+  return data
+}
+
 export async function getOpenAIRequestTimezones(): Promise<{ default: string; timezones: string[] }> {
   const { data } = await apiClient.get<{ default: string; timezones: string[] }>('/admin/accounts/openai-request-timezones')
   return data
@@ -1254,6 +1259,7 @@ export const accountsAPI = {
   list,
   listWithEtag,
   getOpenAIRequestTimezones,
+  resolveRequestLocale,
   getUpstreamBillingRatesWithEtag,
   getById,
   listClaudeWebSessions,

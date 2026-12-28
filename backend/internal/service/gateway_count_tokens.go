@@ -147,6 +147,9 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 			if err := replaceBody(applyToolNameRewriteToBody(body, rw)); err != nil {
 				return err
 			}
+			if c != nil {
+				c.Set(toolNameRewriteKey, rw)
+			}
 		} else {
 			if err := replaceBody(applyToolsLastCacheBreakpoint(body)); err != nil {
 				return err
@@ -517,6 +520,7 @@ func (s *GatewayService) buildCountTokensRequestAnthropicAPIKeyPassthrough(
 	}
 	body = cleanBody
 	body = stripDeferredToolCacheControl(body)
+	body = normalizeClaudeRequestTimezone(ctx, c, account, body)
 	// 与 buildUpstreamRequestAnthropicAPIKeyPassthrough 同源的 base 协议化：
 	// CN/多协议账号按协议 base 拼 /v1/messages/count_tokens（无 ?beta=true）；
 	// classic anthropic 保持 GetBaseURL()+"/v1/messages/count_tokens?beta=true"。
@@ -665,6 +669,7 @@ func (s *GatewayService) buildCountTokensRequest(ctx context.Context, c *gin.Con
 	}
 	body = cleanBody
 	body = stripDeferredToolCacheControl(body)
+	body = normalizeClaudeRequestTimezone(ctx, c, account, body)
 	if account.Platform == PlatformAnthropic && account.Type == AccountTypeServiceAccount {
 		body = sanitizeCountTokensRequestBody(body)
 		return s.buildCountTokensRequestAnthropicVertex(ctx, c, account, body, token, modelID)

@@ -1,5 +1,5 @@
-export type TimezoneMode = 'inherit' | 'preserve' | 'omit' | 'override'
-export type CountryMode = 'preserve' | 'omit' | 'override_if_present' | 'override'
+export type TimezoneMode = 'proxy' | 'inherit' | 'preserve' | 'omit' | 'override'
+export type CountryMode = 'proxy' | 'preserve' | 'omit' | 'override_if_present' | 'override'
 
 export interface OpenAIRequestLocale {
   timezoneMode: TimezoneMode
@@ -12,9 +12,9 @@ export function readOpenAIRequestLocale(extra?: Record<string, unknown> | null):
   const timezone = extra?.openai_request_timezone_mode
   const country = extra?.openai_request_country_mode
   return {
-    timezoneMode: timezone === 'omit' || timezone === 'override' || timezone === 'preserve' ? timezone : 'inherit',
+    timezoneMode: timezone === 'proxy' || timezone === 'omit' || timezone === 'override' || timezone === 'preserve' ? timezone : 'inherit',
     timezone: typeof extra?.openai_request_timezone === 'string' ? extra.openai_request_timezone : '',
-    countryMode: country === 'omit' || country === 'override_if_present' || country === 'override' ? country : 'preserve',
+    countryMode: country === 'proxy' || country === 'omit' || country === 'override_if_present' || country === 'override' ? country : 'preserve',
     country: typeof extra?.openai_request_country === 'string' ? extra.openai_request_country : ''
   }
 }
