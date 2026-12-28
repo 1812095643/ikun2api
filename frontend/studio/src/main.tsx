@@ -2,6 +2,8 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import "antd/dist/reset.css";
 import "streamdown/styles.css";
+// Let Vite resolve font URLs relative to regular.css before Tailwind flattens imports.
+import "../../src/assets/fonts/noto-sans-sc/regular.css";
 import "./styles/globals.css";
 import { RouterProvider } from "react-router-dom";
 

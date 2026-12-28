@@ -42,7 +42,7 @@ const compact = useMediaQuery('(max-width: 640px)')
 const records = shallowRef<InvoiceRequest[]>([])
 const headers = shallowRef<InvoiceSavedHeader[]>([])
 const template = shallowRef<InvoiceTemplate>()
-const active = shallowRef<InvoiceRequest>()
+const activeInvoice = shallowRef<InvoiceRequest>()
 const adminDetail = shallowRef<{ id: number; action?: InvoiceAction }>()
 const detailKey = ref(0)
 const settingsOpen = ref(false)
@@ -196,12 +196,12 @@ async function showDetail(id: number, isCurrent = () => true) {
   try {
     const result = await invoicesAPI.detail(!!props.admin, id)
     if (generation !== detailGeneration || !isCurrent()) return
-    active.value = result
+    activeInvoice.value = result
     detailKey.value++
   } catch (err) {
     if (generation !== detailGeneration || !isCurrent()) return
     const message = extractI18nErrorMessage(err, t, 'invoices.errors', t('invoices.loadFailed'))
-    if (props.admin || active.value) dialogError.value = message
+    if (props.admin || activeInvoice.value) dialogError.value = message
     else error.value = message
   } finally {
     if (generation === detailGeneration) detailLoading.value = false
@@ -210,19 +210,19 @@ async function showDetail(id: number, isCurrent = () => true) {
 
 function openAdminDetail(id: number, action?: InvoiceAction) {
   if (busy.value) return
-  active.value = undefined
+  activeInvoice.value = undefined
   adminDetail.value = { id, action }
   void showDetail(id)
 }
 function refreshAdminDetail() {
   if (!adminDetail.value || busy.value) return
-  if (active.value) adminDetail.value = { id: adminDetail.value.id }
+  if (activeInvoice.value) adminDetail.value = { id: adminDetail.value.id }
   void showDetail(adminDetail.value.id)
 }
 function closeDetail() {
   detailGeneration++
   detailLoading.value = false
-  active.value = undefined
+  activeInvoice.value = undefined
   adminDetail.value = undefined
   if (route.query.request) {
     const query = { ...route.query }
@@ -239,7 +239,7 @@ async function mutate(fn: () => Promise<InvoiceRequest | void>, success?: string
     const updated = await fn()
     settingsOpen.value = false
     if (updated) {
-      active.value = updated
+      activeInvoice.value = updated
       if (adminDetail.value) adminDetail.value = { id: updated.id }
       detailKey.value++
       void loadRequests()
@@ -258,15 +258,15 @@ function saveTemplate(input: InvoiceTemplate) {
   }, 'invoices.saved')
 }
 function review(input: InvoiceApproval) {
-  const id = active.value?.id
+  const id = activeInvoice.value?.id
   if (id) return mutate(() => invoicesAPI.review(id, input), 'invoices.updated')
 }
 function reject(note: string) {
-  const current = active.value
+  const current = activeInvoice.value
   if (current) return mutate(() => invoicesAPI.reject(current.id, current.version, note), 'invoices.updated')
 }
 function removeRejected() {
-  const current = active.value
+  const current = activeInvoice.value
   if (current?.status !== 'rejected') return
   return mutate(async () => {
     await invoicesAPI.removeRejected(current.id, current.version)
@@ -276,15 +276,15 @@ function removeRejected() {
   }, 'invoices.updated')
 }
 function revise(note: string, email: string, amount: string) {
-  const current = active.value
+  const current = activeInvoice.value
   if (current) return mutate(() => invoicesAPI.revise(current.id, current.version, note, email, amount))
 }
 function confirm() {
-  const current = active.value
+  const current = activeInvoice.value
   if (current) return mutate(() => invoicesAPI.confirm(current.id, current.version))
 }
 function payBalance(usd: string) {
-  const current = active.value
+  const current = activeInvoice.value
   if (!current || current.balance_payment_usd !== usd) return
   return mutate(async () => {
     const updated = await invoicesAPI.payBalance(current.id, current.version, usd)
@@ -293,15 +293,15 @@ function payBalance(usd: string) {
   }, 'invoices.paid')
 }
 function resend() {
-  const id = active.value?.id
+  const id = activeInvoice.value?.id
   if (id) return mutate(() => invoicesAPI.resend(id), 'invoices.resendQueued')
 }
 function upload(number: string, file: File) {
-  const id = active.value?.id
+  const id = activeInvoice.value?.id
   if (id) return mutate(() => invoicesAPI.upload(id, number, file), 'invoices.updated')
 }
 function pay() {
-  const id = active.value?.id
+  const id = activeInvoice.value?.id
   if (id) void router.push({ path: '/purchase', query: { invoice_id: String(id) } })
 }
 
@@ -332,7 +332,7 @@ watch(() => props.active && props.section === 'requests'
   ? [route.query.request, route.query.fee_order] as const : undefined, async (link, _, onCleanup) => {
   if (props.admin) return
   if (!link) {
-    active.value = undefined
+    activeInvoice.value = undefined
     return
   }
   let current = true
@@ -424,12 +424,12 @@ watch(() => props.active && props.section === 'requests'
       </InvoiceHeadersPanel>
     </template>
 
-    <AdminInvoiceDetailDrawer v-if="admin && adminDetail" :key="adminDetail.id" :id="adminDetail.id" :invoice="active"
+    <AdminInvoiceDetailDrawer v-if="admin && adminDetail" :key="adminDetail.id" :id="adminDetail.id" :invoice="activeInvoice"
       :initial-action="adminDetail.action" :template="template" :busy="busy" :loading="detailLoading" :error="dialogError"
       :template-loading="templateLoading" :template-error="templateError" @close="closeDetail" @refresh="refreshAdminDetail"
       @reload-template="loadTemplate" @review="review" @reject="reject" @remove="removeRejected" @upload="upload" />
-    <InvoiceDetailDialog v-if="!admin && active && props.active" :key="detailKey" :invoice="active"
-      :busy="busy || detailLoading" :error="dialogError" @close="closeDetail" @refresh="showDetail(active.id)"
+    <InvoiceDetailDialog v-if="!admin && activeInvoice && props.active" :key="detailKey" :invoice="activeInvoice"
+      :busy="busy || detailLoading" :error="dialogError" @close="closeDetail" @refresh="showDetail(activeInvoice.id)"
       @confirm="confirm" @revise="revise" @resend="resend" :online-payment="app.cachedPublicSettings?.payment_enabled"
       @pay="pay" @pay-balance="payBalance" />
     <InvoiceTemplateDialog v-if="settingsOpen && template" :template="template" :busy="busy" :error="dialogError"

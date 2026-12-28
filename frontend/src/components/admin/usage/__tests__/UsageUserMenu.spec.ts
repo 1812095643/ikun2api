@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import UsageUserMenu from '../UsageUserMenu.vue'
 import Select from '@/components/common/Select.vue'
@@ -31,6 +31,8 @@ describe('使用记录用户菜单', () => {
     const options = document.querySelectorAll('[role="option"]')
     expect(Array.from(options, option => option.textContent?.trim())).toEqual(['查看使用记录', '查看错误日志'])
     ;(options[1] as HTMLElement).click()
+    // Teleport 的离场动画结束后才会从 body 移除菜单。
+    await vi.waitFor(() => expect(document.querySelector('[role="listbox"]')).toBeNull())
     expect(wrapper.emitted('select')).toEqual([['errors']])
     wrapper.getComponent(Select).vm.$emit('update:modelValue', 'balance')
     expect(wrapper.emitted('select')).toHaveLength(1)

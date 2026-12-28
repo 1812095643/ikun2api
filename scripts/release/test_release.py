@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Offline regression tests for version, notes and archive compatibility."""
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -43,6 +45,7 @@ class ReleaseTest(unittest.TestCase):
                               env=self.env, capture_output=True, text=True)
 
     def test_file_version_and_registry_names(self):
+        self.env['GITHUB_REPOSITORY'] = '1812095643/IKUN2api'
         result = self.prepare()
         self.assertEqual(result.returncode, 0, result.stderr)
         output = (self.root / 'output').read_text()
@@ -75,22 +78,95 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn(expected, text)
         self.assertNotIn('Wei-Shaw', text)
 
-    def test_all_archives_contain_new_and_legacy_binary_and_checksums(self):
-        go = self.root / 'bin/go'
-        go.write_text('#!/bin/sh\nwhile [ "$1" != "-o" ]; do shift; done\nshift\nprintf binary > "$1"\n')
-        go.chmod(0o755)
-        self.env['PATH'] = str(go.parent) + os.pathsep + os.environ['PATH']
+    def gateway_fixture(self):
+        (self.root / 'backend/go.mod').write_text('module example.invalid/gateway\ngo 1.22\n')
+        (self.root / 'backend/cmd/server/main.go').write_text('package main\nfunc main() {}\n')
+        self.git('add', 'backend')
+        self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                 'commit', '-qm', 'gateway fixture')
+        return self.git('rev-parse', 'HEAD').stdout.decode().strip()
+
+    def test_all_archives_contain_verified_gateway_and_checksums(self):
+        self.env['COMMIT'] = self.gateway_fixture()
         subprocess.run(['bash', str(ROOT / 'scripts/release/build-archives.sh')], cwd=self.root, env=self.env, check=True)
         output = self.root / 'dist/release'
         self.assertEqual(len(list(output.glob('*.tar.gz'))), 4)
         self.assertEqual(len(list(output.glob('*.zip'))), 1)
         with tarfile.open(output / 'ikun2api_0.2.7_linux_amd64.tar.gz') as archive:
             self.assertIn('./ikun2api', archive.getnames())
-            self.assertIn('./ikun2api', archive.getnames())
         with zipfile.ZipFile(output / 'ikun2api_0.2.7_windows_amd64.zip') as archive:
             self.assertIn('ikun2api.exe', archive.namelist())
-            self.assertIn('ikun2api.exe', archive.namelist())
         subprocess.run(['sha256sum', '-c', 'checksums.txt'], cwd=output, check=True, stdout=subprocess.DEVNULL)
+
+    def test_build_rejects_source_archive_and_wrong_release_commit(self):
+        license_path = Path('third-party-licenses/basellm-model-catalog-Apache-2.0.txt')
+        license_file = self.root / 'backend/resources' / license_path
+        license_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / 'backend/resources' / license_path, license_file)
+        commit = self.gateway_fixture()
+        release = self.root / 'scripts/release'
+        release.mkdir(parents=True)
+        for script in ('build.py', 'verify_frontend.py', 'verify_revision.py'):
+            shutil.copy(ROOT / 'scripts/release' / script, release)
+        dist = self.root / 'backend/internal/web/dist'
+        (dist / 'image-studio').mkdir(parents=True)
+        (dist / 'main.js').write_text('console.log(1)')
+        for page in ('index.html', 'image-studio/index.html'):
+            (dist / page).write_text('<script src="/main.js"></script>')
+        output = self.root / 'archives'
+        command = ['python3', str(release / 'build.py'), '--target', 'linux_amd64',
+                   '--version', self.env['VERSION'], '--output', str(output), '--commit']
+        result = subprocess.run(command + [self.git('rev-parse', 'HEAD^').stdout.decode().strip()],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('vcs.revision', result.stderr)
+        subprocess.run(command + [commit], check=True, capture_output=True)
+        archive, = output.glob('*.tar.gz')
+        with tarfile.open(archive) as bundle:
+            self.assertEqual(bundle.extractfile(str(license_path)).read(), license_file.read_bytes())
+        archive.unlink()
+
+        shutil.rmtree(self.root / '.git')
+        result = subprocess.run(command + [commit], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(list(output.iterdir()))
+
+    def test_upload_checks_actual_binary_before_running_scp(self):
+        commit = self.gateway_fixture()
+        stage = self.root / 'stage'
+        stage.mkdir()
+        binary = stage / 'gateway'
+        scp = self.root / 'bin/scp'
+        scp.write_text('#!/bin/sh\ntouch "$UPLOAD_MARKER"\n')
+        scp.chmod(0o755)
+        marker = self.root / 'uploaded'
+        env = {**self.env, 'UPLOAD_MARKER': str(marker), 'PATH': str(scp.parent) + os.pathsep + os.environ['PATH']}
+        other = self.git('rev-parse', 'HEAD^').stdout.decode().strip()
+
+        def attempt(stamp, expected, declared, wrong_digest=False):
+            subprocess.run(['go', 'build', '-buildvcs=' + stamp, '-o', str(binary), './cmd/server'],
+                           cwd=self.root / 'backend', env=self.env, check=True)
+            digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+            (stage / 'manifest.json').write_text(json.dumps({
+                'revision': declared, 'sha256': '0' * 64 if wrong_digest else digest}))
+            return subprocess.run(['python3', str(ROOT / 'scripts/release/upload-gateway.py'),
+                                   str(stage), '--commit', expected, '--destination', 'example:/stage/'],
+                                  env=env, capture_output=True, text=True)
+
+        for stamp, expected, declared, wrong_digest, error in [
+            ('false', commit, commit, False, 'missing'),
+            ('true', other, other, False, 'vcs.revision'),
+            ('true', commit, other, False, 'manifest revision'),
+            ('true', commit, commit, True, 'SHA-256'),
+        ]:
+            with self.subTest(error=error):
+                result = attempt(stamp, expected, declared, wrong_digest)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+                self.assertFalse(marker.exists())
+        result = attempt('true', commit, commit)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(marker.exists())
 
 if __name__ == '__main__':
     unittest.main()

@@ -24,3 +24,18 @@ git push origin main v1.3.17
 
 发行包构建前运行 `python3 scripts/release/verify_frontend.py`，验证后台及生图工作室的入口和引用资源。
 镜像发布前运行 `python3 scripts/release/smoke_frontend.py --image <镜像> --version <版本>`，在临时无数据容器内实际检查首页、登录页、管理页及 JS/CSS。测试不会连接生产数据库或调用模型。
+
+## 生产网关上传前校验
+
+从目标提交的 Git 工作树编译。打包脚本启用 `-buildvcs=true`，用 `go version -m -json` 读取产物内的 `vcs.revision`，与发布选定的完整 Git 提交号逐字比较。源码归档缺少 Git 元数据时，打包会失败。
+
+生产发布目录沿用 `gateway` 和 `manifest.json`（含 `revision`、`sha256`）。在持有 Go 工具链的发布机上执行以下命令，将 `staging` 和目录替换为本次发布的 SSH 主机和专用暂存目录。
+
+```bash
+set -e
+commit=$(git rev-parse HEAD)
+python3 scripts/release/upload-gateway.py ./stage --commit "$commit" \
+  --destination "staging:releases/ikun-release-$commit/"
+```
+
+上传脚本对待传文件的私有副本校验二进制提交号、清单提交号和 SHA-256，全部通过后才调用 SCP。上传成功后再执行服务器的候选预检和切换。编排脚本使用 `set -e` 或 `&&` 传递失败状态。

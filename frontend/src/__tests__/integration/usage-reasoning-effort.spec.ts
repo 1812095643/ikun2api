@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { defineComponent } from 'vue'
 
 import UserUsageView from '@/views/user/UsageView.vue'
 import AdminUsageView from '@/views/admin/UsageView.vue'
+
+enableAutoUnmount(afterEach)
 
 const {
   userQuery,
@@ -354,7 +356,10 @@ describe('usage reasoning effort page display', () => {
     })
     await flushPromises()
     await adminWrapper.get('[data-testid="usage-column-settings"]').trigger('click')
-    await adminWrapper.get('[data-testid="usage-column-toggle-reasoning_effort"]').trigger('click')
+    // AntPopover renders its checkboxes outside the mounted page.
+    const selector = '[data-testid="usage-column-toggle-reasoning_effort"]'
+    await vi.waitFor(() => expect(document.body.querySelector(selector)).not.toBeNull())
+    document.body.querySelector<HTMLInputElement>(selector)!.click()
     await flushPromises()
 
     const adminCell = reasoningCellText(adminWrapper)

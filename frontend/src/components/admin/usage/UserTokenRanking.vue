@@ -116,8 +116,8 @@ defineExpose({ reload: load })
           <span v-if="row.email" class="text-gray-400 dark:text-gray-500">#{{ row.user_id }}</span>
         </AntButton>
       </template>
-      <template v-for="column in sortableColumns" #[`cell-${column.key}`]="{ value }">
-        <span :key="column.key" class="text-sm tabular-nums" :class="column.color">{{ column.format(value) }}</span>
+      <template v-for="column in sortableColumns" :key="column.key" #[`cell-${column.key}`]="{ value }">
+        <span class="text-sm tabular-nums" :class="column.color">{{ column.format(value) }}</span>
       </template>
       <template #empty><AntEmpty :image="AntEmpty.PRESENTED_IMAGE_SIMPLE" :description="t('admin.dashboard.noDataAvailable')" /></template>
     </DataTable>

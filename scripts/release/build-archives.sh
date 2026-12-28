@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${VERSION:?}" "${COMMIT:?}" "${BUILD_DATE:?}"
+script_dir=$(cd "$(dirname "$0")" && pwd)
 root=$(pwd)
 output="$root/dist/release"
 mkdir -p "$output"
@@ -9,9 +10,10 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; d
   [[ "$os" != windows ]] || ext='.exe'
   stage=$(mktemp -d)
   trap 'rm -rf "$stage"' EXIT
-  (cd backend && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -tags embed -trimpath \
+  (cd backend && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" "${GO_BINARY:-go}" build -buildvcs=true -tags embed -trimpath \
     -ldflags="-s -w -X main.Version=$VERSION -X main.Commit=$COMMIT -X main.Date=$BUILD_DATE -X main.BuildType=release" \
     -o "$stage/ikun2api$ext" ./cmd/server)
+  python3 "$script_dir/verify_revision.py" "$stage/ikun2api$ext" --commit "$COMMIT"
   mkdir -p "$stage/deploy"
   for file in deploy/*.sh deploy/*.md deploy/*.service deploy/docker-compose*.yml deploy/config.example.yaml deploy/.env.example; do
     [[ ! -f "$file" ]] || cp "$file" "$stage/deploy/"

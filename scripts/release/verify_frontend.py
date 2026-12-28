@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
@@ -27,6 +28,18 @@ def local_asset(page, ref):
         return None
     return unquote(urlsplit(urljoin('/' + page, ref)).path)
 
+def verify_asset(folder, page, ref):
+    url = local_asset(page, ref)
+    if url is None:
+        return None
+    asset = (folder / url.lstrip('/')).resolve()
+    if not asset.is_relative_to(folder) or not asset.is_file() or not asset.stat().st_size:
+        raise ValueError('Missing frontend asset: ' + ref + ' referenced by ' + page)
+    return url
+
+# Lazy chunks are not necessarily linked by either HTML entry point.
+FONT_URL = re.compile(r"""url\(\s*["']?([^"'()\s]+\.woff2?(?:[?#][^"'()\s]*)?)["']?\s*\)""", re.I)
+
 def verify_tree(folder):
     folder = Path(folder).resolve()
     pages = []
@@ -41,14 +54,13 @@ def verify_tree(folder):
             raise ValueError('Frontend entry has no compiled scripts: ' + page)
         checked = []
         for ref in parser.refs:
-            url = local_asset(page, ref)
-            if url is None:
-                continue
-            asset = (folder / url.lstrip('/')).resolve()
-            if not asset.is_relative_to(folder) or not asset.is_file() or not asset.stat().st_size:
-                raise ValueError('Missing frontend asset: ' + ref + ' referenced by ' + page)
-            checked.append(url)
+            url = verify_asset(folder, page, ref)
+            if url is not None:
+                checked.append(url)
         pages.append({'page': page, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'assets': checked})
+    for css in folder.rglob('*.css'):
+        for ref in FONT_URL.findall(css.read_text(encoding='utf-8')):
+            verify_asset(folder, css.relative_to(folder).as_posix(), ref)
     return {'pages': pages, 'files': sum(p.is_file() for p in folder.rglob('*'))}
 
 if __name__ == '__main__':

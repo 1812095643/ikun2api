@@ -8,6 +8,9 @@ node_modules/
 # 忽略构建输出
 dist/
 ../backend/internal/web/dist/
+# Vite 为监控页及图片工作室生成的带哈希 JS，保留对源码的检查
+/monitor-dist/assets/*-????????.js
+/public/image-studio/static/*-????????.js
 
 # 忽略缓存
 .cache/

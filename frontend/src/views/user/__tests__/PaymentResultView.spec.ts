@@ -157,6 +157,7 @@ describe('PaymentResultView', () => {
   })
 
   it('renders a pending state instead of a failure state when the restored order is still pending', async () => {
+    vi.useFakeTimers()
     routeState.query = {
       resume_token: 'resume-42',
       order_id: '999',
@@ -200,6 +201,10 @@ describe('PaymentResultView', () => {
     expect(wrapper.text()).toContain('payment.result.processing')
     expect(wrapper.text()).not.toContain('payment.result.success')
     expect(wrapper.text()).not.toContain('payment.result.failed')
+
+    wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(resolveOrderPublicByResumeToken).toHaveBeenCalledTimes(1)
   })
 
   it('prefers the public resume-token result over a stale restored DB snapshot', async () => {

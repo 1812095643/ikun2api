@@ -22,7 +22,7 @@ PYNOTES
 {
   echo "version=$version"
   echo "tag=v$version"
-  echo "ghcr=ghcr.io/${GITHUB_REPOSITORY,,}"
+  printf 'ghcr=ghcr.io/%s\n' "$GITHUB_REPOSITORY" | LC_ALL=C tr '[:upper:]' '[:lower:]'
   echo "date=$(git show -s --format=%cI HEAD)"
   echo "commit=$(git rev-parse HEAD)"
 } >> "$GITHUB_OUTPUT"

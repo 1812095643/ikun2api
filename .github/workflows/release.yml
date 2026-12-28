@@ -369,6 +369,7 @@ jobs:
             rm -rf dist/docker
             mkdir -p dist/docker/deploy dist/docker/backend
             tar -xzf "dist/release/ikun2api_${VERSION}_linux_${ARCH}.tar.gz" -C dist/docker ikun2api
+            python3 scripts/release/verify_revision.py dist/docker/ikun2api --commit "$COMMIT"
             cp deploy/docker-entrypoint.sh dist/docker/deploy/
             cp -r backend/resources dist/docker/backend/
             cp Dockerfile.goreleaser dist/docker/Dockerfile

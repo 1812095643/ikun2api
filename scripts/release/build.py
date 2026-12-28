@@ -2,6 +2,7 @@
 """Build one release target from the verified source checkout."""
 import argparse,datetime,json,os,pathlib,re,shutil,subprocess,tarfile,tempfile,zipfile
 from verify_frontend import verify_tree
+from verify_revision import verify_revision
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 def build(target,version,commit,output):
  if not re.fullmatch(r'\d+\.\d+\.\d+',version):raise ValueError('stable semantic version required')
@@ -12,7 +13,8 @@ def build(target,version,commit,output):
   stage=pathlib.Path(temp);binary=stage/('ikun2api.exe' if system=='windows' else 'ikun2api')
   env={**os.environ,'CGO_ENABLED':'0','GOOS':system,'GOARCH':arch}
   date=os.environ.get('BUILD_DATE') or datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-  subprocess.run([os.environ.get('GO_BINARY','go'),'build','-trimpath','-tags=embed','-ldflags',f'-s -w -X main.Version={version} -X main.Commit={commit} -X main.Date={date} -X main.BuildType=release','-o',str(binary),'./cmd/server'],cwd=ROOT/'backend',env=env,check=True)
+  subprocess.run([os.environ.get('GO_BINARY','go'),'build','-buildvcs=true','-trimpath','-tags=embed','-ldflags',f'-s -w -X main.Version={version} -X main.Commit={commit} -X main.Date={date} -X main.BuildType=release','-o',str(binary),'./cmd/server'],cwd=ROOT/'backend',env=env,check=True)
+  verify_revision(binary,commit)
   shutil.copytree(ROOT/'deploy',stage/'deploy',ignore=shutil.ignore_patterns('__pycache__','*.pyc','config.yaml','.env'))
   shutil.copytree(ROOT/'backend/resources',stage/'resources')
   (stage/'third-party-licenses').mkdir()

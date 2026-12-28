@@ -20,8 +20,15 @@ describe("groups model allowlist layout", () => {
   it("uses a drawer and keeps model pricing controls responsive", () => {
     expect(groupsViewSource).toContain('<GroupEditorDrawer :open="showCreateModal"');
     expect(groupsViewSource).toContain('<GroupEditorDrawer :open="showEditModal"');
-    expect(groupsViewSource).toContain(
-      "btn btn-secondary shrink-0 whitespace-nowrap",
-    );
+    const pricingHeaders = groupsViewSource.split('<div class="flex flex-wrap items-start justify-between gap-3">')
+      .slice(1).map(section => section.split("</AntButton>")[0])
+      .filter(section => section.includes("admin.groups.modelPricing.title"));
+    expect(pricingHeaders).toHaveLength(2);
+    for (const form of ["createForm", "editForm"]) {
+      expect(pricingHeaders.some(header =>
+        header.includes('class="min-w-0 flex-1"') &&
+        header.includes(`addGroupPricing(${form}.model_pricing)`)
+      )).toBe(true);
+    }
   });
 });

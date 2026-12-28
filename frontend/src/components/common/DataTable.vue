@@ -190,7 +190,7 @@ function toggleAll(checked: boolean) {
   changeSelection(rows.value.map(row => row.key), checked)
 }
 
-function selectionLabel(row: TableRow) {
+function rowSelectionLabel(row: TableRow) {
   return typeof props.selectionLabel === 'function'
     ? props.selectionLabel(row.row)
     : props.selectionLabel || t('common.selectOption') + ' ' + row.key
@@ -199,7 +199,7 @@ function selectionLabel(row: TableRow) {
 function selectionControl(row?: TableRow) {
   return h(AntCheckbox, {
     'data-test': row ? 'select-row' : 'select-all',
-    'aria-label': row ? selectionLabel(row) : t('common.selectAll'),
+    'aria-label': row ? rowSelectionLabel(row) : t('common.selectAll'),
     checked: row ? selected.value.has(row.key) : allSelected.value,
     indeterminate: !row && selectionMixed.value,
     onClick: (event: MouseEvent) => event.stopPropagation(),
@@ -377,7 +377,7 @@ defineExpose({ virtualizer, shouldVirtualize, sortedData: computed(() => [...sor
         </AntCheckbox>
         <AntCard v-for="item in rows" :key="item.key" size="small" class="data-table-mobile-row"
           :class="{ 'data-table-mobile-selected': selectable && selected.has(item.key) }" v-bind="rowAttributes(item)">
-          <AntCheckbox v-if="selectable" data-test="select-row" :aria-label="selectionLabel(item)"
+          <AntCheckbox v-if="selectable" data-test="select-row" :aria-label="rowSelectionLabel(item)"
             :checked="selected.has(item.key)" @click.stop @update:checked="changeSelection([item.key], $event)" />
           <slot name="mobile-row" :row="item.row">
             <div v-for="column in dataColumns" :key="column.key" :data-field="column.key" class="data-table-mobile-field min-w-0">

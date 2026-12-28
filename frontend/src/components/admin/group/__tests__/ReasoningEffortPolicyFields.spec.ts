@@ -29,7 +29,7 @@ describe("ReasoningEffortPolicyFields", () => {
       global: {
         stubs: {
           Icon: true,
-          Select: {
+          ASelect: {
             props: ["id", "options"],
             template:
               '<div :id="id"><span v-for="option in options" :key="option.value" :data-value="option.value" /></div>',
@@ -82,7 +82,7 @@ describe("ReasoningEffortPolicyFields", () => {
       global: {
         stubs: {
           Icon: { props: ["name"], template: '<i :data-icon="name" />' },
-          Select: {
+          ASelect: {
             props: ["id", "modelValue", "placeholder"],
             template:
               '<input :id="id" :value="modelValue ?? \'\'" :placeholder="placeholder" />',
@@ -118,7 +118,7 @@ describe("ReasoningEffortPolicyFields", () => {
       global: {
         stubs: {
           Icon: { props: ["name"], template: '<i :data-icon="name" />' },
-          Select: { template: "<div />" },
+          ASelect: { template: "<div />" },
         },
       },
     });

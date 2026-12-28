@@ -35,6 +35,7 @@ describe('useTableLoader', () => {
   })
 
   afterEach(() => {
+    window.localStorage.removeItem('table-page-size')
     vi.useRealTimers()
   })
 

@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProfilePasswordForm from '@/components/user/profile/ProfilePasswordForm.vue'
 
 const { changePasswordMock, showSuccessMock, showErrorMock } = vi.hoisted(() => ({
@@ -47,6 +47,12 @@ vi.mock('vue-i18n', async (importOriginal) => {
 })
 
 describe('ProfilePasswordForm', () => {
+  beforeEach(() => {
+    changePasswordMock.mockReset()
+    showSuccessMock.mockClear()
+    showErrorMock.mockClear()
+  })
+
   it('shows validation failures as toast messages instead of inline errors', async () => {
     const wrapper = mount(ProfilePasswordForm)
 

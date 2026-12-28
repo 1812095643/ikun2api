@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import zh from '@/i18n/locales/zh/admin/audit'
 import en from '@/i18n/locales/en/admin/audit'
@@ -6,6 +6,10 @@ import { auditActionLabel } from '../auditAction'
 
 describe('审计动作翻译', () => {
   const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: { admin: zh }, en: { admin: en } } })
+  beforeEach(() => {
+    i18n.global.locale.value = 'zh'
+  })
+
   it('把截图中的自动推导动作翻译为实际操作', () => {
     expect(auditActionLabel('workspace.navigation.read.create', i18n.global.t)).toBe('标记导航消息已读')
     expect(auditActionLabel('usage.dashboard.api_keys_usage.create', i18n.global.t)).toBe('查看 API Key 用量')

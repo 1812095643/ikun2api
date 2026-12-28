@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, type Component } from "vue";
 import { enableAutoUnmount, flushPromises, mount, type DOMWrapper } from "@vue/test-utils";
 
 import type { DefaultPlatformQuotasMap } from "@/api/admin/settings";
@@ -110,6 +110,24 @@ const {
 
 const localeRef = vi.hoisted(() => ({ value: "zh-CN" }));
 
+// The timezone field imports the admin entry point directly.
+vi.mock("@/api/admin", async (importOriginal) => {
+  const api = await importOriginal<typeof import("@/api/admin")>();
+  return {
+    ...api,
+    adminAPI: {
+      ...api.adminAPI,
+      accounts: {
+        ...api.adminAPI.accounts,
+        getOpenAIRequestTimezones: vi.fn().mockResolvedValue({
+          default: "UTC",
+          timezones: ["UTC", "Asia/Shanghai"],
+        }),
+      },
+    },
+  };
+});
+
 vi.mock("@/api", () => ({
   adminAPI: {
     settings: {
@@ -133,6 +151,11 @@ vi.mock("@/api", () => ({
       updateUpstreamBillingProbeSettings,
       getOllamaCloudUsageSettings,
       updateOllamaCloudUsageSettings,
+      getOpenCodeGoUsageSettings: vi.fn().mockResolvedValue({
+        enabled: false,
+        interval_minutes: 60,
+        debounce_minutes: 1,
+      }),
     },
     groups: {
       getAll: getGroups,
@@ -592,19 +615,20 @@ const baseSettingsResponse = {
   },
 };
 
-function mountView(attachTo?: HTMLElement) {
+function mountView(attachTo?: HTMLElement, providerList: Component | true = true) {
   return mount(SettingsView, {
     attachTo,
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
+        RouterLink: true,
         AdminAccessKeysSettings: true,
         Select: SelectStub,
         Toggle: ToggleStub,
         ASwitch: AntSwitchStub,
         Icon: true,
         ConfirmDialog: true,
-        PaymentProviderList: true,
+        PaymentProviderList: providerList,
         PaymentProviderDialog: true,
         GroupBadge: true,
         GroupOptionItem: true,
@@ -1821,24 +1845,7 @@ describe("admin SettingsView payment visible method controls", () => {
       },
     });
 
-    const wrapper = mount(SettingsView, {
-      global: {
-        stubs: {
-          AppLayout: AppLayoutStub,
-          Select: SelectStub,
-          Toggle: ToggleStub,
-          Icon: true,
-          ConfirmDialog: true,
-          PaymentProviderList: PaymentProviderListStub,
-          PaymentProviderDialog: true,
-          GroupBadge: true,
-          GroupOptionItem: true,
-          ProxySelector: true,
-          ImageUpload: ImageUploadStub,
-          BackupSettings: true,
-        },
-      },
-    });
+    const wrapper = mountView(undefined, PaymentProviderListStub);
 
     await flushPromises();
     await openPaymentTab(wrapper);
@@ -2184,24 +2191,7 @@ describe("admin SettingsView payment visible method controls", () => {
       },
     });
 
-    const wrapper = mount(SettingsView, {
-      global: {
-        stubs: {
-          AppLayout: AppLayoutStub,
-          Select: SelectStub,
-          Toggle: ToggleStub,
-          Icon: true,
-          ConfirmDialog: true,
-          PaymentProviderList: PaymentProviderListCapture,
-          PaymentProviderDialog: true,
-          GroupBadge: true,
-          GroupOptionItem: true,
-          ProxySelector: true,
-          ImageUpload: ImageUploadStub,
-          BackupSettings: true,
-        },
-      },
-    });
+    const wrapper = mountView(undefined, PaymentProviderListCapture);
 
     await flushPromises();
     await openPaymentTab(wrapper);
@@ -2523,11 +2513,16 @@ describe("admin SettingsView platform quota matrix", () => {
   };
   const authSources = ["email", "linuxdo", "oidc", "wechat", "github", "google", "dingtalk"] as const;
 
-  function quotaInput(table: DOMWrapper<Element>, platform: string, window: "daily" | "weekly" | "monthly") {
-    const row = table.findAll("tbody tr").find(node => node.get("td").text() === platform);
-    expect(row, `quota row for ${platform}`).toBeDefined();
-    const column = ["daily", "weekly", "monthly"].indexOf(window);
-    return row!.findAll('input[type="number"]')[column];
+  // Index once per rendered matrix instead of rescanning every row for each cell.
+  function quotaInputs(table: DOMWrapper<Element>) {
+    const rows = new Map(table.findAll("tbody tr").map(row =>
+      [row.get("td").text(), row.findAll<HTMLInputElement>('input[type="number"]')] as const,
+    ));
+    return (platform: string, window: "daily" | "weekly" | "monthly") => {
+      const inputs = rows.get(platform);
+      expect(inputs, `quota row for ${platform}`).toHaveLength(3);
+      return inputs![["daily", "weekly", "monthly"].indexOf(window)];
+    };
   }
 
   it("展示所有平台的默认配额行", async () => {
@@ -2630,9 +2625,10 @@ describe("admin SettingsView platform quota matrix", () => {
     await openUsersTab(wrapper);
 
     const table = wrapper.get('[data-testid="default-platform-quotas"]');
+    const quotaInput = quotaInputs(table);
     for (const [platform, limits] of Object.entries(savedQuotas)) {
       for (const window of ["daily", "weekly", "monthly"] as const) {
-        expect((quotaInput(table, platform, window).element as HTMLInputElement).value)
+        expect(quotaInput(platform, window).element.value)
           .toBe(limits[window] === null ? "" : String(limits[window]));
       }
     }
@@ -2666,12 +2662,14 @@ describe("admin SettingsView platform quota matrix", () => {
     const defaults = wrapper.get('[data-testid="default-platform-quotas"]');
     const email = wrapper.get('[data-testid="auth-source-email-panel"]').get("table");
 
-    await quotaInput(defaults, "qwen", "monthly").setValue("");
-    await quotaInput(defaults, "typesafe", "daily").setValue("0");
-    await quotaInput(defaults, "deepseek", "monthly").setValue("-1");
-    await quotaInput(email, "kimi", "weekly").setValue("");
-    await quotaInput(email, "zhipu", "daily").setValue("0");
-    await quotaInput(email, "opencode_go", "weekly").setValue("-1");
+    const defaultInput = quotaInputs(defaults);
+    const emailInput = quotaInputs(email);
+    await defaultInput("qwen", "monthly").setValue("");
+    await defaultInput("typesafe", "daily").setValue("0");
+    await defaultInput("deepseek", "monthly").setValue("-1");
+    await emailInput("kimi", "weekly").setValue("");
+    await emailInput("zhipu", "daily").setValue("0");
+    await emailInput("opencode_go", "weekly").setValue("-1");
     await wrapper.get("form").trigger("submit.prevent");
     await flushPromises();
 

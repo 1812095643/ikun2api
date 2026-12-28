@@ -27,6 +27,16 @@ class FrontendReleaseTests(unittest.TestCase):
         (self.root/'assets/main.css').unlink()
         with self.assertRaisesRegex(ValueError, 'Missing frontend asset'):
             verify_tree(self.root)
+    def test_lazy_studio_stylesheet_requires_local_fonts(self):
+        folder = self.root/'image-studio/static'
+        (folder/'lazy.css').write_text(
+            '@font-face{src:url("./part.woff2?v=1") format("woff2")}'
+            '@font-face{src:url(https://fonts.example/test.woff2)}'
+        )
+        with self.assertRaisesRegex(ValueError, 'part.woff2'):
+            verify_tree(self.root)
+        (folder/'part.woff2').write_bytes(b'font')
+        self.assertEqual(verify_tree(self.root)['files'], 8)
     def test_missing_studio_rejected(self):
         (self.root/'image-studio/index.html').unlink()
         with self.assertRaisesRegex(ValueError, 'image-studio'):

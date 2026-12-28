@@ -30,7 +30,7 @@ const results = computed(() => {
   const pinyin = dictionary.value && hasLatinQuery(query.value)
   return rankSettingsSearch(documents.value, query.value, pinyin ? transliterate : undefined)
 })
-const options = computed(() => results.value.map(({ element, ...result }, value) => ({ ...result, value })))
+const options = computed(() => results.value.map(({ element: _element, ...result }, value) => ({ ...result, value })))
 
 function updateQuery(value: string) {
   query.value = value

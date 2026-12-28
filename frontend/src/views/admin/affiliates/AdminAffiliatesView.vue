@@ -239,7 +239,7 @@ function afterWithdraw(result: AffiliateWithdrawResult, user?: SimpleUser) {
               @click="chooseTab(item.target, 'action' in item ? item.action : undefined)">
               <span>{{ tr('summary.' + item.key) }}</span>
               <strong>{{ item.value }}</strong>
-              <small>{{ item.note || ' ' }}</small>
+              <small>{{ item.note || '\u00a0' }}</small>
             </button>
           </div>
         </div>

@@ -53,7 +53,10 @@ describe('image upload read lifecycle', () => {
   it('does not restore an image after the remove button is clicked', async () => {
     const { wrapper, choose } = uploader()
     await choose()
-    await wrapper.get('button').trigger('click')
+    const remove = wrapper.findAll('button').find(button => button.text().includes('common.remove'))
+    expect(remove).toBeDefined()
+    await remove!.trigger('click')
+    expect(ControlledReader.instances[0].aborted).toBe(true)
     ControlledReader.instances[0].complete('removed image')
     expect(wrapper.emitted('update:modelValue')).toEqual([['']])
   })

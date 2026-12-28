@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProfileEditForm from '@/components/user/profile/ProfileEditForm.vue'
 
 const { updateProfileMock, showErrorMock, authState } = vi.hoisted(() => ({
@@ -22,6 +22,12 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('ProfileEditForm', () => {
+  beforeEach(() => {
+    authState.user = { username: 'alice' }
+    updateProfileMock.mockReset()
+    showErrorMock.mockClear()
+  })
+
   it.each([
     [{ status: 400, code: 'VALIDATION_ERROR', message: 'username is too long' }, 'username is too long'],
     [{ response: { data: { detail: 'backend failure' } } }, 'backend failure'],
