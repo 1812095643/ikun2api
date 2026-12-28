@@ -169,6 +169,7 @@ func TestAPIContracts(t *testing.T) {
 					"last_used_at": null,
 					"last_used_ip": null,
 					"current_concurrency": 0,
+					"concurrency_limit": 0,
 					"quota": 0,
 					"quota_used": 0,
 					"rate_limit_5h": 0,
@@ -195,13 +196,14 @@ func TestAPIContracts(t *testing.T) {
 			setup: func(t *testing.T, deps *contractDeps) {
 				t.Helper()
 				deps.apiKeyRepo.MustSeed(&service.APIKey{
-					ID:        100,
-					UserID:    1,
-					Key:       "sk_custom_1234567890",
-					Name:      "Key One",
-					Status:    service.StatusActive,
-					CreatedAt: deps.now,
-					UpdatedAt: deps.now,
+					ID:               100,
+					UserID:           1,
+					Key:              "sk_custom_1234567890",
+					Name:             "Key One",
+					ConcurrencyLimit: 4,
+					Status:           service.StatusActive,
+					CreatedAt:        deps.now,
+					UpdatedAt:        deps.now,
 				})
 			},
 			method:     http.MethodGet,
@@ -225,6 +227,7 @@ func TestAPIContracts(t *testing.T) {
 							"last_used_at": null,
 							"last_used_ip": null,
 							"current_concurrency": 0,
+							"concurrency_limit": 4,
 							"quota": 0,
 							"quota_used": 0,
 							"rate_limit_5h": 0,

@@ -486,12 +486,21 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		}
 	}
 
+	var scanErr error
+	preamble := newSSEEventLimits(s.cfg, defaultSSEQueueMaxBytes)
 	handleLine := func(wireLine string) {
 		line := wireLine
 		if preserveWire {
 			line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 		}
-		if !clientOutputStarted && streamHeartbeatLine(line) {
+		if !clientOutputStarted && (streamHeartbeatLine(line) || preserveWire && (strings.HasPrefix(line, "id:") || strings.HasPrefix(line, "retry:"))) {
+			// 原样透传要保留注释和 CRLF，但不能仅因心跳就提交响应、阻断换号。
+			// 跨事件限制前导区大小，避免关闭超时后持续心跳占满内存。
+			if preserveWire {
+				if scanErr = preamble.addLine(len(wireLine)); scanErr == nil {
+					pendingLines = append(pendingLines, wireLine)
+				}
+			}
 			return
 		}
 		refusalDetector.ObserveSSELine(line)
@@ -522,16 +531,17 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		flushPending = true
 	}
 
-	var scanErr error
 	if streamInterval <= 0 {
-		for scanner.Scan() {
+		for scanErr == nil && scanner.Scan() {
 			handleLine(scanner.Text())
 		}
-		scanErr = scanner.Err()
+		if scanErr == nil {
+			scanErr = scanner.Err()
+		}
 	} else {
 		pump := newAnthropicNativeLinePump(scanner, streamInterval, s.cfg)
 		defer pump.stop()
-		for {
+		for scanErr == nil {
 			line, rerr := pump.next()
 			if rerr != nil {
 				if !errors.Is(rerr, io.EOF) {

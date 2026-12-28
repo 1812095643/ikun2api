@@ -104,6 +104,10 @@ func (l *sseEventLimits) observe(line []byte, wireBytes int) error {
 		l.bytes, l.lines = 0, 0
 		return nil
 	}
+	return l.addLine(wireBytes)
+}
+
+func (l *sseEventLimits) addLine(wireBytes int) error {
 	if int64(wireBytes) > l.maxBytes-l.bytes || l.lines >= l.maxLines {
 		return l.exceeded()
 	}

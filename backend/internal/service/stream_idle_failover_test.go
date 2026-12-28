@@ -17,7 +17,7 @@ import (
 
 func TestStreamIdleBeforeOutput(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, route := range []string{"raw", "passthrough", "chat", "messages", "buffered", "native", "native_chat", "claude", "claude_passthrough"} {
+	for _, route := range []string{"raw", "raw_wire", "passthrough", "chat", "messages", "buffered", "native", "native_chat", "claude", "claude_passthrough"} {
 		t.Run(route, func(t *testing.T) {
 			t.Parallel()
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -43,8 +43,8 @@ func TestStreamIdleBeforeOutput(t *testing.T) {
 			start := time.Now()
 			var err error
 			switch route {
-			case "raw":
-				_, err = svc.streamRawChatCompletions(c, resp, account, "model", "model", "model", nil, nil, start, 0, false)
+			case "raw", "raw_wire":
+				_, err = svc.streamRawChatCompletions(c, resp, account, "model", "model", "model", nil, nil, start, 0, route == "raw_wire")
 			case "passthrough":
 				_, err = svc.handleStreamingResponsePassthrough(ctx, resp, c, account, start, "model", "model")
 			case "chat":
