@@ -177,9 +177,12 @@ func TestProxyFailureGuardTransportIdleTimeoutStopsBodyAndQuarantines(t *testing
 		t.Fatal("idle stream was not cancelled")
 	}
 	resp.Body.Close()
-	store.mu.Lock()
-	require.NotNil(t, store.state)
-	store.mu.Unlock()
+	// 保护器先取消流再写入隔离记录，读到取消错误时写入可能仍在进行。
+	require.Eventually(t, func() bool {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		return store.state != nil && store.state.Generation != ""
+	}, time.Second, 5*time.Millisecond, "missing persisted quarantine generation")
 }
 
 func TestProxyFailureGuardRecoveryProbeRequiresWorkingProxy(t *testing.T) {

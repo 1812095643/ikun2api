@@ -191,11 +191,19 @@ func (w *worker) run(ctx context.Context, l lease) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() {
+	revoke := func() error {
+		if grant == "" {
+			return nil
+		}
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Second)
 		defer stop()
-		_ = r.ledger.RevokeIssuedGrant(cleanup, l.task, l.agent, grant, time.Now())
-	}()
+		if err := r.ledger.RevokeIssuedGrant(cleanup, l.task, l.agent, grant, time.Now()); err != nil {
+			return err
+		}
+		grant = ""
+		return nil
+	}
+	defer func() { _ = revoke() }()
 	req := roundRequest{Prompt: profile(l), Tools: roundTools(l), Model: l.cfg.Model, Context: l.cfg.ContextTokens, Output: l.cfg.OutputTokens}
 	raw, _ := json.Marshal(req)
 	budget := req.Context - req.Output - len(raw) - 800
@@ -245,23 +253,30 @@ func (w *worker) run(ctx context.Context, l lease) (err error) {
 			return err
 		}
 		if result.Kind == "done" {
+			// 完成状态一经发布即可被读取，先确认当前代次的工具凭证已撤销。
+			if err := revoke(); err != nil {
+				return ErrUnavailable
+			}
 			return r.store.finish(ctx, l, "completed", "", result.Text)
 		}
 		// 工具授权不延长到登录会话的寿命；每轮响应后在执行具体工具前轮换。
 		// 这样模型思考时间不受 15 分钟凭证上限影响，旧凭证则立即撤销。
-		grant, err = r.issueGrant(ctx, l, roundGrantScope(req.Tools), time.Now())
+		// 轮换失败时旧授权仍可能有效，保留原凭证供退出清理。
+		nextGrant, err := r.issueGrant(ctx, l, roundGrantScope(req.Tools), time.Now())
 		if err != nil {
 			return err
 		}
+		grant = nextGrant
 		value, terminal, e := r.tool(ctx, l, grant, req.Tools, result.Call)
 		if e != nil || terminal {
 			return e
 		}
 		if result.Call.Name == "tool_search" {
-			grant, err = r.rotateTools(ctx, l, result.Call.Arguments["query"].(string), &req)
+			nextGrant, err = r.rotateTools(ctx, l, result.Call.Arguments["query"].(string), &req)
 			if err != nil {
 				return err
 			}
+			grant = nextGrant
 		}
 		extra = append(extra, transcriptLine{Role: "assistant", Call: result.Call}, transcriptLine{Role: "tool", Call: result.Call, Text: value})
 	}

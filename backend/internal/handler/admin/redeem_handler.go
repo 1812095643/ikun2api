@@ -208,17 +208,6 @@ func (h *RedeemHandler) CreateAndRedeem(c *gin.Context) {
 		response.ErrorFrom(c, service.ErrLegacySubscriptionRetired)
 		return
 	}
-	if req.Type == "subscription" {
-		if req.GroupID == nil {
-			response.BadRequest(c, "group_id is required for subscription type")
-			return
-		}
-		if req.ValidityDays == 0 {
-			response.BadRequest(c, "validity_days must not be zero for subscription type")
-			return
-		}
-	}
-
 	expiresAt, err := resolveRedeemCodeExpiresAt(req.ExpiresAt, req.ExpiresInDays)
 	if err != nil {
 		response.ErrorFrom(c, err)

@@ -251,17 +251,28 @@ func testEntSQLTx(t *testing.T) (*dbent.Client, *sql.Tx) {
 
 func testRedis(t *testing.T) *redisclient.Client {
 	t.Helper()
+	return newTestRedisClient(t, testRedisNamespace(t))
+}
 
+func newTestRedisClient(t *testing.T, prefix string) *redisclient.Client {
+	t.Helper()
+	opts := *integrationRedis.Options()
+	rdb := redisclient.NewClient(&opts)
+	rdb.AddHook(prefixHook{prefix: prefix})
+
+	t.Cleanup(func() { _ = rdb.Close() })
+	return rdb
+}
+
+// 同一用例的多个客户端共享前缀，其他用例仍然隔离。先关闭客户端再清理键。
+func testRedisNamespace(t *testing.T) string {
+	t.Helper()
 	prefix := fmt.Sprintf(
 		"it:%s:%d:%d:",
 		sanitizeRedisNamespace(t.Name()),
 		time.Now().UnixNano(),
 		atomic.AddUint64(&redisNamespaceSeq, 1),
 	)
-
-	opts := *integrationRedis.Options()
-	rdb := redisclient.NewClient(&opts)
-	rdb.AddHook(prefixHook{prefix: prefix})
 
 	t.Cleanup(func() {
 		ctx := context.Background()
@@ -279,11 +290,8 @@ func testRedis(t *testing.T) *redisclient.Client {
 				break
 			}
 		}
-
-		_ = rdb.Close()
 	})
-
-	return rdb
+	return prefix
 }
 
 func assertTTLWithin(t *testing.T, ttl time.Duration, min, max time.Duration) {

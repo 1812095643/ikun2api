@@ -14,17 +14,33 @@ import (
 
 type lockedReductionReadRepo struct {
 	service.UserSubscriptionRepository
-	afterRead func(*service.UserSubscription)
+	codes     *legacyReductionCodes
 	lockReads atomic.Int32
 }
 
-func (r *lockedReductionReadRepo) GetByUserIDAndGroupID(ctx context.Context, u, g int64) (*service.UserSubscription, error) {
-	sub, err := r.UserSubscriptionRepository.GetByUserIDAndGroupID(ctx, u, g)
-	if err == nil && r.afterRead != nil {
-		r.afterRead(sub)
-	}
-	return sub, err
+// 旧订阅在读取兑换码后即被拒绝，必须在这个位置同步并发请求。
+type legacyReductionCodes struct {
+	service.RedeemCodeRepository
+	afterRead func()
 }
+
+func (r *legacyReductionCodes) GetByCode(ctx context.Context, code string) (*service.RedeemCode, error) {
+	row, err := r.RedeemCodeRepository.GetByCode(ctx, code)
+	if err == nil && r.afterRead != nil {
+		r.afterRead()
+	}
+	return row, err
+}
+
+func (r *legacyReductionCodes) requireUnused(t *testing.T, code string) {
+	t.Helper()
+	row, err := r.RedeemCodeRepository.GetByCode(context.Background(), code)
+	require.NoError(t, err)
+	require.Equal(t, service.StatusUnused, row.Status)
+	require.Nil(t, row.UsedBy)
+	require.Nil(t, row.UsedAt)
+}
+
 func (r *lockedReductionReadRepo) GetByIDForUpdate(ctx context.Context, id int64) (*service.UserSubscription, error) {
 	r.lockReads.Add(1)
 	return r.UserSubscriptionRepository.GetByIDForUpdate(ctx, id)
@@ -52,8 +68,8 @@ func newReductionLockFixture(t *testing.T, name string) (*service.RedeemService,
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	sub, err := client.UserSubscription.Create().SetUserID(user.ID).SetGroupID(group.ID).SetStartsAt(now.Add(-time.Hour)).SetExpiresAt(now.AddDate(0, 0, 10)).SetStatus(service.SubscriptionStatusActive).SetNotes("initial").Save(ctx)
 	require.NoError(t, err)
-	repo := &lockedReductionReadRepo{UserSubscriptionRepository: NewUserSubscriptionRepository(client)}
-	codes := NewRedeemCodeRepository(client)
+	codes := &legacyReductionCodes{RedeemCodeRepository: NewRedeemCodeRepository(client)}
+	repo := &lockedReductionReadRepo{UserSubscriptionRepository: NewUserSubscriptionRepository(client), codes: codes}
 	values := []string{name + "-first", name + "-second"}
 	for _, value := range values {
 		require.NoError(t, codes.Create(ctx, &service.RedeemCode{Code: value, Type: service.RedeemTypeSubscription, Status: service.StatusUnused, ValidityDays: -1, GroupID: &group.ID}))
@@ -62,30 +78,30 @@ func newReductionLockFixture(t *testing.T, name string) (*service.RedeemService,
 	redeem := service.NewRedeemService(codes, NewUserRepository(client, integrationDB), subscriptions, nil, nil, client, nil, nil)
 	return redeem, repo, userSubscriptionEntityToService(sub), user.ID, values
 }
-func TestRedeemReductionPreservesRenewal(t *testing.T) {
+func TestRedeemReductionRetiredCodePreservesRenewal(t *testing.T) {
 	redeem, repo, sub, userID, codes := newReductionLockFixture(t, "reduction-renewal")
 	renewed := sub.ExpiresAt.AddDate(0, 0, 10)
-	repo.afterRead = func(stale *service.UserSubscription) {
-		// Commit renewal on another connection after the deduction's initial read.
-		require.NoError(t, repo.UserSubscriptionRepository.ExtendExpiry(context.Background(), stale.ID, renewed))
-		require.NoError(t, repo.UserSubscriptionRepository.UpdateNotes(context.Background(), stale.ID, "renewal"))
+	repo.codes.afterRead = func() {
+		require.NoError(t, repo.ExtendExpiry(context.Background(), sub.ID, renewed))
+		require.NoError(t, repo.UpdateNotes(context.Background(), sub.ID, "renewal"))
 	}
 	_, err := redeem.RedeemForAdminFulfillment(context.Background(), userID, codes[0])
-	require.NoError(t, err)
+	require.ErrorIs(t, err, service.ErrLegacySubscriptionRetired)
 	got, err := repo.GetByID(context.Background(), sub.ID)
 	require.NoError(t, err)
-	require.True(t, renewed.AddDate(0, 0, -1).Equal(got.ExpiresAt))
-	require.Contains(t, got.Notes, "renewal")
-	require.Contains(t, got.Notes, codes[0])
-	require.EqualValues(t, 1, repo.lockReads.Load())
+	require.True(t, renewed.Equal(got.ExpiresAt))
+	require.Equal(t, "renewal", got.Notes)
+	require.Zero(t, repo.lockReads.Load())
+	repo.codes.requireUnused(t, codes[0])
 }
-func TestRedeemConcurrentReductionsBothApply(t *testing.T) {
+
+func TestRedeemConcurrentReductionsRejectBothRetiredCodes(t *testing.T) {
 	redeem, repo, sub, userID, codes := newReductionLockFixture(t, "reduction-concurrent")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	ready := make(chan struct{}, 2)
 	release := make(chan struct{})
-	repo.afterRead = func(*service.UserSubscription) {
+	repo.codes.afterRead = func() {
 		ready <- struct{}{}
 		select {
 		case <-release:
@@ -107,16 +123,17 @@ func TestRedeemConcurrentReductionsBothApply(t *testing.T) {
 	for range 2 {
 		select {
 		case err := <-results:
-			require.NoError(t, err)
+			require.ErrorIs(t, err, service.ErrLegacySubscriptionRetired)
 		case <-ctx.Done():
 			t.Fatal("deductions did not finish")
 		}
 	}
 	got, err := repo.GetByID(ctx, sub.ID)
 	require.NoError(t, err)
-	require.True(t, sub.ExpiresAt.AddDate(0, 0, -2).Equal(got.ExpiresAt))
+	require.True(t, sub.ExpiresAt.Equal(got.ExpiresAt))
+	require.Equal(t, sub.Notes, got.Notes)
 	for _, code := range codes {
-		require.Contains(t, got.Notes, code)
+		repo.codes.requireUnused(t, code)
 	}
-	require.EqualValues(t, 2, repo.lockReads.Load())
+	require.Zero(t, repo.lockReads.Load())
 }

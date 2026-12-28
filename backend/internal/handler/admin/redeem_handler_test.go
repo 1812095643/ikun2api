@@ -63,68 +63,36 @@ func TestCreateAndRedeem_TypeDefaultsToBalance(t *testing.T) {
 		"omitting type should default to balance and pass validation")
 }
 
-func TestCreateAndRedeem_SubscriptionRequiresGroupID(t *testing.T) {
-	h := newCreateAndRedeemHandler()
-	code := postCreateAndRedeemValidation(t, h, map[string]any{
-		"code":          "test-sub-no-group",
-		"type":          "subscription",
-		"value":         29.9,
-		"user_id":       1,
-		"validity_days": 30,
-		// group_id 缺失
-	})
-
-	assert.Equal(t, http.StatusBadRequest, code)
-}
-
-func TestCreateAndRedeem_SubscriptionRequiresNonZeroValidityDays(t *testing.T) {
-	groupID := int64(5)
-	h := newCreateAndRedeemHandler()
-
-	// zero should be rejected
-	t.Run("zero", func(t *testing.T) {
-		code := postCreateAndRedeemValidation(t, h, map[string]any{
-			"code":          "test-sub-bad-days-zero",
-			"type":          "subscription",
-			"value":         29.9,
-			"user_id":       1,
-			"group_id":      groupID,
-			"validity_days": 0,
+func TestCreateAndRedeem_RetiredSubscriptionAlwaysForbidden(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		groupID, days int
+	}{
+		{"missing_group", 0, 30},
+		{"zero_days", 5, 0},
+		{"negative_days", 5, -7},
+		{"valid_legacy_parameters", 5, 31},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := map[string]any{"code": "test-sub-retired", "type": "subscription", "value": 29.9, "user_id": 1, "validity_days": tc.days}
+			if tc.groupID != 0 {
+				body["group_id"] = tc.groupID
+			}
+			payload, err := json.Marshal(body)
+			require.NoError(t, err)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/admin/redeem-codes/create-and-redeem", bytes.NewReader(payload))
+			c.Request.Header.Set("Content-Type", "application/json")
+			newCreateAndRedeemHandler().CreateAndRedeem(c)
+			require.Equal(t, http.StatusForbidden, w.Code)
+			var response struct {
+				Reason string `json:"reason"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+			require.Equal(t, "LEGACY_SUBSCRIPTION_RETIRED", response.Reason)
 		})
-
-		assert.Equal(t, http.StatusBadRequest, code)
-	})
-
-	// negative should pass validation (used for refund/reduction)
-	t.Run("negative_passes_validation", func(t *testing.T) {
-		code := postCreateAndRedeemValidation(t, h, map[string]any{
-			"code":          "test-sub-negative-days",
-			"type":          "subscription",
-			"value":         29.9,
-			"user_id":       1,
-			"group_id":      groupID,
-			"validity_days": -7,
-		})
-
-		assert.NotEqual(t, http.StatusBadRequest, code,
-			"negative validity_days should pass validation for refund")
-	})
-}
-
-func TestCreateAndRedeem_SubscriptionValidParamsPassValidation(t *testing.T) {
-	groupID := int64(5)
-	h := newCreateAndRedeemHandler()
-	code := postCreateAndRedeemValidation(t, h, map[string]any{
-		"code":          "test-sub-valid",
-		"type":          "subscription",
-		"value":         29.9,
-		"user_id":       1,
-		"group_id":      groupID,
-		"validity_days": 31,
-	})
-
-	assert.NotEqual(t, http.StatusBadRequest, code,
-		"valid subscription params should pass validation")
+	}
 }
 
 func TestCreateAndRedeem_BalanceIgnoresSubscriptionFields(t *testing.T) {

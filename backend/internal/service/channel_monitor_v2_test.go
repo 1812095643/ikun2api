@@ -428,7 +428,7 @@ func TestErrorsForViewerStripsDetailsAndCountsForNonAdmin(t *testing.T) {
 func TestSnapshotRedactsPublicConfigPolicyFields(t *testing.T) {
 	updatedBy := int64(9)
 	repo := &channelMonitorV2RepoStub{
-		config: ChannelMonitorV2Config{Enabled: true},
+		config: ChannelMonitorV2Config{Enabled: true, HideThroughput: true},
 		snap: &ChannelMonitorV2Snapshot{
 			Config: ChannelMonitorV2Config{
 				Version:                3,

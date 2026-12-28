@@ -150,7 +150,7 @@ func TestForwardAsChatCompletions_OAuthAccountKeepsSynthesizedMetadataUserID(t *
 			httpUpstream:    upstream,
 			identityService: identity,
 		}
-		account := &Account{ID: 1, Platform: PlatformAnthropic, Type: AccountTypeOAuth, Credentials: map[string]any{"access_token": "tok"}}
+		account := &Account{ID: 1, Platform: PlatformAnthropic, Status: StatusActive, Schedulable: true, Type: AccountTypeOAuth, Credentials: map[string]any{"access_token": "tok"}}
 		_, err := svc.ForwardAsChatCompletions(context.Background(), chatMetaContext(body), account, body, nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, upstream.lastBody)

@@ -1441,11 +1441,13 @@ func TestHandleGeminiStreamingResponse_EventSeparatorIsExactlyOneBlankLine(t *te
 	require.NotNil(t, result)
 
 	body := rec.Body.String()
-	events := strings.Split(body, "\n\n")
-	require.Len(t, events, 3)
-	require.Empty(t, events[2])
-	require.JSONEq(t, first, strings.TrimPrefix(events[0], "data: "))
-	require.JSONEq(t, second, strings.TrimPrefix(events[1], "data: "))
+	frames := strings.Split(body, "\n\n")
+	require.Len(t, frames, 3)
+	require.Empty(t, frames[2])
+	for i, want := range []string{first, second} {
+		require.True(t, strings.HasPrefix(frames[i], "data: "))
+		require.JSONEq(t, want, strings.TrimPrefix(frames[i], "data: "))
+	}
 	require.NotContains(t, body, "\n\n\n", "events must be separated by exactly one blank line")
 
 	// 模拟 google-genai 的切帧方式：按 "\n\n" 切，每个非空 token 都必须以 "data" 为前缀

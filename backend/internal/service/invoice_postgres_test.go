@@ -453,6 +453,62 @@ func TestInvoiceOrderAllocationPostgres(t *testing.T) {
 	after, err := s.Stats(ctx)
 	require.NoError(t, err)
 	require.NotEqual(t, initial.IssuedAmounts["CNY"], after.IssuedAmounts["CNY"])
+	// Drive both public service operations against the same paid order. The
+	// refund request only changes local state and never calls a payment provider.
+	provider, err := db.PaymentProviderInstance.Create().SetProviderKey(payment.TypeAlipay).
+		SetName("invoice-refund-test").SetConfig("{}").SetEnabled(true).
+		SetAllowUserRefund(true).SetRefundEnabled(true).Save(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.PaymentProviderInstance.DeleteOneID(provider.ID).Exec(ctx) })
+	for _, order := range []string{"invoice first", "refund first", "concurrent"} {
+		t.Run(order, func(t *testing.T) {
+			owner := addUser()
+			first := invoiceTestOrder(t, db, owner, 320, "CNY")
+			second := invoiceTestOrder(t, db, owner, 300, "CNY")
+			_, err := db.PaymentOrder.UpdateOneID(second.ID).
+				SetOrderType(payment.OrderTypeBalance).SetProviderInstanceID(fmt.Sprint(provider.ID)).
+				SetProviderSnapshot(map[string]any{"currency": "CNY", "provider_instance_id": fmt.Sprint(provider.ID), "provider_key": payment.TypeAlipay}).Save(ctx)
+			require.NoError(t, err)
+			app := InvoiceApplication{Header: InvoiceHeader{Kind: "personal", Name: "合单", Email: owner.Email},
+				Currency: "CNY", Amount: "500.00", OrderIDs: []int64{first.ID, second.ID}}
+			payments := &PaymentService{entClient: db, userRepo: &mockUserRepo{getByIDUser: &User{Balance: 620}}}
+			apply := func() error { _, err := s.Create(ctx, owner.ID, app); return err }
+			refund := func() error { return payments.RequestRefund(ctx, second.ID, owner.ID, "refund test") }
+			var invoiceErr, refundErr error
+			switch order {
+			case "invoice first":
+				invoiceErr = apply()
+				require.NoError(t, invoiceErr)
+				refundErr = refund()
+			case "refund first":
+				refundErr = refund()
+				require.NoError(t, refundErr)
+				invoiceErr = apply()
+			case "concurrent":
+				start := make(chan struct{})
+				refundDone := make(chan error, 1)
+				go func() { <-start; refundDone <- refund() }()
+				close(start)
+				invoiceErr = apply()
+				refundErr = <-refundDone
+			}
+			stored, err := db.PaymentOrder.Get(ctx, second.ID)
+			require.NoError(t, err)
+			var invoices int
+			require.NoError(t, invoiceRow(ctx, db, "SELECT COUNT(*) FROM invoice_requests WHERE user_id=$1", []any{owner.ID}, &invoices))
+			if invoiceErr == nil {
+				require.Equal(t, "INVOICE_REFUND_RESERVED", infraerrors.Reason(refundErr))
+				require.Equal(t, OrderStatusCompleted, stored.Status)
+				require.Equal(t, 1, invoices)
+			} else {
+				require.NoError(t, refundErr)
+				require.Equal(t, "INVOICE_ORDER_UNAVAILABLE", infraerrors.Reason(invoiceErr))
+				require.Equal(t, OrderStatusRefundRequested, stored.Status)
+				require.Zero(t, invoices)
+			}
+		})
+	}
+
 }
 func TestInvoiceBillingOrdersPostgres(t *testing.T) {
 	dsn := os.Getenv("INVOICE_TEST_POSTGRES_DSN")

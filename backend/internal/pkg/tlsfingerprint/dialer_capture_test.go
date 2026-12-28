@@ -137,7 +137,7 @@ func TestDialerAgainstCaptureServer(t *testing.T) {
 			}
 			effectiveKeyShare := tc.profile.KeyShareGroups
 			if len(effectiveKeyShare) == 0 {
-				effectiveKeyShare = []uint16{29} // X25519
+				effectiveKeyShare = []uint16{uint16(utls.X25519MLKEM768), uint16(utls.X25519)}
 			}
 			effectivePSKModes := tc.profile.PSKModes
 			if len(effectivePSKModes) == 0 {
@@ -347,6 +347,7 @@ func TestBuildClientHelloSpecNewFields(t *testing.T) {
 
 	// Test nil profile uses all defaults
 	specDefault := buildClientHelloSpecFromProfile(nil)
+	foundDefaultKeyShare := false
 	for _, ext := range specDefault.Extensions {
 		switch e := ext.(type) {
 		case *utls.ALPNExtension:
@@ -358,11 +359,14 @@ func TestBuildClientHelloSpecNewFields(t *testing.T) {
 				t.Errorf("default versions: got %v, want 2 entries", e.Versions)
 			}
 		case *utls.KeyShareExtension:
-			if len(e.KeyShares) != 1 {
-				t.Errorf("default key shares: got %d, want 1", len(e.KeyShares))
+			foundDefaultKeyShare = true
+			if len(e.KeyShares) != 2 || e.KeyShares[0].Group != utls.X25519MLKEM768 || e.KeyShares[1].Group != utls.X25519 {
+				t.Error("default key shares must be X25519MLKEM768 followed by X25519")
 			}
 		}
 	}
 
-	t.Log("TestBuildClientHelloSpecNewFields passed")
+	if !foundDefaultKeyShare {
+		t.Error("missing default key share extension")
+	}
 }

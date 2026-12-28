@@ -187,7 +187,12 @@ func TestAnthropicCompatStreaming_IdleUpstreamEndsWithinInterval(t *testing.T) {
 				require.Equal(t, disconnect, got.result.ClientDisconnect)
 				require.Equal(t, disconnect, writer.failed)
 				require.Equal(t, 20, got.result.Usage.InputTokens)
-				require.Equal(t, 1, got.result.Usage.OutputTokens)
+				// 无终态且客户端断开时，按 "first"+"second" 的 11 字节向上估算。
+				wantOutput := 1
+				if disconnect {
+					wantOutput = 3
+				}
+				require.Equal(t, wantOutput, got.result.Usage.OutputTokens)
 				require.Zero(t, writer.writesAfterError)
 				_, werr := io.WriteString(pw, "event: ping\n")
 				require.Error(t, werr, "upstream body must be closed after idle timeout")
@@ -723,7 +728,7 @@ func TestForwardAsCompatStreaming_IdleTimeoutTriggersStreamTimeoutHandling(t *te
 			wantPenalty int
 		}{
 			{name: "client_online", stream: anthropicStreamTruncatedBeforeMessageDelta(), marker: "\x00never-written", wantErr: true, wantOutput: 1, wantPenalty: 1},
-			{name: "client_disconnected", stream: anthropicStreamTruncatedBeforeMessageDelta(), marker: "second", wantOutput: 1},
+			{name: "client_disconnected", stream: anthropicStreamTruncatedBeforeMessageDelta(), marker: "second", wantOutput: 3},
 			{name: "after_message_stop", stream: anthropicStreamWithMidStreamText(), marker: "\x00never-written", wantOutput: 42},
 			{name: "after_stop_reason", stream: anthropicStreamWithoutMessageStop(), marker: "\x00never-written", wantOutput: 42},
 		} {

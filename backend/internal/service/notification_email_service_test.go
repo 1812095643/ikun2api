@@ -458,12 +458,32 @@ func TestNotificationEmailPreferenceKeyUsesShortStableHashAndReadsLegacyKey(t *t
 	require.True(t, unsubscribed)
 }
 
+type notificationEmailUsers struct {
+	UserRepository
+	usersByEmail map[string]*User
+	usersByID    map[int64]*User
+}
+
+func (r *notificationEmailUsers) GetByEmail(_ context.Context, email string) (*User, error) {
+	if user := r.usersByEmail[email]; user != nil {
+		return user, nil
+	}
+	return nil, ErrUserNotFound
+}
+
+func (r *notificationEmailUsers) GetByID(_ context.Context, id int64) (*User, error) {
+	if user := r.usersByID[id]; user != nil {
+		return user, nil
+	}
+	return nil, ErrUserNotFound
+}
+
 func TestNotificationEmailUsernameAndFallback(t *testing.T) {
 	ctx := context.Background()
 	smtp := startNotificationEmailTestSMTPServer(t)
 	repo := newNotificationEmailMemorySettingRepo()
 	require.NoError(t, repo.SetMultiple(ctx, smtp.settings()))
-	users := &userRepoStub{
+	users := &notificationEmailUsers{
 		usersByEmail: map[string]*User{"reader@example.com": {Username: "  真名 <A>  "}},
 		usersByID:    map[int64]*User{42: {Username: "账户昵称"}, 43: {Username: "  "}},
 	}

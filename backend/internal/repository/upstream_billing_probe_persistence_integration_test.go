@@ -491,15 +491,21 @@ func TestSweepExpiredProxyFallbackRerouteDeletesProbeSnapshot(t *testing.T) {
 	tx := testEntTx(t)
 	proxyRepo := newProxyRepositoryWithSQL(tx.Client(), tx)
 	accountRepo := newAccountRepositoryWithSQL(tx.Client(), tx, nil)
+	backup := &service.Proxy{
+		Name: "probe-backup", Protocol: "http", Host: "127.0.0.1", Port: 8081,
+		Status: service.StatusActive, FallbackMode: service.FallbackModeNone, ExpiryWarnDays: 7,
+	}
+	require.NoError(t, proxyRepo.Create(ctx, backup))
 	past := time.Now().Add(-time.Hour)
 	proxy := &service.Proxy{
-		Name:           "expired-probe-proxy-direct",
+		Name:           "expired-probe-proxy",
 		Protocol:       "http",
 		Host:           "127.0.0.1",
 		Port:           8080,
 		Status:         service.StatusActive,
 		ExpiresAt:      &past,
-		FallbackMode:   service.FallbackModeDirect,
+		FallbackMode:   service.FallbackModeProxy,
+		BackupProxyID:  &backup.ID,
 		ExpiryWarnDays: 7,
 	}
 	require.NoError(t, proxyRepo.Create(ctx, proxy))
@@ -521,7 +527,7 @@ func TestSweepExpiredProxyFallbackRerouteDeletesProbeSnapshot(t *testing.T) {
 
 	got, err := accountRepo.GetByID(ctx, account.ID)
 	require.NoError(t, err)
-	require.Nil(t, got.ProxyID)
+	require.Equal(t, &backup.ID, got.ProxyID)
 	require.NotContains(t, got.Extra, service.UpstreamBillingProbeExtraKey)
 	require.Equal(t, []int64{account.ID}, latestBulkAccountOutboxPayload(t, ctx, tx))
 }

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/servertiming"
@@ -150,6 +151,11 @@ func metricDuration(t *testing.T, header, metric string) float64 {
 }
 
 func TestServerTimingConnectorRecordsDriverCallsWithoutRowLifetime(t *testing.T) {
+	// Isolate driver sleeps from scheduler delays while other packages run.
+	synctest.Test(t, checkDriverAndRowProcessingTime)
+}
+
+func checkDriverAndRowProcessingTime(t *testing.T) {
 	startedAt := time.Now()
 	collector := servertiming.New(startedAt)
 	ctx := servertiming.WithCollector(context.Background(), collector)
@@ -177,7 +183,8 @@ func TestServerTimingConnectorRecordsDriverCallsWithoutRowLifetime(t *testing.T)
 	}
 
 	// Application work between row reads must remain app time.
-	time.Sleep(30 * time.Millisecond)
+	const processing = 30 * time.Millisecond
+	time.Sleep(processing)
 	if err := rows.Next(values); err != io.EOF {
 		t.Fatalf("rows.Next() = %v, want EOF", err)
 	}
@@ -192,8 +199,11 @@ func TestServerTimingConnectorRecordsDriverCallsWithoutRowLifetime(t *testing.T)
 	if strings.Contains(header, "sensitive") {
 		t.Fatalf("SQL text leaked into header: %q", header)
 	}
-	if app, db := metricDuration(t, header, "app"), metricDuration(t, header, "db"); app <= db {
-		t.Fatalf("row processing gap was counted as DB time: app=%.1fms db=%.1fms header=%q", app, db, header)
+	// Connect, Exec, Query, two Next calls and Close are the only DB work.
+	app := metricDuration(t, header, "app")
+	db := metricDuration(t, header, "db")
+	if app != float64(processing.Milliseconds()) || db != float64((6*fakeDriverDelay).Milliseconds()) {
+		t.Fatalf("unexpected row processing or driver time: app=%.1fms db=%.1fms header=%q", app, db, header)
 	}
 }
 

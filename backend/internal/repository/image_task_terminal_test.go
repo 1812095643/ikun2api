@@ -5,9 +5,6 @@ package repository
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,24 +17,10 @@ import (
 
 func taskRedisClients(t *testing.T) (*redis.Client, *redis.Client) {
 	t.Helper()
-	redisServer, err := exec.LookPath("redis-server")
-	if err != nil {
-		t.Skip("redis-server not installed")
-	}
-	dir, err := os.MkdirTemp("/tmp", "image-task-")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "redis.sock")
-	cmd := exec.Command(redisServer, "--port", "0", "--unixsocket", sock, "--unixsocketperm", "700", "--dir", dir, "--save", "", "--appendonly", "no")
-	require.NoError(t, cmd.Start())
-	t.Cleanup(func() { _ = cmd.Process.Signal(os.Interrupt); _ = cmd.Wait() })
-	client := func() *redis.Client {
-		c := redis.NewClient(&redis.Options{Network: "unix", Addr: sock})
-		t.Cleanup(func() { _ = c.Close() })
-		return c
-	}
-	a, b := client(), client()
-	require.Eventually(t, func() bool { return a.Ping(t.Context()).Err() == nil }, 5*time.Second, 20*time.Millisecond)
+	prefix := testRedisNamespace(t)
+	a, b := newTestRedisClient(t, prefix), newTestRedisClient(t, prefix)
+	require.NoError(t, a.Ping(t.Context()).Err())
+	require.NoError(t, b.Ping(t.Context()).Err())
 	return a, b
 }
 

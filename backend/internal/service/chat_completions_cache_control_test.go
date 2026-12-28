@@ -94,9 +94,9 @@ func TestForwardAsChatCompletions_TopLevelAutoCache(t *testing.T) {
 			}}),
 		}
 		account := &Account{
-			ID:          1,
-			Platform:    PlatformAnthropic,
-			Type:        AccountTypeOAuth,
+			ID:       1,
+			Platform: PlatformAnthropic,
+			Type:     AccountTypeOAuth, Status: StatusActive, Schedulable: true,
 			Credentials: map[string]any{"access_token": "tok"},
 		}
 
@@ -110,9 +110,9 @@ func TestForwardAsChatCompletions_TopLevelAutoCache(t *testing.T) {
 		upstream := chatMetaStreamUpstream()
 		svc := &GatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
 		account := &Account{
-			ID:          2,
-			Platform:    PlatformAnthropic,
-			Type:        AccountTypeSetupToken,
+			ID:       2,
+			Platform: PlatformAnthropic,
+			Type:     AccountTypeSetupToken, Status: StatusActive, Schedulable: true,
 			Credentials: map[string]any{"access_token": "setup-tok"},
 		}
 

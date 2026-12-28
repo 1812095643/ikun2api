@@ -92,7 +92,13 @@ func TestAffiliateEasyPayCheckout(t *testing.T) {
 	svc := service.NewPaymentService(client, payment.NewRegistry(), payment.NewDefaultLoadBalancer(client, key), redeem, nil, cfg, users, nil, aff)
 	makeUser := func() *service.User {
 		u := mustCreateUser(t, client, &service.User{Email: fmt.Sprintf("checkout-%d@example.test", time.Now().UnixNano()), PasswordHash: "unused", Role: service.RoleUser, Status: service.StatusActive, Concurrency: 1})
-		t.Cleanup(func() { _, _ = integrationDB.ExecContext(ctx, "DELETE FROM users WHERE id=$1", u.ID) })
+		t.Cleanup(func() {
+			// 删除用户会清空兑换码的 used_by，先回收本用例的支付兑换记录。
+			_, err := integrationDB.ExecContext(ctx, "DELETE FROM redeem_codes WHERE used_by=$1", u.ID)
+			require.NoError(t, err)
+			_, err = integrationDB.ExecContext(ctx, "DELETE FROM users WHERE id=$1", u.ID)
+			require.NoError(t, err)
+		})
 		return u
 	}
 	inviter := makeUser()
