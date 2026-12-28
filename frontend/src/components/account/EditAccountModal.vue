@@ -1587,6 +1587,7 @@
       </div>
 
       <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.advanced') }}</h3>
+      <AccountCapacitySettings v-model="capacitySettings" :open-a-i="account.platform === 'openai' && account.type === 'oauth'" />
 
       <div v-if="account.type === 'apikey'" class="space-y-4">
         <!-- Pool Mode Section -->
@@ -2596,6 +2597,8 @@ import { supportsWebSearchEmulation } from '@/utils/webSearchEmulation'
 import { supportsAccountQuota } from '@/utils/accountQuota'
 import AccountExpiryField from './AccountExpiryField.vue'
 import AccountSettingRow from './AccountSettingRow.vue'
+import AccountCapacitySettings from './AccountCapacitySettings.vue'
+import { readCapacitySettings, writeCapacitySettings } from './accountCapacitySettings'
 import { useClaudeSessionLimit } from './useClaudeSessionLimit'
 import ClaudeRateControls from './ClaudeRateControls.vue'
 import { readClaudeRateControls, writeClaudeRateControls } from './claudeRateControls'
@@ -3334,6 +3337,7 @@ const customBaseUrl = ref('')
 const openaiPassthroughEnabled = ref(false)
 const openAIRequestTimezone = ref('')
 const claudeRequestTimezone = ref(readClaudeRequestTimezone())
+const capacitySettings = ref(readCapacitySettings())
 const openAIRequestLocale = ref(readOpenAIRequestLocale())
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
@@ -4631,6 +4635,7 @@ function loadTempUnschedRules(credentials?: Record<string, unknown>) {
 }
 
 function loadQuotaControlSettings(account: Account) {
+  capacitySettings.value = readCapacitySettings(account)
   const supported = supportsClaudeSchedulingControls(account)
   // Reset all quota control state first
   windowCostEnabled.value = false
@@ -5786,6 +5791,13 @@ const prepareSubmission = async () => {
     if (props.account.platform === 'anthropic') {
       const extra = { ...(updatePayload.extra || props.account.extra || {}) }
       writeClaudeRequestTimezone(extra, claudeRequestTimezone.value)
+      updatePayload.extra = extra
+    }
+
+    const openAI = props.account.platform === 'openai' && props.account.type === 'oauth'
+    if (openAI || capacitySettings.value.timeout !== 'inherit' || props.account.extra?.stream_timeout_enabled != null) {
+      const extra = { ...(updatePayload.extra || props.account.extra || {}) }
+      writeCapacitySettings(extra, capacitySettings.value, openAI)
       updatePayload.extra = extra
     }
 

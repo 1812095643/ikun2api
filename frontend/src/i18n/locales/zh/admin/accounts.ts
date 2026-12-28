@@ -1563,6 +1563,14 @@ export default {
 	    thresholdInvalid: '自动使用重置卡阈值必须在 0.1% 到 100% 之间。'
 	  },
       // Quota control (Anthropic OAuth/SetupToken only)
+      streamIdle: {
+        label: '流式空闲超时',
+        hint: '连续 30～300 秒没有上游数据时结束等待，仅作用于本账号。',
+        inherit: '跟随系统',
+        off: '关闭',
+        custom: '自定义',
+        seconds: '秒',
+      },
       quotaControl: {
         title: '配额控制',
         hint: '配置费用窗口、会话限制、客户端亲和等调度控制。',

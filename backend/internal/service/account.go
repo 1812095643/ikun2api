@@ -3511,17 +3511,13 @@ func (a *Account) GetMaxSessions() int {
 	return 0
 }
 
-// GetSessionIdleTimeoutMinutes 获取会话空闲超时分钟数
-// 默认值为 5 分钟
+// GetSessionIdleTimeoutMinutes 获取会话空闲超时分钟数。
 func (a *Account) GetSessionIdleTimeoutMinutes() int {
-	if a.Extra == nil {
-		return 5
+	if val := parseExtraInt(a.Extra["session_idle_timeout_minutes"]); val > 0 {
+		return val
 	}
-	if v, ok := a.Extra["session_idle_timeout_minutes"]; ok {
-		val := parseExtraInt(v)
-		if val > 0 {
-			return val
-		}
+	if a.IsOpenAIOAuth() {
+		return defaultOpenAIOAuthIdleMinutes
 	}
 	return 5
 }

@@ -51,7 +51,7 @@ func (r *tokenRefreshCandidateRepo) ListOAuthRefreshCandidatePage(_ context.Cont
 				break
 			}
 		}
-		if options.ActiveOnly && account.Status != StatusActive ||
+		if options.ActiveOnly && account.Status != StatusActive && !(options.IncludeInactive && account.Status == StatusInactive) ||
 			account.Type != AccountTypeOAuth ||
 			!platformAllowed ||
 			options.RequireRefreshToken && strings.TrimSpace(refreshToken) == "" ||
@@ -234,6 +234,8 @@ func TestTokenRefreshService_ProcessRefreshUsesOAuthRefreshCandidates(t *testing
 				Schedulable: false,
 				Credentials: map[string]any{"refresh_token": "paused-account-token"},
 			},
+			{ID: 8, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusInactive, Credentials: map[string]any{"refresh_token": "inactive-token"}},
+			{ID: 9, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusError, Credentials: map[string]any{"refresh_token": "rejected-token"}},
 		},
 	}
 	svc := &TokenRefreshService{
@@ -253,7 +255,7 @@ func TestTokenRefreshService_ProcessRefreshUsesOAuthRefreshCandidates(t *testing
 	require.Zero(t, repo.listActiveCalls, "TokenRefreshService should not use the broad active-account query")
 	// Account 7 is paused (schedulable=false) but active: it must still be
 	// refreshed so its stored access_token does not silently expire.
-	require.ElementsMatch(t, []int64{1, 6, 7}, repo.updatedCredentialIDs)
+	require.ElementsMatch(t, []int64{1, 6, 7, 8}, repo.updatedCredentialIDs)
 	require.Equal(t, 1, repo.clearTempCalls, "successful refresh should clear the OAuth 401 temp-unschedulable state")
 }
 

@@ -163,6 +163,29 @@ var (
 		return 1
 	`)
 
+	// 先查密钥再查用户，任一达到上限均不占槽。依次传入密钥与用户的普通槽、长租约。
+	acquireLimitedRequestScript = redis.NewScript(`
+		redis.replicate_commands()
+		local now = tonumber(redis.call('TIME')[1])
+		local regularTTL, leaseTTL = tonumber(ARGV[1]), tonumber(ARGV[2])
+		local id, keyMax, userMax = ARGV[3], tonumber(ARGV[4]), tonumber(ARGV[5])
+		local function full(regular, leased, limit)
+			redis.call('ZREMRANGEBYSCORE', regular, '-inf', now - regularTTL)
+			redis.call('ZREMRANGEBYSCORE', leased, '-inf', now - leaseTTL)
+			return not redis.call('ZSCORE', leased, id) and
+				redis.call('ZCARD', regular) + redis.call('ZCARD', leased) >= limit
+		end
+		if full(KEYS[1], KEYS[2], keyMax) then return 'api_key' end
+		if userMax > 0 and full(KEYS[3], KEYS[4], userMax) then return 'user' end
+		local function reserve(key)
+			redis.call('ZADD', key, now, id)
+			redis.call('EXPIRE', key, leaseTTL)
+		end
+		reserve(KEYS[2])
+		if userMax > 0 then reserve(KEYS[4]) end
+		return ''
+	`)
+
 	refreshLiveLeaseScript = redis.NewScript(`
 		redis.replicate_commands()
 		local ttl = tonumber(ARGV[1])
@@ -790,6 +813,32 @@ func (c *concurrencyCache) ReleaseOpenAIWSIngressLease(ctx context.Context, apiK
 		return nil
 	}
 	return c.rdb.ZRem(ctx, openAIWSIngressLeaseKey(apiKeyID), leaseID).Err()
+}
+
+// AcquireLimitedRequest 返回受限维度，空字符串代表准入成功。
+func (c *concurrencyCache) AcquireLimitedRequest(ctx context.Context, userID int64, userMax int, keyID int64, keyMax int, id string) (string, error) {
+	return acquireLimitedRequestScript.Run(ctx, c.rdb, []string{
+		apiKeySlotKey(keyID), liveAPIKeySlotKey(keyID), userSlotKey(userID), liveUserSlotKey(userID),
+	}, c.slotTTLSeconds, liveLeaseTTLSeconds, id, keyMax, userMax).Text()
+}
+
+func (c *concurrencyCache) RefreshLimitedRequest(ctx context.Context, userID, keyID int64, id string) (bool, error) {
+	keys := []string{liveAPIKeySlotKey(keyID)}
+	if userID > 0 {
+		keys = append(keys, liveUserSlotKey(userID))
+	}
+	result, err := refreshLiveLeaseScript.Run(ctx, c.rdb, keys, liveLeaseTTLSeconds, id).Int()
+	return result == 1, err
+}
+
+func (c *concurrencyCache) ReleaseLimitedRequest(ctx context.Context, userID, keyID int64, id string) error {
+	pipe := c.rdb.TxPipeline()
+	pipe.ZRem(ctx, liveAPIKeySlotKey(keyID), id)
+	if userID > 0 {
+		pipe.ZRem(ctx, liveUserSlotKey(userID), id)
+	}
+	_, err := pipe.Exec(ctx)
+	return err
 }
 
 func (c *concurrencyCache) AcquireLiveLease(

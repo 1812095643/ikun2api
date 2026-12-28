@@ -135,8 +135,7 @@ type UsageLog struct {
 	ServiceTierMultiplier *float64
 	// ReasoningEffort is the effective effort recorded for this request after
 	// group policy rewriting and model-family remapping (e.g. max -> xhigh).
-	// OpenAI: "low" / "medium" / "high" / "xhigh"; Claude: "low" / "medium" / "high" / "max".
-	// Nil means not provided / not applicable.
+	// 记录包括 max、ultra 和 persistent 在内的模型专属强度。
 	ReasoningEffort *string
 	// RequestedReasoningEffort is the client-requested effort before mapping.
 	// Nil means historical rows, or that no explicit/suffix-derived effort was observed.

@@ -45,6 +45,12 @@ func (s *OpenAIGatewayService) forwardWithoutHostedWebSearch(ctx context.Context
 	beginUpstreamResponseModelObservation(c)
 	body = s.normalizeOpenAIRequestLocale(ctx, account, body, "http")
 	originalReasoningBody := body
+	if account.IsOpenAI() {
+		if _, err := persistentReasoningRequest(body, gjson.GetBytes(body, "model").String()); err != nil {
+			writeResponsesError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return nil, err
+		}
+	}
 	ClearActualOpenAIUpstreamEndpoint(c)
 	if shouldForwardOpenAIResponsesViaRawChatCompletions(account) {
 		SetActualOpenAIUpstreamEndpoint(c, "/v1/chat/completions")
@@ -250,6 +256,11 @@ func (s *OpenAIGatewayService) forwardWithoutHostedWebSearch(ctx context.Context
 		} else {
 			body = normalized
 		}
+		prepared, err := prepareHTTPPersistentReasoning(ctx, c, account, body, mapped, requested, compactPath, writeResponsesError)
+		if err != nil {
+			return nil, err
+		}
+		body = prepared
 	}
 	originalBody := body
 	requestView := newOpenAIRequestView(body)
@@ -526,6 +537,9 @@ func (s *OpenAIGatewayService) forwardWithoutHostedWebSearch(ctx context.Context
 		if compactModel := s.resolveOpenAICompactFallbackModel(account, requestedModel); compactModel != "" {
 			upstreamModel = compactModel
 		}
+	}
+	if base, effort := openai.MatchGPT63AstraModel(upstreamModel); effort != "" {
+		upstreamModel = base
 	}
 	instructionsEmpty := requestView.InstructionsEmpty
 	synthesize := instructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses && !responsesLite
@@ -1116,6 +1130,10 @@ func (s *OpenAIGatewayService) forwardWithoutHostedWebSearch(ctx context.Context
 			if c != nil && c.Writer != nil && c.Writer.Written() {
 				break
 			}
+			var proxyFailure *UpstreamFailoverError
+			if errors.As(wsErr, &proxyFailure) && proxyFailure.Reason == "proxy_handshake_failed" && wsResult == nil && ctx.Err() == nil {
+				return nil, proxyFailure
+			}
 			var taskRecoveredErr *agentIdentityTaskRecoveredError
 			if errors.As(wsErr, &taskRecoveredErr) {
 				continue
@@ -1655,6 +1673,7 @@ func (s *OpenAIGatewayService) forwardWithoutHostedWebSearch(ctx context.Context
 			UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
 			ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
 			ReasoningEffort:               reasoningEffort,
+			RequestedReasoningEffort:      requestedAstraEffort(ctx, originalReasoningBody, upstreamModel, billingModel),
 			Stream:                        reqStream,
 			OpenAIWSMode:                  false,
 			Duration:                      time.Since(startTime),
@@ -1806,7 +1825,9 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	// Whitelist passthrough headers
 	for key, values := range c.Request.Header {
 		lowerKey := strings.ToLower(key)
-		if openaiAllowedHeaders[lowerKey] {
+		if openaiAllowedHeaders[lowerKey] || (account.UsesOpenAICodexProtocol() &&
+			(isCodexConditionalRequestHeader(lowerKey) || (isCodexResponsesExclusionHeader(lowerKey) &&
+				!isOpenAICompatMessagesBridgeContext(c) && !isOpenAICompatMessagesBridgeBody(body)))) {
 			for _, v := range values {
 				req.Header.Add(key, v)
 			}
@@ -1908,16 +1929,13 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	if err != nil {
 		return nil, err
 	}
-	// 终态线序收口：必须在账号 namespace、指纹收敛、client_metadata 投影与账号级
-	// 覆写全部完成之后执行。上述每一步都按代理习惯补齐过 version / OpenAI-Beta /
-	// session_id / conversation_id / x-codex-installation-id 等头，官方业务请求里
-	// 这些名字一个都不存在（见 codexHTTPNonOfficialHeaders 的源码依据），因此只有
-	// 放在最后一步才能真正削平，放在任何更早位置都会被重新写回。
-	//
-	// legacy /responses/compact 是 unary JSON 老端点，其上游契约按 session_id 头
-	// 归并会话（与官方 /responses 线序不同源），因此不在收口范围内。
-	if codexLane && !compatMessagesBridge && !legacyCompactRequest {
-		projectCodexOutboundHeaders(req.Header, false)
+	// 完成身份和元数据写入后再按传输协议筛选请求头，安装标识只发往受信任的已认证目标。
+	if codexLane && !compatMessagesBridge {
+		transport := codexHeaderHTTP
+		if legacyCompactRequest {
+			transport = codexHeaderLegacyCompact
+		}
+		projectCodexOutboundHeaders(req.Header, transport, req.URL.String())
 	}
 	if err := applyMappedGPT55LiteCompatibility(req, account, body); err != nil {
 		return nil, err

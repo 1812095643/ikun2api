@@ -19,6 +19,7 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 	"go.uber.org/zap"
 )
 
@@ -83,6 +84,15 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	if account.IsOpenCodeGo() && IsOpenCodeUnsupportedModel(routingModel) {
 		return nil, writeOpenCodeUnsupportedModelError(c, true, routingModel)
 	}
+
+	// Messages 只接受 output_config.effort，转换前明确拒绝会丢失的参数。
+	if account.IsOpenAI() && (gjson.GetBytes(body, persistentReasoningPath).Exists() ||
+		persistentEffort(gjson.GetBytes(body, "reasoning.effort").String()) || persistentEffort(gjson.GetBytes(body, "reasoning_effort").String())) {
+		err := errors.New("use output_config.effort for persistent reasoning on /v1/messages")
+		writeAnthropicError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return nil, err
+	}
+
 	switch s.resolveUpstreamProtocolFor(ctx, account, APIProtocolAnthropic, routingModel) {
 	case APIProtocolAnthropic:
 		// 上游为供应商原生 Anthropic 端点：/v1/messages 零转换直通（仅模型名映射 +
@@ -127,7 +137,8 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 		writeAnthropicError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
 	}
-	if openai.IsGPT61SolModelSpelling(upstreamModel) {
+	requestedEffort := requestedAstraEffort(ctx, body, upstreamModel, billingModel)
+	if openai.IsGPT61SolModelSpelling(upstreamModel) || openai.GPT62ModelID(upstreamModel) != "" || isGPT63Astra(upstreamModel) {
 		anthropicReq.Model = billingModel
 		applyOpenAICompatModelNormalization(&anthropicReq)
 	}
@@ -211,6 +222,9 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 		}
 	}
 
+	if base, effort := openai.MatchGPT63AstraModel(upstreamModel); effort != "" {
+		upstreamModel = base
+	}
 	responsesReq.Model = upstreamModel
 	if responsesReq.Reasoning != nil {
 		responsesReq.Reasoning.Effort = openAICompatAnthropicReasoningEffort(&anthropicReq, upstreamModel, responsesReq.Reasoning.Effort)
@@ -365,6 +379,16 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 		}
 	}
 
+	if isGPT63Astra(upstreamModel) && requestedEffort != nil && *requestedEffort == "persistent" && (!gjson.GetBytes(responsesBody, "reasoning.effort").Exists() || !gjson.GetBytes(body, "output_config.effort").Exists()) {
+		responsesBody, err = sjson.SetBytes(responsesBody, "reasoning.effort", "persistent")
+		if err != nil {
+			return nil, err
+		}
+	}
+	responsesBody, err = prepareHTTPPersistentReasoning(ctx, c, account, responsesBody, upstreamModel, billingModel, false, writeAnthropicError)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateGPT61CompatRequest(responsesBody, upstreamModel); err != nil {
 		writeAnthropicError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
@@ -635,7 +659,10 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 		if tier := resolvedOpenAIUpstreamServiceTier(c, extractOpenAIServiceTierFromBody(responsesBody)); tier != nil {
 			result.ServiceTier = tier
 		}
-		if responsesReq.Reasoning != nil && responsesReq.Reasoning.Effort != "" {
+		if isGPT63Astra(upstreamModel) {
+			result.RequestedReasoningEffort = requestedEffort
+			result.ReasoningEffort = extractOpenAIReasoningEffortFromBody(responsesBody, upstreamModel)
+		} else if responsesReq.Reasoning != nil && responsesReq.Reasoning.Effort != "" {
 			re := responsesReq.Reasoning.Effort
 			result.ReasoningEffort = &re
 		}
@@ -968,10 +995,7 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 
 	scanner := s.newUpstreamSSEScanner(resp.Body)
 
-	streamInterval := time.Duration(0)
-	if s.cfg != nil && s.cfg.Gateway.StreamDataIntervalTimeout > 0 {
-		streamInterval = time.Duration(s.cfg.Gateway.StreamDataIntervalTimeout) * time.Second
-	}
+	streamInterval := account.streamDataInterval(s.cfg, 0)
 	var timeoutCh <-chan time.Time
 	var timeoutTimer *time.Timer
 	resetTimeout := func() {
@@ -1034,6 +1058,7 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 	}()
 	defer close(done)
 
+	replayBlocked := false
 	var parser openAICompatSSEFrameParser
 	for {
 		select {
@@ -1069,7 +1094,9 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 				}
 				return nil, usage, acc, prior, "", nil, imageCounter, nil
 			}
-			resetTimeout()
+			if !streamHeartbeatLine(ev.line) {
+				resetTimeout()
+			}
 			if ev.err != nil {
 				if !errors.Is(ev.err, context.Canceled) && !errors.Is(ev.err, context.DeadlineExceeded) {
 					logger.L().Warn(logPrefix+": read error",
@@ -1088,6 +1115,12 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 				continue
 			}
 			payload := openAICompatPayloadWithEventType(frame.Data, frame.EventType)
+			if streamHeartbeatPayload(payload) {
+				continue
+			}
+			if !replayBlocked && !openAIStreamEventIsMetadata(gjson.Get(payload, "type").String()) {
+				replayBlocked = true
+			}
 			payload = string(restoreCodexToolNamesFromContext(c, []byte(payload)))
 			imageCounter.AddSSEData([]byte(payload))
 			outputSlots.Observe([]byte(payload))
@@ -1125,6 +1158,9 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 				zap.String("request_id", requestID),
 				zap.Duration("interval", streamInterval),
 			)
+			if !replayBlocked && len(parser.dataLines) == 0 && !openAIUsageHasTokens(&usage) && imageCounter.Count() == 0 && streamClientConnected(c) {
+				return nil, usage, acc, prior, "", nil, imageCounter, streamIdleFailover()
+			}
 			return nil, usage, acc, prior, "", nil, imageCounter, fmt.Errorf("stream data interval timeout")
 		}
 	}
@@ -1165,10 +1201,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 
 	scanner := s.newUpstreamSSEScanner(resp.Body)
 
-	streamInterval := time.Duration(0)
-	if s.cfg != nil && s.cfg.Gateway.StreamDataIntervalTimeout > 0 {
-		streamInterval = time.Duration(s.cfg.Gateway.StreamDataIntervalTimeout) * time.Second
-	}
+	streamInterval := account.streamDataInterval(s.cfg, 0)
 	var intervalTicker *time.Ticker
 	if streamInterval > 0 {
 		intervalTicker = time.NewTicker(streamInterval)
@@ -1238,7 +1271,14 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	}
 
 	// processDataLine handles a single "data: ..." SSE line from upstream.
+	replayBlocked := false
 	processDataLine := func(payload string) bool {
+		if streamHeartbeatPayload(payload) {
+			return false
+		}
+		if !replayBlocked && !openAIStreamEventIsMetadata(gjson.Get(payload, "type").String()) {
+			replayBlocked = true
+		}
 		payload = string(restoreCodexToolNamesFromContext(c, []byte(payload)))
 		if firstChunk {
 			firstChunk = false
@@ -1529,8 +1569,11 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	go func() {
 		defer close(events)
 		for scanner.Scan() {
-			atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
-			if !sendEvent(scanEvent{line: scanner.Text()}) {
+			line := scanner.Text()
+			if !streamHeartbeatLine(line) {
+				atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
+			}
+			if !sendEvent(scanEvent{line: line}) {
 				return
 			}
 		}
@@ -1599,6 +1642,10 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 				zap.String("model", originalModel),
 				zap.Duration("interval", streamInterval),
 			)
+			_ = resp.Body.Close()
+			if !clientOutputStarted && !replayBlocked && !openAIUsageHasTokens(&usage) && imageCounter.Count() == 0 && len(parser.dataLines) == 0 && streamClientConnected(c) {
+				return nil, streamIdleFailover()
+			}
 			releaseHeld()
 			return resultWithUsage(), fmt.Errorf("stream data interval timeout")
 

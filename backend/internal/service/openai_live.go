@@ -144,6 +144,7 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 	}
 
 	excluded := make(map[int64]struct{})
+	liveSession := uuid.NewString()
 	// Live 按通话时长计费，不属于 token 利润门的语义范围：显式豁免，避免
 	// 防御性装门按文本 D 过滤 Live 账号池且门与计费时刻不同源。
 	ctx = WithOpenAIProfitControlSuppressed(ctx)
@@ -153,7 +154,7 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 			ctx,
 			identity.GroupID,
 			"",
-			uuid.NewString(),
+			liveSession,
 			"",
 			excluded,
 			OpenAIUpstreamTransportHTTPSSE,
@@ -177,12 +178,14 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 
 		account := selection.Account
 		if err := CheckAccountContentModeration(ctx, nil, account); err != nil {
+			selection.settleOpenAISession(false)
 			if selection.ReleaseFunc != nil {
 				selection.ReleaseFunc()
 			}
 			return nil, err
 		}
 		if modErr := checkAccountModerationHook(ctx, account.ID); modErr != nil {
+			selection.settleOpenAISession(false)
 			if selection.ReleaseFunc != nil {
 				selection.ReleaseFunc()
 			}
@@ -200,6 +203,7 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 			true,
 		)
 		if acquireErr != nil || !acquired {
+			selection.settleOpenAISession(false)
 			selection.ReleaseFunc()
 			if acquireErr != nil {
 				return nil, acquireErr
@@ -208,6 +212,7 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		}
 
 		created, createErr := s.createUpstreamLiveCall(ctx, account, request, attestation)
+		selection.settleOpenAISession(createErr == nil && created != nil)
 		selection.ReleaseFunc()
 		if createErr != nil {
 			s.releaseLiveLease(account.ID, identity.UserID, identity.APIKeyID, leaseID)

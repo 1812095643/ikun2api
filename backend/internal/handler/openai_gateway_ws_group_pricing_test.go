@@ -253,6 +253,21 @@ func TestRefreshOpenAIWSTurnBillingAPIKey(t *testing.T) {
 			return latestWith(func(k *service.APIKey) { k.Group.SubscriptionType = service.SubscriptionTypeSubscription }), nil
 		},
 	}
+	for _, name := range []string{"not found", "different key id"} {
+		t.Run(name+" closes the old connection", func(t *testing.T) {
+			snapshot := refreshOpenAIWSTurnBillingAPIKey(context.Background(), keep[name], conn)
+			require.Equal(t, service.StatusInactive, snapshot.Status)
+			require.Same(t, conn.Group, snapshot.Group)
+		})
+		delete(keep, name)
+	}
+	t.Run("concurrency updated for next turn", func(t *testing.T) {
+		snapshot := refreshOpenAIWSTurnBillingAPIKey(context.Background(), wsTurnAPIKeyLookupFunc(func(context.Context, string) (*service.APIKey, error) {
+			return latestWith(func(k *service.APIKey) { k.ConcurrencyLimit = 2 }), nil
+		}), conn)
+		require.Equal(t, 2, snapshot.ConcurrencyLimit)
+		require.Zero(t, conn.ConcurrencyLimit)
+	})
 	for name, lookup := range keep {
 		t.Run(name+" keeps the connection snapshot", func(t *testing.T) {
 			require.Same(t, conn, refreshOpenAIWSTurnBillingAPIKey(context.Background(), lookup, conn))

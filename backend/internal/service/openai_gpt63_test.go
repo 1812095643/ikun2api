@@ -105,11 +105,10 @@ func TestGPT63IdentityEffortSamplingAndNoUltrafast(t *testing.T) {
 		require.Equal(t, effort, normalizeOpenAIReasoningEffortForModel(effort, base))
 	}
 
-	// Codex CLI UI aliases ("ultra", "persistent") are resolved client-side and
-	// must not be accepted as raw API effort spellings or bypass group policy.
+	// 本地强度别名由网关拆分后转发，仍须执行分组策略。
 	for _, alias := range []string{"ultra", "persistent"} {
-		require.Empty(t, openai.GPT63ModelID(base+"-"+alias))
-		require.Empty(t, normalizeOpenAIReasoningEffortForModel(alias, base))
+		require.Equal(t, base, openai.GPT63ModelID(base+"-"+alias))
+		require.Equal(t, alias, normalizeOpenAIReasoningEffortForModel(alias, base))
 	}
 	capped, changed, err := ApplyOpenAIReasoningEffortPolicy(
 		[]byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"max"}}`),
@@ -303,7 +302,7 @@ func TestGPT63IdentityEffortSamplingAndNoUltrafast(t *testing.T) {
 		require.Equal(t, OpenAIFastTierPriority, openAIGroupForcedServiceTier(ultraAndFast, account, base))
 	}
 
-	for _, model := range []string{"gpt-6.3", "gpt-6.3-foo", "gpt-6.3-astra-preview", "gpt-6.3-astra-ultra", "gpt-6.3-astra-persistent"} {
+	for _, model := range []string{"gpt-6.3", "gpt-6.3-foo", "gpt-6.3-astra-preview"} {
 		require.Empty(t, normalizeKnownOpenAICodexModel(model))
 		require.False(t, openAIModelSupportsUltrafast(model))
 	}

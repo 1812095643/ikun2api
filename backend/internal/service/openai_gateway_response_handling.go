@@ -183,21 +183,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	}
 	documentScanner := newOpenAISSEJSONDocumentScanner(scanner)
 
-	streamInterval := time.Duration(0)
-	if s.cfg != nil && s.cfg.Gateway.StreamDataIntervalTimeout > 0 {
-		streamInterval = time.Duration(s.cfg.Gateway.StreamDataIntervalTimeout) * time.Second
-	}
-	// Grok: always enforce an upstream-read idle so hung SSE bodies fail over
-	// instead of holding the OAuth slot until the client cancels. Prefer the
-	// global gateway setting when set; otherwise apply a Grok-only default.
+	var legacyFallback time.Duration
 	if account != nil && account.Platform == PlatformGrok {
-		cfgSec := 0
-		if s.cfg != nil {
-			cfgSec = s.cfg.Gateway.StreamDataIntervalTimeout
-		}
-		streamInterval = resolveGrokStreamIdleTimeout(cfgSec)
+		legacyFallback = defaultGrokStreamIdleTimeout
 	}
-	// 仅监控上游数据间隔超时，不被下游写入阻塞影响
+	streamInterval := account.streamDataInterval(s.cfg, legacyFallback)
 	var intervalTimer *time.Timer
 	if streamInterval > 0 {
 		intervalTimer = time.NewTimer(streamInterval)
@@ -1023,8 +1013,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			_ = sendEvent(scanEvent{err: errOpenAISSEPanic})
 		}()
 		for documentScanner.Scan() {
-			atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
-			if !sendEvent(scanEvent{line: documentScanner.Text()}) {
+			line := documentScanner.Text()
+			if !streamHeartbeatLine(line) {
+				atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
+			}
+			if !sendEvent(scanEvent{line: line}) {
 				return
 			}
 		}
@@ -1093,7 +1086,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				s.rateLimitService.HandleStreamTimeout(ctx, account, originalModel)
 			}
 			if account != nil && account.Platform == PlatformOpenAI &&
-				!openAIStreamClientOutputStarted(c, clientOutputStarted) && !eventShouldFlush {
+				!openAIStreamClientOutputStarted(c, clientOutputStarted) && !eventShouldFlush && !openAIUsageHasTokens(usage) && imageCounter.Count() == 0 && !firstOutputProgressObserved && streamClientConnected(c) && ctx.Err() == nil {
 				_ = resp.Body.Close()
 				failoverErr := s.newOpenAIStreamFailoverErrorWithModel(
 					c, account, false, upstreamRequestID, nil,
@@ -1103,6 +1096,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				// first-output failover budget also bounds the replay to one account
 				// switch, so one stalled request cannot walk the whole pool and apply
 				// HandleStreamTimeout to every account it touches.
+				failoverErr.StatusCode = http.StatusGatewayTimeout
+				failoverErr.ResponseBody = streamIdleFailover().ResponseBody
 				failoverErr.SafeToFailoverAfterWrite = true
 				return resultWithUsage(), failoverErr
 			}
@@ -1111,7 +1106,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// legacy stream_timeout path so partial SSE is not dual-written.
 			if account != nil && account.Platform == PlatformGrok {
 				s.tempUnscheduleGrok(ctx, account, grokStreamIdleCooldown, "grok stream idle timeout")
-				if !openAIStreamClientOutputStarted(c, clientOutputStarted) && !eventShouldFlush {
+				if !openAIStreamClientOutputStarted(c, clientOutputStarted) && !eventShouldFlush && !openAIUsageHasTokens(usage) && imageCounter.Count() == 0 && streamClientConnected(c) && ctx.Err() == nil {
 					_ = resp.Body.Close()
 					return resultWithUsage(), grokStreamIdleFailoverError(account, streamInterval)
 				}
@@ -1131,6 +1126,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			_ = resp.Body.Close()
 			for ev := range events {
 				markEventProcessed(ev)
+			}
+			if openAIUsageHasTokens(usage) || imageCounter.Count() > 0 || !streamClientConnected(c) || ctx.Err() != nil {
+				return resultWithUsage(), fmt.Errorf("upstream timed out after usage or cancellation")
 			}
 			return resultWithUsage(), s.newOpenAIFirstOutputTimeoutError(
 				ctx, c, account, opsUpstreamProxyID(account), opsUpstreamProxyName(account),

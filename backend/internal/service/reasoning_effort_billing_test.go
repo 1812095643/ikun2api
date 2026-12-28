@@ -55,6 +55,30 @@ func TestReasoningEffortBillingSupportsAllModelsAndLevels(t *testing.T) {
 	}
 }
 
+func TestGPT63AstraPersistentBilling(t *testing.T) {
+	for _, tc := range []struct {
+		multipliers map[string]float64
+		want        float64
+	}{
+		{map[string]float64{"ultra": 3}, 1},
+		{map[string]float64{"persistent": 1.25}, 1.25},
+	} {
+		bs, resolver := newTokenCostTestEnv(t, PlatformOpenAI, []ChannelModelPricing{{
+			Platform: PlatformOpenAI, Models: []string{astra63}, BillingMode: BillingModeToken,
+			InputPrice: testPtrFloat64(1e-6), OutputPrice: testPtrFloat64(2e-6),
+			ReasoningEffortMultipliers: tc.multipliers,
+		}}, nil)
+		cost, err := bs.CalculateTokenCostForRequest(TokenCostRequest{
+			Ctx: context.Background(), Model: astra63, Group: &Group{ID: 100, Platform: PlatformOpenAI}, Resolver: resolver,
+			Tokens: UsageTokens{InputTokens: 1000, OutputTokens: 200}, RateMultiplier: 0.8,
+			ReasoningEffort: "persistent",
+		})
+		require.NoError(t, err)
+		require.InDelta(t, 0.0014*tc.want, cost.TotalCost, 1e-12)
+		require.InDelta(t, 0.0014*tc.want*0.8, cost.ActualCost, 1e-12)
+	}
+}
+
 func TestReasoningEffortBillingStacksWithContextTierServiceTierAndTimePricing(t *testing.T) {
 	for _, interval := range []bool{false, true} {
 		name := "catalog long context"

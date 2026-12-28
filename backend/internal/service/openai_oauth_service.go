@@ -374,11 +374,15 @@ func (s *OpenAIOAuthService) RefreshAccountToken(ctx context.Context, account *A
 	}
 
 	var proxyURL string
-	if account.ProxyID != nil && s.proxyRepo != nil {
-		proxy, err := s.proxyRepo.GetByID(ctx, *account.ProxyID)
-		if err == nil && proxy != nil {
-			proxyURL = proxy.URL()
+	if account.ProxyID != nil {
+		if s.proxyRepo == nil {
+			return nil, infraerrors.New(http.StatusServiceUnavailable, "OPENAI_PROXY_UNAVAILABLE", "OAuth proxy repository unavailable")
 		}
+		proxy, err := s.proxyRepo.GetByID(ctx, *account.ProxyID)
+		if err != nil || proxy == nil || !proxy.IsActive() || proxy.IsExpired(time.Now()) {
+			return nil, infraerrors.New(http.StatusServiceUnavailable, "OPENAI_PROXY_UNAVAILABLE", "Configured OAuth proxy unavailable")
+		}
+		proxyURL = proxy.URL()
 	}
 
 	accessToken := account.GetCredential("access_token")

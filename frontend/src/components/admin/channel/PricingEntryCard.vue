@@ -98,7 +98,7 @@
         <div v-show="effortOpen || !!reasoningEffortMultiplierError" class="pricing-effort-panel">
           <p class="pricing-preview-unit">{{ t('admin.channels.form.reasoningEffortMultipliersHint') }}</p>
           <div class="pricing-field-grid pricing-field-grid-effort">
-            <label v-for="effort in REASONING_EFFORT_LEVELS" :key="effort" class="pricing-field">
+            <label v-for="effort in effortLevels" :key="effort" class="pricing-field">
               <span>{{ effort }}</span>
               <AntInput :value="entry.reasoning_effort_multipliers?.[effort] ?? ''"
                 :aria-label="t('admin.channels.form.reasoningEffortMultiplierLabel', { effort })"
@@ -135,6 +135,10 @@ import type { BillingMode } from '@/api/admin/channels'
 import channelsAPI from '@/api/admin/channels'
 
 const { t } = useI18n()
+
+const effortLevels = computed(() => REASONING_EFFORT_LEVELS.filter(level =>
+  !['ultra', 'persistent'].includes(level) || props.platform === 'openai' || props.platform === 'composite'
+))
 
 const props = withDefaults(defineProps<{
   entry: PricingFormEntry

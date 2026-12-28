@@ -38,10 +38,46 @@ var explicitOpenAIHeaderSessionNames = []string{
 	codeBuddyConversationHeader,
 }
 
-// explicitOpenAIHeaderSessionID resolves stable conversation identifiers sent
-// by OpenAI-compatible clients. Keep this list limited to session-scoped
-// fields: request/message IDs rotate every turn and would defeat sticky routing
-// and upstream prompt caching.
+// ExplicitSessionIDFromHeaders 只读取会话级标识，逐请求变化的 ID 不能用于绑定。
+func ExplicitSessionIDFromHeaders(c *gin.Context) string {
+	if id := explicitOpenAIHeaderSessionID(c); id != "" {
+		return id
+	}
+	return ClaudeCodeSessionIDFromHeader(c)
+}
+
+func scopeSessionSeed(seed string, apiKeyID int64) string {
+	if seed == "" || apiKeyID <= 0 {
+		return seed
+	}
+	return "apikey:" + strconv.FormatInt(apiKeyID, 10) + ":" + seed
+}
+
+func explicitBodySessionID(body []byte) string {
+	root := openAIRequestPayloadView(body)
+	for _, field := range []string{"prompt_cache_key", "metadata.session_id", "metadata.conversation_id"} {
+		if value := root.Get(field); value.Type == gjson.String {
+			if id := strings.TrimSpace(value.String()); id != "" {
+				return id
+			}
+		}
+	}
+	if uid := ParseMetadataUserID(root.Get("metadata.user_id").String()); uid != nil {
+		return uid.SessionID
+	}
+	return ""
+}
+
+func explicitRoutingSessionID(c *gin.Context, body []byte) string {
+	if id := explicitOpenAIRequestSessionID(c, body); id != "" {
+		return id
+	}
+	if id := ClaudeCodeSessionIDFromHeader(c); id != "" {
+		return id
+	}
+	return explicitBodySessionID(body)
+}
+
 func explicitOpenAIHeaderSessionID(c *gin.Context) string {
 	if c == nil {
 		return ""
@@ -134,12 +170,12 @@ func grokPreviousResponseSessionSeed(body []byte) string {
 // client session signals. It intentionally skips content-derived fallback and is
 // used by stateless endpoints such as /v1/images.
 func (s *OpenAIGatewayService) GenerateExplicitSessionHash(c *gin.Context, body []byte) string {
-	sessionID := explicitOpenAIRequestSessionID(c, body)
+	sessionID := explicitRoutingSessionID(c, body)
 	if sessionID == "" {
 		return ""
 	}
 
-	currentHash, legacyHash := deriveOpenAISessionHashes(sessionID)
+	currentHash, legacyHash := deriveOpenAISessionHashes(scopeSessionSeed(sessionID, getAPIKeyIDFromContext(c)))
 	attachOpenAILegacySessionHashToGin(c, legacyHash)
 	return currentHash
 }
@@ -167,15 +203,12 @@ func (s *OpenAIGatewayService) GenerateSessionHash(c *gin.Context, body []byte) 
 	}
 
 	isGrok := isGrokRequestContext(c)
-	sessionID := explicitOpenAIHeaderSessionID(c)
-	if sessionID == "" && isGrok {
-		sessionID = strings.TrimSpace(c.GetHeader(grokConversationIDHeader))
-	}
+	sessionID := explicitRoutingSessionID(c, body)
 	if sessionID != "" {
 		if isGrok {
 			sessionID = grokStickyAffinitySeed(sessionID, body)
 		}
-		currentHash, legacyHash := deriveOpenAISessionHashes(sessionID)
+		currentHash, legacyHash := deriveOpenAISessionHashes(scopeSessionSeed(sessionID, getAPIKeyIDFromContext(c)))
 		attachOpenAILegacySessionHashToGin(c, legacyHash)
 		return currentHash
 	}
@@ -183,7 +216,7 @@ func (s *OpenAIGatewayService) GenerateSessionHash(c *gin.Context, body []byte) 
 		return ""
 	}
 
-	currentHash, legacyHash := deriveOpenAIBodySessionHashes(body, isGrok)
+	currentHash, legacyHash := deriveScopedOpenAIBodySessionHashes(body, isGrok, getAPIKeyIDFromContext(c))
 	if currentHash == "" {
 		return ""
 	}
@@ -222,7 +255,7 @@ func (s *OpenAIGatewayService) GenerateSessionHashWithFallback(c *gin.Context, b
 		return ""
 	}
 
-	currentHash, legacyHash := deriveOpenAISessionHashes(seed)
+	currentHash, legacyHash := deriveOpenAISessionHashes(scopeSessionSeed(seed, getAPIKeyIDFromContext(c)))
 	attachOpenAILegacySessionHashToGin(c, legacyHash)
 	return currentHash
 }
@@ -1063,7 +1096,7 @@ func (s *OpenAIGatewayService) selectAccountForModelWithExclusionsStickyHit(ctx 
 // The legacy scheduler may retry several candidates before finding a compatible
 // transport. A rejected WebSocket candidate must not redirect the HTTP fallback.
 func (s *OpenAIGatewayService) bindLegacyStickyCandidate(ctx context.Context, groupID *int64, sessionHash string, account *Account, transport OpenAIUpstreamTransport) {
-	if sessionHash == "" || account == nil || gatewayProfitControlGateActive(ctx) || !s.isOpenAIAccountTransportCompatible(account, transport) {
+	if sessionHash == "" || account == nil || account.openAISessionLimited() || gatewayProfitControlGateActive(ctx) || !s.isOpenAIAccountTransportCompatible(account, transport) {
 		return
 	}
 	_ = s.setStickySessionAccountID(ctx, groupID, sessionHash, account.ID, openaiStickySessionTTL)
@@ -1314,7 +1347,11 @@ func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Contex
 	// 分组利润控制：legacy 公共入口同样装门，保证不经
 	// selectAccountWithScheduler 的调用方也无法绕过利润准入。
 	ctx = s.withOpenAIProfitControlGate(ctx, groupID)
-	return s.selectAccountWithLoadAwareness(ctx, groupID, PlatformOpenAI, sessionHash, requestedModel, excludedIDs, false, "", "", true, OpenAIUpstreamTransportAny)
+	result, _, err := s.selectWithOpenAISessionLimit(ctx, groupID, sessionHash, excludedIDs, false, func(excluded map[int64]struct{}) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
+		selection, err := s.selectAccountWithLoadAwareness(ctx, groupID, PlatformOpenAI, sessionHash, requestedModel, excluded, false, "", "", true, OpenAIUpstreamTransportAny)
+		return selection, OpenAIAccountScheduleDecision{}, err
+	})
+	return result, err
 }
 
 // 多个 API Key 竞争新会话时，短缓存可能仍显示刚占用的槽位为空闲；单账号和混合池继续复用缓存。
@@ -1350,7 +1387,16 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		}
 	}
 	ctx = withOpenAIImageSizeStickyAccount(ctx, stickyAccountID)
-	if s.concurrencyService == nil || !cfg.LoadBatchEnabled {
+	apiSticky := false
+	if stickyAccountID > 0 {
+		if a, err := s.getSchedulableAccount(ctx, stickyAccountID); err == nil && a != nil && a.IsOpenAIApiKey() {
+			apiSticky = true
+			if _, excluded := excludedIDs[stickyAccountID]; excluded {
+				_ = s.deleteStickySessionAccountID(ctx, groupID, sessionHash)
+			}
+		}
+	}
+	if s.concurrencyService == nil || (!cfg.LoadBatchEnabled && !apiSticky) {
 		account, stickyHit, preserveSticky, err := s.selectAccountForModelWithExclusionsStickyHit(ctx, groupID, platform, sessionHash, requestedModel, excludedIDs, requireCompact, stickyAccountID, requiredCapability, requiredImageCapability, preferLowUpstreamRate, requiredTransport)
 		if err != nil {
 			return nil, err
@@ -1407,6 +1453,8 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	// rewriting the durable binding here would make a short burst migrate the
 	// whole conversation to a cache-cold account.
 	stickySpillover := false
+	var stickyWait *AccountSelectionResult
+	var deferredStickyID int64
 	if sessionHash != "" {
 		accountID := stickyAccountID
 		if accountID > 0 && !isExcluded(accountID) {
@@ -1447,27 +1495,51 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 						} else if !parentHealthyForShadow(account, s.parentAccountLookup(ctx)) {
 							_ = s.deleteStickySessionAccountID(ctx, groupID, sessionHash)
 						} else {
-							result, err := s.tryAcquireAccountSlot(ctx, accountID, account.Concurrency)
+							var result *AcquireResult
+							escape := false
+							if account.IsOpenAIApiKey() {
+								_ = s.getOpenAIAccountScheduler(ctx)
+								health := &defaultOpenAIAccountScheduler{service: s, stats: s.openaiAccountStats}
+								_, _, _, escape = health.shouldEscapeStickyAccount(account, s.openAIStickyEscapeConfig())
+							}
+							if !escape {
+								result, err = s.tryAcquireAccountSlot(ctx, accountID, account.Concurrency)
+							}
+							if err != nil && account.IsOpenAIApiKey() {
+								return nil, err
+							}
 							if err == nil && result != nil && result.Acquired {
 								selection, selectErr := s.newAcquiredSelectionResult(ctx, groupID, account, result.ReleaseFunc)
 								if selectErr != nil {
 									return nil, selectErr
 								}
-								_ = s.refreshStickySessionTTL(ctx, groupID, sessionHash, openaiStickySessionTTL)
+								if !account.openAISessionLimited() {
+									_ = s.refreshStickySessionTTL(ctx, groupID, sessionHash, openaiStickySessionTTL)
+								}
 								return markStickySessionHit(selection, true), nil
 							}
 
-							waitingCount, _ := s.concurrencyService.GetAccountWaitingCount(ctx, accountID)
-							if waitingCount < cfg.StickySessionMaxWaiting {
-								selection, selectErr := s.newSelectionResult(ctx, groupID, account, false, nil, &AccountWaitPlan{
-									AccountID:      accountID,
-									MaxConcurrency: account.Concurrency,
-									Timeout:        cfg.StickySessionWaitTimeout,
-									MaxWaiting:     cfg.StickySessionMaxWaiting,
-								})
-								return markStickySessionHit(selection, true), selectErr
+							if account.IsOpenAIApiKey() {
+								deferredStickyID = accountID
+								if !escape {
+									stickyWait, err = s.newSelectionResult(ctx, groupID, account, false, nil, &AccountWaitPlan{AccountID: accountID, MaxConcurrency: account.Concurrency, Timeout: cfg.StickySessionWaitTimeout, MaxWaiting: cfg.StickySessionMaxWaiting})
+									if err != nil {
+										return nil, err
+									}
+								}
+							} else {
+								waitingCount, _ := s.concurrencyService.GetAccountWaitingCount(ctx, accountID)
+								if waitingCount < cfg.StickySessionMaxWaiting {
+									selection, selectErr := s.newSelectionResult(ctx, groupID, account, false, nil, &AccountWaitPlan{
+										AccountID:      accountID,
+										MaxConcurrency: account.Concurrency,
+										Timeout:        cfg.StickySessionWaitTimeout,
+										MaxWaiting:     cfg.StickySessionMaxWaiting,
+									})
+									return markStickySessionHit(selection, true), selectErr
+								}
+								stickySpillover = true
 							}
-							stickySpillover = true
 						}
 					}
 				}
@@ -1605,6 +1677,13 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			selectionOrder = append(selectionOrder, available...)
 		}
 
+		for i, item := range selectionOrder {
+			if item.account.ID == deferredStickyID {
+				copy(selectionOrder[i:], selectionOrder[i+1:])
+				selectionOrder[len(selectionOrder)-1] = item
+				break
+			}
+		}
 		for _, item := range selectionOrder {
 			fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, item.account, platform, requestedModel, false, requiredCapability)
 			if fresh == nil {
@@ -1632,7 +1711,10 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		return nil, true, nil
 	}
 
-	loadMap, err := s.openAISchedulingLoads(ctx, candidates, accountLoads)
+	var loadMap map[int64]*AccountLoadInfo
+	if cfg.LoadBatchEnabled {
+		loadMap, err = s.openAISchedulingLoads(ctx, candidates, accountLoads)
+	}
 	if err != nil {
 		ordered := append([]*Account(nil), candidates...)
 		sortAccountsByPriorityAndLastUsed(ordered, false)
@@ -1643,6 +1725,13 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		}
 		if requireCompact {
 			ordered = prioritizeOpenAICompactAccounts(ordered)
+		}
+		for i, acc := range ordered {
+			if acc.ID == deferredStickyID {
+				copy(ordered[i:], ordered[i+1:])
+				ordered[len(ordered)-1] = acc
+				break
+			}
 		}
 		for _, acc := range ordered {
 			fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, acc, platform, requestedModel, false, requiredCapability)
@@ -1673,7 +1762,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			return nil, selectErr
 		} else if selection != nil {
 			return selection, nil
-		} else if attempted {
+		} else if attempted && cfg.LoadBatchEnabled {
 			if freshLoadMap, loadErr := s.concurrencyService.GetAccountsLoadBatchFresh(ctx, accountLoads); loadErr == nil {
 				if selection, _, selectErr := tryAcquireFromLoadMap(freshLoadMap); selectErr != nil {
 					return nil, selectErr
@@ -1685,6 +1774,9 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	}
 
 	// ============ Layer 3: Fallback wait ============
+	if stickyWait != nil {
+		return markStickySessionHit(stickyWait, true), nil
+	}
 	sortAccountsByPriorityAndLastUsed(candidates, false)
 	if rateOrder.enabled {
 		sort.SliceStable(candidates, func(i, j int) bool {

@@ -149,11 +149,23 @@ func anthropicCompatibleReasoningEffortPolicy(maxEffort string, mappings []servi
 	if service.NormalizeMaxReasoningEffort(maxEffort) == "minimal" {
 		maxEffort = "low"
 	}
-	normalizedMappings := append([]service.ReasoningEffortMapping(nil), mappings...)
-	for i := range normalizedMappings {
-		if service.NormalizeMaxReasoningEffort(normalizedMappings[i].To) == "minimal" {
-			normalizedMappings[i].To = "low"
+	// 组合分组中只向 Claude 下发其支持的档位。
+	openAIOnly := func(value string) bool {
+		v := service.NormalizeMaxReasoningEffort(value)
+		return v == "ultra" || v == "persistent"
+	}
+	if openAIOnly(maxEffort) {
+		maxEffort = ""
+	}
+	normalizedMappings := make([]service.ReasoningEffortMapping, 0, len(mappings))
+	for _, rule := range mappings {
+		if openAIOnly(rule.From) || openAIOnly(rule.To) {
+			continue
 		}
+		if service.NormalizeMaxReasoningEffort(rule.To) == "minimal" {
+			rule.To = "low"
+		}
+		normalizedMappings = append(normalizedMappings, rule)
 	}
 	return maxEffort, normalizedMappings
 }
@@ -233,7 +245,12 @@ func applyBoundOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *ser
 		model = clientRequestedModel(c, model)
 		ctx := service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), maxEffort, mappings, overLimit, model)
 		updated, changed, err := service.ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
-		c.Request = c.Request.WithContext(service.WithOpenAIReasoningEffortPolicyForModel(ctx, maxEffort, nil, overLimit, model))
+		// 未解析的别名需要在模型映射后再识别计时模式，已命中的规则不能执行两次。
+		if !changed && service.RequestedReasoningEffortFromContext(ctx) == nil && (gjson.GetBytes(body, "reasoning.effort").String() == "disabled" || gjson.GetBytes(body, "reasoning.experimental.persistent").Exists()) {
+			c.Request = c.Request.WithContext(ctx)
+		} else {
+			c.Request = c.Request.WithContext(service.WithOpenAIReasoningEffortPolicyForModel(ctx, maxEffort, nil, overLimit, model))
+		}
 		return updated, changed, err
 	}
 	return service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, overLimit)
@@ -313,6 +330,7 @@ func compositePoolResponseStateGuardApplies(c *gin.Context, apiKey *service.APIK
 // 释放 selector 已持有的账号槽位（Acquired=true 时 ReleaseFunc 非空）。置空
 // ReleaseFunc 保证恰一次释放，不与后续 acquire/release 路径重复。
 func releaseCompositePoolSelection(selection *service.AccountSelectionResult) {
+	selection.FinishOpenAISession(nil, nil)
 	if selection != nil && selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
 		selection.ReleaseFunc = nil

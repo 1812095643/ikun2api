@@ -495,6 +495,7 @@ type OpenAIGatewayService struct {
 	userRepo                           UserRepository
 	userSubRepo                        UserSubscriptionRepository
 	cache                              GatewayCache
+	sessionLimitCache                  SessionLimitCache
 	cfg                                *config.Config
 	codexDetector                      CodexClientRestrictionDetector
 	schedulerSnapshot                  *SchedulerSnapshotService

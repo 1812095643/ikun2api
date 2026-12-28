@@ -51,6 +51,11 @@ func (APIKey) Fields() []ent.Field {
 		field.String("status").
 			MaxLen(20).
 			Default(domain.StatusActive),
+		field.Int("concurrency_limit").
+			SchemaType(map[string]string{dialect.Postgres: "integer"}).
+			Default(0).
+			Range(0, 2147483647).
+			Comment("Maximum concurrent requests for this API key (0 = unlimited)"),
 		field.Time("last_used_at").
 			Optional().
 			Nillable().

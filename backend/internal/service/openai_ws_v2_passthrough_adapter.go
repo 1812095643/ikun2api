@@ -769,11 +769,6 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		firstClientMessage = liteFirstMessage
 	}
 	originalFirstClientMessage := firstClientMessage
-	if next, policyErr := applyOpenAIWSReasoningEffortPolicy(firstClientMessage, hooks); policyErr != nil {
-		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
-	} else {
-		firstClientMessage = next
-	}
 	requestModel := strings.TrimSpace(gjson.GetBytes(firstClientMessage, "model").String())
 	requestPreviousResponseID := strings.TrimSpace(gjson.GetBytes(firstClientMessage, "previous_response_id").String())
 	promptCacheKey := strings.TrimSpace(gjson.GetBytes(firstClientMessage, "prompt_cache_key").String())
@@ -855,8 +850,17 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		firstClientMessage = fingerprintBody
 		stageCodexFingerprintIDs(c, ids)
 	}
+	if event := gjson.GetBytes(firstClientMessage, "type").String(); event == "response.create" || event == "" {
+		prepared, err := prepareOpenAIWSReasoning(firstClientMessage, account, hooks, capturedSessionModel, initialRequestModel)
+		if err != nil {
+			return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
+		}
+		firstClientMessage = prepared
+	}
 	usageMeta := newOpenAIWSPassthroughUsageMeta(initialRequestModel, firstClientMessage)
-	updatedFirst, blocked, policyErr := s.applyOpenAIFastPolicyToWSResponseCreate(ctx, account, capturedSessionModel, firstClientMessage)
+	// 服务档位规则按真实上游模型判断。
+	firstWireModel := openAIWSPassthroughPolicyModelForFrame(account, firstClientMessage)
+	updatedFirst, blocked, policyErr := s.applyOpenAIFastPolicyToWSResponseCreate(ctx, account, firstWireModel, firstClientMessage)
 	if policyErr != nil {
 		return fmt.Errorf("apply openai fast policy on first ws frame: %w", policyErr)
 	}
@@ -950,7 +954,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	}
 	// 归一化按旧习惯重写 session_id / x-codex-installation-id 头，握手前重新收口。
 	if account.UsesOpenAICodexProtocol() {
-		projectCodexOutboundHeaders(headers, true)
+		prepareCodexWebSocketHeaders(headers, wsURL)
 	}
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {
@@ -971,10 +975,18 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	var handshakeHeaders http.Header
 	searchInitFallback := false
 	hostedAvailable := openAIWSHostedToolsDeclared(firstClientMessage)
+	installationID := headers.Get("x-codex-installation-id")
 	for {
 		headers, err = s.refreshOpenAIWSAuthHeaders(ctx, account, headers)
 		if err != nil {
 			return fmt.Errorf("refresh ws authentication headers: %w", err)
+		}
+		if account.UsesOpenAICodexProtocol() {
+			// 重连只允许复用已经归一化的安装标识，鉴权后重新检查。
+			if installationID != "" && headers.Get("x-codex-installation-id") == "" {
+				headers.Set("x-codex-installation-id", installationID)
+			}
+			projectCodexOutboundHeaders(headers, codexHeaderWebSocket, wsURL)
 		}
 		dialCtx, cancelDial := context.WithTimeout(ctx, s.openAIWSDialTimeout())
 		sentHeaders := cloneHeader(headers)
@@ -1046,6 +1058,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			statusCode,
 			truncateOpenAIWSLogValue(err.Error(), openAIWSLogValueMaxLen),
 		)
+		if requestPreviousResponseID == "" && !gjson.GetBytes(firstClientMessage, `input.#(type=="function_call_output")`).Exists() {
+			if failure := s.openAIProxyDialFailover(ctx, account, dialErr); failure != nil {
+				return failure
+			}
+		}
 		s.handleOpenAIWSDialTransientFailure(ctx, account, capturedSessionModel, dialErr)
 		if statusCode == http.StatusTooManyRequests {
 			s.persistOpenAIWSRateLimitSignal(ctx, account, handshakeHeaders, nil, "rate_limit_exceeded", "rate_limit_error", strings.TrimSpace(err.Error()), capturedSessionModel)
@@ -1296,6 +1313,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				payload = s.ReplaceModelInBody(payload, model)
 			}
 			if isResponseCreate {
+				if wire, err := encodePersistentReasoning(payload, account, model, false, requestModelForThisFrame, model); err != nil {
+					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
+				} else {
+					payload = wire
+				}
 				if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(payload, model, hooks); policyErr != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 				} else {

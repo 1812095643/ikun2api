@@ -163,6 +163,16 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	} else {
 		body = normalized
 	}
+	model := gjson.GetBytes(body, "model").String()
+	requestedEffort := requestedAstraEffort(ctx, body, model, reqModel)
+	prepared, prepareErr := prepareHTTPPersistentReasoning(ctx, c, account, body, model, reqModel, isOpenAIResponsesCompactPath(c), writeResponsesError)
+	if prepareErr != nil {
+		return nil, prepareErr
+	}
+	body = prepared
+	if isGPT63Astra(model) || isGPT63Astra(account.GetMappedModel(reqModel)) {
+		reasoningEffort = extractOpenAIReasoningEffortFromBody(body, model)
+	}
 	if model := gjson.GetBytes(body, "model").String(); openai.IsGPT61SolModelSpelling(model) && model != "gpt-6.1-sol" {
 		next, err := sjson.SetBytes(body, "model", "gpt-6.1-sol")
 		if err != nil {
@@ -583,6 +593,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
 		ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
 		ReasoningEffort:               reasoningEffort,
+		RequestedReasoningEffort:      requestedEffort,
 		Stream:                        reqStream,
 		OpenAIWSMode:                  false,
 		Duration:                      time.Since(startTime),
@@ -661,7 +672,8 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	if c != nil && c.Request != nil {
 		for key, values := range c.Request.Header {
 			lower := strings.ToLower(strings.TrimSpace(key))
-			if !isOpenAIPassthroughAllowedRequestHeader(lower, allowTimeoutHeaders) {
+			if !isOpenAIPassthroughAllowedRequestHeader(lower, allowTimeoutHeaders) &&
+				!(account.UsesOpenAICodexProtocol() && (isCodexConditionalRequestHeader(lower) || (!isOpenAICompatMessagesBridgeContext(c) && !isOpenAICompatMessagesBridgeBody(body) && isCodexResponsesExclusionHeader(lower)))) {
 				continue
 			}
 			for _, v := range values {
@@ -783,14 +795,22 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	if err != nil {
 		return nil, err
 	}
-	// 终态线序收口：与 Forward() 使用同一官方 /responses 线序，删除官方在该传输上
-	// 从不发送、由代理各环节按习惯补齐的头（见 codexHTTPNonOfficialHeaders 与
-	// openai_gateway_forward.go 中同一收口注释）。legacy /responses/compact 与
-	// messages 桥是不同上游契约，不参与收口。
+	// 完成身份和元数据写入后再按传输协议筛选请求头，安装标识只发往受信任的已认证目标。
 	if account.UsesOpenAICodexProtocol() &&
-		!isOpenAICompatMessagesBridgeContext(c) && !isOpenAICompatMessagesBridgeBody(body) &&
-		!legacyCompactRequest {
-		projectCodexOutboundHeaders(req.Header, false)
+		!isOpenAICompatMessagesBridgeContext(c) && !isOpenAICompatMessagesBridgeBody(body) {
+		transport := codexHeaderHTTP
+		if legacyCompactRequest {
+			transport = codexHeaderLegacyCompact
+		}
+		projectCodexOutboundHeaders(req.Header, transport, req.URL.String())
+		// 站点显式开启超时透传时，仅恢复经审核的超时头，不放行任意自定义头。
+		if allowTimeoutHeaders && c != nil && c.Request != nil {
+			for name, values := range c.Request.Header {
+				if isOpenAIPassthroughTimeoutHeader(strings.ToLower(name)) {
+					req.Header[http.CanonicalHeaderKey(name)] = append([]string(nil), values...)
+				}
+			}
+		}
 	}
 
 	if err := applyMappedGPT55LiteCompatibility(req, account, body); err != nil {
@@ -2616,7 +2636,8 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		flushPendingOutput()
 	}
 
-	scanner := bufio.NewScanner(resp.Body)
+	reader, idle := streamReaderWithIdleTimeout(resp.Body, account.streamDataInterval(s.cfg, 0))
+	scanner := bufio.NewScanner(reader)
 	maxLineSize := defaultMaxLineSize
 	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
 		maxLineSize = s.cfg.Gateway.MaxLineSize
@@ -2642,6 +2663,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 
 	for documentScanner.Scan() {
 		line := documentScanner.Text()
+		idle.observe(line)
+		if !clientOutputStarted && streamHeartbeatLine(line) && len(pendingLines) == 0 {
+			continue
+		}
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
 			eventType = strings.TrimSpace(eventType)
@@ -2829,7 +2854,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					}
 				}
 			}
-			lineStartsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(trimmedData, eventType)
+			lineStartsClientOutput = forceFlushFailedEvent || (!streamHeartbeatPayload(trimmedData) && openAIStreamDataStartsClientOutput(trimmedData, eventType))
 			lineHasSemanticOutput = lineStartsClientOutput && eventType != "error" && !openAIStreamEventIsTerminalWithType(trimmedData, eventType)
 			if lineHasSemanticOutput {
 				timing.MarkSemantic()
@@ -2903,6 +2928,18 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	}
 	ensureResponseFailedTerminal()
 	if err := documentScanner.Err(); err != nil {
+		if errors.Is(err, errStreamReadIdle) && !sawDone && !sawTerminalEvent && !sawFailedEvent && !sawBareError {
+			stopKeepalive()
+			if !clientDisconnected && ctx.Err() == nil && streamClientConnected(c) {
+				if s.rateLimitService != nil {
+					s.rateLimitService.HandleStreamTimeout(ctx, account, originalModel)
+				}
+				if !clientOutputStarted && !semanticOutputSeen && !openAIUsageHasTokens(usage) && imageCounter.Count() == 0 {
+					return nil, streamIdleFailover()
+				}
+			}
+			return resultWithUsage(), err
+		}
 		if (sawDone || sawTerminalEvent) && !sawFailedEvent {
 			s.clearOpenAIProxyStreamDisconnect(account)
 			return resultWithUsage(), nil
@@ -2920,7 +2957,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			logger.LegacyPrintf("service.openai_gateway", "[OpenAI passthrough] SSE line too long: account=%d max_size=%d error=%v", account.ID, maxLineSize, err)
 			return resultWithUsage(), err
 		}
-		if !openAIStreamClientOutputStarted(c, clientOutputStarted) {
+		if !openAIStreamClientOutputStarted(c, clientOutputStarted) && !openAIUsageHasTokens(usage) && imageCounter.Count() == 0 {
 			msg := "OpenAI stream disconnected before completion"
 			if errText := strings.TrimSpace(err.Error()); errText != "" {
 				msg += ": " + errText
@@ -2953,7 +2990,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			zap.Int64("account_id", account.ID),
 			zap.String("upstream_request_id", upstreamRequestID),
 		).Info("OpenAI passthrough 上游流在未收到 [DONE] 时结束，疑似断流")
-		if !openAIStreamClientOutputStarted(c, clientOutputStarted) {
+		if !openAIStreamClientOutputStarted(c, clientOutputStarted) && !openAIUsageHasTokens(usage) && imageCounter.Count() == 0 {
 			return resultWithUsage(),
 				s.newOpenAIStreamFailoverError(c, account, true, upstreamRequestID, nil, "OpenAI stream ended before a terminal event")
 		}

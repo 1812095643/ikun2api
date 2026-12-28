@@ -281,11 +281,7 @@ func IsGPT6SolOrLunaModelSpelling(model string) bool {
 	return false
 }
 
-// GPT63ModelID returns the published model ID for dated snapshots and local
-// effort/compact spellings. Keep disabled effort suffixes identifiable for
-// request validation. Codex CLI UI aliases ("ultra", "persistent") are
-// intentionally excluded from raw API model/effort spellings because Codex
-// resolves them client-side.
+// GPT63ModelID 识别快照及本地强度别名；转发时需剥离别名后缀。
 func GPT63ModelID(model string) string {
 	canonical := CanonicalizeOpenAIModelAliasSpelling(model)
 	if canonical == GPT63AstraModelID {
@@ -294,7 +290,7 @@ func GPT63ModelID(model string) string {
 	suffix, ok := strings.CutPrefix(canonical, GPT63AstraModelID+"-")
 	if ok {
 		switch suffix {
-		case "none", "minimal", "low", "medium", "high", "xhigh", "max", "openai-compact":
+		case "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent", "openai-compact":
 			return GPT63AstraModelID
 		}
 		if isGPT6DateSuffix(suffix) {
@@ -302,6 +298,24 @@ func GPT63ModelID(model string) string {
 		}
 	}
 	return ""
+}
+
+func MatchGPT63AstraModel(model string) (base, effort string) {
+	if !strings.Contains(model, "6.3") {
+		return "", ""
+	}
+	const id = "gpt-6.3-astra"
+	canonical := CanonicalizeOpenAIModelAliasSpelling(model)
+	if canonical == id || canonical == id+"-openai-compact" {
+		return id, ""
+	}
+	if suffix, ok := strings.CutPrefix(canonical, id+"-"); ok {
+		switch suffix {
+		case "low", "medium", "high", "xhigh", "max", "ultra", "persistent":
+			return id, suffix
+		}
+	}
+	return "", ""
 }
 
 // IsGPT63AstraModelSpelling 判断名称是否属于 GPT-6.3 Astra。

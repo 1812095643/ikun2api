@@ -19,6 +19,47 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func TestGPT63AstraPolicyBinding(t *testing.T) {
+	key := &service.APIKey{Group: &service.Group{Platform: service.PlatformComposite, ReasoningEffortMappings: []service.ReasoningEffortMapping{
+		{From: "none", To: "persistent"}, {From: "persistent", To: "low"},
+	}}}
+	newRequest := func(platform string) *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+		c.Request = c.Request.WithContext(service.WithResolvedTargetPlatform(c.Request.Context(), platform))
+		return c
+	}
+	c := newRequest(service.PlatformOpenAI)
+	out, changed, err := applyOpenAIReasoningEffortPolicyForRequest(c, key, []byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"none"}}`))
+	require.NoError(t, err)
+	require.True(t, changed)
+	out, changed, err = service.ApplyOpenAIReasoningEffortPolicyFromContext(c.Request.Context(), out)
+	require.NoError(t, err)
+	require.False(t, changed)
+	require.Equal(t, "persistent", gjson.GetBytes(out, "reasoning.effort").String())
+
+	c = newRequest(service.PlatformOpenAI)
+	_, _, err = applyOpenAIReasoningEffortPolicyForRequest(c, key, []byte(`{"model":"public","reasoning":{"effort":"disabled"}}`))
+	require.NoError(t, err)
+	out, changed, err = service.ApplyOpenAIReasoningEffortPolicyFromContext(c.Request.Context(), []byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"disabled"}}`))
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, "low", gjson.GetBytes(out, "reasoning.effort").String())
+
+	c = newRequest(service.PlatformOpenAI)
+	out, _, err = applyOpenAIReasoningEffortPolicyForRequest(c, key, []byte(`{"model":"gpt-6.3-astra","reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}}`))
+	require.NoError(t, err)
+	require.JSONEq(t, `{"model":"gpt-6.3-astra","reasoning":{"effort":"low"}}`, string(out))
+	require.Equal(t, "persistent", *service.RequestedReasoningEffortFromContext(c.Request.Context()))
+
+	c = newRequest(service.PlatformAnthropic)
+	body := []byte(`{"model":"claude-sonnet-4","output_config":{"effort":"none"}}`)
+	out, changed, err = applyAnthropicReasoningEffortPolicyForRequest(c, key, body)
+	require.NoError(t, err)
+	require.False(t, changed)
+	require.Equal(t, body, out)
+}
+
 func TestCompositeTargetPlatformAllowedResolvesKnownAllowedModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())

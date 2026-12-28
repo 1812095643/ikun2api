@@ -2642,3 +2642,61 @@ func TestOpenAIWSConnPool_SnapshotTransportMetrics(t *testing.T) {
 	require.Equal(t, int64(2), snapshot.ProxyClientCacheMisses)
 	require.InDelta(t, 1.0/3.0, snapshot.TransportReuseRatio, 0.0001)
 }
+
+func TestOpenAIWSHandshakeCompatibilityIncludesNativeResponseHeaders(t *testing.T) {
+	account := &Account{ID: 177, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Extra: map[string]any{"codex_fingerprint_mode": "off"}}
+	base := http.Header{}
+	base.Set("x-codex-exclude", "tools,usage.attribution")
+	base.Set("x-codex-exclude-stream-fields", "delta.sequence_number,reasoning.added.encrypted_content")
+	base.Set("x-codex-installation-id", "installation-one")
+	key := normalizeOpenAIWSHandshakeCompatibility(account, base)
+	for name, value := range map[string]string{
+		"x-codex-exclude":               "tools",
+		"x-codex-exclude-stream-fields": "delta.sequence_number",
+		"x-codex-installation-id":       "installation-two",
+	} {
+		headers := base.Clone()
+		headers.Set(name, value)
+		require.NotEqual(t, key, normalizeOpenAIWSHandshakeCompatibility(account, headers), name)
+	}
+	require.Equal(t, key, normalizeOpenAIWSHandshakeCompatibility(account, base.Clone()))
+	apiKey := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+	require.Equal(t, normalizeOpenAIWSHandshakeCompatibility(apiKey, nil), normalizeOpenAIWSHandshakeCompatibility(apiKey, base), "custom API-key compatibility must not gain native response policies")
+}
+
+func TestOpenAIWSDialProjectsInstallationAfterAuthenticationFactory(t *testing.T) {
+	key, _ := newTestAgentIdentityKey(t)
+	assertion, err := buildAgentAssertion(key, time.Now())
+	require.NoError(t, err)
+	for _, authorization := range []string{assertion, ""} {
+		t.Run(map[bool]string{true: "signed", false: "missing"}[authorization != ""], func(t *testing.T) {
+			pool := newOpenAIWSConnPool(&config.Config{})
+			pool.setClientDialerForTest(&openAIWSFakeDialer{})
+			headers := http.Header{"X-Codex-Installation-Id": {"canonical-installation"}}
+			const destination = "wss://chatgpt.com/backend-api/codex/responses"
+			prepareCodexWebSocketHeaders(headers, destination)
+			require.Equal(t, "canonical-installation", headers.Get("x-codex-installation-id"))
+			var sent http.Header
+			conn, dialErr := pool.dialConn(context.Background(), openAIWSAcquireRequest{
+				Account: &Account{ID: 177, Platform: PlatformOpenAI, Type: AccountTypeOAuth},
+				WSURL:   destination,
+				Headers: headers,
+				HeadersFactory: func(_ context.Context, candidate http.Header) (http.Header, error) {
+					require.Equal(t, "canonical-installation", candidate.Get("x-codex-installation-id"))
+					candidate.Set("Authorization", authorization)
+					return candidate, nil
+				},
+				ObserveHandshake: func(candidate http.Header, _ int, _ http.Header) { sent = candidate },
+			})
+			require.NoError(t, dialErr)
+			require.NotNil(t, conn)
+			if authorization == "" {
+				require.Empty(t, sent.Get("x-codex-installation-id"))
+			} else {
+				require.Equal(t, "canonical-installation", sent.Get("x-codex-installation-id"))
+				require.Equal(t, assertion, sent.Get("Authorization"))
+			}
+			require.Empty(t, headers.Get("Authorization"), "signed authorization must remain per dial")
+		})
+	}
+}

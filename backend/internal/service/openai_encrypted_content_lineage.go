@@ -470,7 +470,7 @@ func (s *OpenAIGatewayService) openAIWSLineageSessionHashFromContext(c *gin.Cont
 			return fromCtx
 		}
 	}
-	return s.GenerateSessionHash(c, body)
+	return s.GenerateExplicitSessionHash(c, body)
 }
 
 // openAIWSInvalidEncryptedTurnTracker 跟踪单轮响应流里的 invalid_encrypted_content 报错。

@@ -182,11 +182,13 @@ func TestHandleStreamingResponse_EmptyStream(t *testing.T) {
 		_ = pw.Close()
 	}()
 
-	result, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
+	result, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1, Platform: PlatformAnthropic, Type: AccountTypeAPIKey}, time.Now(), "model", "model", false)
 	_ = pr.Close()
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "missing terminal event")
-	require.NotNil(t, result)
+	var failure *UpstreamFailoverError
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, http.StatusBadGateway, failure.StatusCode)
+	require.Nil(t, result)
+	require.False(t, c.Writer.Written())
 }
 
 func TestHandleStreamingResponse_SpecialCharactersInJSON(t *testing.T) {

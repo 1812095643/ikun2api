@@ -309,7 +309,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	var handleErr error
 	if clientStream {
 		writerSizeBeforeStream := c.Writer.Size()
-		result, handleErr = s.handleCCStreamingFromAnthropic(resp, c, originalModel, mappedModel, reasoningEffort, startTime)
+		result, handleErr = s.handleCCStreamingFromAnthropic(resp, c, originalModel, mappedModel, reasoningEffort, startTime, account)
 		var sseErr *sseStreamErrorEventError
 		switch {
 		case errors.As(handleErr, &sseErr):
@@ -591,6 +591,7 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 	mappedModel string,
 	reasoningEffort *string,
 	startTime time.Time,
+	accounts ...*Account,
 ) (*ForwardResult, error) {
 	observer := beginUpstreamResponseModelObservation(c)
 	requestID := resp.Header.Get("x-request-id")
@@ -619,7 +620,7 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 	firstChunk := true
 	writerSizeBeforeStream := c.Writer.Size()
 
-	stream := newAnthropicCompatStream(s.cfg, c, resp, "forward_as_cc", requestID)
+	stream := newAnthropicCompatStream(s.cfg, c, resp, "forward_as_cc", requestID, accounts...)
 	defer stream.stop()
 
 	var partial apicompat.PartialOutputMeter

@@ -1434,8 +1434,11 @@ func (r *accountRepository) ListOAuthRefreshCandidatePage(ctx context.Context, o
 			AND platform = ANY($1)
 			AND id > $2`
 	if options.ActiveOnly {
-		query += `
-			AND status = 'active'`
+		if options.IncludeInactive {
+			query += ` AND status IN ('active', 'inactive')`
+		} else {
+			query += ` AND status = 'active'`
+		}
 	}
 	if options.IncludeSetupToken {
 		query += `

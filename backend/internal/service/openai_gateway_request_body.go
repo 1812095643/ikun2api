@@ -2163,6 +2163,13 @@ type openAIResponsesCompatibilityOptions struct {
 
 func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *Account, opts openAIResponsesCompatibilityOptions) ([]byte, bool, error) {
 	responsesLite := opts.ResponsesLite
+	if opts.WebSocket && account != nil && account.IsOpenAI() {
+		if typ := gjson.GetBytes(body, "type").String(); typ == "" || typ == "response.create" {
+			if _, err := persistentReasoningRequest(body, gjson.GetBytes(body, "model").String()); err != nil {
+				return body, false, err
+			}
+		}
+	}
 	if account == nil || !account.IsOpenAI() {
 		return body, false, nil
 	}
@@ -2841,7 +2848,11 @@ func canonicalReasoningEffortFromModelSuffix(model string) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return NormalizeMaxReasoningEffort(parts[len(parts)-1])
+	effort := NormalizeMaxReasoningEffort(parts[len(parts)-1])
+	if (effort == "ultra" || effort == "persistent") && !isGPT63Astra(modelID) {
+		return ""
+	}
+	return effort
 }
 
 func extractOpenAIServiceTier(reqBody map[string]any) *string {

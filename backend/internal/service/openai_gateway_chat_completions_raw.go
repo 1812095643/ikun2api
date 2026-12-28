@@ -180,6 +180,10 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	}
 
 	// 4. Apply OpenAI fast policy on the CC body
+	if err := rejectPersistentChatOnly(account, upstreamBody, upstreamModel, billingModel, originalModel); err != nil {
+		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return nil, err
+	}
 	if openai.GPT63ModelID(upstreamModel) != "" {
 		normalized, _, err := normalizeGPT6ResponsesSampling(upstreamBody, upstreamModel)
 		if err != nil {
@@ -439,7 +443,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	}
 	// 读间隔上限与保留线尾模式同时生效。启用间隔限制时由行泵负责读取，
 	// 避免在上游 Read 阻塞期间无法触发超时。
-	streamInterval := anthropicNativeStreamInterval(s.cfg)
+	streamInterval := account.streamDataInterval(s.cfg, 0)
 	var upstreamBody io.Reader = &flushBeforeUpstreamRead{r: resp.Body, flush: flushToClient}
 	if streamInterval > 0 {
 		upstreamBody = resp.Body
@@ -486,6 +490,9 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		line := wireLine
 		if preserveWire {
 			line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		}
+		if !clientOutputStarted && streamHeartbeatLine(line) {
+			return
 		}
 		refusalDetector.ObserveSSELine(line)
 		if payload, ok := extractOpenAISSEDataLine(line); ok {
@@ -544,6 +551,12 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	if errors.Is(scanErr, errAnthropicNativeStreamIdle) {
 		// 关闭上游连接，解除泵 goroutine 阻塞的读并归还连接池位。
 		_ = resp.Body.Close()
+		if !streamClientConnected(c) {
+			return nil, scanErr
+		}
+		if !terminal.Terminated() && !clientDisconnected && !clientOutputStarted && !openAIUsageHasTokens(&usage) && !terminal.sawDataLine {
+			return nil, streamIdleFailover()
+		}
 		if terminal.Terminated() {
 			// 终止信号已到、只是上游未关连接：按正常收流处理。
 			scanErr = nil

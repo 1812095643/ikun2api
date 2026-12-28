@@ -491,6 +491,9 @@ func normalizeOpenAIIgnoreDefaultServiceTierDowngradeExtra(platform, accountType
 // Grok media eligibility helpers live in account_grok_media_eligibility.go.
 
 func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]any) (*Account, error) {
+	if err := ValidateAccountStreamTimeoutExtra(accountExtra); err != nil {
+		return nil, err
+	}
 	proxyID, err := claudeAccountProxyForCreate(input.Platform, input.Type, input.ProxyID)
 	if err != nil {
 		return nil, err
@@ -544,6 +547,7 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Status:      StatusActive,
 		Schedulable: true,
 	}
+	account.applyOpenAIOAuthCapacityDefaults()
 	if err := validateQwenAccount(account); err != nil {
 		return nil, err
 	}
@@ -606,6 +610,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 }
 
 func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccountInput) (*Account, error) {
+	if err := ValidateAccountStreamTimeoutExtra(input.Extra); err != nil {
+		return nil, err
+	}
 	accountExtra, err := normalizeOpenAILongContextBillingExtra(input.Platform, input.Extra)
 	if err != nil {
 		return nil, err
@@ -746,6 +753,9 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 }
 
 func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *UpdateAccountInput) (*Account, error) {
+	if err := ValidateAccountStreamTimeoutExtra(input.Extra); err != nil {
+		return nil, err
+	}
 	account, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -923,6 +933,19 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		} {
 			if v, ok := account.Extra[key]; ok {
 				normalizedExtra[key] = v
+			}
+		}
+		// 凭据更新和旧客户端可能省略会话配置，只有显式传零才关闭。
+		if account.IsOpenAIOAuth() {
+			for _, key := range []string{"max_sessions", "session_idle_timeout_minutes"} {
+				if _, provided := normalizedExtra[key]; !provided {
+					if value, exists := account.Extra[key]; exists {
+						normalizedExtra[key] = value
+					}
+				}
+			}
+			if parseExtraInt(normalizedExtra["max_sessions"]) == 0 {
+				delete(normalizedExtra, "session_idle_timeout_minutes")
 			}
 		}
 		normalizedExtra = MergeOpenAICodexTicketExtra(normalizedExtra, account.Extra)
@@ -1202,6 +1225,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 // UpdateAccountExtra 仅对 Extra JSONB 做 key 级合并，避免覆盖其它运行态键
 // （如 model_rate_limits / passive_usage_* 等）。
 func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, updates map[string]any) error {
+	if err := ValidateAccountStreamTimeoutExtra(updates); err != nil {
+		return err
+	}
 	updates = MergeOpenAICodexTicketExtra(updates, nil)
 	updates = sanitizedCodexFingerprintExtraUpdates(updates)
 	updates = stripOpenAIAutoResetCreditManagedExtra(updates, true)
@@ -1287,6 +1313,9 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 // BulkUpdateAccounts updates multiple accounts in one request.
 // It merges credentials/extra keys instead of overwriting the whole object.
 func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUpdateAccountsInput) (*BulkUpdateAccountsResult, error) {
+	if err := ValidateAccountStreamTimeoutExtra(input.Extra); err != nil {
+		return nil, err
+	}
 	var allowlistErr error
 	input.Extra, allowlistErr = NormalizeAccountModelAllowlistExtra(input.Extra)
 	if allowlistErr != nil {
@@ -1996,6 +2025,7 @@ func (s *adminServiceImpl) CreateShadow(ctx context.Context, parentID int64, opt
 		},
 	}
 
+	shadow.applyOpenAIOAuthCapacityDefaults()
 	// 5. 持久化（Create 填充 shadow.ID）。并发竞态:预查(步骤2)放行后另一请求抢先建成,本次会撞
 	// 一母一影唯一索引。复查确认确为"已存在"竞态时返回结构化 409 而非裸 500——外审 A/P1。
 	if err := s.accountRepo.Create(ctx, shadow); err != nil {

@@ -12,14 +12,6 @@ import (
 // distinct identifiers can never alias through truncation.
 const maxPersistedSessionIDLength = 255
 
-// clientSessionIDHeaders extends the OpenAI-compatible sticky-session signals with
-// native protocol identifiers that are safe to persist but must not alter OpenAI
-// scheduling behavior.
-var clientSessionIDHeaders = append(
-	append([]string(nil), explicitOpenAIHeaderSessionNames...),
-	claudeCodeSessionHeader,
-)
-
 // ClaudeCodeSessionIDFromHeader returns the stable Claude Code conversation
 // identifier carried by X-Claude-Code-Session-Id. It is intentionally exposed
 // separately from ExtractClientSessionID: callers that use it for routing must
@@ -44,10 +36,13 @@ func ExtractClientSessionID(c *gin.Context) string {
 	if c == nil || c.Request == nil {
 		return ""
 	}
-	for _, header := range clientSessionIDHeaders {
+	for _, header := range explicitOpenAIHeaderSessionNames {
 		if sessionID := sanitizeSessionID(c.GetHeader(header)); sessionID != "" {
 			return sessionID
 		}
+	}
+	if sessionID := ClaudeCodeSessionIDFromHeader(c); sessionID != "" {
+		return sessionID
 	}
 	if isGrokRequestContext(c) {
 		if sessionID := sanitizeSessionID(c.GetHeader(grokConversationIDHeader)); sessionID != "" {

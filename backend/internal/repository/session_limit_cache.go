@@ -16,7 +16,7 @@ import (
 // 设计说明：
 // 使用 Redis 有序集合（Sorted Set）跟踪每个账号的活跃会话：
 // - Key: session_limit:account:{accountID}
-// - Member: sessionUUID（从 metadata.user_id 中提取）
+// - Member: sessionUUID（粘性会话哈希）
 // - Score: Unix 时间戳（会话最后活跃时间）
 //
 // 通过 ZREMRANGEBYSCORE 自动清理过期会话，无需手动管理 TTL
@@ -60,24 +60,12 @@ var (
 
 		-- 检查会话是否已存在（支持刷新时间戳）
 		local exists = redis.call('ZSCORE', key, sessionUUID)
-		if exists ~= false then
-			-- 会话已存在，刷新时间戳
-			redis.call('ZADD', key, now, sessionUUID)
-			redis.call('EXPIRE', key, idleTimeout + 60)
-			return 1
+		if not exists and redis.call('ZCARD', key) >= maxSessions then
+			return 0
 		end
-
-		-- 检查是否达到会话数量上限
-		local count = redis.call('ZCARD', key)
-		if count < maxSessions then
-			-- 未达上限，添加新会话
-			redis.call('ZADD', key, now, sessionUUID)
-			redis.call('EXPIRE', key, idleTimeout + 60)
-			return 1
-		end
-
-		-- 达到上限，拒绝新会话
-		return 0
+		redis.call('ZADD', key, now, sessionUUID)
+		redis.call('EXPIRE', key, idleTimeout + 60)
+		return 1
 	`)
 
 	// refreshSessionScript 刷新会话时间戳
@@ -171,6 +159,8 @@ func NewSessionLimitCache(rdb *redis.Client, defaultIdleTimeoutMinutes int) serv
 	ctx := context.Background()
 	scripts := []*redis.Script{
 		registerSessionScript,
+		openAIReserveScript,
+		openAIFinishScript,
 		refreshSessionScript,
 		getActiveSessionCountScript,
 		isSessionActiveScript,
@@ -214,6 +204,11 @@ func (c *sessionLimitCache) RegisterSession(ctx context.Context, accountID int64
 		return true, err // 失败开放：缓存错误时允许请求通过
 	}
 	return result == 1, nil
+}
+
+func (c *sessionLimitCache) CanRegisterSession(ctx context.Context, accountID int64, hash string, limit int, idle time.Duration) (bool, error) {
+	key := sessionLimitKey(accountID)
+	return openAIReserveScript.Run(ctx, c.rdb, []string{key, key + ":pending"}, int64(idle/time.Second), limit, hash, "check").Bool()
 }
 
 // UnregisterSession 立即移除会话注册（不等待空闲超时）

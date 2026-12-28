@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 35 // 平台下线后重新读取密钥状态和智能路由分组
+const apiKeyAuthSnapshotVersion = 36 // 加入密钥并发上限，旧快照需重新加载。
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -354,6 +354,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 		RateLimit5h:       apiKey.RateLimit5h,
 		RateLimit1d:       apiKey.RateLimit1d,
 		RateLimit7d:       apiKey.RateLimit7d,
+		ConcurrencyLimit:  apiKey.ConcurrencyLimit,
 		User: APIKeyAuthUserSnapshot{
 			IsDownstream:               apiKey.User.IsDownstream,
 			ID:                         apiKey.User.ID,
@@ -476,6 +477,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 		RateLimit5h:       snapshot.RateLimit5h,
 		RateLimit1d:       snapshot.RateLimit1d,
 		RateLimit7d:       snapshot.RateLimit7d,
+		ConcurrencyLimit:  snapshot.ConcurrencyLimit,
 		User: &User{
 			IsDownstream:                snapshot.User.IsDownstream,
 			ID:                          snapshot.User.ID,

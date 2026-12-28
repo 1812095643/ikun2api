@@ -103,6 +103,7 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 		CreatedAt:          k.CreatedAt,
 		UpdatedAt:          k.UpdatedAt,
 		CurrentConcurrency: k.CurrentConcurrency,
+		ConcurrencyLimit:   k.ConcurrencyLimit,
 		RateLimit5h:        k.RateLimit5h,
 		RateLimit1d:        k.RateLimit1d,
 		RateLimit7d:        k.RateLimit7d,
@@ -303,19 +304,19 @@ func AccountFromServiceShallow(a *service.Account) *Account {
 		QuotaDimension:          a.QuotaDimension,
 	}
 
-	// 提取 5h 窗口费用控制和会话数量控制配置（仅 Anthropic OAuth/SetupToken 账号有效）
+	if a.SupportsAnthropicSchedulingControls() || a.IsOpenAIOAuth() {
+		if maxSessions := a.GetMaxSessions(); maxSessions > 0 {
+			out.MaxSessions = &maxSessions
+		}
+		idleTimeout := a.GetSessionIdleTimeoutMinutes()
+		out.SessionIdleTimeoutMin = &idleTimeout
+	}
 	if a.SupportsAnthropicSchedulingControls() {
 		if limit := a.GetWindowCostLimit(); limit > 0 {
 			out.WindowCostLimit = &limit
 		}
 		if reserve := a.GetWindowCostStickyReserve(); reserve > 0 {
 			out.WindowCostStickyReserve = &reserve
-		}
-		if maxSessions := a.GetMaxSessions(); maxSessions > 0 {
-			out.MaxSessions = &maxSessions
-		}
-		if idleTimeout := a.GetSessionIdleTimeoutMinutes(); idleTimeout > 0 {
-			out.SessionIdleTimeoutMin = &idleTimeout
 		}
 		if rpm := a.GetBaseRPM(); rpm > 0 {
 			out.BaseRPM = &rpm

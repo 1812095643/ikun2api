@@ -166,9 +166,9 @@ func (s *OpenAIGatewayService) forwardResponsesViaNativeAnthropic(
 	}
 
 	if clientStream {
-		return s.handleResponsesStreamingFromNativeAnthropic(resp, c, originalModel, billingModel, upstreamModel, reasoningEffort, startTime, clientToolMapping)
+		return s.handleResponsesStreamingFromNativeAnthropic(resp, c, account, originalModel, billingModel, upstreamModel, reasoningEffort, startTime, clientToolMapping)
 	}
-	return s.handleResponsesBufferedFromNativeAnthropic(resp, c, originalModel, billingModel, upstreamModel, reasoningEffort, startTime, clientToolMapping)
+	return s.handleResponsesBufferedFromNativeAnthropic(resp, c, account, originalModel, billingModel, upstreamModel, reasoningEffort, startTime, clientToolMapping)
 }
 
 // handleResponsesBufferedFromNativeAnthropic reads Anthropic SSE events, assembles
@@ -176,6 +176,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaNativeAnthropic(
 func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 	resp *http.Response,
 	c *gin.Context,
+	account *Account,
 	originalModel string,
 	billingModel string,
 	upstreamModel string,
@@ -197,7 +198,7 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 	var usage ClaudeUsage
 
 	// 读间隔上限：上游挂住 SSE 时中止组装（缓冲路径尚未提交响应头，可回 502）。
-	streamInterval := anthropicNativeStreamInterval(s.cfg)
+	streamInterval := account.streamDataInterval(s.cfg, 0)
 	pump := newAnthropicNativeLinePump(scanner, streamInterval, s.cfg)
 	streamStatus := &anthropicCompatStream{body: resp.Body}
 	defer pump.stop()
@@ -210,12 +211,16 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 			)
 		}
 	}
+	receivedEvent := false
 	onIdle := func() (*OpenAIForwardResult, error) {
 		_ = resp.Body.Close()
 		logger.L().Warn("openai responses via native anthropic buffered: data interval timeout",
 			zap.String("request_id", requestID),
 			zap.Duration("interval", streamInterval),
 		)
+		if !receivedEvent && finalResp == nil && usage == (ClaudeUsage{}) && streamClientConnected(c) {
+			return nil, streamIdleFailover()
+		}
 		writeResponsesError(c, http.StatusBadGateway, "server_error", "Upstream stream data interval timeout")
 		return nil, fmt.Errorf("stream data interval timeout")
 	}
@@ -234,6 +239,9 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 		if _, ok := extractOpenAISSEEventLine(line); !ok {
 			continue
 		}
+		if !streamHeartbeatLine(line) {
+			receivedEvent = true
+		}
 
 		dataLine, rerr := pump.next()
 		if rerr != nil {
@@ -244,6 +252,10 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 			streamStatus.readErr = rerr
 			break
 		}
+		if streamHeartbeatLine(line) && streamHeartbeatLine(dataLine) {
+			continue
+		}
+		receivedEvent = true
 		payload, ok := extractOpenAISSEDataLine(dataLine)
 		if !ok {
 			continue
@@ -359,6 +371,7 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 	resp *http.Response,
 	c *gin.Context,
+	account *Account,
 	originalModel string,
 	billingModel string,
 	upstreamModel string,
@@ -415,7 +428,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 	// 读间隔上限：上游挂住 SSE（不发数据也不断连）时结束转换循环。上游 ctx 为
 	// WithoutCancel 且 http.Client 无整体 Timeout，无此界限则 scanner.Scan()
 	// 永久阻塞（见 anthropic native pump 文件注释）。
-	streamInterval := anthropicNativeStreamInterval(s.cfg)
+	streamInterval := account.streamDataInterval(s.cfg, 0)
 	pump := newAnthropicNativeLinePump(scanner, streamInterval, s.cfg)
 	streamStatus := &anthropicCompatStream{body: resp.Body}
 	defer pump.stop()
@@ -428,12 +441,16 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			)
 		}
 	}
+	receivedEvent := false
 	onIdle := func() (*OpenAIForwardResult, error) {
 		_ = resp.Body.Close()
 		logger.L().Warn("openai responses via native anthropic stream: data interval timeout",
 			zap.String("request_id", requestID),
 			zap.Duration("interval", streamInterval),
 		)
+		if !clientDisconnected && !receivedEvent && firstTokenMs == nil && usage == (ClaudeUsage{}) && streamClientConnected(c) {
+			return nil, streamIdleFailover()
+		}
 		return resultWithUsage(), fmt.Errorf("stream data interval timeout")
 	}
 
@@ -501,6 +518,9 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 		if _, ok := extractOpenAISSEEventLine(line); !ok {
 			continue
 		}
+		if !streamHeartbeatLine(line) {
+			receivedEvent = true
+		}
 
 		dataLine, rerr := pump.next()
 		if rerr != nil {
@@ -511,6 +531,10 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			streamStatus.readErr = rerr
 			break
 		}
+		if streamHeartbeatLine(line) && streamHeartbeatLine(dataLine) {
+			continue
+		}
+		receivedEvent = true
 		payload, ok := extractOpenAISSEDataLine(dataLine)
 		if !ok {
 			continue

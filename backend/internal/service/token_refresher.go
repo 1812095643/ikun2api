@@ -159,7 +159,7 @@ func (r *OpenAITokenRefresher) CanRefresh(account *Account) bool {
 }
 
 // NeedsRefresh 检查token是否需要刷新
-// expires_at 缺失且处于限流状态时需要刷新，防止限流期间 token 静默过期
+// 缺少过期时间时，暂停账号没有业务流量兜底，按最近一次轮换时间限频补刷。
 func (r *OpenAITokenRefresher) NeedsRefresh(account *Account, refreshWindow time.Duration) bool {
 	if account.IsOpenAIPersonalAccessToken() || strings.HasPrefix(strings.TrimSpace(account.GetOpenAIAccessToken()), "at-") {
 		return false
@@ -169,6 +169,9 @@ func (r *OpenAITokenRefresher) NeedsRefresh(account *Account, refreshWindow time
 	}
 	expiresAt := openAIAccessTokenExpiresAt(account)
 	if expiresAt == nil {
+		if account.Status == StatusInactive || !account.Schedulable {
+			return time.Since(time.UnixMilli(account.GetCredentialAsInt64("_token_version"))) >= time.Hour
+		}
 		return account.IsRateLimited()
 	}
 

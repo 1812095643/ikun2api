@@ -208,12 +208,9 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 		forwardStart := time.Now()
 		observeGatewayForwardStart(c, forwardStart)
 		var result *service.OpenAIForwardResult
-		result, err = func() (*service.OpenAIForwardResult, error) {
-			if accountRelease != nil {
-				defer accountRelease()
-			}
+		result, err = forwardOpenAIWithSlot(selection, accountRelease, func() (*service.OpenAIForwardResult, error) {
 			return h.gatewayService.ForwardAlphaSearch(c.Request.Context(), c, account, forwardBody)
-		}()
+		})
 		service.SetOpsLatencyMs(c, service.OpsResponseLatencyMsKey, time.Since(forwardStart).Milliseconds())
 
 		if err == nil {

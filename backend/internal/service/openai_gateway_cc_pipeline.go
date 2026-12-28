@@ -387,7 +387,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 
 	// 读间隔上限：上游返回 200 后挂住 SSE（不发数据也不断连）时结束读取，
 	// 与原生 Responses / Chat 流路径共用 gateway.stream_data_interval_timeout。
-	streamInterval := anthropicNativeStreamInterval(s.cfg)
+	streamInterval := account.streamDataInterval(s.cfg, 0)
 	if streamInterval <= 0 {
 		for scanner.Scan() {
 			if handleLine(scanner.Text()) {

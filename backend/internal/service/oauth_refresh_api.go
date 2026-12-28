@@ -69,6 +69,17 @@ var (
 	errOAuthRefreshCredentialPersist   = errors.New("oauth refresh credential persistence failed")
 )
 
+// 停用账号只允许定时任务和管理员主动续期，不能借请求路径恢复调度。
+type scheduledOAuthRefreshKey struct{}
+
+func oauthRenewalAllowed(ctx context.Context, account *Account, force bool) bool {
+	if account.IsActive() {
+		return true
+	}
+	scheduled, _ := ctx.Value(scheduledOAuthRefreshKey{}).(bool)
+	return account.Status == StatusInactive && !isOAuthRefreshRequestPath(ctx) && (scheduled || force)
+}
+
 type oauthRefreshRequestPathKey struct{}
 
 func withOAuthRefreshRequestPath(ctx context.Context) context.Context {
@@ -204,8 +215,8 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 
 // RefreshNow 在同一把锁内做手动续期，等待期间凭据已更换时直接返回最新账号。
 func (api *OAuthRefreshAPI) RefreshNow(ctx context.Context, account *Account, executor OAuthRefreshExecutor) (*OAuthRefreshResult, error) {
-	if account == nil || !account.IsAnthropicOAuthOrSetupToken() {
-		return nil, errors.New("manual coordinated refresh requires Claude OAuth")
+	if account == nil || (!account.IsAnthropicOAuthOrSetupToken() && !account.IsOpenAIOAuth()) {
+		return nil, errors.New("manual coordinated refresh requires Claude or OpenAI OAuth")
 	}
 	return api.refresh(ctx, account, executor, 0, true)
 }
@@ -336,7 +347,7 @@ func (api *OAuthRefreshAPI) refresh(ctx context.Context, account *Account, execu
 	if claude && (freshAccount.Platform != account.Platform || freshAccount.Type != account.Type || !reflect.DeepEqual(freshAccount.ProxyID, account.ProxyID)) {
 		return nil, fmt.Errorf("%w: Claude OAuth identity changed", errOAuthRefreshAccountStateChanged)
 	}
-	if !freshAccount.IsActive() && !(claude && force && freshAccount.Status == StatusError && isClaudeRefreshAuthError(freshAccount.ErrorMessage)) {
+	if !oauthRenewalAllowed(ctx, freshAccount, force) && !(claude && force && freshAccount.Status == StatusError && isClaudeRefreshAuthError(freshAccount.ErrorMessage)) {
 		if requestPath || (claude && force) {
 			return nil, fmt.Errorf("%w: account is not active", errOAuthRefreshAccountStateChanged)
 		}
@@ -355,6 +366,14 @@ func (api *OAuthRefreshAPI) refresh(ctx context.Context, account *Account, execu
 			return nil, fmt.Errorf("%w: account is no longer refreshable", errOAuthRefreshAccountStateChanged)
 		}
 		return &OAuthRefreshResult{Account: freshAccount}, nil
+	}
+	if force && account.IsOpenAIOAuth() {
+		if !freshAccount.IsOpenAIOAuth() || freshAccount.IsCredentialShadow() {
+			return nil, errOAuthRefreshAccountStateChanged
+		}
+		if openAIRefreshFingerprint(freshAccount) != openAIRefreshFingerprint(account) {
+			return &OAuthRefreshResult{Account: freshAccount}, nil
+		}
 	}
 	if failure := api.openAIRefreshFailure(freshAccount); failure != nil {
 		return &OAuthRefreshResult{Account: snapshotOAuthRefreshAccount(freshAccount)}, failure
@@ -400,6 +419,9 @@ func (api *OAuthRefreshAPI) refresh(ctx context.Context, account *Account, execu
 		}
 		if persistErr != nil {
 			return nil, persistErr
+		}
+		if force && attemptedAccount.IsOpenAIOAuth() && !applied {
+			return nil, errOAuthRefreshAccountStateChanged
 		}
 		result := &OAuthRefreshResult{Refreshed: applied, Account: durableAccount}
 		if applied {
@@ -451,7 +473,7 @@ func (api *OAuthRefreshAPI) refresh(ctx context.Context, account *Account, execu
 			if readErr != nil || current == nil {
 				return nil, &oauthRefreshStateUnavailableError{err: errors.New("OpenAI OAuth rejection state could not be reread")}
 			}
-			if current.ID != attemptedAccount.ID || !current.IsActive() || openAIRefreshFingerprint(current) != openAIRefreshFingerprint(attemptedAccount) {
+			if current.ID != attemptedAccount.ID || !oauthRenewalAllowed(ctx, current, force) || openAIRefreshFingerprint(current) != openAIRefreshFingerprint(attemptedAccount) {
 				return nil, &oauthRefreshStateUnavailableError{err: errOAuthRefreshAccountStateChanged}
 			}
 			api.recordOpenAIRefreshFailure(attemptedAccount, openAIError)
@@ -715,10 +737,10 @@ func (api *OAuthRefreshAPI) tryRecoverFromRefreshRace(ctx context.Context, usedA
 	if err != nil || reReadAccount == nil {
 		return nil, false
 	}
-	if usedAccount.Platform == PlatformAnthropic && (reReadAccount.ID != usedAccount.ID || reReadAccount.Platform != usedAccount.Platform || reReadAccount.Type != usedAccount.Type || !reReadAccount.IsActive() || !reflect.DeepEqual(reReadAccount.ProxyID, usedAccount.ProxyID)) {
+	if usedAccount.Platform == PlatformAnthropic && (reReadAccount.ID != usedAccount.ID || reReadAccount.Platform != usedAccount.Platform || reReadAccount.Type != usedAccount.Type || !oauthRenewalAllowed(ctx, reReadAccount, false) || !reflect.DeepEqual(reReadAccount.ProxyID, usedAccount.ProxyID)) {
 		return nil, false
 	}
-	if usedAccount.Platform == PlatformOpenAI && (reReadAccount.ID != usedAccount.ID || !reReadAccount.IsActive() || !canRecoverOpenAIOAuth(reReadAccount) || reReadAccount.GetCredential("chatgpt_account_id") != usedAccount.GetCredential("chatgpt_account_id")) {
+	if usedAccount.Platform == PlatformOpenAI && (reReadAccount.ID != usedAccount.ID || !oauthRenewalAllowed(ctx, reReadAccount, false) || !canRecoverOpenAIOAuth(reReadAccount) || reReadAccount.GetCredential("chatgpt_account_id") != usedAccount.GetCredential("chatgpt_account_id")) {
 		return nil, false
 	}
 	usedRT := usedAccount.GetCredential("refresh_token")

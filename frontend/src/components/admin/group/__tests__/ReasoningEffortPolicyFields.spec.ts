@@ -1,3 +1,4 @@
+import AntSelect from "ant-design-vue/es/select";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 
@@ -26,25 +27,20 @@ describe("ReasoningEffortPolicyFields", () => {
         overLimit: "downgrade",
         mappings: [mapping],
       },
-      global: {
-        stubs: {
-          Icon: true,
-          Select: {
-            props: ["id", "options"],
-            template:
-              '<div :id="id"><span v-for="option in options" :key="option.value" :data-value="option.value" /></div>',
-          },
-        },
-      },
+      global: { stubs: { Icon: true } },
     });
 
-    const optionValues = (id: string) =>
-      wrapper
-        .get(`#${id}`)
-        .findAll("[data-value]")
-        .map((option) => option.attributes("data-value"));
+    const optionValues = (id: string) => {
+      const select = wrapper.findAllComponents(AntSelect)
+        .find((field) => field.props("id") === id);
+      expect(select, id).toBeDefined();
+      return select?.props("options")?.map((option) => option.value);
+    };
 
-    expect(optionValues("edit-group-reasoning-max-effort")).not.toContain(
+    expect(optionValues("edit-group-reasoning-max-effort")).toEqual(
+      expect.arrayContaining(["ultra", "persistent"]),
+    );
+      expect(optionValues("edit-group-reasoning-max-effort")).not.toContain(
       "none",
     );
     expect(optionValues("edit-group-reasoning-max-effort")).not.toContain(

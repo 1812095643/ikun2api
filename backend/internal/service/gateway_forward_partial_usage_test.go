@@ -179,8 +179,10 @@ func TestGatewayService_Forward_StreamErrorWithoutUsageReturnsNilResult(t *testi
 	account := newAnthropicOAuthAccountForPartialUsageTest()
 
 	result, err := svc.Forward(context.Background(), c, account, parsed)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "missing terminal event")
+	var failover *UpstreamFailoverError
+	require.ErrorAs(t, err, &failover)
+	require.Equal(t, http.StatusBadGateway, failover.StatusCode)
+	require.Equal(t, -1, OpenAICompactKeepaliveAdjustedWrittenSize(c))
 	require.Nil(t, result, "无已观测 usage 时不应返回部分结果")
 }
 
@@ -212,6 +214,32 @@ func TestGatewayService_Forward_FailoverErrorKeepsNilResult(t *testing.T) {
 	var failoverErr *UpstreamFailoverError
 	require.True(t, errors.As(err, &failoverErr))
 	require.Nil(t, result, "failover 错误必须保持 result=nil，防止重试成功后双重计费")
+}
+
+func TestGatewayService_Forward_OverloadAfterHeartbeatCanSwitch(t *testing.T) {
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	body := []byte(`{"model":"claude-3-5-sonnet-latest","stream":true,"messages":[{"role":"user","content":"hello"}]}`)
+	parsed, err := ParseGatewayRequest(NewRequestBodyRef(body), PlatformAnthropic)
+	require.NoError(t, err)
+	const ping = "event: ping\ndata: {\"type\": \"ping\"}\n\n"
+	const overload = `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`
+	svc := newForwardPartialUsageServiceForTest(&anthropicHTTPUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"text/event-stream"}},
+		Body:       io.NopCloser(strings.NewReader(ping + "event: error\ndata: " + overload + "\n\n")),
+	}})
+	repo := &gatewayForwardErrorPolicyRepoStub{}
+	svc.rateLimitService = NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+	result, err := svc.Forward(context.Background(), c, newAnthropicOAuthAccountForPartialUsageTest(), parsed)
+	var failover *UpstreamFailoverError
+	require.ErrorAs(t, err, &failover)
+	require.Equal(t, 529, failover.StatusCode)
+	require.Equal(t, 1, repo.overloadCalls)
+	require.Nil(t, result)
+	require.Contains(t, rec.Body.String(), "event: ping")
+	require.NotContains(t, rec.Body.String(), "event: error")
 }
 
 func TestGatewayService_Forward_PreOutputSSEOverloadedErrorUsesSemantic529(t *testing.T) {

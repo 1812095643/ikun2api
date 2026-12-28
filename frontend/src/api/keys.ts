@@ -65,7 +65,7 @@ export async function create(
   ipBlacklist?: string[],
   quota?: number,
   expiresInDays?: number,
-  rateLimitData?: { rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number },
+  rateLimitData?: { concurrency_limit?: number; rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number },
   fundingSource?: 'balance' | 'universal_subscription',
   groupIds?: number[],
   forcedServiceTier?: '' | 'priority' | 'ultrafast'
@@ -92,6 +92,7 @@ export async function create(
   if (expiresInDays !== undefined && expiresInDays > 0) {
     payload.expires_in_days = expiresInDays
   }
+  if (rateLimitData?.concurrency_limit !== undefined) payload.concurrency_limit = rateLimitData.concurrency_limit
   if (rateLimitData?.rate_limit_5h && rateLimitData.rate_limit_5h > 0) {
     payload.rate_limit_5h = rateLimitData.rate_limit_5h
   }

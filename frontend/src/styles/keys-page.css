@@ -77,6 +77,8 @@
 .keys-option.is-enabled { color: var(--ikun-accent); background: var(--ikun-panel); box-shadow: 0 1px 3px rgb(0 0 0 / 8%); }
 .keys-option.is-enabled .anticon { color: inherit; }
 .keys-advanced-fields { grid-column: 1 / -1; min-width: 0; }
+.keys-concurrency { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 16px; }
+.keys-concurrency .keys-form-hint { flex: 1 1 16rem; margin: 0; padding-block-end: 6px; }
 .keys-advanced-field { padding-block-start: 12px; }
 .keys-advanced-field + .keys-advanced-field { margin-block-start: 12px; border-block-start: 1px solid var(--ikun-line); }
 .keys-advanced-fields .ant-form-item { min-width: 0; margin-block-end: 0; }
@@ -97,20 +99,13 @@
   .keys-option .ant-switch { margin-inline-start: 2px; }
 }
 @media (max-width: 700px) {
-  .keys-advanced-switches:not(.is-editing) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .keys-advanced-switches { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .keys-advanced-switches .keys-option { justify-content: start; }
   .keys-option .ant-switch { margin-inline-start: auto; }
   .keys-expiration-row .ant-input { max-width: none; }
 }
-@media (max-width: 540px) {
-  .keys-advanced-switches.is-editing .keys-option {
-    display: grid; grid-template-columns: auto minmax(0, max-content); justify-content: center;
-    gap: 6px 4px; padding: 8px 4px; overflow-wrap: anywhere;
-  }
-  .keys-advanced-switches.is-editing .ant-switch { grid-column: 1 / -1; margin: auto; }
-}
 @media (max-width: 349px) {
-  .keys-advanced-switches:not(.is-editing) { grid-template-columns: minmax(0, 1fr); }
+  .keys-advanced-switches { grid-template-columns: minmax(0, 1fr); }
   .keys-advanced-switches.is-editing .keys-option .anticon { display: none; }
 }
 .keys-access-modes.ant-segmented, .keys-expiration-options.ant-segmented { padding: 3px; border: 1px solid var(--ikun-line); background: var(--ikun-nav-hover); }

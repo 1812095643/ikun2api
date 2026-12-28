@@ -27,6 +27,7 @@ type OAuthRefreshPageOptions struct {
 	AfterID              int64
 	Limit                int
 	ActiveOnly           bool
+	IncludeInactive      bool // scheduled credential maintenance only; never routing
 	IncludeSetupToken    bool
 	RequireRefreshToken  bool
 	ExcludeRetryCooldown bool
@@ -276,6 +277,10 @@ func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (
 		Priority:    req.Priority,
 		Status:      StatusActive,
 		ExpiresAt:   req.ExpiresAt,
+	}
+	account.applyOpenAIOAuthCapacityDefaults()
+	if err := ValidateAccountStreamTimeoutExtra(account.Extra); err != nil {
+		return nil, err
 	}
 	if req.AutoPauseOnExpired != nil {
 		account.AutoPauseOnExpired = *req.AutoPauseOnExpired

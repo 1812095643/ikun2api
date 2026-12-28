@@ -20,6 +20,7 @@ type smartWSRouteSelection struct {
 
 func (s *smartWSRouteSelection) release() {
 	if s != nil && s.selection != nil && s.selection.ReleaseFunc != nil {
+		s.selection.FinishOpenAISession(nil, nil)
 		s.selection.ReleaseFunc()
 	}
 	if s != nil {
@@ -82,7 +83,7 @@ func (h *OpenAIGatewayHandler) selectSmartWebSocketRoute(c *gin.Context, key *se
 			if image && platform == service.PlatformOpenAI {
 				capability = service.OpenAIEndpointCapabilityResponses
 			}
-			session := h.gatewayService.GenerateSessionHashWithFallback(c, body, openAIWSIngressFallbackSessionSeed(key.UserID, key.ID, candidate.GroupID))
+			session := h.wsConnectionSessionHash(c, body)
 			previous := strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String())
 			coverage := service.AnalyzeToolCallOutputContextCoverageBytes(body)
 			canMove := !coverage.HasFunctionCallOutput || coverage.ContextCoversAllCallIDs
@@ -132,7 +133,7 @@ func selectSmartWSRoute(ctx context.Context, key *service.APIKey, model string, 
 		selection, decision, err := selectOne(routeCtx, candidate, forwardModel)
 		if err != nil {
 			if selection != nil && selection.ReleaseFunc != nil {
-				selection.ReleaseFunc()
+				releaseCompositePoolSelection(selection)
 			}
 			if smartWSRouteUnavailable(err) {
 				lastErr = err
@@ -142,7 +143,7 @@ func selectSmartWSRoute(ctx context.Context, key *service.APIKey, model string, 
 		}
 		if selection == nil || selection.Account == nil {
 			if selection != nil && selection.ReleaseFunc != nil {
-				selection.ReleaseFunc()
+				releaseCompositePoolSelection(selection)
 			}
 			continue
 		}

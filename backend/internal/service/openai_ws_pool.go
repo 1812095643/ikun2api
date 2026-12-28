@@ -92,6 +92,8 @@ type openAIWSHandshakeCompatibilityKey struct {
 	executionScope      string
 	credentialNamespace string
 	betaFeatures        string
+	codexExclude        string
+	codexStreamExclude  string
 	codexInstallationID string
 	sessionIDHyphen     string
 	sessionIDUnderscore string
@@ -2157,6 +2159,9 @@ func (p *openAIWSConnPool) dialConn(ctx context.Context, req openAIWSAcquireRequ
 			return nil, err
 		}
 	}
+	if req.Account != nil && req.Account.UsesOpenAICodexProtocol() {
+		projectCodexOutboundHeaders(headers, codexHeaderWebSocket, req.WSURL)
+	}
 	sentHeaders := cloneHeader(headers)
 	conn, status, handshakeHeaders, err := p.clientDialer.Dial(ctx, req.WSURL, headers, req.ProxyURL)
 	if req.ObserveHandshake != nil {
@@ -2401,6 +2406,12 @@ func normalizeOpenAIWSHandshakeCompatibility(account *Account, headers http.Head
 	key := openAIWSHandshakeCompatibilityKey{
 		betaFeatures:     normalizeOpenAIWSBetaFeatures(headers),
 		reportedIdentity: account.headerOverrideReportedIdentity(headers),
+	}
+	if account != nil && account.UsesOpenAICodexProtocol() {
+		key.codexExclude = strings.Join(headers.Values("x-codex-exclude"), "\n")
+		key.codexStreamExclude = strings.Join(headers.Values("x-codex-exclude-stream-fields"), "\n")
+		// 不同安装标识不能复用同一握手连接。
+		key.codexInstallationID = normalizeOpenAIWSStableIdentityHeader(headers, "x-codex-installation-id")
 	}
 	mode := activeCodexFingerprintMode(account)
 	if mode == codexFingerprintOff {

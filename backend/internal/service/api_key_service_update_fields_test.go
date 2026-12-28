@@ -40,6 +40,32 @@ func newUpdateFieldsAPIKeyService(key *APIKey) (*APIKeyService, *updateFieldsAPI
 	return &APIKeyService{apiKeyRepo: repo}, repo
 }
 
+func TestAPIKeyUpdate_ConcurrencyLimit(t *testing.T) {
+	zero, limited := 0, 12
+	for _, tc := range []struct {
+		name  string
+		limit *int
+		want  int
+	}{
+		{name: "omitted preserves", want: 7},
+		{name: "zero removes limit", limit: &zero},
+		{name: "positive replaces", limit: &limited, want: limited},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, repo := newUpdateFieldsAPIKeyService(&APIKey{
+				ID: 1, UserID: 7, Key: "sk-limit", Status: StatusActive,
+				ConcurrencyLimit: 7, QuotaUsed: 30, Usage5h: 12,
+			})
+			got, err := svc.Update(context.Background(), 1, 7, UpdateAPIKeyRequest{ConcurrencyLimit: tc.limit})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got.ConcurrencyLimit)
+			require.Equal(t, 30.0, got.QuotaUsed)
+			require.Equal(t, 12.0, got.Usage5h)
+			require.Equal(t, []APIKeyUpdateFields{{ConcurrencyLimit: tc.limit != nil}}, repo.updateFields)
+		})
+	}
+}
+
 func TestAPIKeyUpdate_OnlyDeclaresRequestedColumns(t *testing.T) {
 	name := "renamed"
 	quota := 500.0

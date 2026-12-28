@@ -779,6 +779,11 @@ func validateReasoningEffortMultipliers(pricing []ChannelModelPricing) error {
 		for effort, multiplier := range p.ReasoningEffortMultipliers {
 			switch effort {
 			case "none", "minimal", "low", "medium", "high", "xhigh", "max":
+			case "ultra", "persistent":
+				if p.Platform != PlatformOpenAI && p.Platform != PlatformComposite {
+					return infraerrors.BadRequest("INVALID_REASONING_EFFORT_MULTIPLIER",
+						fmt.Sprintf("unsupported reasoning effort %q for platform %q", effort, p.Platform))
+				}
 			default:
 				return infraerrors.BadRequest("INVALID_REASONING_EFFORT_MULTIPLIER",
 					fmt.Sprintf("unsupported reasoning effort %q for models %v", effort, p.Models))

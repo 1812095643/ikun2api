@@ -9,6 +9,7 @@ import (
 // Status constants
 const (
 	StatusActive   = domain.StatusActive
+	StatusInactive = "inactive"
 	StatusDisabled = domain.StatusDisabled
 	StatusError    = domain.StatusError
 	StatusUnused   = domain.StatusUnused

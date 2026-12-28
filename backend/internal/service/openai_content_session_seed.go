@@ -285,6 +285,10 @@ func writeOpenAIContentSessionSeedFromFields(w io.Writer, fields openAISessionRo
 // deriveOpenAIBodySessionHashes 在单遍零拷贝顶层扫描中提取显式 body 会话键或流式计算内容兜底哈希，
 // 与 explicitOpenAIRequestSessionID + deriveOpenAIContentSessionSeed + deriveOpenAISessionHashes 字节等价。
 func deriveOpenAIBodySessionHashes(body []byte, isGrok bool) (currentHash string, legacyHash string) {
+	return deriveScopedOpenAIBodySessionHashes(body, isGrok, 0)
+}
+
+func deriveScopedOpenAIBodySessionHashes(body []byte, isGrok bool, apiKeyID int64) (currentHash string, legacyHash string) {
 	fields, directRoot, ok := scanOpenAISessionRootFields(body)
 	if !ok {
 		return "", ""
@@ -314,7 +318,7 @@ func deriveOpenAIBodySessionHashes(body []byte, isGrok bool) (currentHash string
 		if isGrok {
 			explicitID = grokStickyAffinitySeedWithModel(explicitID, lowerModel)
 		}
-		return deriveOpenAISessionHashes(explicitID)
+		return deriveOpenAISessionHashes(scopeSessionSeed(explicitID, apiKeyID))
 	}
 
 	// 3. 内容兜底：直接流式写入 xxhash + sha256，避免对大内联图片做 Unmarshal/Marshal 与大串拼接。
@@ -322,6 +326,7 @@ func deriveOpenAIBodySessionHashes(body []byte, isGrok bool) (currentHash string
 	if isGrok {
 		prefix = grokStickyAffinitySeedWithModel(contentSessionSeedPrefix, lowerModel)
 	}
+	prefix = scopeSessionSeed(prefix, apiKeyID)
 	xxh := xxhash.New()
 	sh := sha256.New()
 	tw := &trimTrailingSpaceWriter{dst: io.MultiWriter(xxh, sh)}
@@ -334,7 +339,7 @@ func deriveOpenAIBodySessionHashes(body []byte, isGrok bool) (currentHash string
 		if isGrok {
 			seed = grokStickyAffinitySeedWithModel(seed, lowerModel)
 		}
-		return deriveOpenAISessionHashes(seed)
+		return deriveOpenAISessionHashes(scopeSessionSeed(seed, apiKeyID))
 	}
 	if !wrote {
 		return "", ""
@@ -428,7 +433,7 @@ func deriveOpenAIContentSessionSeedFallbackFromFields(fields openAISessionRootFi
 			default:
 				systemPrefixOpen = false
 			}
-			return true
+			return !firstUserCaptured
 		})
 	} else if inp := fields.input; inp.Exists() {
 		if inp.Type == gjson.String {
@@ -467,7 +472,7 @@ func deriveOpenAIContentSessionSeedFallbackFromFields(fields openAISessionRootFi
 					}
 					firstUserCaptured = true
 				}
-				return true
+				return !firstUserCaptured
 			})
 		}
 	}

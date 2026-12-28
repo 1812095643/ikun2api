@@ -42,6 +42,7 @@ type CreateAPIKeyRequest struct {
 	IPBlacklist       []string `json:"ip_blacklist"`    // IP 黑名单
 	Quota             *float64 `json:"quota"`           // 配额限制 (USD)
 	ExpiresInDays     *int     `json:"expires_in_days"` // 过期天数
+	ConcurrencyLimit  int      `json:"concurrency_limit"`
 
 	// Rate limit fields (0 = unlimited)
 	RateLimit5h *float64 `json:"rate_limit_5h"`
@@ -62,6 +63,7 @@ type UpdateAPIKeyRequest struct {
 	Quota             *float64  `json:"quota"`        // 配额限制 (USD), 0=无限制
 	ExpiresAt         *string   `json:"expires_at"`   // 过期时间 (ISO 8601)
 	ResetQuota        *bool     `json:"reset_quota"`  // 重置已用配额
+	ConcurrencyLimit  *int      `json:"concurrency_limit"`
 
 	// Rate limit fields (nil = no change, 0 = unlimited)
 	RateLimit5h         *float64 `json:"rate_limit_5h"`
@@ -73,6 +75,9 @@ type UpdateAPIKeyRequest struct {
 func validAPIKeyLimit(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 }
 
 func validateAPIKeyCreateRequest(req CreateAPIKeyRequest) error {
+	if req.ConcurrencyLimit < 0 || req.ConcurrencyLimit > math.MaxInt32 {
+		return errors.New("concurrency_limit must be between 0 and 2147483647")
+	}
 	if req.Quota != nil && !validAPIKeyLimit(*req.Quota) {
 		return errors.New("invalid quota")
 	}
@@ -92,6 +97,9 @@ func validateAPIKeyCreateRequest(req CreateAPIKeyRequest) error {
 }
 
 func validateAPIKeyUpdateRequest(req UpdateAPIKeyRequest) error {
+	if req.ConcurrencyLimit != nil && (*req.ConcurrencyLimit < 0 || *req.ConcurrencyLimit > math.MaxInt32) {
+		return errors.New("concurrency_limit must be between 0 and 2147483647")
+	}
 	if req.Quota != nil && !validAPIKeyLimit(*req.Quota) {
 		return errors.New("invalid quota")
 	}
@@ -198,7 +206,7 @@ func (h *APIKeyHandler) Create(c *gin.Context) {
 		return
 	}
 	if err := validateAPIKeyCreateRequest(req); err != nil {
-		response.BadRequest(c, "Invalid request: numeric limits must be finite and non-negative, and expires_in_days must be greater than zero")
+		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
 
@@ -212,6 +220,7 @@ func (h *APIKeyHandler) Create(c *gin.Context) {
 		IPWhitelist:       req.IPWhitelist,
 		IPBlacklist:       req.IPBlacklist,
 		ExpiresInDays:     req.ExpiresInDays,
+		ConcurrencyLimit:  req.ConcurrencyLimit,
 	}
 	if req.Quota != nil {
 		svcReq.Quota = *req.Quota
@@ -256,7 +265,7 @@ func (h *APIKeyHandler) Update(c *gin.Context) {
 		return
 	}
 	if err := validateAPIKeyUpdateRequest(req); err != nil {
-		response.BadRequest(c, "Invalid request: numeric limits must be finite and non-negative")
+		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
 
@@ -264,6 +273,7 @@ func (h *APIKeyHandler) Update(c *gin.Context) {
 		GroupIDs:            req.GroupIDs,
 		FundingSource:       req.FundingSource,
 		ForcedServiceTier:   req.ForcedServiceTier,
+		ConcurrencyLimit:    req.ConcurrencyLimit,
 		IPWhitelist:         req.IPWhitelist,
 		IPBlacklist:         req.IPBlacklist,
 		Quota:               req.Quota,

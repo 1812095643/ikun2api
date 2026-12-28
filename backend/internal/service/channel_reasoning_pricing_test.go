@@ -9,6 +9,30 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestValidatePricingEntries_PersistentReasoningEffortMultipliers(t *testing.T) {
+	for _, platform := range []string{PlatformOpenAI, PlatformComposite, PlatformAnthropic, PlatformGemini, PlatformAntigravity, PlatformGrok, ""} {
+		t.Run(platform, func(t *testing.T) {
+			for _, multiplier := range []float64{0.5, 1, 2, 0, -1, math.NaN(), math.Inf(1)} {
+				pricing := []ChannelModelPricing{{
+					Platform: platform, Models: []string{"gpt-6.3-astra"},
+					ReasoningEffortMultipliers: map[string]float64{"persistent": multiplier},
+				}}
+				valid := (platform == PlatformOpenAI || platform == PlatformComposite) && multiplier > 0 && !math.IsInf(multiplier, 0)
+				for _, err := range []error{
+					validatePricingEntries(pricing),
+					validateAccountStatsPricingRules([]AccountStatsPricingRule{{Pricing: pricing}}),
+				} {
+					if valid {
+						require.NoError(t, err)
+					} else {
+						require.Error(t, err)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestValidatePricingEntries_ReasoningEffortMultipliers(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

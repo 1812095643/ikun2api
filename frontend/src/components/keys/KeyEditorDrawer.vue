@@ -2,7 +2,7 @@
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  CheckCircleOutlined, ClockCircleOutlined, DashboardOutlined, KeyOutlined,
+  CheckCircleOutlined, ClockCircleOutlined, ApartmentOutlined, DashboardOutlined, KeyOutlined,
   RightOutlined, SafetyCertificateOutlined, SaveOutlined, StopOutlined,
 } from '@ant-design/icons-vue'
 import AntButton from 'ant-design-vue/es/button'
@@ -68,6 +68,7 @@ const advancedOptions = [
   { id: 'key-custom', field: 'use_custom_key', label: 'keys.customKeyLabel', icon: KeyOutlined },
   { id: 'key-ip', field: 'enable_ip_restriction', label: 'keys.ipRestriction', icon: SafetyCertificateOutlined },
   { id: 'key-limits', field: 'enable_rate_limit', label: 'keys.rateLimitSection', icon: DashboardOutlined },
+  { id: 'key-concurrency', field: 'enable_concurrency', label: 'keys.concurrencyLimit', icon: ApartmentOutlined },
   { id: 'key-expiration', field: 'enable_expiration', label: 'keys.expiration', icon: ClockCircleOutlined },
 ] as const
 const visibleOptions = computed(() => advancedOptions.filter(option => !editing.value || option.field !== 'use_custom_key'))
@@ -212,6 +213,13 @@ async function resetUsage() {
               size="small" @click="resetKind = 'rate'">{{ t('keys.resetRateLimitUsage') }}</AntButton>
           </div>
 
+          <div v-if="draft.enable_concurrency" class="keys-advanced-field keys-concurrency">
+            <AntFormItem :label="t('keys.concurrencyLimit')">
+              <AntInputNumber v-model:value="draft.concurrency_limit" :min="1" :max="2147483647" :precision="0"
+                :aria-label="t('keys.concurrencyLimit')" />
+            </AntFormItem>
+            <p class="keys-form-hint">{{ t('keys.concurrencyHint') }}</p>
+          </div>
           <div v-if="draft.enable_expiration" class="keys-advanced-field">
             <AntFormItem :label="t('keys.expirationDate')" :help="t('keys.expirationDateHint')" html-for="key-expiration-date">
               <div class="keys-expiration-row">

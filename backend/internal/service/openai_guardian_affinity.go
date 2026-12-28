@@ -58,7 +58,7 @@ func WithOpenAIGuardianParentAffinity(ctx context.Context, c *gin.Context, body 
 		return ctx
 	}
 
-	currentHash, legacyHash := deriveOpenAISessionHashes(parentID)
+	currentHash, legacyHash := deriveOpenAISessionHashes(scopeSessionSeed(parentID, getAPIKeyIDFromContext(c)))
 	if currentHash == "" {
 		return ctx
 	}

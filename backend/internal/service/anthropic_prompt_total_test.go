@@ -247,13 +247,13 @@ func TestAnthropicPromptTotalForwardBoundary(t *testing.T) {
 					case "buffered chat":
 						result, err = service.handleCCBufferedFromAnthropic(response, ctx, "claude-sonnet-4", "claude-sonnet-4", nil, time.Now())
 					case "native responses":
-						nativeResult, err = native.handleResponsesStreamingFromNativeAnthropic(response, ctx, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now(), apicompat.ResponsesClientToolMapping{})
+						nativeResult, err = native.handleResponsesStreamingFromNativeAnthropic(response, ctx, nil, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now(), apicompat.ResponsesClientToolMapping{})
 					case "buffered native responses":
-						nativeResult, err = native.handleResponsesBufferedFromNativeAnthropic(response, ctx, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now(), apicompat.ResponsesClientToolMapping{})
+						nativeResult, err = native.handleResponsesBufferedFromNativeAnthropic(response, ctx, nil, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now(), apicompat.ResponsesClientToolMapping{})
 					case "native chat":
-						nativeResult, err = native.handleCCStreamingFromNativeAnthropic(response, ctx, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now())
+						nativeResult, err = native.handleCCStreamingFromNativeAnthropic(response, ctx, nil, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now())
 					case "buffered native chat":
-						nativeResult, err = native.handleCCBufferedFromNativeAnthropic(response, ctx, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now())
+						nativeResult, err = native.handleCCBufferedFromNativeAnthropic(response, ctx, nil, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now())
 					}
 					if terminal == "eof" && (route == "messages" || route == "passthrough" || route == "native messages") {
 						require.ErrorContains(t, err, "missing terminal event")

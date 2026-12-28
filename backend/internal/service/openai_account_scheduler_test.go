@@ -1298,9 +1298,9 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_StickyWeightedSessionIn
 	require.NotNil(t, selection)
 	require.NotNil(t, selection.Account)
 	require.Equal(t, int64(37101), selection.Account.ID)
-	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
+	require.Equal(t, openAIAccountScheduleLayerSessionSticky, decision.Layer)
 	require.True(t, decision.StickySessionHit)
-	require.Equal(t, 2, decision.TopK)
+	require.True(t, selection.Acquired)
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
 	}
@@ -1507,9 +1507,9 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_StickyWeightedPreviousR
 	require.NoError(t, err)
 	require.NotNil(t, selection)
 	require.NotNil(t, selection.Account)
-	require.Equal(t, int64(37112), selection.Account.ID)
-	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
-	require.False(t, decision.StickyPreviousHit)
+	require.Equal(t, int64(37111), selection.Account.ID)
+	require.Equal(t, openAIAccountScheduleLayerPreviousResponse, decision.Layer)
+	require.True(t, decision.StickyPreviousHit)
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
 	}
@@ -2605,7 +2605,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionSticky(t *testin
 	}
 }
 
-func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyBusyKeepsSticky(t *testing.T) {
+func TestOpenAIGatewayService_SelectAccountWithScheduler_APISessionStickyBusyReassigns(t *testing.T) {
 	ctx := context.Background()
 	groupID := int64(10100)
 	accounts := []Account{
@@ -2681,12 +2681,14 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyBusyKeepsS
 	require.NoError(t, err)
 	require.NotNil(t, selection)
 	require.NotNil(t, selection.Account)
-	require.Equal(t, int64(21001), selection.Account.ID, "busy sticky account should remain selected")
-	require.False(t, selection.Acquired)
-	require.NotNil(t, selection.WaitPlan)
-	require.Equal(t, int64(21001), selection.WaitPlan.AccountID)
-	require.Equal(t, openAIAccountScheduleLayerSessionSticky, decision.Layer)
-	require.True(t, decision.StickySessionHit)
+	require.Equal(t, int64(21002), selection.Account.ID)
+	require.True(t, selection.Acquired)
+	require.Nil(t, selection.WaitPlan)
+	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
+	require.False(t, decision.StickySessionHit)
+	if selection.ReleaseFunc != nil {
+		selection.ReleaseFunc()
+	}
 }
 
 func TestOpenAIGatewayService_SelectAccountWithScheduler_OAuthSessionStickyEscapeByTTFT(t *testing.T) {
@@ -2808,7 +2810,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyEscapeByEr
 	require.Equal(t, int64(21202), selection.Account.ID)
 	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
 	require.False(t, decision.StickySessionHit)
-	require.Equal(t, int64(21201), cache.sessionBindings["openai:session_hash_sticky_error_rate"])
+	require.Equal(t, int64(21202), cache.sessionBindings["openai:session_hash_sticky_error_rate"])
 	if selection.ReleaseFunc != nil {
 		selection.ReleaseFunc()
 	}
@@ -2857,7 +2859,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyBusyEscape
 	}
 }
 
-func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyEscapeDisabledKeepsLegacyBehavior(t *testing.T) {
+func TestOpenAIGatewayService_SelectAccountWithScheduler_APISessionCapacityIndependentOfHealthSwitch(t *testing.T) {
 	ctx := context.Background()
 	groupID := int64(10104)
 	accounts := []Account{
@@ -2893,11 +2895,14 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyEscapeDisa
 	require.NoError(t, err)
 	require.NotNil(t, selection)
 	require.NotNil(t, selection.Account)
-	require.Equal(t, int64(21401), selection.Account.ID)
-	require.NotNil(t, selection.WaitPlan)
-	require.Equal(t, int64(21401), selection.WaitPlan.AccountID)
-	require.Equal(t, openAIAccountScheduleLayerSessionSticky, decision.Layer)
-	require.True(t, decision.StickySessionHit)
+	require.Equal(t, int64(21402), selection.Account.ID)
+	require.True(t, selection.Acquired)
+	require.Nil(t, selection.WaitPlan)
+	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
+	require.False(t, decision.StickySessionHit)
+	if selection.ReleaseFunc != nil {
+		selection.ReleaseFunc()
+	}
 }
 
 func TestOpenAIGatewayService_SelectAccountWithScheduler_SubscriptionPriorityChoosesSubscriptionPoolFirst(t *testing.T) {
@@ -4301,4 +4306,157 @@ func TestOpenAISelectionFilterStats_SummaryWithoutBreakdownIsUnchanged(t *testin
 	withExtra := stats.summary("selection_order_empty")
 	require.Equal(t, "pool=3, filtered: model_rate_limited=2 runtime_blocked=1, selection_order_empty", withExtra,
 		"the trailing stage marker must stay last when no breakdown exists")
+}
+
+func TestOpenAIAPIStickyScheduling(t *testing.T) {
+	for _, mode := range []string{"legacy_batch", "legacy_non_batch", "advanced", "weighted"} {
+		for _, tc := range []struct {
+			name          string
+			busy          []int64
+			knownFull     bool
+			waiting       int
+			health        string
+			disableEscape bool
+			excludeSecond bool
+			wrongModel    bool
+			strict        bool
+			want          int64
+			wait          bool
+		}{
+			{name: "healthy_binding_beats_priority", want: 101},
+			{name: "queue_has_room", busy: []int64{101}, knownFull: true, want: 102},
+			{name: "queue_is_full", busy: []int64{101}, waiting: 99, want: 102},
+			{name: "stale_load_actual_acquire_fails", busy: []int64{101, 102}, want: 103},
+			{name: "idle_beyond_probe_limit", busy: []int64{101, 102, 103}, want: int64(104 + openAIAccountSelectionProbeLimit)},
+			{name: "all_full_bounded_wait", busy: []int64{101, 102, 103}, knownFull: true, want: 101, wait: true},
+			{name: "slow_ttft_keeps_warm_session", health: "ttft", want: 101},
+			{name: "high_error_rate", health: "errors", want: 102},
+			{name: "capacity_not_health_toggle", busy: []int64{101}, disableEscape: true, want: 102},
+			{name: "excluded_replacement", busy: []int64{101}, excludeSecond: true, want: 103},
+			{name: "model_incompatible_replacement", busy: []int64{101}, wrongModel: true, want: 103},
+			{name: "stored_response_stays_on_owner", busy: []int64{101}, strict: true, want: 101, wait: true},
+		} {
+			t.Run(mode+"/"+tc.name, func(t *testing.T) {
+				resetOpenAIAdvancedSchedulerSettingCacheForTest()
+				t.Cleanup(resetOpenAIAdvancedSchedulerSettingCacheForTest)
+				ctx := context.Background()
+				groupID := int64(98310)
+				accounts := []Account{
+					{ID: 101, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 1, Priority: 0, GroupIDs: []int64{groupID}},
+					{ID: 102, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 1, Priority: 10, GroupIDs: []int64{groupID}},
+					{ID: 103, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 1, Priority: 20, GroupIDs: []int64{groupID}},
+				}
+				if tc.name == "healthy_binding_beats_priority" {
+					accounts[0].Priority = 100
+				}
+				if tc.name == "idle_beyond_probe_limit" {
+					for i := range openAIAccountSelectionProbeLimit + 1 {
+						id := int64(104 + i)
+						accounts = append(accounts, Account{ID: id, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 1, Priority: 30 + i, GroupIDs: []int64{groupID}})
+						if id != tc.want {
+							tc.busy = append(tc.busy, id)
+						}
+					}
+				}
+				if tc.wrongModel {
+					accounts[1].Credentials = map[string]any{"model_mapping": map[string]any{"other-model": "other-model"}}
+				}
+				cfg := newSchedulerTestOpenAIWSV2Config()
+				cfg.Gateway.Scheduling.LoadBatchEnabled = mode != "legacy_non_batch"
+				cfg.Gateway.Scheduling.StickySessionMaxWaiting = 2
+				cfg.Gateway.Scheduling.StickySessionWaitTimeout = 45 * time.Second
+				cfg.Gateway.Scheduling.FallbackMaxWaiting = 4
+				cfg.Gateway.Scheduling.FallbackWaitTimeout = 20 * time.Second
+				cfg.Gateway.OpenAIWS.LBTopK = 1
+				cfg.Gateway.OpenAIWS.SchedulerScoreWeights.Priority = 100
+				cfg.Gateway.OpenAIScheduler.StickyEscapeEnabled = !tc.disableEscape
+				cfg.Gateway.OpenAIScheduler.StickyEscapeTTFTMs = 15000
+				cfg.Gateway.OpenAIScheduler.StickyEscapeErrorRate = 0.5
+				cache := &schedulerTestGatewayCache{sessionBindings: map[string]int64{"openai:api-capacity": 101}}
+				var acquired []int64
+				concurrency := schedulerTestConcurrencyCache{
+					acquireResults: map[int64]bool{},
+					loadMap:        map[int64]*AccountLoadInfo{},
+					waitCounts:     map[int64]int{101: tc.waiting},
+					acquiredIDs:    &acquired,
+				}
+				for _, id := range tc.busy {
+					concurrency.acquireResults[id] = false
+					if tc.knownFull {
+						concurrency.loadMap[id] = &AccountLoadInfo{AccountID: id, CurrentConcurrency: 1, LoadRate: 100}
+					}
+				}
+				svc := &OpenAIGatewayService{
+					accountRepo:        schedulerGroupAwareOpenAIAccountRepo{schedulerTestOpenAIAccountRepo{accounts: accounts}},
+					cache:              cache,
+					cfg:                cfg,
+					rateLimitService:   newOpenAIAdvancedSchedulerRateLimitService(strconv.FormatBool(mode == "advanced" || mode == "weighted"), strconv.FormatBool(mode == "weighted")),
+					concurrencyService: NewConcurrencyService(concurrency),
+				}
+				if tc.health != "" {
+					svc.ReportOpenAIAccountScheduleResult(&accounts[0], "gpt-5.1", true, intPtrForTest(20000))
+				}
+				if tc.health == "errors" {
+					for range 5 {
+						svc.ReportOpenAIAccountScheduleResult(&accounts[0], "gpt-5.1", false, nil)
+					}
+				}
+				var excluded map[int64]struct{}
+				if tc.excludeSecond {
+					excluded = map[int64]struct{}{102: {}}
+				}
+				previousResponseID := ""
+				if tc.strict {
+					previousResponseID = "resp_api_capacity_owner"
+					require.NoError(t, svc.getOpenAIWSStateStore().BindResponseAccount(ctx, groupID, previousResponseID, 101, time.Hour))
+				}
+				selection, decision, err := svc.SelectAccountWithScheduler(ctx, &groupID, previousResponseID, "api-capacity", "gpt-5.1", excluded, OpenAIUpstreamTransportAny, false)
+				require.NoError(t, err)
+				require.NotNil(t, selection)
+				require.Equal(t, tc.want, selection.Account.ID)
+				if tc.wait {
+					require.False(t, selection.Acquired)
+					require.NotNil(t, selection.WaitPlan)
+					require.Equal(t, tc.want, selection.WaitPlan.AccountID)
+					require.Equal(t, 1, selection.WaitPlan.MaxConcurrency)
+					require.Equal(t, 45*time.Second, selection.WaitPlan.Timeout)
+					require.Equal(t, 2, selection.WaitPlan.MaxWaiting)
+					require.Equal(t, int64(101), cache.sessionBindings["openai:api-capacity"])
+					if tc.strict {
+						require.Equal(t, openAIAccountScheduleLayerPreviousResponse, decision.Layer)
+						require.Equal(t, []int64{101}, acquired, "stored state must not spill to an idle account")
+					}
+					return
+				}
+				require.True(t, selection.Acquired)
+				require.Nil(t, selection.WaitPlan)
+				selection.ReleaseFunc()
+				require.Equal(t, tc.want, cache.sessionBindings["openai:api-capacity"])
+				if tc.name == "stale_load_actual_acquire_fails" {
+					require.Equal(t, []int64{101, 102, 103}, acquired)
+				}
+				if tc.health == "errors" {
+					require.NotContains(t, acquired, int64(101), "health escape must try the healthy replacement first")
+				}
+				if tc.excludeSecond || tc.wrongModel {
+					require.NotContains(t, acquired, int64(102))
+				}
+				// Once the previous account recovers, subsequent turns must follow
+				// the replacement, not resurrect the original high-priority binding.
+				for _, id := range tc.busy {
+					concurrency.acquireResults[id] = true
+					delete(concurrency.loadMap, id)
+				}
+				acquired = nil
+				selection, decision, err = svc.SelectAccountWithScheduler(ctx, &groupID, "", "api-capacity", "gpt-5.1", excluded, OpenAIUpstreamTransportAny, false)
+				require.NoError(t, err)
+				require.NotNil(t, selection)
+				require.True(t, selection.Acquired)
+				require.Equal(t, tc.want, selection.Account.ID)
+				require.True(t, decision.StickySessionHit)
+				require.Equal(t, []int64{tc.want}, acquired)
+				selection.ReleaseFunc()
+			})
+		}
+	}
 }

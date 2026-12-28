@@ -411,6 +411,7 @@ func TestTokenRefreshService_ProcessRefreshPagesByStableCursor(t *testing.T) {
 	require.Equal(t, int64(2), requests[1].AfterID)
 	require.Equal(t, []string{PlatformGrok}, requests[0].Platforms)
 	require.True(t, requests[0].ActiveOnly)
+	require.True(t, requests[0].IncludeInactive)
 	require.True(t, requests[0].RequireRefreshToken)
 	require.True(t, requests[0].ExcludeRetryCooldown)
 	sort.Slice(updatedIDs, func(i, j int) bool { return updatedIDs[i] < updatedIDs[j] })

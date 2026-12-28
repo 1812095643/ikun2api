@@ -6,13 +6,19 @@ import (
 )
 
 // SessionLimitCache 管理账号级别的活跃会话跟踪
-// 用于 Anthropic OAuth/SetupToken 账号的会话数量限制
+// 用于 Anthropic OAuth/SetupToken 和 OpenAI OAuth 账号的会话数量限制
 //
 // Key 格式: session_limit:account:{accountID}
 // 数据结构: Sorted Set (member=sessionUUID, score=timestamp)
 //
 // 会话在空闲超时后自动过期，无需手动清理
 type SessionLimitCache interface {
+	// CanRegisterSession 检查候选账号是否还有名额；排队前不占用或续期。
+	CanRegisterSession(ctx context.Context, accountID int64, sessionUUID string, maxSessions int, idleTimeout time.Duration) (bool, error)
+
+	// ReserveOpenAISession 满额时不预留，结束时按是否实际提供服务结算一次。
+	ReserveOpenAISession(ctx context.Context, accountID int64, hash string, limit int, idle time.Duration) (func(context.Context, bool) (bool, error), error)
+
 	// RegisterSession 注册会话活动
 	// - 如果会话已存在，刷新其时间戳并返回 true
 	// - 如果会话不存在且活跃会话数 < maxSessions，添加新会话并返回 true
@@ -20,7 +26,7 @@ type SessionLimitCache interface {
 	//
 	// 参数:
 	//   accountID: 账号 ID
-	//   sessionUUID: 从 metadata.user_id 中提取的会话 UUID
+	//   sessionUUID: 账号内的粘性会话哈希
 	//   maxSessions: 最大并发会话数限制
 	//   idleTimeout: 会话空闲超时时间
 	//

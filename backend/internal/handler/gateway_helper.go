@@ -290,6 +290,22 @@ func (h *ConcurrencyHelper) TryAcquireUserSlot(ctx context.Context, userID int64
 	return result.ReleaseFunc, true, nil
 }
 
+func (h *ConcurrencyHelper) TryAcquireUserSlotForAPIKey(ctx context.Context, userID int64, maxConcurrency int, key *service.APIKey) (func(), bool, error) {
+	if key.ConcurrencyLimit > 0 {
+		release, err := h.waitForLimitedRequest(ctx, userID, maxConcurrency, key, maxConcurrencyWait)
+		switch err.(type) {
+		case *ConcurrencyError, *WaitQueueFullError:
+			return nil, false, nil // WS 1013, not an internal error.
+		}
+		return release, err == nil, err
+	}
+	releaseFunc, acquired, err := h.TryAcquireUserSlot(ctx, userID, maxConcurrency)
+	if err != nil || !acquired {
+		return releaseFunc, acquired, err
+	}
+	return h.withAPIKeySlot(ctx, key.ID, releaseFunc), true, nil
+}
+
 // AcquireUserSlotForAPIKeyWithWait acquires a user concurrency slot for a
 // connection that cannot carry SSE pings, such as a WebSocket turn. Like the
 // HTTP path, it waits in the bounded per-user queue for up to timeout instead
@@ -394,6 +410,14 @@ func (h *ConcurrencyHelper) AcquireUserSlotWithWait(c *gin.Context, userID int64
 
 func (h *ConcurrencyHelper) acquireUserSlotWithWaitTimeout(c *gin.Context, userID int64, maxConcurrency int, timeout time.Duration, isStream bool, streamStarted *bool) (func(), error) {
 	ctx := c.Request.Context()
+	key, _ := middleware2.GetAPIKeyFromContext(c)
+	var keyID int64
+	if key != nil {
+		if key.ConcurrencyLimit > 0 {
+			return h.waitForLimitedRequest(ctx, userID, maxConcurrency, key, timeout)
+		}
+		keyID = key.ID
+	}
 
 	// Try to acquire immediately
 	releaseFunc, acquired, err := h.TryAcquireUserSlot(ctx, userID, maxConcurrency)
@@ -402,7 +426,7 @@ func (h *ConcurrencyHelper) acquireUserSlotWithWaitTimeout(c *gin.Context, userI
 	}
 
 	if acquired {
-		return h.withAPIKeySlotFromGin(c, releaseFunc), nil
+		return h.withAPIKeySlot(ctx, keyID, releaseFunc), nil
 	}
 
 	queueLimit := service.CalculateMaxWait(maxConcurrency) - maxConcurrency
@@ -423,18 +447,65 @@ func (h *ConcurrencyHelper) acquireUserSlotWithWaitTimeout(c *gin.Context, userI
 	if err != nil {
 		return nil, err
 	}
-	return h.withAPIKeySlotFromGin(c, releaseFunc), nil
+	return h.withAPIKeySlot(ctx, keyID, releaseFunc), nil
 }
 
-func (h *ConcurrencyHelper) withAPIKeySlotFromGin(c *gin.Context, releaseFunc func()) func() {
-	if c == nil {
-		return releaseFunc
+// 用户和密钥共用等待期限。排队前不发心跳，保留返回 429 的能力。
+func (h *ConcurrencyHelper) waitForLimitedRequest(parent context.Context, userID int64, userMax int, key *service.APIKey, timeout time.Duration) (func(), error) {
+	timeout = min(timeout, maxConcurrencyWait)
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	var timer *time.Timer
+	var userQueued bool
+	leaveUserQueue := func() {
+		if userQueued {
+			h.DecrementWaitCount(parent, userID)
+			userQueued = false
+		}
 	}
-	apiKey, ok := middleware2.GetAPIKeyFromContext(c)
-	if !ok || apiKey == nil {
-		return releaseFunc
+	defer leaveUserQueue()
+	blocked := "api_key"
+	backoff := initialBackoff
+	for ctx.Err() == nil {
+		release, reason, err := h.concurrencyService.TryAcquireLimitedRequest(ctx, userID, userMax, key.ID, key.ConcurrencyLimit)
+		if ctx.Err() != nil {
+			if release != nil {
+				release()
+			}
+			break
+		}
+		if err != nil || release != nil {
+			return release, err
+		}
+		blocked = reason
+		if blocked == "user" && !userQueued {
+			canWait, err := h.IncrementWaitCount(ctx, userID, service.CalculateMaxWait(userMax)-userMax)
+			if err != nil {
+				return nil, err
+			}
+			if !canWait {
+				return nil, &WaitQueueFullError{SlotType: "user"}
+			}
+			userQueued = true
+		} else if blocked != "user" {
+			leaveUserQueue()
+		}
+		if timer == nil {
+			timer = time.NewTimer(backoff)
+			defer timer.Stop()
+		} else {
+			timer.Reset(backoff)
+		}
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+			backoff = min(nextBackoff(backoff), 300*time.Millisecond)
+		}
 	}
-	return h.withAPIKeySlot(c.Request.Context(), apiKey.ID, releaseFunc)
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
+	return nil, &ConcurrencyError{SlotType: blocked, IsTimeout: true}
 }
 
 func (h *ConcurrencyHelper) withAPIKeySlot(ctx context.Context, apiKeyID int64, releaseFunc func()) func() {

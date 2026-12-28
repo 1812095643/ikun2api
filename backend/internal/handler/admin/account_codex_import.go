@@ -177,7 +177,7 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 	if req.UpdateExisting != nil {
 		updateExisting = *req.UpdateExisting
 	}
-	concurrency := 3
+	concurrency := service.DefaultOpenAIOAuthConcurrency
 	if req.Concurrency != nil {
 		concurrency = *req.Concurrency
 	}

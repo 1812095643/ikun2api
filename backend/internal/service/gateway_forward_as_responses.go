@@ -300,7 +300,7 @@ func (s *GatewayService) forwardAsResponsesWithoutHostedWebSearch(
 	var handleErr error
 	if clientStream {
 		writerSizeBeforeStream := c.Writer.Size()
-		result, handleErr = s.handleResponsesStreamingResponse(resp, c, originalModel, mappedModel, reasoningEffort, startTime, clientToolMapping)
+		result, handleErr = s.handleResponsesStreamingResponse(resp, c, originalModel, mappedModel, reasoningEffort, startTime, clientToolMapping, account)
 		var sseErr *sseStreamErrorEventError
 		switch {
 		case errors.As(handleErr, &sseErr):
@@ -753,6 +753,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 	reasoningEffort *string,
 	startTime time.Time,
 	clientToolMapping apicompat.ResponsesClientToolMapping,
+	accounts ...*Account,
 ) (*ForwardResult, error) {
 	observer := beginUpstreamResponseModelObservation(c)
 	requestID := resp.Header.Get("x-request-id")
@@ -776,7 +777,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 	firstChunk := true
 	writerSizeBeforeStream := c.Writer.Size()
 
-	stream := newAnthropicCompatStream(s.cfg, c, resp, "forward_as_responses", requestID)
+	stream := newAnthropicCompatStream(s.cfg, c, resp, "forward_as_responses", requestID, accounts...)
 	defer stream.stop()
 
 	var partial apicompat.PartialOutputMeter

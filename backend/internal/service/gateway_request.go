@@ -55,13 +55,12 @@ func decodeJSONUseNumber(data []byte, dst any) error {
 	return decoder.Decode(dst)
 }
 
-// SessionContext 粘性会话上下文，用于区分不同来源的请求。
-// 仅在 GenerateSessionHash 第 3 级 fallback（消息内容 hash）时混入，
-// 避免不同用户发送相同消息产生相同 hash 导致账号集中。
+// SessionContext 为显式会话和内容回退提供密钥隔离。
 type SessionContext struct {
 	ClientIP  string
 	UserAgent string
 	APIKeyID  int64
+	SessionID string
 }
 
 type jsonRange struct {

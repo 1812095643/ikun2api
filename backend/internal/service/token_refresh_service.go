@@ -532,6 +532,7 @@ func (s *TokenRefreshService) processRefreshContext(parent context.Context) {
 			AfterID:              afterID,
 			Limit:                pageSize,
 			ActiveOnly:           true,
+			IncludeInactive:      true,
 			IncludeSetupToken:    true,
 			RequireRefreshToken:  true,
 			ExcludeRetryCooldown: true,
@@ -613,6 +614,9 @@ func (s *TokenRefreshService) processCandidatePage(
 	groups := make(map[string][]*Account)
 	for i := range accounts {
 		account := &accounts[i]
+		if account.Status != StatusActive && account.Status != StatusInactive {
+			continue
+		}
 		state := providerStates[account.Platform]
 		if state == nil || state.registration.refresher == nil || !state.registration.refresher.CanRefresh(account) {
 			continue
@@ -876,7 +880,7 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 					acquireRate:          acquireRate,
 				}
 			}
-			result, refreshErr := s.refreshAPI.RefreshIfNeeded(attemptCtx, account, actualExecutor, refreshWindow)
+			result, refreshErr := s.refreshAPI.RefreshIfNeeded(context.WithValue(attemptCtx, scheduledOAuthRefreshKey{}, true), account, actualExecutor, refreshWindow)
 			if result != nil && result.Account != nil {
 				account = result.Account
 			}
@@ -1205,6 +1209,10 @@ func (s *TokenRefreshService) retryBackoff(accountID int64, attempt int) time.Du
 func (s *TokenRefreshService) postRefreshActions(ctx context.Context, account *Account) {
 	// Claude 的条件写入已发布最新账号快照，不应在此解除其他停调或回写旧快照。
 	if account.IsAnthropicOAuthOrSetupToken() {
+		return
+	}
+	if account.Status == StatusInactive {
+		s.postRefreshStateSync(ctx, account)
 		return
 	}
 	s.clearAntigravityForceTokenRefresh(ctx, account, "success")

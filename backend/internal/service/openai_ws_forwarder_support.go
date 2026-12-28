@@ -453,6 +453,30 @@ func (s *OpenAIGatewayService) handleOpenAIWSFailureAccountSideEffects(ctx conte
 	return true
 }
 
+// 只处理明确的代理握手故障，不能将上游鉴权拒绝或响应正文误判为代理故障。
+func (s *OpenAIGatewayService) openAIProxyDialFailover(ctx context.Context, account *Account, err error) *UpstreamFailoverError {
+	if _, ok := openAIProxyStreamCircuitKeyForAccount(account); !ok || ctx.Err() != nil {
+		return nil
+	}
+	var dial *openAIWSDialError
+	if !errors.As(err, &dial) || dial == nil || dial.Err == nil || dial.StatusCode != 0 {
+		return nil
+	}
+	message := strings.ToLower(dial.Err.Error())
+	if !strings.Contains(message, "socks") || !(strings.Contains(message, "authentication failed") ||
+		strings.Contains(message, "connection reset by peer") || strings.Contains(message, "no acceptable authentication")) {
+		return nil
+	}
+	// 拨号原始信息可能包含代理凭据，不写入日志。
+	s.recordOpenAIProxyStreamDisconnect(account, errors.New("SOCKS proxy handshake failed"), "")
+	return &UpstreamFailoverError{
+		StatusCode: http.StatusBadGateway, Stage: GatewayFailureStageInference,
+		Scope: GatewayFailureScopeProvider, Reason: "proxy_handshake_failed",
+		NextAccountAction: NextAccountRetry, ClientStatusCode: http.StatusBadGateway,
+		ClientMessage: "Upstream proxy connection failed",
+	}
+}
+
 func (s *OpenAIGatewayService) handleOpenAIWSDialTransientFailure(ctx context.Context, account *Account, canonicalModel string, err error) {
 	var dialErr *openAIWSDialError
 	if !errors.As(err, &dialErr) || dialErr == nil || !shouldCooldownOpenAITransientUpstreamError(dialErr.StatusCode, dialErr.ResponseBody) {

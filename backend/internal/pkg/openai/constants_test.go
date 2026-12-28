@@ -71,7 +71,7 @@ func TestGPT63AstraIdentityAndEffort(t *testing.T) {
 		require.Empty(t, GPT62ModelID(id), id)
 		require.True(t, RequiresResponsesForToolCalls(id), id)
 	}
-	for _, id := range []string{"gpt-6.3", "gpt-6.3-foo", "gpt-6.3-astra-preview", "gpt-6.3-astra-ultra", "gpt-6.3-astra-persistent", "gpt-6.3-astra-2026", "gpt-6.2-astra"} {
+	for _, id := range []string{"gpt-6.3", "gpt-6.3-foo", "gpt-6.3-astra-preview", "gpt-6.3-astra-2026", "gpt-6.2-astra"} {
 		require.Empty(t, GPT63ModelID(id), id)
 	}
 	for _, effort := range []string{"", "low", "medium", "high", "xhigh", "max"} {

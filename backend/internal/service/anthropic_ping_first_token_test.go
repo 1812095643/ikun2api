@@ -119,7 +119,7 @@ func TestAnthropicStreamFirstTokenSkipsUpstreamPing(t *testing.T) {
 			name: "native messages to responses",
 			run: func(c *gin.Context, resp *http.Response, start time.Time) (*int, error) {
 				svc := &OpenAIGatewayService{cfg: newConfig(0)}
-				result, err := svc.handleResponsesStreamingFromNativeAnthropic(resp, c, model, model, model, nil, start, apicompat.ResponsesClientToolMapping{})
+				result, err := svc.handleResponsesStreamingFromNativeAnthropic(resp, c, nil, model, model, model, nil, start, apicompat.ResponsesClientToolMapping{})
 				if err != nil {
 					return nil, err
 				}
@@ -130,7 +130,7 @@ func TestAnthropicStreamFirstTokenSkipsUpstreamPing(t *testing.T) {
 			name: "native messages to chat completions",
 			run: func(c *gin.Context, resp *http.Response, start time.Time) (*int, error) {
 				svc := &OpenAIGatewayService{cfg: newConfig(0)}
-				result, err := svc.handleCCStreamingFromNativeAnthropic(resp, c, model, model, model, nil, start)
+				result, err := svc.handleCCStreamingFromNativeAnthropic(resp, c, nil, model, model, model, nil, start)
 				if err != nil {
 					return nil, err
 				}

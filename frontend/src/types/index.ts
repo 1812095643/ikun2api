@@ -770,6 +770,7 @@ export interface CompositeRouteDecision {
 export interface ApiKey {
   group_ids?: number[]
   funding_source?: 'balance' | 'universal_subscription'
+  concurrency_limit?: number
   forced_service_tier?: '' | 'priority' | 'ultrafast'
   id: number
   user_id: number
@@ -805,6 +806,7 @@ export interface ApiKey {
 export interface CreateApiKeyRequest {
   group_ids?: number[]
   funding_source?: 'balance' | 'universal_subscription'
+  concurrency_limit?: number
   forced_service_tier?: '' | 'priority' | 'ultrafast'
   name: string
   group_id?: number | null
@@ -821,6 +823,7 @@ export interface CreateApiKeyRequest {
 export interface UpdateApiKeyRequest {
   group_ids?: number[]
   funding_source?: 'balance' | 'universal_subscription'
+  concurrency_limit?: number
   forced_service_tier?: '' | 'priority' | 'ultrafast'
   name?: string
   group_id?: number | null

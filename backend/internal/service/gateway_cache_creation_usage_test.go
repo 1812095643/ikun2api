@@ -669,12 +669,12 @@ func TestAnthropicCacheOnlyBufferedSSEUsage(t *testing.T) {
 						aggregate = result.Usage.CacheCreationInputTokens
 					case "native responses":
 						var result *OpenAIForwardResult
-						result, err = (&OpenAIGatewayService{}).handleResponsesBufferedFromNativeAnthropic(response, ctx, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now(), apicompat.ResponsesClientToolMapping{})
+						result, err = (&OpenAIGatewayService{}).handleResponsesBufferedFromNativeAnthropic(response, ctx, nil, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now(), apicompat.ResponsesClientToolMapping{})
 						require.NotNil(t, result)
 						aggregate = result.Usage.CacheCreationInputTokens
 					case "native chat":
 						var result *OpenAIForwardResult
-						result, err = (&OpenAIGatewayService{}).handleCCBufferedFromNativeAnthropic(response, ctx, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now())
+						result, err = (&OpenAIGatewayService{}).handleCCBufferedFromNativeAnthropic(response, ctx, nil, "claude-sonnet-4", "claude-sonnet-4", "claude-sonnet-4", nil, time.Now())
 						require.NotNil(t, result)
 						aggregate = result.Usage.CacheCreationInputTokens
 					}

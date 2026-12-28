@@ -493,7 +493,7 @@ func (s *AntigravityGatewayService) consumeAntigravityCompatResponse(
 	}
 	c.Set(antigravityGeminiToolsKey, call.clientTools)
 	defer c.Set(antigravityGeminiToolsKey, (*antigravityClientTools)(nil))
-	streamResult, err := s.consumeAntigravityCompatSuccess(c, call, resp)
+	streamResult, err := s.consumeAntigravityCompatSuccess(c, call, resp, account)
 	if err != nil {
 		return nil, err
 	}
@@ -520,7 +520,7 @@ func (s *AntigravityGatewayService) consumeAntigravityCompatResponse(
 func (s *AntigravityGatewayService) consumeAntigravityCompatSuccess(
 	c *gin.Context,
 	call *antigravityCompatUpstreamCall,
-	resp *http.Response,
+	resp *http.Response, accounts ...*Account,
 ) (*antigravityStreamResult, error) {
 	if call.request.clientStream {
 		if call.request.protocol == antigravityCompatChatCompletions {
@@ -529,10 +529,10 @@ func (s *AntigravityGatewayService) consumeAntigravityCompatSuccess(
 				resp,
 				call.request.startTime,
 				call.request.originalModel,
-				call.request.includeUsage,
+				call.request.includeUsage, accounts...,
 			)
 		}
-		return s.handleResponsesStreamingFromAntigravity(c, resp, call.request.startTime, call.request.originalModel)
+		return s.handleResponsesStreamingFromAntigravity(c, resp, call.request.startTime, call.request.originalModel, accounts...)
 	}
 
 	if call.request.protocol == antigravityCompatChatCompletions {

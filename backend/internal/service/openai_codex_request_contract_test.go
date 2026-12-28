@@ -58,7 +58,7 @@ func requireCodexDistinctThreadMetadata(t *testing.T, headers http.Header, body 
 	require.Equal(t, session, headers.Get("session-id"))
 	require.Empty(t, headers.Get("session_id"), "official /responses never sends the underscored session header")
 	require.Empty(t, headers.Get("conversation_id"), "official /responses never sends conversation_id")
-	require.Empty(t, headers.Get("x-codex-installation-id"), "installation id belongs to client_metadata only")
+	require.Equal(t, cm.Get("x-codex-installation-id").String(), headers.Get("x-codex-installation-id"), "authenticated first-party header and body must agree")
 	require.Equal(t, thread, headers.Get("thread-id"))
 	require.Equal(t, thread, headers.Get("x-client-request-id"))
 	require.Equal(t, thread+":0", cm.Get("x-codex-window-id").String())

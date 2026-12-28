@@ -225,7 +225,20 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
 	}
-	if openai.IsGPT61SolModelSpelling(upstreamModel) && chatReq.ReasoningEffort == "" {
+	requestedEffort := requestedAstraEffort(ctx, body, upstreamModel, billingModel)
+	if account.IsOpenAI() {
+		persistent, validationErr := persistentReasoningRequest(body, upstreamModel, originalModel, billingModel)
+		if validationErr != nil {
+			writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", validationErr.Error())
+			return nil, validationErr
+		}
+		if persistent {
+			chatReq.ReasoningEffort = "persistent"
+		} else if isGPT63Astra(upstreamModel) && chatReq.ReasoningEffort == "" {
+			chatReq.ReasoningEffort = gjson.GetBytes(body, "reasoning.effort").String()
+		}
+	}
+	if (openai.IsGPT61SolModelSpelling(upstreamModel) || openai.GPT62ModelID(upstreamModel) != "" || isGPT63Astra(upstreamModel)) && chatReq.ReasoningEffort == "" {
 		chatReq.ReasoningEffort = deriveOpenAIReasoningEffortFromModelCandidates([]string{originalModel, billingModel})
 	}
 
@@ -309,6 +322,11 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		// responsesReq lives until billing after the stream; only its scalar
 		// fields are read from here on, so drop the body-sized input.
 		responsesReq.Input = nil
+	}
+
+	responsesBody, err = prepareHTTPPersistentReasoning(ctx, c, account, responsesBody, upstreamModel, originalModel, false, writeChatCompletionsError)
+	if err != nil {
+		return nil, err
 	}
 
 	logFields := []zap.Field{
@@ -571,7 +589,10 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		if tier := resolvedOpenAIUpstreamServiceTier(c, extractOpenAIServiceTierFromBody(responsesBody)); tier != nil {
 			result.ServiceTier = tier
 		}
-		if responsesReq.Reasoning != nil && responsesReq.Reasoning.Effort != "" {
+		if isGPT63Astra(upstreamModel) {
+			result.RequestedReasoningEffort = requestedEffort
+			result.ReasoningEffort = extractOpenAIReasoningEffortFromBody(responsesBody, upstreamModel)
+		} else if responsesReq.Reasoning != nil && responsesReq.Reasoning.Effort != "" {
 			re := responsesReq.Reasoning.Effort
 			result.ReasoningEffort = &re
 		}
@@ -1032,10 +1053,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 
 	scanner := s.newUpstreamSSEScanner(resp.Body)
 
-	streamInterval := time.Duration(0)
-	if s.cfg != nil && s.cfg.Gateway.StreamDataIntervalTimeout > 0 {
-		streamInterval = time.Duration(s.cfg.Gateway.StreamDataIntervalTimeout) * time.Second
-	}
+	streamInterval := account.streamDataInterval(s.cfg, 0)
 	var intervalTicker *time.Ticker
 	if streamInterval > 0 {
 		intervalTicker = time.NewTicker(streamInterval)
@@ -1068,7 +1086,14 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		return out
 	}
 
+	replayBlocked := false
 	processDataLine := func(payload string) bool {
+		if streamHeartbeatPayload(payload) {
+			return false
+		}
+		if !replayBlocked && !openAIStreamEventIsMetadata(gjson.Get(payload, "type").String()) {
+			replayBlocked = true
+		}
 		payload = string(restoreCodexToolNamesFromContext(c, []byte(payload)))
 		if firstChunk {
 			firstChunk = false
@@ -1433,8 +1458,11 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 	go func() {
 		defer close(events)
 		for scanner.Scan() {
-			atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
-			if !sendEvent(scanEvent{line: scanner.Text()}) {
+			line := scanner.Text()
+			if !streamHeartbeatLine(line) {
+				atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
+			}
+			if !sendEvent(scanEvent{line: line}) {
 				return
 			}
 		}
@@ -1502,6 +1530,11 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 				zap.String("model", originalModel),
 				zap.Duration("interval", streamInterval),
 			)
+			_ = resp.Body.Close()
+			if !clientOutputStarted && !replayBlocked && !openAIUsageHasTokens(&usage) && searchCount == 0 &&
+				len(parser.dataLines) == 0 && streamClientConnected(c) {
+				return nil, streamIdleFailover()
+			}
 			return resultWithUsage(), fmt.Errorf("stream data interval timeout")
 
 		case <-keepaliveCh:

@@ -752,6 +752,9 @@ type AccountSelectionResult struct {
 	stickySessionBound bool
 	// preserveStickyBinding 标记本次选号为临时溢出，调用方准入后不得覆写既有粘性绑定。
 	preserveStickyBinding bool
+	// OpenAI OAuth：仅在会话额度准入成功后提交原调度路径要求的绑定。
+	pendingStickyTTL time.Duration
+	finishSession    func(bool)
 	// profitGate 携带本次选号真实生效的利润门（无门为 nil）。门安装在调度栈的
 	// 局部 ctx 上，handler 必须经 ContextWithSelectionProfitGate 重放后才能在
 	// 调度栈之外做抢槽后终检与准入后粘性绑定。
@@ -1152,12 +1155,25 @@ func NewGatewayService(
 }
 
 // GenerateSessionHash 从预解析请求计算粘性会话 hash
-func (s *GatewayService) GenerateSessionHash(parsed *ParsedRequest) string {
+func (s *GatewayService) GenerateSessionHash(parsed *ParsedRequest) (sessionHash string) {
 	if parsed == nil {
 		return ""
 	}
 
-	// 1. 最高优先级：从 metadata.user_id 提取 session_xxx
+	// 显式标识和内容哈希都要绑定当前密钥。
+	defer func() {
+		if parsed.protocol != PlatformGemini && parsed.SessionContext != nil && parsed.SessionContext.APIKeyID > 0 && sessionHash != "" {
+			sessionHash = s.hashContent(scopeSessionSeed(sessionHash, parsed.SessionContext.APIKeyID))
+		}
+	}()
+	if parsed.SessionContext != nil && strings.TrimSpace(parsed.SessionContext.SessionID) != "" {
+		return strings.TrimSpace(parsed.SessionContext.SessionID)
+	}
+	if seed := explicitBodySessionID(parsed.Body.Bytes()); seed != "" {
+		return seed
+	}
+
+	// 兼容原有 Claude 元数据中的会话标识。
 	if parsed.MetadataUserID != "" {
 		uid := ParseMetadataUserID(parsed.MetadataUserID)
 		if uid != nil && uid.SessionID != "" {
@@ -1175,18 +1191,12 @@ func (s *GatewayService) GenerateSessionHash(parsed *ParsedRequest) string {
 		)
 	}
 
-	// 2. 提取带 cache_control: {type: "ephemeral"} 的内容
-	cacheableContent := s.extractCacheableContent(parsed)
-	if cacheableContent != "" {
-		hash := s.hashContent(cacheableContent)
-		slog.Info("sticky.hash_source",
-			"source", "cacheable_content",
-			"hash", hash,
-		)
-		return hash
+	if parsed.protocol == PlatformGemini {
+		if cacheableContent := s.extractCacheableContent(parsed); cacheableContent != "" {
+			return s.hashContent(cacheableContent)
+		}
 	}
-
-	// 3. 最后 fallback: 使用 session上下文 + system + 所有消息的完整摘要串
+	// 缓存断点逐轮变化，回退标识只使用首轮内容。
 	var combined strings.Builder
 	// 混入请求上下文区分因子，避免不同用户相同消息产生相同 hash
 	if parsed.SessionContext != nil {
@@ -1201,7 +1211,7 @@ func (s *GatewayService) GenerateSessionHash(parsed *ParsedRequest) string {
 		_, _ = combined.WriteString(systemText)
 	}
 	contentStart := combined.Len()
-	appendMessageTextsFromRaw(&combined, parsed.MessagesRaw())
+	appendSessionMessagesFromRaw(&combined, parsed.MessagesRaw(), parsed.protocol != PlatformGemini)
 	if combined.Len() == contentStart {
 		appendResponsesSessionAnchorFromRaw(&combined, parsed.InputRaw())
 	}
@@ -1478,7 +1488,7 @@ func extractTextFromContentRaw(content gjson.Result) string {
 	return ""
 }
 
-func appendMessageTextsFromRaw(builder *strings.Builder, raw []byte) {
+func appendSessionMessagesFromRaw(builder *strings.Builder, raw []byte, firstUserOnly bool) {
 	if builder == nil || len(raw) == 0 {
 		return
 	}
@@ -1487,9 +1497,13 @@ func appendMessageTextsFromRaw(builder *strings.Builder, raw []byte) {
 		return
 	}
 	messages.ForEach(func(_, msg gjson.Result) bool {
+		role := msg.Get("role").String()
+		if firstUserOnly && role != "user" && role != "system" && role != "developer" {
+			return true
+		}
 		if content := msg.Get("content"); content.Exists() {
 			_, _ = builder.WriteString(extractTextFromContentRaw(content))
-			return true
+			return !firstUserOnly || role != "user"
 		}
 		parts := msg.Get("parts")
 		if parts.IsArray() {
@@ -1500,7 +1514,7 @@ func appendMessageTextsFromRaw(builder *strings.Builder, raw []byte) {
 				return true
 			})
 		}
-		return true
+		return !firstUserOnly || role != "user"
 	})
 }
 

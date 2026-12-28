@@ -420,6 +420,58 @@ func (s *ConcurrencyService) AcquireUserSlot(ctx context.Context, userID int64, 
 	}, nil
 }
 
+type limitedRequestCache interface {
+	AcquireLimitedRequest(ctx context.Context, userID int64, userMax int, keyID int64, keyMax int, id string) (blocked string, err error)
+	RefreshLimitedRequest(ctx context.Context, userID, keyID int64, id string) (bool, error)
+	ReleaseLimitedRequest(ctx context.Context, userID, keyID int64, id string) error
+}
+
+// TryAcquireLimitedRequest 同时申请用户和密钥容量，无法校验时不放行。
+func (s *ConcurrencyService) TryAcquireLimitedRequest(ctx context.Context, userID int64, userMax int, keyID int64, keyMax int) (release func(), blocked string, err error) {
+	cache, ok := s.cache.(limitedRequestCache)
+	if !ok {
+		return nil, "", errors.New("API key concurrency cache unavailable")
+	}
+	if userMax <= 0 {
+		userID = 0 // No user slot to renew or release.
+	}
+	id := generateRequestID()
+	blocked, err = cache.AcquireLimitedRequest(ctx, userID, userMax, keyID, keyMax, id)
+	if err != nil || blocked != "" {
+		return nil, blocked, err
+	}
+
+	// 准入后由处理层负责释放；流式请求需持续续租。
+	stop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(20 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				refreshCtx, cancel := context.WithTimeout(context.Background(), apiKeySlotTrackTimeout)
+				owned, err := cache.RefreshLimitedRequest(refreshCtx, userID, keyID, id)
+				cancel()
+				if err != nil {
+					logger.L().Warn("api_key_concurrency_refresh_failed", zap.Int64("api_key_id", keyID), zap.Error(err))
+				} else if !owned {
+					return // Never resurrect a released or expired lease.
+				}
+			}
+		}
+	}()
+	return sync.OnceFunc(func() {
+		close(stop)
+		releaseCtx, cancel := context.WithTimeout(context.Background(), apiKeySlotTrackTimeout)
+		defer cancel()
+		if err := cache.ReleaseLimitedRequest(releaseCtx, userID, keyID, id); err != nil {
+			logger.L().Warn("api_key_concurrency_release_failed", zap.Int64("api_key_id", keyID), zap.Error(err))
+		}
+	}), "", nil
+}
+
 // TrackAPIKeySlot records one active request slot for an API key without
 // applying key-level concurrency limits. It is fail-open: Redis errors are
 // logged and return a no-op release function.

@@ -420,6 +420,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 		return nil, errors.New("streaming not supported")
 	}
 
+	outputBeforeForward := OpenAICompactKeepaliveAdjustedWrittenSize(c)
 	usage := &ClaudeUsage{}
 	var firstTokenMs *int
 	clientDisconnected := false
@@ -459,8 +460,11 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 		defer putSSEScannerBuf64K(scanBuf)
 		defer close(events)
 		for scanner.Scan() {
-			atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
-			if !sendEvent(scanEvent{line: scanner.Text()}) {
+			line := scanner.Text()
+			if !streamHeartbeatLine(line) {
+				atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
+			}
+			if !sendEvent(scanEvent{line: line}) {
 				return
 			}
 		}
@@ -470,10 +474,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 	}(scanBuf)
 	defer close(done)
 
-	streamInterval := time.Duration(0)
-	if s.cfg != nil && s.cfg.Gateway.StreamDataIntervalTimeout > 0 {
-		streamInterval = time.Duration(s.cfg.Gateway.StreamDataIntervalTimeout) * time.Second
-	}
+	streamInterval := account.streamDataInterval(s.cfg, 0)
 	var intervalTicker *time.Ticker
 	if streamInterval > 0 {
 		intervalTicker = time.NewTicker(streamInterval)
@@ -555,7 +556,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 				if anthropicStreamEventIsTerminal("", trimmed) {
 					sawTerminalEvent = true
 				}
-				if firstTokenMs == nil && trimmed != "" && trimmed != "[DONE]" && !anthropicStreamDataIsPing(trimmed) {
+				if firstTokenMs == nil && !streamHeartbeatLine(line) && trimmed != "" && trimmed != "[DONE]" {
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}
@@ -583,14 +584,16 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 				} else if _, err := io.WriteString(w, "\n"); err != nil {
 					clientDisconnected = true
 					logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
-				} else if line == "" {
-					// 按 SSE 事件边界刷出，减少每行 flush 带来的 syscall 开销。
-					flusher.Flush()
-					lastDataAt = time.Now()
-					resetKeepaliveTimer()
-					inPartialEvent = false
 				} else {
-					inPartialEvent = true
+					if firstTokenMs == nil && streamHeartbeatLine(line) {
+						recordOpenAIStreamKeepaliveBytes(c, len(restored)+1)
+					}
+					inPartialEvent = line != ""
+					if !inPartialEvent {
+						flusher.Flush()
+						lastDataAt = time.Now()
+						resetKeepaliveTimer()
+					}
 				}
 			}
 
@@ -607,6 +610,11 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			if s.rateLimitService != nil {
 				s.rateLimitService.HandleStreamTimeout(ctx, account, upstreamModel)
 			}
+			if !inPartialEvent && !sawTerminalEvent && *usage == (ClaudeUsage{}) && ctx.Err() == nil &&
+				streamClientConnected(c) && OpenAICompactKeepaliveAdjustedWrittenSize(c) == outputBeforeForward {
+				_ = resp.Body.Close()
+				return nil, streamIdleFailover()
+			}
 			return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime),
 				fmt.Errorf("stream data interval timeout")
 
@@ -622,7 +630,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 				resetKeepaliveTimer()
 				continue
 			}
-			if _, err := fmt.Fprint(w, "event: ping\ndata: {\"type\": \"ping\"}\n\n"); err != nil {
+			if err := writeStreamHeartbeat(c, "event: ping\ndata: {\"type\": \"ping\"}\n\n"); err != nil {
 				clientDisconnected = true
 				logger.LegacyPrintf("service.gateway", "[CN Anthropic 直通] Client disconnected during keepalive ping, continue draining upstream for usage: account=%d", account.ID)
 				continue

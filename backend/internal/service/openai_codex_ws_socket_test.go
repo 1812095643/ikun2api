@@ -88,9 +88,11 @@ func TestCodexWSCompatibilityMetadataOnSocket(t *testing.T) {
 		require.Equal(t, "true", got.headers.Get("x-responsesapi-include-timing-metrics"))
 		require.Equal(t, "review", got.headers.Get("x-openai-subagent"))
 		require.Equal(t, "true", got.headers.Get("x-openai-memgen-request"))
-		for _, name := range []string{"session_id", "conversation_id", "x-codex-installation-id", "x-oai-attestation"} {
+		for _, name := range []string{"session_id", "conversation_id", "x-oai-attestation"} {
 			require.Empty(t, got.headers.Get(name), name)
 		}
+		require.NotEmpty(t, got.headers.Get("x-codex-installation-id"))
+		require.Equal(t, "tools,usage.attribution", got.headers.Get("x-codex-exclude"))
 		headerMetadata := gjson.Parse(got.headers.Get(openAIWSTurnMetadataHeader))
 		require.False(t, headerMetadata.Get("tool_namespaces_info").Exists(), "unbounded tool inventory must not be in the HTTP upgrade header")
 		bodyMetadata := gjson.Parse(gjson.GetBytes(got.body, "client_metadata.x-codex-turn-metadata").String())

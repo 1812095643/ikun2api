@@ -1789,6 +1789,8 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"rpm_sticky_buffer",
 		"max_sessions",
 		"session_idle_timeout_minutes",
+		"stream_timeout_enabled",
+		"stream_timeout_seconds",
 		"openai_oauth_responses_websockets_v2_enabled",
 		"openai_oauth_responses_websockets_v2_mode",
 		"openai_apikey_responses_websockets_v2_enabled",

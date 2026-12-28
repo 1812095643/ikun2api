@@ -463,10 +463,8 @@ func TestOpenAIGatewayService_BuildOpenAIWSHeadersDeviceModePreservesNamespacedC
 	)
 
 	require.NoError(t, err)
-	// 官方 WS 握手从不携带 x-codex-installation-id：收敛后的安装 ID 只通过帧内
-	// client_metadata 出站（applyStagedCodexFingerprintClientMetadata）。握手头
-	// 必须削平该非官方名字，且客户端自报值不得以任何形式漏到上游。
-	require.Empty(t, headers.Get("x-codex-installation-id"))
+	// The trusted handshake carries the converged ID, never the raw client ID.
+	require.Equal(t, ids.installationID, headers.Get("x-codex-installation-id"))
 	for values := range headers {
 		for _, value := range headers[values] {
 			require.NotContains(t, value, "client-installation")

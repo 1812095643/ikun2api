@@ -15,6 +15,7 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/pkg/requestmodel"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
@@ -452,6 +453,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			normalized = next
 		}
 		requestedReasoningEffort := ResolveRequestedReasoningEffort(trimmed, originalModel, upstreamModel)
+		if requestedReasoningEffort == nil && isGPT63Astra(upstreamModel) {
+			requestedReasoningEffort = CanonicalRequestedReasoningEffort(trimmed, originalModel, requestModel, mappedUpstreamModel, upstreamModel)
+		}
 		if modelMissing || upstreamModel != originalModel {
 			next, setErr := applyPayloadMutation(normalized, "model", upstreamModel)
 			if setErr != nil {
@@ -463,6 +467,11 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
 		} else {
 			normalized = next
+		}
+		if wire, err := encodePersistentReasoning(normalized, account, upstreamModel, false, originalModel, requestModel, mappedUpstreamModel, upstreamModel); err != nil {
+			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
+		} else {
+			normalized = wire
 		}
 		SetOpsUpstreamModel(c, upstreamModel)
 		if isCodexCLI && codexImageGenerationExplicitToolPolicy == codexImageGenerationExplicitToolPolicyStrip {
@@ -599,14 +608,22 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	apiKeyID := getAPIKeyIDFromContext(c)
 	storeDisabledConnMode := s.openAIWSStoreDisabledConnMode()
 	sessionHash := ""
+	connectionSessionHash := ""
 	preferredConnID := ""
 	storeDisabled := false
 	refreshIngressRouteState := func(payload openAIWSClientPayload) {
 		// 会话级状态按执行作用域隔离：codex 多智能体共用 session-id，只有线程标识能把
-		// 父线程与子智能体区分开；没有声明身份时沿用原会话哈希。账号粘性仍由 handler 决定。
-		sessionHash = s.GenerateSessionHash(c, payload.rawForHash)
+		// 父线程与子智能体区分开。内容 fallback 只用于账号路由，不能恢复连接状态。
+		sessionHash = s.GenerateExplicitSessionHash(c, payload.rawForHash)
 		if scope, _ := resolveOpenAIWSExecutionScope(c, payload.rawForHash, apiKeyID); scope != "" {
 			sessionHash = scope
+		}
+		if sessionHash == "" {
+			// 匿名会话仅限本连接，不能用相同内容还原其他连接的状态。
+			if connectionSessionHash == "" {
+				connectionSessionHash = "ws-connection:" + uuid.NewString()
+			}
+			sessionHash = connectionSessionHash
 		}
 		preferredConnID = ""
 		storeDisabled = s.isOpenAIWSStoreDisabledInRequestRaw(payload.payloadRaw, account)
@@ -990,7 +1007,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	}
 	// 归一化按旧习惯重写 session_id / x-codex-installation-id 头，握手前重新收口。
 	if account.UsesOpenAICodexProtocol() {
-		projectCodexOutboundHeaders(wsHeaders, true)
+		prepareCodexWebSocketHeaders(wsHeaders, wsURL)
 	}
 	poolExecutionScope, _ := resolveOpenAIWSExecutionScope(c, firstPayload.rawForHash, getAPIKeyIDFromContext(c))
 	baseAcquireReq := openAIWSAcquireRequest{
@@ -1091,6 +1108,11 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				return nil, errOpenAIWSSessionPreempted
 			}
 			canonicalModel := canonicalOpenAIAccountSchedulingModel(account, ingressSessionOriginalModel)
+			if turn == 1 && !forcePreferredConn && !forceNewConn && firstPayload.previousResponseID == "" {
+				if failure := s.openAIProxyDialFailover(ctx, account, acquireErr); failure != nil {
+					return nil, failure
+				}
+			}
 			s.handleOpenAIWSDialTransientFailure(ctx, account, canonicalModel, acquireErr)
 			dialStatus, dialClass, dialCloseStatus, dialCloseReason, dialRespServer, dialRespVia, dialRespCFRay, dialRespReqID := summarizeOpenAIWSDialError(acquireErr)
 			logOpenAIWSModeInfo(
@@ -2432,6 +2454,15 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if updHdrErr != nil {
 				logOpenAIWSModeInfo("ingress_ws_update_headers_failed account_id=%d err=%v", account.ID, updHdrErr)
 			} else {
+				if metadataBody, changed, metadataErr := normalizeCodexRequestMetadata(nextPayload.payloadRaw, updatedHeaders, account, false); metadataErr != nil {
+					return fmt.Errorf("normalize websocket reconnect metadata: %w", metadataErr)
+				} else if changed {
+					nextPayload.payloadRaw = metadataBody
+					nextPayload.payloadBytes = len(metadataBody)
+				}
+				if account.UsesOpenAICodexProtocol() {
+					prepareCodexWebSocketHeaders(updatedHeaders, wsURL)
+				}
 				baseAcquireReq.Headers = updatedHeaders
 				baseAcquireReq.ObserveHandshake = s.codexTicketHandshakeObserver(ctx, updatedTicket)
 			}

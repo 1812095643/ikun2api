@@ -137,6 +137,11 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeadersWithTicket(
 					headers.Set(name, value)
 				}
 			}
+			for name, values := range c.Request.Header {
+				if isCodexResponsesExclusionHeader(strings.ToLower(name)) {
+					headers[name] = values
+				}
+			}
 		}
 	}
 	// 真实 Codex 的 WS 握手同样携带会话级 x-codex-beta-features
@@ -240,20 +245,13 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeadersWithTicket(
 		"soft_routing_hint",
 	)
 
-	// WS 握手线序收口：官方握手集 = build_responses_headers + originator +
-	// x-client-request-id + session-id/thread-id + 兼容头 + routing hint +
-	// OpenAI-Beta (core/src/client.rs:1304-1337). Provider/auth/default headers
-	// are merged separately, including version and account authentication.
-	// Legacy underscore IDs, installation-id and accept-language are stripped;
-	// OpenAI-Beta and x-client-request-id remain on the WS lane.
-	//
-	// 注意：这只是本函数输出的第一道收口。三条 WS 通道（v2 forwarder、
-	// v2 passthrough adapter、ingress）在拿到头之后还会调用
-	// normalizeCodexRequestMetadata*，按旧习惯把 session_id /
-	// x-codex-installation-id 写回来（legacy compact 依赖它们，源头不能删），
-	// 所以那些通道在归一化之后必须再执行一次同一收口——终态线序以最后一步为准。
+	// 与 HTTP 使用相同的目标校验，最终拨号前再同步并检查请求头。
 	if account != nil && account.UsesOpenAICodexProtocol() {
-		projectCodexOutboundHeaders(headers, true)
+		destination, err := s.buildOpenAIResponsesWSURL(account)
+		if err != nil {
+			return nil, sessionResolution, nil, err
+		}
+		prepareCodexWebSocketHeaders(headers, destination)
 	}
 
 	return headers, sessionResolution, ticket, nil

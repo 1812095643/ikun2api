@@ -11,6 +11,8 @@ const openAIReasoningEffortValues = [
   "high",
   "xhigh",
   "max",
+  "ultra",
+  "persistent",
 ] as const;
 const openAIReasoningEffortSourceValues = [
   "none",

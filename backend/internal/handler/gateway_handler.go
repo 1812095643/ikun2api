@@ -321,6 +321,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		ClientIP:  ip.GetClientIP(c),
 		UserAgent: c.GetHeader("User-Agent"),
 		APIKeyID:  apiKey.ID,
+		SessionID: service.ExplicitSessionIDFromHeaders(c),
 	}
 	webCtx, webErr := h.gatewayService.PrepareClaudeWebSession(c.Request.Context(), c, parsedReq, subject.UserID)
 	if webErr != nil {
@@ -2772,6 +2773,7 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 		ClientIP:  ip.GetClientIP(c),
 		UserAgent: c.GetHeader("User-Agent"),
 		APIKeyID:  apiKey.ID,
+		SessionID: service.ExplicitSessionIDFromHeaders(c),
 	}
 	sessionHash := h.gatewayService.GenerateSessionHash(parsedReq)
 

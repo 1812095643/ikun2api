@@ -4,10 +4,32 @@ package service
 
 import (
 	"math"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestValidateAPIKeyConcurrencyLimit(t *testing.T) {
+	values := []int{-1, 0, 1, math.MaxInt32}
+	if strconv.IntSize > 32 {
+		overflow := int64(math.MaxInt32) + 1
+		values = append(values, int(overflow))
+	}
+	for _, value := range values {
+		t.Run(strconv.Itoa(value), func(t *testing.T) {
+			createErr := validateCreateAPIKeyRequest(CreateAPIKeyRequest{ConcurrencyLimit: value})
+			updateErr := validateUpdateAPIKeyRequest(UpdateAPIKeyRequest{ConcurrencyLimit: &value})
+			if value < 0 || value > math.MaxInt32 {
+				require.Error(t, createErr)
+				require.Error(t, updateErr)
+			} else {
+				require.NoError(t, createErr)
+				require.NoError(t, updateErr)
+			}
+		})
+	}
+}
 
 func TestValidateCreateAPIKeyRequestNumericLimits(t *testing.T) {
 	positiveExpiry := 1

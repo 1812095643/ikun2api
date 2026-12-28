@@ -5,6 +5,8 @@ package service
 import (
 	"context"
 	"errors"
+	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -63,6 +65,20 @@ func newCreateLimitService(repo *createLimitAPIKeyRepoStub, cache *createLimitCa
 func newCreateLimitStubs() (*createLimitAPIKeyRepoStub, *createLimitCacheStub) {
 	return &createLimitAPIKeyRepoStub{apiKeyRepoStub: &apiKeyRepoStub{}},
 		&createLimitCacheStub{apiKeyCacheStub: &apiKeyCacheStub{}, createCounts: map[int64]int64{}}
+}
+
+func TestAPIKeyServiceCreate_ConcurrencyLimit(t *testing.T) {
+	for _, limit := range []int{0, 7, math.MaxInt32} {
+		t.Run(strconv.Itoa(limit), func(t *testing.T) {
+			repo, cache := newCreateLimitStubs()
+			svc := newCreateLimitService(repo, cache, 0, 0)
+			key, err := svc.Create(context.Background(), 7, CreateAPIKeyRequest{Name: "limited", ConcurrencyLimit: limit})
+			require.NoError(t, err)
+			require.Equal(t, limit, key.ConcurrencyLimit)
+			require.Len(t, repo.created, 1)
+			require.Equal(t, limit, repo.created[0].ConcurrencyLimit)
+		})
+	}
 }
 
 func TestAPIKeyServiceCreate_RateLimitsGeneratedKeys(t *testing.T) {

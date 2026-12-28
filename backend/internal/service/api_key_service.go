@@ -82,6 +82,7 @@ type APIKeyUpdateFields struct {
 	Quota             bool
 	GroupID           bool
 	ExpiresAt         bool
+	ConcurrencyLimit  bool
 	// QuotaUsed 仅供"重置配额用量"路径声明；常规计费走 IncrementQuotaUsed。
 	QuotaUsed bool
 	// RateLimits 覆盖 rate_limit_5h / _1d / _7d 三个阈值。
@@ -234,6 +235,7 @@ type CreateAPIKeyRequest struct {
 	CustomKey         *string  `json:"custom_key"`   // 可选的自定义key
 	IPWhitelist       []string `json:"ip_whitelist"` // IP 白名单
 	IPBlacklist       []string `json:"ip_blacklist"` // IP 黑名单
+	ConcurrencyLimit  int      `json:"concurrency_limit"`
 
 	// Quota fields
 	Quota         float64 `json:"quota"`           // Quota limit in USD (0 = unlimited)
@@ -255,6 +257,7 @@ type UpdateAPIKeyRequest struct {
 	Status            *string   `json:"status"`
 	IPWhitelist       *[]string `json:"ip_whitelist"` // IP 白名单（nil 不修改，空数组清空）
 	IPBlacklist       *[]string `json:"ip_blacklist"` // IP 黑名单（nil 不修改，空数组清空）
+	ConcurrencyLimit  *int      `json:"concurrency_limit"`
 
 	// Quota fields
 	Quota           *float64   `json:"quota"`       // Quota limit in USD (nil = no change, 0 = unlimited)
@@ -269,6 +272,13 @@ type UpdateAPIKeyRequest struct {
 	ResetRateLimitUsage *bool    `json:"reset_rate_limit_usage"` // Reset all usage counters to 0
 }
 
+func validateAPIKeyConcurrencyLimit(v int) error {
+	if v < 0 || v > math.MaxInt32 {
+		return infraerrors.BadRequest("API_KEY_CONCURRENCY_LIMIT_INVALID", "concurrency_limit must be between 0 and 2147483647")
+	}
+	return nil
+}
+
 func validateAPIKeyLimit(v float64) error {
 	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
 		return infraerrors.BadRequest("API_KEY_LIMIT_INVALID", "API key limits must be finite and non-negative")
@@ -277,6 +287,9 @@ func validateAPIKeyLimit(v float64) error {
 }
 
 func validateCreateAPIKeyRequest(req CreateAPIKeyRequest) error {
+	if err := validateAPIKeyConcurrencyLimit(req.ConcurrencyLimit); err != nil {
+		return err
+	}
 	if err := validateForcedOpenAIServiceTier(req.ForcedServiceTier); err != nil {
 		return err
 	}
@@ -292,6 +305,11 @@ func validateCreateAPIKeyRequest(req CreateAPIKeyRequest) error {
 }
 
 func validateUpdateAPIKeyRequest(req UpdateAPIKeyRequest) error {
+	if req.ConcurrencyLimit != nil {
+		if err := validateAPIKeyConcurrencyLimit(*req.ConcurrencyLimit); err != nil {
+			return err
+		}
+	}
 	if req.ForcedServiceTier != nil {
 		if err := validateForcedOpenAIServiceTier(*req.ForcedServiceTier); err != nil {
 			return err
@@ -614,6 +632,7 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		RateLimit5h:       req.RateLimit5h,
 		RateLimit1d:       req.RateLimit1d,
 		RateLimit7d:       req.RateLimit7d,
+		ConcurrencyLimit:  req.ConcurrencyLimit,
 	}
 
 	// Set expiration time if specified
@@ -923,6 +942,11 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	if req.Status != nil {
 		apiKey.Status = *req.Status
 		fields.Status = true
+	}
+
+	if req.ConcurrencyLimit != nil {
+		apiKey.ConcurrencyLimit = *req.ConcurrencyLimit
+		fields.ConcurrencyLimit = true
 	}
 
 	// Update quota fields

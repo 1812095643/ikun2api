@@ -514,7 +514,7 @@ func (cfg WeChatConnectOAuthConfig) AppSecretForMode(mode string) string {
 	return strings.TrimSpace(firstNonEmpty(cfg.OpenAppSecret, cfg.LegacyAppSecret))
 }
 
-// StreamTimeoutSettings 流超时处理配置（仅控制超时后的处理方式，超时判定由网关配置控制）
+// StreamTimeoutSettings 流超时处理配置
 type StreamTimeoutSettings struct {
 	// Enabled 是否启用流超时处理
 	Enabled bool `json:"enabled"`

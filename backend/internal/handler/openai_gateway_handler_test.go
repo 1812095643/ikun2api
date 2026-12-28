@@ -174,68 +174,34 @@ func TestOpenAIResponsesRequiredCapability(t *testing.T) {
 	}
 }
 
-func TestResolveOpenAIMessagesMetadataSession_DoesNotDerivePromptCacheKey(t *testing.T) {
-	body := []byte(`{"model":"claude-sonnet-4-5","metadata":{"user_id":"claude-code-session"},"messages":[{"role":"user","content":"hello"}]}`)
-
-	sessionHash, promptCacheKey := resolveOpenAIMessagesMetadataSession(nil, "", "", "claude-sonnet-4-5", body)
-
-	require.NotEmpty(t, sessionHash)
-	require.Empty(t, promptCacheKey)
-}
-
-func TestResolveOpenAIMessagesMetadataSession_PreservesExplicitPromptCacheKey(t *testing.T) {
-	body := []byte(`{"metadata":{"user_id":"claude-code-session"}}`)
-
-	sessionHash, promptCacheKey := resolveOpenAIMessagesMetadataSession(nil, "", "explicit-cache", "claude-sonnet-4-5", body)
-
-	require.NotEmpty(t, sessionHash)
-	require.Equal(t, "explicit-cache", promptCacheKey)
-}
-
-func TestResolveOpenAIMessagesMetadataSession_ClaudeCodeHeaderOverridesContentFallback(t *testing.T) {
+func TestOpenAIMessagesSessionRoutingPreservesUpstreamIdentity(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
-	c.Request.Header.Set("X-Claude-Code-Session-Id", "claude-session-001")
-
-	body1 := []byte(`{"model":"gpt-5.6-sol","system":"parent","messages":[{"role":"user","content":"parent task"}]}`)
-	body2 := []byte(`{"model":"gpt-5.6-sol","system":"subagent","messages":[{"role":"user","content":"child task"}]}`)
-
-	contentHash1 := (&service.OpenAIGatewayService{}).GenerateSessionHash(c, body1)
-	contentHash2 := (&service.OpenAIGatewayService{}).GenerateSessionHash(c, body2)
-	require.NotEqual(t, contentHash1, contentHash2, "different bodies should prove the content fallback differs")
-
-	hash1, cacheKey1 := resolveOpenAIMessagesMetadataSession(c, contentHash1, "", "gpt-5.6-sol", body1)
-	hash2, cacheKey2 := resolveOpenAIMessagesMetadataSession(c, contentHash2, "", "gpt-5.6-sol", body2)
-	require.Equal(t, service.DeriveSessionHashFromSeed("claude-session-001"), hash1)
-	require.Equal(t, hash1, hash2, "the same Claude Code session must keep one sticky account across changed turn bodies")
-	require.Empty(t, cacheKey1, "routing-only fix must not create an upstream prompt cache key")
-	require.Empty(t, cacheKey2, "routing-only fix must not create an upstream prompt cache key")
-}
-
-func TestResolveOpenAIMessagesMetadataSession_OpenAISignalWinsOverClaudeHeader(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
-	c.Request.Header.Set("X-Claude-Code-Session-Id", "claude-session-001")
-
-	hash, cacheKey := resolveOpenAIMessagesMetadataSession(c, "content-hash", "explicit-openai-session", "gpt-5.6-sol", []byte(`{"metadata":{"user_id":"opaque"}}`))
-	require.Equal(t, "content-hash", hash, "existing OpenAI session resolution must remain authoritative")
-	require.Equal(t, "explicit-openai-session", cacheKey)
-}
-
-func TestResolveOpenAIMessagesMetadataSession_BlankClaudeHeaderKeepsContentFallback(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
-	c.Request.Header.Set("X-Claude-Code-Session-Id", "   ")
-
-	hash, cacheKey := resolveOpenAIMessagesMetadataSession(c, "content-hash", "", "gpt-5.6-sol", []byte(`{"metadata":{"user_id":"opaque"}}`))
-	require.Equal(t, "content-hash", hash)
-	require.Empty(t, cacheKey)
+	for _, signal := range []string{"claude_header", "metadata", "content"} {
+		t.Run(signal, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			c.Set("api_key", &service.APIKey{ID: 11})
+			body1 := []byte(`{"model":"gpt-5.6-sol","messages":[{"role":"user","content":"parent task"}]}`)
+			body2 := []byte(`{"model":"gpt-5.6-sol","messages":[{"role":"user","content":"parent task"},{"role":"assistant","content":"reply"},{"role":"user","content":"next"}]}`)
+			if signal == "claude_header" {
+				c.Request.Header.Set("X-Claude-Code-Session-Id", "claude-session-001")
+				body2 = []byte(`{"model":"gpt-5.6-sol","messages":[{"role":"user","content":"child task"}]}`)
+			} else if signal == "metadata" {
+				body1 = []byte(`{"model":"gpt-5.6-sol","metadata":{"session_id":"metadata-session"},"messages":[{"role":"user","content":"parent task"}]}`)
+				body2 = []byte(`{"model":"gpt-5.6-sol","metadata":{"session_id":"metadata-session"},"messages":[{"role":"user","content":"child task"}]}`)
+			}
+			svc := &service.OpenAIGatewayService{}
+			hash1 := svc.GenerateSessionHash(c, body1)
+			require.NotEmpty(t, hash1)
+			require.Equal(t, hash1, svc.GenerateSessionHash(c, body2))
+			require.Empty(t, svc.ExtractSessionID(c, body1), "routing identity must not become an upstream cache/state identity")
+			c.Set("api_key", &service.APIKey{ID: 22})
+			require.NotEqual(t, hash1, svc.GenerateSessionHash(c, body1), "Messages routing must retain authenticated owner isolation")
+			c.Request.Header.Set("session_id", "explicit-openai-session")
+			require.Equal(t, "explicit-openai-session", svc.ExtractSessionID(c, body1))
+			require.Equal(t, svc.GenerateSessionHash(c, body1), svc.GenerateSessionHash(c, body2))
+		})
+	}
 }
 
 func TestOpenAIHandleStreamingAwareError_NonStreaming(t *testing.T) {
@@ -3711,4 +3677,23 @@ func TestOpenAIWebSocketRefreshesAccountModelAllowlistBetweenTurns(t *testing.T)
 			})
 		})
 	}
+}
+
+func TestOpenAIWSConnectionSessionHash(t *testing.T) {
+	h := &OpenAIGatewayHandler{gatewayService: &service.OpenAIGatewayService{}}
+	socket := func(key int64) *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
+		c.Set("api_key", &service.APIKey{ID: key})
+		return c
+	}
+	a, b := socket(7), socket(7)
+	body := []byte("{\"input\":\"same\"}")
+	first := h.wsConnectionSessionHash(a, body)
+	require.NotEmpty(t, first)
+	require.Equal(t, first, h.wsConnectionSessionHash(a, nil))
+	require.NotEqual(t, first, h.wsConnectionSessionHash(b, body))
+	explicit := []byte("{\"metadata\":{\"session_id\":\"shared\"}}")
+	require.Equal(t, h.wsConnectionSessionHash(a, explicit), h.wsConnectionSessionHash(b, explicit))
+	require.NotEqual(t, h.wsConnectionSessionHash(a, explicit), h.wsConnectionSessionHash(socket(8), explicit))
 }

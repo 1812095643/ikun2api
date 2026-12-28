@@ -14,16 +14,6 @@ const defaultGrokStreamIdleTimeout = 180 * time.Second
 // but is not immediately re-picked in a tight failover loop.
 const grokStreamIdleCooldown = 2 * time.Minute
 
-// resolveGrokStreamIdleTimeout returns the effective upstream-read idle timeout
-// for Grok streams. Prefers the global gateway setting when positive; otherwise
-// applies a Grok-only default so hung SSE bodies still fail over.
-func resolveGrokStreamIdleTimeout(cfgStreamIntervalSec int) time.Duration {
-	if cfgStreamIntervalSec > 0 {
-		return time.Duration(cfgStreamIntervalSec) * time.Second
-	}
-	return defaultGrokStreamIdleTimeout
-}
-
 // grokStreamIdleFailoverError builds a pre-commit/handler-visible failover so
 // the gateway can switch OAuth accounts after a hung Grok upstream stream.
 func grokStreamIdleFailoverError(account *Account, idle time.Duration) *UpstreamFailoverError {

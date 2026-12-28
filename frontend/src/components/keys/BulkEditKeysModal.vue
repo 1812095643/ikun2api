@@ -26,9 +26,10 @@
           <AntCheckbox v-model:checked="enabled[field.key]" :data-test="`enable-${field.key}`">{{ t(field.label) }}</AntCheckbox>
           <div v-if="enabled[field.key]" class="keys-bulk-input">
             <AntInputNumber :value="limits[field.key] === '' ? undefined : Number(limits[field.key])"
-              :min="0" :step="1" :aria-label="t(field.label)" :data-test="`${field.key}-input`"
+              :min="0" :step="1" :precision="field.key === 'concurrency_limit' ? 0 : undefined"
+              :max="field.key === 'concurrency_limit' ? 2147483647 : undefined" :aria-label="t(field.label)" :data-test="`${field.key}-input`"
               @update:value="limits[field.key] = $event ?? ''" />
-            <p class="keys-form-hint">{{ t('keys.bulkEdit.limitHint') }}</p>
+            <p class="keys-form-hint">{{ t(field.key === 'concurrency_limit' ? 'keys.concurrencyBulkHint' : 'keys.bulkEdit.limitHint') }}</p>
           </div>
         </AntFormItem>
         <AntFormItem>
@@ -85,7 +86,7 @@ import AntSelect from 'ant-design-vue/es/select'
 import type { ApiKey, Group, UpdateApiKeyRequest } from '@/types'
 
 type SelectedKey = Pick<ApiKey, 'id' | 'name'>
-type LimitField = 'quota' | 'rate_limit_5h' | 'rate_limit_1d' | 'rate_limit_7d'
+type LimitField = 'concurrency_limit' | 'quota' | 'rate_limit_5h' | 'rate_limit_1d' | 'rate_limit_7d'
 type IPField = 'ip_whitelist' | 'ip_blacklist'
 type EditableField = LimitField | IPField | 'group_id' | 'status' | 'expires_at' | 'funding_source'
 
@@ -109,6 +110,7 @@ const enabled = reactive<Record<EditableField, boolean>>({
   group_id: false,
   status: false,
   quota: false,
+  concurrency_limit: false,
   rate_limit_5h: false,
   rate_limit_1d: false,
   rate_limit_7d: false,
@@ -120,13 +122,14 @@ const groupId = ref<number | null>(null)
 const fundingSource = ref<'balance' | 'universal_subscription'>('balance')
 const status = ref<'active' | 'inactive'>('active')
 const limits = reactive<Record<LimitField, string | number>>({
-  quota: '', rate_limit_5h: '', rate_limit_1d: '', rate_limit_7d: ''
+  quota: '', concurrency_limit: '', rate_limit_5h: '', rate_limit_1d: '', rate_limit_7d: ''
 })
 const ipLists = reactive<Record<IPField, string>>({ ip_whitelist: '', ip_blacklist: '' })
 const neverExpires = ref(false)
 const expirationDate = ref('')
 const limitFields: Array<{ key: LimitField; label: string }> = [
   { key: 'quota', label: 'keys.quotaAmount' },
+  { key: 'concurrency_limit', label: 'keys.concurrencyLimit' },
   { key: 'rate_limit_5h', label: 'keys.rateLimit5h' },
   { key: 'rate_limit_1d', label: 'keys.rateLimit1d' },
   { key: 'rate_limit_7d', label: 'keys.rateLimit7d' }
@@ -152,6 +155,7 @@ const validationError = computed(() => {
   for (const { key } of limitFields) {
     if (!enabled[key]) continue
     const value = String(limits[key]).trim()
+    if (key === 'concurrency_limit' && (!Number.isInteger(Number(value)) || Number(value) > 2147483647)) return t('keys.concurrencyInvalid')
     if (!value || !Number.isFinite(Number(value)) || Number(value) < 0) {
       return t('keys.bulkEdit.invalidLimit')
     }

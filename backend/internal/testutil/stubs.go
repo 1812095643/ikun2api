@@ -133,6 +133,14 @@ var _ service.SessionLimitCache = StubSessionLimitCache{}
 
 type StubSessionLimitCache struct{}
 
+func (StubSessionLimitCache) ReserveOpenAISession(context.Context, int64, string, int, time.Duration) (func(context.Context, bool) (bool, error), error) {
+	return func(_ context.Context, served bool) (bool, error) { return served, nil }, nil
+}
+
+func (c StubSessionLimitCache) CanRegisterSession(_ context.Context, _ int64, _ string, _ int, _ time.Duration) (bool, error) {
+	return true, nil
+}
+
 func (c StubSessionLimitCache) RegisterSession(_ context.Context, _ int64, _ string, _ int, _ time.Duration) (bool, error) {
 	return true, nil
 }

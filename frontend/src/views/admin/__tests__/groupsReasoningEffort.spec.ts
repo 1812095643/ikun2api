@@ -29,6 +29,8 @@ describe("groupsReasoningEffort", () => {
       "high",
       "xhigh",
       "max",
+      "ultra",
+      "persistent",
     ];
     for (const platform of ["openai", "composite"] as const) {
       expect(
@@ -72,7 +74,7 @@ describe("groupsReasoningEffort", () => {
     const rows = reasoningEffortMappingsToRows(
       [
         { from: " max ", to: " xhigh " },
-        { from: "ultra", to: "high" },
+        { from: "unknown", to: "high" },
       ],
       "openai",
     );
@@ -321,7 +323,7 @@ describe("groupsReasoningEffort", () => {
   });
 
   it("rejects custom mappings", () => {
-    const row = createReasoningEffortMappingRow({ from: "ultra", to: "high" });
+    const row = createReasoningEffortMappingRow({ from: "unknown", to: "high" });
     expect(validateReasoningEffortMappings([row], "openai")).toEqual({
       [row.pairs[0].id]: { from: "unsupportedFrom" },
     });

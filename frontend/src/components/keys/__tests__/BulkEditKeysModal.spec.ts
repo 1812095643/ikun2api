@@ -61,7 +61,16 @@ describe('BulkEditKeysModal', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
-  it('preserves other fields when changing one window limit, including zero', async () => {
+  it.each([0, 3])('批量修改密钥并发上限为 %i 不改动其他额度', async (value) => {
+     const wrapper = mountModal()
+     await wrapper.get('[data-test="enable-concurrency_limit"]').setValue(true)
+     await wrapper.get('[data-test="concurrency_limit-input"]').setValue(String(value))
+     await wrapper.get('form').trigger('submit')
+     await flushPromises()
+     expect(bulkUpdate).toHaveBeenCalledWith([1, 2], { concurrency_limit: value })
+   })
+
+   it('preserves other fields when changing one window limit, including zero', async () => {
     const wrapper = mountModal()
     await wrapper.get('[data-test="enable-rate_limit_1d"]').setValue(true)
     await wrapper.get('[data-test="rate_limit_1d-input"]').setValue('0')

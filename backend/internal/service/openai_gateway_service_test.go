@@ -410,7 +410,8 @@ func TestOpenAIGatewayService_ClientSessionHeaderPriority(t *testing.T) {
 	body := []byte(`{"prompt_cache_key":"body-session"}`)
 	for _, header := range headers {
 		require.Equal(t, header.value, svc.ExtractSessionID(c, body), header.name)
-		require.Equal(t, fmt.Sprintf("%016x", xxhash.Sum64String(header.value)), svc.GenerateExplicitSessionHash(c, body), header.name)
+		want, _ := deriveOpenAISessionHashes(scopeSessionSeed(header.value, 901))
+		require.Equal(t, want, svc.GenerateExplicitSessionHash(c, body), header.name)
 		if header.name != grokConversationIDHeader {
 			require.Equal(t, header.value, explicitOpenAISessionID(c, body), header.name)
 		}
@@ -458,7 +459,7 @@ func TestOpenAIGatewayService_ClientSessionHeadersIgnorePerRequestIDs(t *testing
 	}
 
 	svc := &OpenAIGatewayService{}
-	require.Empty(t, explicitOpenAIHeaderSessionID(c))
+	require.Empty(t, ExplicitSessionIDFromHeaders(c))
 	require.Empty(t, svc.ExtractSessionID(c, nil))
 	require.Empty(t, svc.GenerateExplicitSessionHash(c, nil))
 }
@@ -1629,7 +1630,10 @@ func TestOpenAIStreamingTimeout(t *testing.T) {
 	}
 
 	start := time.Now()
-	_, err := svc.handleStreamingResponse(c.Request.Context(), resp, c, &Account{ID: 1}, start, "model", "model")
+	go func() {
+		_, _ = io.WriteString(pw, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"started\"}\n\n")
+	}()
+	_, err := svc.handleStreamingResponse(c.Request.Context(), resp, c, &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, start, "model", "model")
 	_ = pw.Close()
 	_ = pr.Close()
 
@@ -1639,7 +1643,9 @@ func TestOpenAIStreamingTimeout(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "\"type\":\"error\"") || !strings.Contains(rec.Body.String(), "stream_timeout") {
 		t.Fatalf("expected OpenAI-compatible error SSE event, got %q", rec.Body.String())
 	}
-	payload := strings.TrimSpace(strings.TrimPrefix(rec.Body.String(), "event: error\ndata: "))
+	require.Contains(t, rec.Body.String(), "started")
+	_, payload, found := strings.Cut(rec.Body.String(), "event: error\ndata: ")
+	require.True(t, found)
 	require.Equal(t, "stream_timeout", gjson.Get(payload, "code").String())
 	require.False(t, gjson.Get(payload, "error").Exists())
 	require.True(t, IsResponseCommitted(c))

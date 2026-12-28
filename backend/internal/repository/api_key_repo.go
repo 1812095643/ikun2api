@@ -50,6 +50,7 @@ func (r *apiKeyRepository) Create(ctx context.Context, key *service.APIKey) erro
 		SetUserID(key.UserID).
 		SetKey(key.Key).
 		SetName(key.Name).
+		SetConcurrencyLimit(key.ConcurrencyLimit).
 		SetStatus(key.Status).
 		SetFundingSource(apiKeyFundingSourceOrDefault(key.FundingSource)).
 		SetForcedServiceTier(key.ForcedServiceTier).
@@ -149,6 +150,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 			apikey.FieldForcedServiceTier,
 			apikey.FieldName,
 			apikey.FieldStatus,
+			apikey.FieldConcurrencyLimit,
 			apikey.FieldIPWhitelist,
 			apikey.FieldIPBlacklist,
 			apikey.FieldQuota,
@@ -287,6 +289,9 @@ func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fiel
 	}
 	if fields.Status {
 		builder.SetStatus(key.Status)
+	}
+	if fields.ConcurrencyLimit {
+		builder.SetConcurrencyLimit(key.ConcurrencyLimit)
 	}
 	if fields.Quota {
 		builder.SetQuota(key.Quota)
@@ -931,6 +936,7 @@ func apiKeyEntityToService(m *dbent.APIKey) *service.APIKey {
 		Window5hStart:     m.Window5hStart,
 		Window1dStart:     m.Window1dStart,
 		Window7dStart:     m.Window7dStart,
+		ConcurrencyLimit:  m.ConcurrencyLimit,
 	}
 	if m.Edges.User != nil {
 		out.User = userEntityToService(m.Edges.User)

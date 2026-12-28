@@ -1449,6 +1449,14 @@ export default {
 	    thresholdInvalid: 'Automatic reset-credit thresholds must be between 0.1% and 100%.'
 	  },
       // Quota control (Anthropic OAuth/SetupToken only)
+      streamIdle: {
+        label: 'Stream idle timeout',
+        hint: 'Stop waiting after 30–300 seconds without upstream data for this account.',
+        inherit: 'Default',
+        off: 'Off',
+        custom: 'Custom',
+        seconds: 'sec',
+      },
       quotaControl: {
         title: 'Quota Control',
         hint: 'Configure cost window, session limits, client affinity and other scheduling controls.',

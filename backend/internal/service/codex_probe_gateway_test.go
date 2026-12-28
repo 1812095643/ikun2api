@@ -81,7 +81,7 @@ func TestCodexProbeGatewayAccountAndFingerprintRewritesStayConsistent(t *testing
 				require.Equal(t, cm.Get(pair[1]).String(), request.Header.Get(pair[0]), pair[0])
 			}
 			require.NotEmpty(t, cm.Get("x-codex-installation-id").String(), "installation id must remain in client_metadata")
-			require.Empty(t, request.Header.Get("x-codex-installation-id"), "official /responses never sends the installation-id header")
+			require.Equal(t, cm.Get("x-codex-installation-id").String(), request.Header.Get("x-codex-installation-id"))
 			require.Empty(t, request.Header.Get("session_id"), "official /responses never sends the underscored session header")
 			require.Equal(t, cm.Get("session_id").String(), gjson.GetBytes(encoded, "prompt_cache_key").String())
 			require.JSONEq(t, cm.Get("x-codex-turn-metadata").String(), request.Header.Get("x-codex-turn-metadata"))

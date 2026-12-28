@@ -97,7 +97,7 @@ const windowCostTooltip = computed(() => {
 
 // ====== 会话限制 ======
 const showSessionLimit = computed(() =>
-  isAnthropicOAuthOrSetupToken.value &&
+  (isAnthropicOAuthOrSetupToken.value || (props.account.platform === 'openai' && props.account.type === 'oauth')) &&
   props.account.max_sessions != null &&
   props.account.max_sessions > 0
 )

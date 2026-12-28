@@ -76,6 +76,7 @@ type APIKey struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 	// CurrentConcurrency is the real-time active request count for this API key.
 	CurrentConcurrency int `json:"current_concurrency"`
+	ConcurrencyLimit   int `json:"concurrency_limit"`
 
 	// Rate limit fields
 	RateLimit5h   float64    `json:"rate_limit_5h"`
@@ -270,7 +271,7 @@ type Account struct {
 	WindowCostLimit         *float64 `json:"window_cost_limit,omitempty"`
 	WindowCostStickyReserve *float64 `json:"window_cost_sticky_reserve,omitempty"`
 
-	// 会话数量控制（仅 Anthropic OAuth/SetupToken 账号有效）
+	// 会话数量控制（Anthropic OAuth/SetupToken、OpenAI OAuth）
 	// 从 extra 字段提取，方便前端显示和编辑
 	MaxSessions           *int `json:"max_sessions,omitempty"`
 	SessionIdleTimeoutMin *int `json:"session_idle_timeout_minutes,omitempty"`
@@ -631,8 +632,7 @@ type UsageLog struct {
 	ServiceTier           *string  `json:"service_tier,omitempty"`
 	ServiceTierMultiplier *float64 `json:"service_tier_multiplier,omitempty"`
 	// ReasoningEffort is the client-requested effort (mapping-hidden, like Model).
-	// OpenAI: "low"/"medium"/"high"/"xhigh"; Claude: "low"/"medium"/"high"/"max".
-	// Historical rows without requested_reasoning_effort fall back to the stored effective value.
+	// 记录语义档位，而非上游协议的计时字段。
 	ReasoningEffort *string `json:"reasoning_effort,omitempty"`
 	// InboundEndpoint is the client-facing API endpoint path, e.g. /v1/chat/completions.
 	InboundEndpoint *string `json:"inbound_endpoint,omitempty"`

@@ -19,6 +19,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/config"
@@ -106,7 +107,12 @@ func (p *anthropicNativeLinePump) nextOrClientGone(clientGone <-chan struct{}) (
 	case <-timeoutCh:
 		select {
 		case ev, ok := <-p.events:
-			return p.deliver(ev, ok)
+			// 已消费超时信号，若队列里只有心跳不能继续等一个已失效的计时器。
+			line, err := p.deliver(ev, ok)
+			if err == nil && streamHeartbeatLine(strings.TrimRight(line, "\r\n")) {
+				return "", errAnthropicNativeStreamIdle
+			}
+			return line, err
 		default:
 			return "", errAnthropicNativeStreamIdle
 		}
@@ -123,7 +129,9 @@ func (p *anthropicNativeLinePump) deliver(ev anthropicNativeLineEvent, ok bool) 
 	if p.queueBudget != nil {
 		p.queueBudget.release(len(ev.line))
 	}
-	p.resetTimer()
+	if !streamHeartbeatLine(strings.TrimRight(ev.line, "\r\n")) {
+		p.resetTimer()
+	}
 	return ev.line, ev.err
 }
 
@@ -163,13 +171,4 @@ func (p *anthropicNativeLinePump) stop() {
 			}
 		}
 	}
-}
-
-// anthropicNativeStreamInterval 返回 Anthropic 上游协议转换路径适用的读间隔上限；
-// gateway.stream_data_interval_timeout <= 0 时视为禁用。
-func anthropicNativeStreamInterval(cfg *config.Config) time.Duration {
-	if cfg != nil && cfg.Gateway.StreamDataIntervalTimeout > 0 {
-		return time.Duration(cfg.Gateway.StreamDataIntervalTimeout) * time.Second
-	}
-	return 0
 }

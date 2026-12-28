@@ -746,7 +746,9 @@ describe('user KeysView column settings', () => {
     it('creates an ordered cross-provider route without losing the candidate order', async () => {
       const wrapper = await openCreate()
       await wrapper.get('[data-tour="key-form-name"]').setValue('Universal key')
-      await wrapper.get('[data-testid="key-smart-routing"]').trigger('click')
+      await wrapper.get('#key-concurrency').trigger('click')
+       await wrapper.get('.keys-concurrency input').setValue('3')
+       await wrapper.get('[data-testid="key-smart-routing"]').trigger('click')
       const editor = wrapper.findComponent({ name: 'SmartRoutingEditor' })
       expect(editor.props('groups')).toHaveLength(12)
       editor.vm.$emit('update:modelValue', [2, 1, 5])
@@ -755,6 +757,7 @@ describe('user KeysView column settings', () => {
       await wrapper.get('#key-form').trigger('submit')
       await flushPromises()
       expect(vi.mocked(keysAPI.create).mock.calls[0][1]).toBe(2)
+      expect(vi.mocked(keysAPI.create).mock.calls[0][7]).toMatchObject({ concurrency_limit: 3 })
       expect(vi.mocked(keysAPI.create).mock.calls[0][9]).toEqual([2, 1, 5])
     })
 

@@ -161,16 +161,14 @@ func TestBuildOpenAIWSHeadersNamespacesCodexIdentityByOAuthAccount(t *testing.T)
 	first := build(account11)
 	firstAgain := build(account11)
 	second := build(account19)
-	// 线序收口后，官方 WS 握手只保留连字符会话头与 window/request 头；
-	// session_id、x-codex-installation-id 是官方从不发的名字，必须缺席（值仍
-	// 保存在帧内 client_metadata 中）。隔离性由官方字段承担。
-	for _, header := range []string{"session-id", "thread-id", "x-codex-window-id", "x-client-request-id"} {
+	// Authenticated first-party WS carries the same account-scoped installation
+	// identity as the frame, alongside the official hyphenated session headers.
+	for _, header := range []string{"session-id", "thread-id", "x-codex-window-id", "x-client-request-id", "x-codex-installation-id"} {
 		require.NotEmpty(t, first.Get(header), header)
 		require.Equal(t, first.Get(header), firstAgain.Get(header), header)
 		require.NotEqual(t, first.Get(header), second.Get(header), header)
 	}
 	require.Empty(t, first.Get("session_id"), "official WS handshake never sends the underscored session header")
-	require.Empty(t, first.Get("x-codex-installation-id"), "installation id belongs to client_metadata, not the handshake")
 	require.Empty(t, first.Get("conversation_id"), "official WS handshake never sends the conversation_id header")
 	require.Empty(t, first.Get("x-oai-attestation"), "ordinary Responses WS must not fabricate attestation")
 
@@ -221,11 +219,11 @@ func TestBuildUpstreamRequestNamespacesCodexIdentityByOAuthAccount(t *testing.T)
 	firstAgain := build(11, "chatgpt-account-11")
 	second := build(19, "chatgpt-account-19")
 
-	// 官方 /responses 线序只携带连字符会话头 + window/request/turn-metadata；
-	// session_id、conversation_id、x-codex-installation-id 官方从不发，必须缺席
-	// （隔离与安装 ID 仍通过官方头与 body client_metadata 传递）。
+	// Installation identity is permitted only after account scoping and remains
+	// stable per credential; legacy aliases remain absent.
 	identityHeaders := []string{
 		"x-codex-window-id",
+		"x-codex-installation-id",
 		"session-id",
 		"thread-id",
 		"x-client-request-id",
@@ -237,7 +235,7 @@ func TestBuildUpstreamRequestNamespacesCodexIdentityByOAuthAccount(t *testing.T)
 		require.NotEqual(t, first.Get(header), second.Get(header), "account failover must rotate upstream identity: %s", header)
 		checked++
 	}
-	for _, header := range []string{"session_id", "conversation_id", "x-codex-installation-id"} {
+	for _, header := range []string{"session_id", "conversation_id"} {
 		require.Empty(t, first.Get(header), "official /responses never sends %s", header)
 	}
 

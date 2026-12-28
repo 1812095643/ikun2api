@@ -29,6 +29,8 @@ function keyDraft(key: ApiKey | null) {
     ip_whitelist: key?.ip_whitelist?.join('\n') ?? '',
     ip_blacklist: key?.ip_blacklist?.join('\n') ?? '',
     quota: key?.quota || null,
+    enable_concurrency: (key?.concurrency_limit ?? 0) > 0,
+    concurrency_limit: key?.concurrency_limit || 1,
     enable_rate_limit: KEY_RATE_WINDOWS.some(({ limit }) => (key?.[limit] ?? 0) > 0),
     rate_limit_5h: key?.rate_limit_5h || null,
     rate_limit_1d: key?.rate_limit_1d || null,
@@ -135,7 +137,11 @@ export function useKeyEditor(options: {
     const ipWhitelist = data.enable_ip_restriction ? parseIPList(data.ip_whitelist) : []
     const ipBlacklist = data.enable_ip_restriction ? parseIPList(data.ip_blacklist) : []
     const expires = data.enable_expiration && data.expiration_date ? new Date(data.expiration_date) : null
+    if (data.enable_concurrency && (!Number.isInteger(data.concurrency_limit) || data.concurrency_limit < 1 || data.concurrency_limit > 2147483647)) {
+      return appStore.showError(t('keys.concurrencyInvalid'))
+    }
     const limits = {
+      concurrency_limit: data.enable_concurrency ? data.concurrency_limit : 0,
       rate_limit_5h: data.enable_rate_limit ? amount(data.rate_limit_5h) : 0,
       rate_limit_1d: data.enable_rate_limit ? amount(data.rate_limit_1d) : 0,
       rate_limit_7d: data.enable_rate_limit ? amount(data.rate_limit_7d) : 0,

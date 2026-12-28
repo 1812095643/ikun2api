@@ -34,6 +34,7 @@ func ProvideOpenAIGatewayService(
 	proxyLatencyCache ProxyLatencyCache,
 	proxyProber ProxyExitInfoProber,
 	replay ResponsesWebSearchReplayRepository,
+	sessionLimitCache SessionLimitCache,
 ) *OpenAIGatewayService {
 	s := NewOpenAIGatewayService(accountRepo, usageLogRepo, usageBillingRepo, userRepo,
 		userSubRepo, userGroupRateRepo, cache, cfg, schedulerSnapshot, concurrencyService,
@@ -41,6 +42,7 @@ func ProvideOpenAIGatewayService(
 		openAITokenProvider, grokTokenProvider, resolver, channelService, balanceNotifyService,
 		settingService, userPlatformQuotaRepo)
 	s.SetCodexTicketHistory(history)
+	s.sessionLimitCache = sessionLimitCache
 	s.responsesWebSearchReplayRepository = replay
 	s.startResponsesWebSearchReplayCleanup()
 	s.requestTimezoneResolver = NewOpenAIRequestTimezoneResolver(settingService, proxyLatencyCache, proxyProber)

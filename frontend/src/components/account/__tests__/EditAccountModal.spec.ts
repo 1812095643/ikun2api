@@ -340,7 +340,27 @@ describe('EditAccountModal', () => {
 
   afterEach(() => vi.useRealTimers())
 
-  it.each([
+  it('编辑 OpenAI OAuth 时会话上限与流式超时可单独开关，保留并发数', async () => {
+     const limits = { max_sessions: 8, session_idle_timeout_minutes: 15 }
+     const account = { ...buildOpenAIOAuthParentAccount(), ...limits, concurrency: 12,
+       extra: { ...limits, stream_timeout_enabled: true, stream_timeout_seconds: 240 } }
+     updateAccountMock.mockReset().mockResolvedValue(account)
+     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+     const wrapper = mountModal(account)
+     const panel = wrapper.get('.capacity-settings')
+     expect(panel.findAll<HTMLInputElement>('.capacity-fields input').map(field => field.element.value)).toEqual(['8', '15'])
+     expect(panel.get<HTMLInputElement>('.idle-options .ant-input-number-input').element.value).toBe('240')
+     await panel.get('[aria-label="admin.accounts.quotaControl.sessionLimit.label"]').trigger('click')
+     await panel.findAll('.ant-segmented-item input')[1].setValue(true)
+     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+     await flushPromises()
+     expect(updateAccountMock.mock.calls[0][1]).toMatchObject({
+       concurrency: 12, extra: { max_sessions: 0, stream_timeout_enabled: false, stream_timeout_seconds: 240 }
+     })
+     wrapper.unmount()
+   })
+
+   it.each([
     ['清空两项', '', '', 3, 5],
     ['只填写会话数', '8', '', 8, 5],
     ['只填写超时', '', '15', 3, 15],

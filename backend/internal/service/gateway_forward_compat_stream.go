@@ -58,7 +58,7 @@ type anthropicCompatStreamFailure struct {
 }
 
 // newAnthropicCompatStream 启动上游行泵；调用方 defer stop()。
-func newAnthropicCompatStream(cfg *config.Config, c *gin.Context, resp *http.Response, logPrefix, requestID string) *anthropicCompatStream {
+func newAnthropicCompatStream(cfg *config.Config, c *gin.Context, resp *http.Response, logPrefix, requestID string, accounts ...*Account) *anthropicCompatStream {
 	scanner := bufio.NewScanner(resp.Body)
 	maxLineSize := defaultMaxLineSize
 	if cfg != nil && cfg.Gateway.MaxLineSize > 0 {
@@ -67,7 +67,7 @@ func newAnthropicCompatStream(cfg *config.Config, c *gin.Context, resp *http.Res
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
 	scanner.Split(newBoundedSSESplit(cfg, maxLineSize, nil))
 	stream := &anthropicCompatStream{
-		pump:        newAnthropicNativeLinePump(scanner, anthropicNativeStreamInterval(cfg), cfg),
+		pump:        newAnthropicNativeLinePump(scanner, streamAccount(accounts).streamDataInterval(cfg, 0), cfg),
 		body:        resp.Body,
 		maxLineSize: maxLineSize,
 		logPrefix:   logPrefix,
@@ -219,6 +219,9 @@ func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
 // handler 换号重试。其余失败写出终止错误，并带上已观测到的 usage；未观测到任何
 // usage 时结果为 nil。
 func finishAnthropicCompatStreamFailure(c *gin.Context, writerSizeBeforeStream int, failure *anthropicCompatStreamFailure, result *ForwardResult, writeFailure func()) (*ForwardResult, error) {
+	if errors.Is(failure.err, errAnthropicNativeStreamIdle) && result != nil && !result.ClientDisconnect && !result.Usage.hasObservedTokens() && c.Writer.Size() == writerSizeBeforeStream && streamClientConnected(c) {
+		return nil, streamIdleFailover()
+	}
 	var sseErr *sseStreamErrorEventError
 	if errors.As(failure.err, &sseErr) {
 		if result != nil && result.Usage.hasObservedTokens() {

@@ -137,10 +137,10 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 
 	stateStore := s.getOpenAIWSStateStore()
 	groupID := getOpenAIGroupIDFromContext(c)
-	sessionHash := s.GenerateSessionHash(c, nil)
+	sessionHash := s.GenerateExplicitSessionHash(c, nil)
 	if sessionHash == "" {
 		var legacySessionHash string
-		sessionHash, legacySessionHash = openAIWSSessionHashesFromID(promptCacheKey)
+		sessionHash, legacySessionHash = deriveOpenAISessionHashes(scopeSessionSeed(strings.TrimSpace(clientPromptCacheKey), getAPIKeyIDFromContext(c)))
 		attachOpenAILegacySessionHashToGin(c, legacySessionHash)
 	}
 	// 与 WS 接入路径共用执行作用域：codex 多智能体共用 session-id，turn state 与
@@ -188,11 +188,9 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	if err := normalizeCodexRequestMetadataMap(payload, wsHeaders, account); err != nil {
 		return nil, fmt.Errorf("normalize websocket metadata: %w", err)
 	}
-	// normalizeCodexRequestMetadataMap 会按旧习惯把 session_id / x-codex-installation-id
-	// 重新写回头部（legacy compact 依赖它们，不能从源头删除），因此 WS 握手同样
-	// 必须在归一化之后重新执行终态线序收口，与 HTTP 路径同一规则。
+	// 元数据归一后再检查最终请求头与目标。
 	if account.UsesOpenAICodexProtocol() {
-		projectCodexOutboundHeaders(wsHeaders, true)
+		prepareCodexWebSocketHeaders(wsHeaders, wsURL)
 	}
 
 	logOpenAIWSModeDebug(
@@ -262,6 +260,11 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 				return nil, fmt.Errorf("agent identity task recovery failed: %w", recoveryErr)
 			}
 			return nil, &agentIdentityTaskRecoveredError{}
+		}
+		if attempt == 1 && previousResponseID == "" && preferredConnID == "" && !NeedsToolContinuation(reqBody) {
+			if failure := s.openAIProxyDialFailover(ctx, account, err); failure != nil {
+				return nil, failure
+			}
 		}
 		s.handleOpenAIWSDialTransientFailure(ctx, account, mappedModel, err)
 		dialStatus, dialClass, dialCloseStatus, dialCloseReason, dialRespServer, dialRespVia, dialRespCFRay, dialRespReqID := summarizeOpenAIWSDialError(err)

@@ -1450,6 +1450,7 @@
       </div>
 
       <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.advanced') }}</h3>
+      <AccountCapacitySettings v-model="capacitySettings" :open-a-i="form.platform === 'openai' && accountCategory === 'oauth-based'" />
 
       <div v-if="form.type === 'apikey' && form.platform !== 'antigravity'" class="space-y-4">
         <!-- Pool Mode Section -->
@@ -2516,6 +2517,8 @@ import { supportsWebSearchEmulation } from '@/utils/webSearchEmulation'
 import { supportsAccountQuota } from '@/utils/accountQuota'
 import AccountExpiryField from './AccountExpiryField.vue'
 import AccountSettingRow from './AccountSettingRow.vue'
+import AccountCapacitySettings from './AccountCapacitySettings.vue'
+import { readCapacitySettings, writeCapacitySettings } from './accountCapacitySettings'
 import { useClaudeSessionLimit } from './useClaudeSessionLimit'
 import ClaudeRateControls from './ClaudeRateControls.vue'
 import { readClaudeRateControls, writeClaudeRateControls } from './claudeRateControls'
@@ -2610,9 +2613,11 @@ const withUpstreamRequestIdHeader = <T extends Record<string, unknown> | undefin
     extra = { ...(extra || {}), model_allowlist: { ...claudeModelAllowlist.value, models: [...claudeModelAllowlist.value.models] } } as unknown as T
   }
   const name = upstreamRequestIdHeader.value.trim()
-  if (form.platform !== 'anthropic' && !name) return extra
+  const openAI = form.platform === 'openai' && accountCategory.value === 'oauth-based'
+  if (form.platform !== 'anthropic' && !name && !openAI && capacitySettings.value.timeout === 'inherit') return extra
   const result: Record<string, unknown> = { ...extra }
   if (form.platform === 'anthropic') writeClaudeRequestTimezone(result, claudeRequestTimezone.value)
+  writeCapacitySettings(result, capacitySettings.value, openAI)
   if (name) result.upstream_request_id_header = name
   return result
 }
@@ -3198,6 +3203,7 @@ const autoPauseOnExpired = ref(true)
 const openaiPassthroughEnabled = ref(false)
 const openAIRequestTimezone = ref('')
 const claudeRequestTimezone = ref(readClaudeRequestTimezone())
+const capacitySettings = ref(readCapacitySettings())
 const openAIRequestLocale = ref(readOpenAIRequestLocale())
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
@@ -4200,6 +4206,7 @@ const resetForm = () => {
   adaptiveBaseUrls.value = { chat_completions: '', anthropic: '', responses: '' }
   apiKeyBaseUrl.value = 'https://api.anthropic.com'
   apiKeyValue.value = ''
+  capacitySettings.value = readCapacitySettings()
   upstreamRequestIdHeader.value = ''
   claudeModelAllowlist.value = { enabled: false, models: [] }
   cnPassthroughEnabled.value = false

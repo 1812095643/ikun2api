@@ -412,22 +412,22 @@ func (h *AccountHandler) buildAccountResponseWithRuntime(ctx context.Context, ac
 		}
 	}
 
+	if (account.SupportsAnthropicSchedulingControls() || account.IsOpenAIOAuth()) && h.sessionLimitCache != nil && account.GetMaxSessions() > 0 {
+		idleTimeout := time.Duration(account.GetSessionIdleTimeoutMinutes()) * time.Minute
+		idleTimeouts := map[int64]time.Duration{account.ID: idleTimeout}
+		if sessions, err := h.sessionLimitCache.GetActiveSessionCountBatch(ctx, []int64{account.ID}, idleTimeouts); err == nil {
+			if count, ok := sessions[account.ID]; ok {
+				item.ActiveSessions = &count
+			}
+		}
+	}
+
 	if account.SupportsAnthropicSchedulingControls() {
 		if h.accountUsageService != nil && account.GetWindowCostLimit() > 0 {
 			startTime := account.GetCurrentWindowStartTime()
 			if stats, err := h.accountUsageService.GetAccountWindowStats(ctx, account.ID, startTime); err == nil && stats != nil {
 				cost := stats.StandardCost
 				item.CurrentWindowCost = &cost
-			}
-		}
-
-		if h.sessionLimitCache != nil && account.GetMaxSessions() > 0 {
-			idleTimeout := time.Duration(account.GetSessionIdleTimeoutMinutes()) * time.Minute
-			idleTimeouts := map[int64]time.Duration{account.ID: idleTimeout}
-			if sessions, err := h.sessionLimitCache.GetActiveSessionCountBatch(ctx, []int64{account.ID}, idleTimeouts); err == nil {
-				if count, ok := sessions[account.ID]; ok {
-					item.ActiveSessions = &count
-				}
 			}
 		}
 
@@ -763,20 +763,20 @@ func (h *AccountHandler) List(c *gin.Context) {
 		}
 	}
 
-	// 只查询启用了相应限制的 Anthropic 订阅账号。
+	// 仅查询启用了相应限制的账号。
 	windowCostAccountIDs := make([]int64, 0)
 	sessionLimitAccountIDs := make([]int64, 0)
 	rpmAccountIDs := make([]int64, 0)
 	sessionIdleTimeouts := make(map[int64]time.Duration) // 各账号的会话空闲超时配置
 	for i := range accounts {
 		acc := &accounts[i]
+		if (acc.SupportsAnthropicSchedulingControls() || acc.IsOpenAIOAuth()) && acc.GetMaxSessions() > 0 {
+			sessionLimitAccountIDs = append(sessionLimitAccountIDs, acc.ID)
+			sessionIdleTimeouts[acc.ID] = time.Duration(acc.GetSessionIdleTimeoutMinutes()) * time.Minute
+		}
 		if acc.SupportsAnthropicSchedulingControls() {
 			if acc.GetWindowCostLimit() > 0 {
 				windowCostAccountIDs = append(windowCostAccountIDs, acc.ID)
-			}
-			if acc.GetMaxSessions() > 0 {
-				sessionLimitAccountIDs = append(sessionLimitAccountIDs, acc.ID)
-				sessionIdleTimeouts[acc.ID] = time.Duration(acc.GetSessionIdleTimeoutMinutes()) * time.Minute
 			}
 			if acc.GetBaseRPM() > 0 {
 				rpmAccountIDs = append(rpmAccountIDs, acc.ID)
