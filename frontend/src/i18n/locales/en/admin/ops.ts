@@ -157,6 +157,7 @@ followSite: 'Blank uses the configured site name',
     "test": "Test"
   },
   "closedBy": {
+    "retired": "Gateway instance retired",
     "manual": "Closed by administrator",
     "quiet": "Archived without new faults"
   },

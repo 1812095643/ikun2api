@@ -5,7 +5,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MACOS-DO/sub4api/internal/monitoring/domain"
 	"github.com/MACOS-DO/sub4api/internal/monitoring/incidents"
 	"github.com/MACOS-DO/sub4api/internal/monitoring/notify"
 	"github.com/MACOS-DO/sub4api/internal/monitoring/sources"
@@ -27,6 +26,7 @@ type Native struct {
 	wg             sync.WaitGroup
 	stopOnce       sync.Once
 	snapshotMu     sync.Mutex
+	startedAt      time.Time
 	snapshotAt     time.Time
 	snapshot       map[string]any
 }
@@ -34,8 +34,13 @@ type Native struct {
 func (n *Native) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
+	n.startedAt = time.Now().UTC()
 	n.Manager = &incidents.Manager{Store: n.Store}
-	n.wg.Add(2)
+	n.wg.Add(3)
+	go func() {
+		defer n.wg.Done()
+		n.heartbeat(ctx)
+	}()
 	go func() {
 		defer n.wg.Done()
 		source := &sources.InProcess{Hub: n.Hub, Instance: n.Instance}
@@ -45,7 +50,7 @@ func (n *Native) Start() {
 	go func() {
 		defer n.wg.Done()
 		var expireAt time.Time
-		evaluation := Evaluator{Store: n.Store, Manager: n.Manager, Clock: WallClock{}, Report: n.Health.Record}
+		evaluation := Evaluator{sources: n.sourceSet(), Store: n.Store, Manager: n.Manager, Clock: WallClock{}, Report: n.Health.Record}
 		collectors := make([]*Collector, 0, len(n.Evidence))
 		for _, source := range n.Evidence {
 			collectors = append(collectors, &Collector{Store: n.Store, Source: source, Clock: WallClock{}, Site: n.Site, Report: n.Health.Record})
@@ -117,7 +122,8 @@ func (n *Native) Snapshot(ctx context.Context) (map[string]any, error) {
 	if n.snapshot != nil && time.Since(n.snapshotAt) < 5*time.Second {
 		return n.snapshot, nil
 	}
-	cursors, err := n.Store.Cursors(ctx)
+	now := time.Now()
+	view, err := n.sourceSet().read(ctx, n.Store, now)
 	if err != nil {
 		return nil, err
 	}
@@ -125,17 +131,11 @@ func (n *Native) Snapshot(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ready := true
-	for _, c := range cursors {
-		if c.Source == "notification" {
-			continue
-		}
-		if c.Quality != domain.Fresh || c.LastSuccess.IsZero() || time.Since(c.LastSuccess) > 2*time.Minute {
-			ready = false
-		}
+	runtimeHealth := n.Health.Snapshot(now)
+	n.snapshot = map[string]any{
+		"health": runtimeHealth, "sources": view.active, "queue": queue,
+		"complete": runtimeHealth.Ready && incidents.SourcesFresh(view.active, now),
 	}
-	runtimeHealth := n.Health.Snapshot(time.Now())
-	n.snapshot = map[string]any{"health": runtimeHealth, "sources": cursors, "queue": queue, "complete": ready && len(cursors) > 0 && runtimeHealth.Ready}
 	n.snapshotAt = time.Now()
 	return n.snapshot, nil
 }

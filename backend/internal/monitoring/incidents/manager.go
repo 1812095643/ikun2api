@@ -48,6 +48,10 @@ func (m *Manager) Apply(ctx context.Context, f domain.Finding, cfg domain.Config
 	if err != nil {
 		return err
 	}
+	// 同名网关重新加入后的健康样本不属于已经退役的实例。
+	if f.Healthy && i != nil && i.ClosedBy == "retired" {
+		return nil
+	}
 	isNew := i == nil
 	if i != nil && !f.Healthy && (i.Status == "resolved" || i.Status == "closed") {
 		if !f.At.After(i.ResolvedAt) {

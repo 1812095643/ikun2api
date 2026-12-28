@@ -157,6 +157,7 @@ followSite: '留空使用系统站点名称',
     "test": "测试"
   },
   "closedBy": {
+    "retired": "网关实例已退役",
     "manual": "管理员关闭",
     "quiet": "无新故障归档"
   },
