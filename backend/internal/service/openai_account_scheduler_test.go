@@ -2440,6 +2440,124 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_PreviousResponseSticky(
 	}
 }
 
+type apiPeerSlots struct {
+	schedulerTestConcurrencyCache
+	used map[int64]int
+}
+
+func (c *apiPeerSlots) AcquireAccountSlot(_ context.Context, id int64, limit int, _ string) (bool, error) {
+	if c.used[id] >= limit {
+		return false, nil
+	}
+	c.used[id]++
+	return true, nil
+}
+
+func (c *apiPeerSlots) ReleaseAccountSlot(_ context.Context, id int64, _ string) error {
+	c.used[id]--
+	return nil
+}
+
+func (c *apiPeerSlots) GetAccountsLoadBatch(_ context.Context, accounts []AccountWithConcurrency) (map[int64]*AccountLoadInfo, error) {
+	loads := make(map[int64]*AccountLoadInfo, len(accounts))
+	for _, a := range accounts {
+		n := c.used[a.ID]
+		loads[a.ID] = &AccountLoadInfo{AccountID: a.ID, CurrentConcurrency: n, LoadRate: n * 100 / a.MaxConcurrency}
+	}
+	return loads, nil
+}
+
+func TestOpenAIAPIPeerPlacement(t *testing.T) {
+	for _, mode := range []string{"legacy_batch", "advanced", "weighted"} {
+		for _, topK := range []int{1, 2} {
+			t.Run(fmt.Sprintf("%s/top%d", mode, topK), func(t *testing.T) {
+				resetOpenAIAdvancedSchedulerSettingCacheForTest()
+				t.Cleanup(resetOpenAIAdvancedSchedulerSettingCacheForTest)
+				groupID := int64(12)
+				accounts := []Account{
+					{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 4, GroupIDs: []int64{groupID}},
+					{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 4, GroupIDs: []int64{groupID}},
+				}
+				cfg := newSchedulerTestOpenAIWSV2Config()
+				cfg.Gateway.Scheduling.LoadBatchEnabled = true
+				cfg.Gateway.OpenAIWS.LBTopK = topK
+				cfg.Gateway.OpenAIWS.SchedulerScoreWeights.TTFT = 100
+				slots := &apiPeerSlots{used: make(map[int64]int)}
+				svc := &OpenAIGatewayService{
+					accountRepo:        schedulerGroupAwareOpenAIAccountRepo{schedulerTestOpenAIAccountRepo{accounts: accounts}},
+					cache:              &schedulerTestGatewayCache{},
+					cfg:                cfg,
+					rateLimitService:   newOpenAIAdvancedSchedulerRateLimitService(strconv.FormatBool(mode != "legacy_batch"), strconv.FormatBool(mode == "weighted")),
+					concurrencyService: NewConcurrencyService(slots),
+				}
+				svc.concurrencyService.SetAccountLoadBatchCacheTTL(time.Minute)
+				// 预置旧快照，确保相邻请求不会都把刚拿到槽位的账号视为空闲。
+				_, err := svc.concurrencyService.GetAccountsLoadBatch(context.Background(), []AccountWithConcurrency{{ID: 1, MaxConcurrency: 4}, {ID: 2, MaxConcurrency: 4}})
+				require.NoError(t, err)
+				acquire := func(session string) *Account {
+					t.Helper()
+					result, _, err := svc.SelectAccountWithScheduler(context.Background(), &groupID, "", session, "gpt-5.1", nil, OpenAIUpstreamTransportAny, false)
+					require.NoError(t, err)
+					require.NotNil(t, result)
+					require.True(t, result.Acquired)
+					t.Cleanup(result.ReleaseFunc)
+					return result.Account
+				}
+				first := acquire("first")
+				for i := range accounts {
+					ms := 40000
+					if accounts[i].ID == first.ID {
+						ms = 100
+					}
+					svc.ReportOpenAIAccountScheduleResult(&accounts[i], "gpt-5.1", true, &ms)
+				}
+				second := acquire("second")
+				require.NotEqual(t, first.ID, second.ID, "新会话应优先使用空闲账号，即使它的历史首字较慢")
+				require.Equal(t, second.ID, acquire("second").ID)
+				require.Equal(t, second.ID, acquire("second").ID, "已绑定的会话优先复用原账号")
+				require.Equal(t, first.ID, acquire("third").ID, "新会话应选占用 1/4 而非 3/4 的账号")
+				if mode == "weighted" {
+					for range 5 {
+						svc.ReportOpenAIAccountScheduleResult(second, "gpt-5.1", false, nil)
+					}
+					require.Equal(t, first.ID, acquire("second").ID, "高错误率仍应触发加权会话切换")
+				}
+			})
+		}
+	}
+}
+
+func TestOpenAIAPIPeerPlacementPreservesSchedulingTiers(t *testing.T) {
+	scheduler := &defaultOpenAIAccountScheduler{service: &OpenAIGatewayService{}}
+	for _, mode := range []string{"mixed", "priority", "unknown", "cost", "errors", "previous"} {
+		t.Run(mode, func(t *testing.T) {
+			req := OpenAIAccountScheduleRequest{}
+			plan := openAIAccountLoadPlan{topK: 1, candidates: []openAIAccountCandidateScore{
+				{account: &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, loadInfo: &AccountLoadInfo{LoadRate: 50}, loadKnown: true, score: 10},
+				{account: &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, loadInfo: &AccountLoadInfo{}, loadKnown: true, score: 1},
+			}}
+			other := &plan.candidates[1]
+			switch mode {
+			case "mixed":
+				other.account.Type = AccountTypeOAuth
+			case "priority":
+				other.account.Priority = 1
+			case "unknown":
+				other.loadKnown = false
+			case "cost":
+				plan.includeOverflowFallback = true
+			case "errors":
+				other.errorRate = 0.9
+			case "previous":
+				req.StickyPreviousAccountID = 1
+			}
+			order := scheduler.buildOpenAISelectionOrder(req, plan)
+			require.NotEmpty(t, order)
+			require.Equal(t, int64(1), order[0].account.ID)
+		})
+	}
+}
+
 func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionSticky(t *testing.T) {
 	ctx := context.Background()
 	groupID := int64(10)
@@ -2571,14 +2689,14 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyBusyKeepsS
 	require.True(t, decision.StickySessionHit)
 }
 
-func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyEscapeByTTFT(t *testing.T) {
+func TestOpenAIGatewayService_SelectAccountWithScheduler_OAuthSessionStickyEscapeByTTFT(t *testing.T) {
 	ctx := context.Background()
 	groupID := int64(10101)
 	accounts := []Account{
 		{
 			ID:          21101,
 			Platform:    PlatformOpenAI,
-			Type:        AccountTypeAPIKey,
+			Type:        AccountTypeOAuth,
 			Status:      StatusActive,
 			Schedulable: true,
 			Concurrency: 1,
@@ -2588,7 +2706,7 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyEscapeByTT
 		{
 			ID:          21102,
 			Platform:    PlatformOpenAI,
-			Type:        AccountTypeAPIKey,
+			Type:        AccountTypeOAuth,
 			Status:      StatusActive,
 			Schedulable: true,
 			Concurrency: 1,
@@ -2664,6 +2782,8 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionStickyEscapeByEr
 		concurrencyService: NewConcurrencyService(schedulerTestConcurrencyCache{acquireResults: map[int64]bool{21202: true}}),
 		openaiAccountStats: newOpenAIAccountRuntimeStats(),
 	}
+	slowTTFT := 20000
+	svc.openaiAccountStats.report(21201, true, &slowTTFT)
 	for i := 0; i < 3; i++ {
 		svc.openaiAccountStats.report(21201, false, nil)
 	}
@@ -3017,13 +3137,14 @@ func TestReportOpenAIAccountScheduleResult_SuccessClearsModelTransientState(t *t
 func TestDefaultOpenAIAccountScheduler_ShouldEscapeStickyAccount_ThresholdBoundary(t *testing.T) {
 	stats := newOpenAIAccountRuntimeStats()
 	accountID := int64(21501)
+	account := &Account{ID: accountID, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
 	ttft := 15000
 	stats.report(accountID, true, &ttft)
 	stats.report(accountID, false, nil)
 	stats.report(accountID, true, nil)
 	scheduler := &defaultOpenAIAccountScheduler{stats: stats}
 
-	reason, errorRate, observedTTFT, shouldEscape := scheduler.shouldEscapeStickyAccount(accountID, openAIStickyEscapeConfig{
+	reason, errorRate, observedTTFT, shouldEscape := scheduler.shouldEscapeStickyAccount(account, openAIStickyEscapeConfig{
 		enabled:   true,
 		ttftMs:    15000,
 		errorRate: 0.5,
@@ -3036,14 +3157,14 @@ func TestDefaultOpenAIAccountScheduler_ShouldEscapeStickyAccount_ThresholdBounda
 	for i := 0; i < 4; i++ {
 		stats.report(accountID, false, nil)
 	}
-	reason, errorRate, _, shouldEscape = scheduler.shouldEscapeStickyAccount(accountID, openAIStickyEscapeConfig{
+	reason, errorRate, _, shouldEscape = scheduler.shouldEscapeStickyAccount(account, openAIStickyEscapeConfig{
 		enabled:   true,
 		ttftMs:    15000,
 		errorRate: 1,
 	})
 	require.False(t, shouldEscape)
 	require.Empty(t, reason)
-	reason, errorRate, observedTTFT, shouldEscape = scheduler.shouldEscapeStickyAccount(accountID, openAIStickyEscapeConfig{
+	reason, errorRate, observedTTFT, shouldEscape = scheduler.shouldEscapeStickyAccount(account, openAIStickyEscapeConfig{
 		enabled:   true,
 		ttftMs:    15000,
 		errorRate: errorRate,

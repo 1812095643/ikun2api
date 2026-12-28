@@ -1317,6 +1317,19 @@ func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Contex
 	return s.selectAccountWithLoadAwareness(ctx, groupID, PlatformOpenAI, sessionHash, requestedModel, excludedIDs, false, "", "", true, OpenAIUpstreamTransportAny)
 }
 
+// 多个 API Key 竞争新会话时，短缓存可能仍显示刚占用的槽位为空闲；单账号和混合池继续复用缓存。
+func (s *OpenAIGatewayService) openAISchedulingLoads(ctx context.Context, accounts []*Account, loads []AccountWithConcurrency) (map[int64]*AccountLoadInfo, error) {
+	if len(accounts) > 1 {
+		for _, account := range accounts {
+			if !account.IsOpenAIApiKey() {
+				return s.concurrencyService.GetAccountsLoadBatch(ctx, loads)
+			}
+		}
+		return s.concurrencyService.GetAccountsLoadBatchFresh(ctx, loads)
+	}
+	return s.concurrencyService.GetAccountsLoadBatch(ctx, loads)
+}
+
 func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Context, groupID *int64, platform string, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, requiredCapability OpenAIEndpointCapability, requiredImageCapability OpenAIImagesCapability, useUpstreamTokenCost bool, requiredTransport OpenAIUpstreamTransport) (*AccountSelectionResult, error) {
 	ctx = s.withOpenAIVideoSchedulingChannelContext(ctx, groupID)
 	platform = NormalizeOpenAICompatiblePlatform(platform)
@@ -1619,7 +1632,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		return nil, true, nil
 	}
 
-	loadMap, err := s.concurrencyService.GetAccountsLoadBatch(ctx, accountLoads)
+	loadMap, err := s.openAISchedulingLoads(ctx, candidates, accountLoads)
 	if err != nil {
 		ordered := append([]*Account(nil), candidates...)
 		sortAccountsByPriorityAndLastUsed(ordered, false)

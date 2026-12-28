@@ -608,7 +608,7 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		return nil, false, nil
 	}
 	escapeCfg := s.service.openAIStickyEscapeConfig()
-	if reason, errorRate, ttft, shouldEscape := s.shouldEscapeStickyAccount(accountID, escapeCfg); shouldEscape && !req.DisableStickyEscape {
+	if reason, errorRate, ttft, shouldEscape := s.shouldEscapeStickyAccount(account, escapeCfg); shouldEscape && !req.DisableStickyEscape {
 		slog.Info("sticky_escape_triggered",
 			"account_id", accountID,
 			"reason", reason,
@@ -665,12 +665,13 @@ func openAIAccountSchedulingPriority(account *Account) int {
 	return account.Priority
 }
 
-func (s *defaultOpenAIAccountScheduler) shouldEscapeStickyAccount(accountID int64, cfg openAIStickyEscapeConfig) (reason string, errorRate float64, ttft float64, shouldEscape bool) {
-	if !cfg.enabled || s == nil || s.stats == nil || accountID <= 0 {
+func (s *defaultOpenAIAccountScheduler) shouldEscapeStickyAccount(account *Account, cfg openAIStickyEscapeConfig) (reason string, errorRate float64, ttft float64, shouldEscape bool) {
+	if !cfg.enabled || s == nil || s.stats == nil || account == nil || account.ID <= 0 {
 		return "", 0, 0, false
 	}
-	errorRate, ttft, hasTTFT := s.stats.snapshot(accountID)
-	if hasTTFT && ttft > cfg.ttftMs {
+	errorRate, ttft, hasTTFT := s.stats.snapshot(account.ID)
+	// 首字耗时是账号级统计。其他长请求的预填充慢，不代表当前 API Key 会话应放弃已有前缀缓存。
+	if !account.IsOpenAIApiKey() && hasTTFT && ttft > cfg.ttftMs {
 		return "ttft", errorRate, ttft, true
 	}
 	if errorRate > cfg.errorRate {
@@ -683,6 +684,7 @@ type openAIAccountCandidateScore struct {
 	account   *Account
 	loadInfo  *AccountLoadInfo
 	loadKnown bool
+	loadRank  int
 	score     float64
 	priority  int
 	errorRate float64
@@ -722,6 +724,9 @@ func (h *openAIAccountCandidateHeap) Pop() any {
 }
 
 func isOpenAIAccountCandidateBetter(left openAIAccountCandidateScore, right openAIAccountCandidateScore) bool {
+	if left.loadRank != right.loadRank {
+		return left.loadRank < right.loadRank
+	}
 	if left.score != right.score {
 		return left.score > right.score
 	}
@@ -1077,6 +1082,36 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 	return plan
 }
 
+// 同级 API Key 才按实时负载分配新会话；不同优先级、上游成本或健康情况仍由原评分策略决定。
+func (s *defaultOpenAIAccountScheduler) rankOpenAIAPIPeers(req OpenAIAccountScheduleRequest, pool []openAIAccountCandidateScore, costDifferentiated bool) bool {
+	if len(pool) < 2 || costDifferentiated || req.StickyPreviousAccountID > 0 || (req.StickyAccountID > 0 && !req.StickyWeighted) {
+		return false
+	}
+	health := s.service.openAIStickyEscapeConfig()
+	for _, c := range pool {
+		if !c.loadKnown || !c.account.IsOpenAIApiKey() || c.account.Priority != pool[0].account.Priority ||
+			(health.enabled && c.errorRate > health.errorRate && c.account.ID != req.StickyAccountID) {
+			return false
+		}
+	}
+	for i := range pool {
+		c := &pool[i]
+		switch {
+		case c.account.Concurrency > 0 && c.loadInfo.CurrentConcurrency >= c.account.Concurrency:
+			c.loadRank = math.MaxInt
+		case req.StickyAccountID == 0:
+			c.loadRank = c.loadInfo.LoadRate
+		case c.account.ID == req.StickyAccountID:
+			// 加权模式下先保住可用的原账号，避免首字评分在 TopK 截断时把它淘汰。
+			c.loadRank = -1
+			if health.enabled && !req.DisableStickyEscape && c.errorRate > health.errorRate {
+				c.loadRank = math.MaxInt
+			}
+		}
+	}
+	return true
+}
+
 func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 	req OpenAIAccountScheduleRequest,
 	plan openAIAccountLoadPlan,
@@ -1089,6 +1124,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 		if groupTopK > len(pool) {
 			groupTopK = len(pool)
 		}
+		balance := s.rankOpenAIAPIPeers(req, pool, plan.includeOverflowFallback)
 		ranked := selectTopKOpenAICandidates(pool, groupTopK)
 		var primary []openAIAccountCandidateScore
 		if req.StickyWeighted {
@@ -1097,7 +1133,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 					continue
 				}
 				for i, candidate := range ranked {
-					if candidate.account != nil && candidate.account.ID == stickyID {
+					if candidate.account != nil && candidate.account.ID == stickyID && candidate.loadRank != math.MaxInt {
 						primary = append([]openAIAccountCandidateScore{candidate}, ranked[:i]...)
 						primary = append(primary, ranked[i+1:]...)
 						break
@@ -1110,6 +1146,12 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 		}
 		if len(primary) == 0 {
 			primary = buildOpenAIWeightedSelectionOrder(ranked, req)
+			if balance && len(primary) > 1 {
+				// 同负载内保留原加权抽选结果。
+				sort.SliceStable(primary, func(i, j int) bool {
+					return primary[i].loadRank < primary[j].loadRank
+				})
+			}
 		}
 		if !plan.includeOverflowFallback || groupTopK >= len(pool) {
 			return primary
@@ -1595,7 +1637,7 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 
 	loadMap := map[int64]*AccountLoadInfo{}
 	if s.service.concurrencyService != nil {
-		if batchLoad, loadErr := s.service.concurrencyService.GetAccountsLoadBatch(ctx, loadReq); loadErr == nil {
+		if batchLoad, loadErr := s.service.openAISchedulingLoads(ctx, filtered, loadReq); loadErr == nil {
 			loadMap = batchLoad
 		}
 	}
