@@ -806,6 +806,9 @@ func (h *GatewayHandler) responsesStreamingAwareError(c *gin.Context, status int
 
 // handleResponsesFailoverExhausted writes a failover-exhausted error in Responses format.
 func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
+	if service.WriteExhaustedCompatTimeout(c, lastErr, true) {
+		return
+	}
 	if lastErr != nil && lastErr.Reason != service.ClaudeWebAccountFailoverReason {
 		applyRateLimitRetryAfter(c, lastErr, h.cfg)
 		lastErr.WriteClaudeRetryHints(c)

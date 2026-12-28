@@ -689,6 +689,11 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	}
 
 	var pendingEventLines []string
+	canRetryStream := func() bool {
+		return !clientDisconnected && !sawTerminalEvent && !sawNonPingData && !sawInBandError &&
+			ctx.Err() == nil && streamClientConnected(c) && firstTokenMs == nil && *usage == (ClaudeUsage{}) &&
+			streamHeartbeatOnly(pendingEventLines) && OpenAICompactKeepaliveAdjustedWrittenSize(c) == outputBefore
+	}
 
 	currentEventIsError := false
 
@@ -822,6 +827,9 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 						flusher.Flush()
 					}
 				}
+				if canRetryStream() {
+					return nil, &UpstreamFailoverError{StatusCode: http.StatusBadGateway, ResponseBody: []byte(anthropicEmptyStreamErrorJSON)}
+				}
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream read error: %w", ev.err)
 			}
 
@@ -870,7 +878,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				s.rateLimitService.HandleStreamTimeout(ctx, account, model)
 			}
 			// 只有心跳且没有用量、工具事件或未完整接收的业务帧时才可换号。
-			if ctx.Err() == nil && streamClientConnected(c) && firstTokenMs == nil && *usage == (ClaudeUsage{}) && streamHeartbeatOnly(pendingEventLines) && OpenAICompactKeepaliveAdjustedWrittenSize(c) == outputBefore {
+			if canRetryStream() {
 				_ = resp.Body.Close()
 				return nil, streamIdleFailover()
 			}

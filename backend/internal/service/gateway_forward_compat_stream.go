@@ -220,7 +220,9 @@ func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
 // usage 时结果为 nil。
 func finishAnthropicCompatStreamFailure(c *gin.Context, writerSizeBeforeStream int, failure *anthropicCompatStreamFailure, result *ForwardResult, writeFailure func()) (*ForwardResult, error) {
 	if errors.Is(failure.err, errAnthropicNativeStreamIdle) && result != nil && !result.ClientDisconnect && !result.Usage.hasObservedTokens() && c.Writer.Size() == writerSizeBeforeStream && streamClientConnected(c) {
-		return nil, streamIdleFailover()
+		retry := streamIdleFailover()
+		retry.Reason = "anthropic_compat_idle"
+		return nil, retry
 	}
 	var sseErr *sseStreamErrorEventError
 	if errors.As(failure.err, &sseErr) {
@@ -238,6 +240,20 @@ func finishAnthropicCompatStreamFailure(c *gin.Context, writerSizeBeforeStream i
 		return nil, failure.err
 	}
 	return result, failure.err
+}
+
+// WriteExhaustedCompatTimeout 只在所有候选均不可用时补一帧终止事件，不能提前提交 200 影响换号。
+func WriteExhaustedCompatTimeout(c *gin.Context, lastErr *UpstreamFailoverError, responses bool) bool {
+	if lastErr == nil || lastErr.Reason != "anthropic_compat_idle" || OpenAICompactKeepaliveAdjustedWrittenSize(c) >= 0 {
+		return false
+	}
+	c.Header("Content-Type", "text/event-stream")
+	if responses {
+		writePreOutputResponsesFailedSSE(c, http.StatusGatewayTimeout, "stream_timeout", "Upstream stream data interval timeout")
+	} else {
+		writeAnthropicCompatCCStreamFailure(c, &anthropicCompatStreamFailure{err: errAnthropicNativeStreamIdle, errType: "stream_timeout", message: "Upstream stream data interval timeout"})
+	}
+	return true
 }
 
 // writeAnthropicCompatCCStreamFailure 向 Chat Completions 流写出终止错误帧，

@@ -937,6 +937,12 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 	noopDeltaKeepaliveDeltaType := ""
 
 	pendingEventLines := make([]string, 0, 4)
+	// 空流、读中断和超时共用相同的重试边界，避免重复执行已开始的工具或重复扣费。
+	canFailover := func() bool {
+		return !clientDisconnected && !sawTerminalEvent && firstTokenMs == nil && *usage == (ClaudeUsage{}) &&
+			ctx.Err() == nil && streamClientConnected(c) && streamHeartbeatOnly(pendingEventLines) &&
+			OpenAICompactKeepaliveAdjustedWrittenSize(c) == outputBefore
+	}
 
 	processSSEEvent := func(lines []string) ([]string, string, *sseUsagePatch, error) {
 		if len(lines) == 0 {
@@ -1156,7 +1162,12 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				queueBudget.release(len(ev.line))
 			}
 			if !ok {
-				// 上游完成，返回结果
+				if canFailover() {
+					return nil, &UpstreamFailoverError{
+						StatusCode:   http.StatusBadGateway,
+						ResponseBody: []byte(`{"type":"error","error":{"type":"upstream_disconnected","message":"Upstream disconnected before output"}}`),
+					}
+				}
 				flushCarry()
 				if !sawTerminalEvent {
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, fmt.Errorf("stream usage incomplete: missing terminal event")
@@ -1190,7 +1201,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				// 默认 *net.OpError 的 Error() 会泄露内部 IP/端口和上游地址。完整 ev.err
 				// 仅在下方 LegacyPrintf 内部日志中保留供运维诊断。
 				disconnectMsg := "upstream stream disconnected: " + sanitizeStreamError(ev.err)
-				if !c.Writer.Written() {
+				if canFailover() {
 					logger.LegacyPrintf("service.gateway", "Upstream stream read error before any client output (account=%d), failing over: %v", account.ID, ev.err)
 					body, _ := json.Marshal(map[string]any{
 						"type": "error",
@@ -1216,7 +1227,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					continue
 				}
 
-				if firstTokenMs == nil && streamHeartbeatOnly(pendingEventLines) && streamInterval > 0 {
+				if firstTokenMs == nil && streamHeartbeatOnly(pendingEventLines) {
 					pendingEventLines = pendingEventLines[:0]
 					continue
 				}
@@ -1301,7 +1312,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				s.rateLimitService.HandleStreamTimeout(ctx, account, originalModel)
 			}
 			// 只有心跳且没有用量、工具事件或未完整接收的业务帧时才可换号。
-			if ctx.Err() == nil && streamClientConnected(c) && firstTokenMs == nil && *usage == (ClaudeUsage{}) && streamHeartbeatOnly(pendingEventLines) && OpenAICompactKeepaliveAdjustedWrittenSize(c) == outputBefore {
+			if canFailover() {
 				_ = resp.Body.Close()
 				return nil, streamIdleFailover()
 			}

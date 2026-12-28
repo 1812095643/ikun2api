@@ -184,9 +184,15 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		stickyTracker.initialKnown = true
 	}
 	stickyCacheCold := false
+	// 只有 API Key 账号使用满载迁移。关闭候补时，Claude OAuth 仍按原策略等待；
+	// 已启用会话上限的旧式队列需先探测空槽，避免排队占用活跃会话名额。
+	canProbeCapacity := func(account *Account) bool {
+		return platform == PlatformAnthropic && account != nil && account.Platform == PlatformAnthropic &&
+			(account.Type == AccountTypeAPIKey || (account.GetMaxSessions() > 0 && !s.claudeOAuthSchedulingEnabled(account)))
+	}
 	var capacityWait *Account
 	deferWait := func(account *Account) bool {
-		if platform != PlatformAnthropic || s.claudeOAuthSchedulingEnabled(account) {
+		if !canProbeCapacity(account) {
 			return false
 		}
 		capacityWait = account
@@ -280,7 +286,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 				return s.newSelectionResult(ctx, groupID, account, true, result.ReleaseFunc, nil)
 			}
 
-			if platform == PlatformAnthropic && stickyAccountID > 0 && s.concurrencyService != nil && !s.claudeOAuthSchedulingEnabled(account) {
+			if stickyAccountID > 0 && s.concurrencyService != nil && canProbeCapacity(account) {
 				if _, seen := localExcluded[account.ID]; seen {
 					return nil, ErrNoAvailableAccounts
 				}
@@ -656,7 +662,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 				}
 
 				// 路由候选抢槽失败后，先让通用池尝试实际可用槽位。
-				if len(routingAvailable) > 0 && (platform != PlatformAnthropic || stickyAccountID == 0 || s.claudeOAuthSchedulingEnabled(routingAvailable[0].account)) {
+				if !canProbeCapacity(accountByID[stickyAccountID]) {
 					// 5. 所有路由账号槽位满，尝试返回等待计划（选择排队压力最低的）
 					// 上面的负载率来自短 TTL 缓存，这里按实时排队压力重排后再找第一个满足会话限制的账号
 					routedAccounts := make([]*Account, 0, len(routingAvailable))
@@ -974,7 +980,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		if !s.checkAndRegisterSession(ctx, acc, sessionHash) {
 			continue // 会话限制已满，尝试下一个账号
 		}
-		if platform == PlatformAnthropic && stickyAccountID > 0 && !s.claudeOAuthSchedulingEnabled(acc) {
+		if stickyAccountID > 0 && canProbeCapacity(acc) {
 			_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, acc.ID)
 		}
 		return s.newSelectionResult(ctx, groupID, acc, false, nil, &AccountWaitPlan{

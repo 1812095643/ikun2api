@@ -744,6 +744,9 @@ func (h *GatewayHandler) chatCompletionsStreamingAwareError(c *gin.Context, stat
 
 // handleCCFailoverExhausted writes a failover-exhausted error in CC format.
 func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
+	if service.WriteExhaustedCompatTimeout(c, lastErr, false) {
+		return
+	}
 	if lastErr != nil && lastErr.StatusCode == http.StatusTooManyRequests && lastErr.ClientMessage != "" && strings.HasPrefix(string(lastErr.Reason), "claude_") {
 		lastErr.WriteClaudeRetryHints(c)
 		if streamStarted {
