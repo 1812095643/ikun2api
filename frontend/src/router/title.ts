@@ -1,4 +1,5 @@
-import { DEFAULT_SITE_NAME } from '@/utils/branding'
+import site from '@/data/seo-site.json'
+import { DEFAULT_SITE_NAME, resolveSiteName } from '@/utils/branding'
 import { resolveMenuLabel } from '@/config/menuPages'
 import { i18n } from '@/i18n'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
@@ -27,6 +28,8 @@ export function resolveDocumentTitle(routeTitle: unknown, siteName?: string, tit
 }
 
 export interface RouteTitleOptions {
+  checkinEnabled?: boolean
+  articleTitle?: string
   /**
    * 站点计费模式（见 utils/billingMode.ts）。/purchase 的标题与描述随之切换：
    * 仅充值 → 「充值」，仅订阅 → 「订阅」，缺省/两者都有 → 「充值/订阅」。
@@ -76,6 +79,11 @@ export function resolveRouteDocumentTitle(
   customMenuItems: CustomMenuItem[] = [],
   options: RouteTitleOptions = {},
 ): string {
+  if (route.name === 'Home') return resolveSiteName(siteName) + '｜' + site.home_title
+  if (route.name === 'PricingGuide') return resolveSiteName(siteName) + '｜' + (options.checkinEnabled ? site.pricing_checkin_title : site.pricing_title)
+  if (route.name === 'WorkspaceTutorial' && !route.params.article) return site.tutorial_title + ' - ' + resolveSiteName(siteName)
+  if (route.name === 'WorkspaceTutorial' && options.articleTitle) return options.articleTitle + ' - ' + resolveSiteName(siteName) + '新手教程'
+  if (route.name === 'LegalDocument' && options.articleTitle) return resolveDocumentTitle(options.articleTitle, siteName)
   const override = resolveMenuLabel(route.path || '', '', options.menuLabels)
   if (override) return resolveDocumentTitle(override, siteName)
   const id = typeof route.params.id === 'string' ? route.params.id : ''

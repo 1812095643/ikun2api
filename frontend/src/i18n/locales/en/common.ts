@@ -343,6 +343,10 @@ export default {
   auth: {
     page: {
       apiAccess: 'One API for multiple models',
+      createKeyStep: 'Create a key',
+      importStep: 'Import into a client',
+      messageStep: 'Send a message',
+      pricingGuide: 'Pricing & credits',
       homeLink: 'Home',
       registerAction: 'Create an account',
       noAccount: 'New here?',

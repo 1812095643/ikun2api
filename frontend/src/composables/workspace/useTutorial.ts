@@ -1,7 +1,8 @@
 import { computed, nextTick, onScopeDispose, shallowRef, watch, type ShallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
-import { tutorialDocuments, tutorialHeadingElements, tutorialHref, type TutorialHeading } from '@/utils/tutorial'
+import { useAppStore } from '@/stores/app'
+import { withPublicPricing, tutorialDocuments, tutorialHeadingElements, tutorialHref, type TutorialHeading } from '@/utils/tutorial'
 import { useAuthStore } from '@/stores/auth'
 import { useNavigationStore } from '@/stores/navigation'
 
@@ -10,7 +11,12 @@ export function useTutorial(content: Readonly<ShallowRef<HTMLElement | null>>) {
   const router = useRouter()
   const authStore = useAuthStore()
   const navigationStore = useNavigationStore()
-  const active = computed(() => tutorialDocuments.find(item => item.id === route.params.article) || tutorialDocuments[0])
+  const app = useAppStore()
+  const active = computed(() => {
+    const id = route.name === 'PricingGuide' ? 'pricing-guide' : route.params.article
+    const doc = tutorialDocuments.find(item => item.id === id) || tutorialDocuments[0]
+    return withPublicPricing(doc, app.cachedPublicSettings?.checkin)
+  })
   const toc = computed<TutorialHeading[]>(() => {
     if (active.value.help) return []
     const body = new DOMParser().parseFromString(active.value.body, 'text/html')
@@ -58,8 +64,8 @@ export function useTutorial(content: Readonly<ShallowRef<HTMLElement | null>>) {
     if (userID) void navigationStore.viewed('/tutorial')
   }, { immediate: true })
 
-  watch(() => [route.params.article, route.hash], async () => {
-    if (route.name !== 'WorkspaceTutorial') return
+  watch(() => [route.name, route.params.article, route.hash], async () => {
+    if (route.name !== 'WorkspaceTutorial' && route.name !== 'PricingGuide') return
     let hash = route.hash.slice(1)
     try {
       hash = decodeURIComponent(hash)
@@ -67,7 +73,7 @@ export function useTutorial(content: Readonly<ShallowRef<HTMLElement | null>>) {
       hash = ''
     }
     const [legacyId, section] = hash.split('/')
-    if (!route.params.article && tutorialDocuments.some(item => item.id === legacyId)) {
+    if (route.name === 'WorkspaceTutorial' && !route.params.article && tutorialDocuments.some(item => item.id === legacyId)) {
       await router.replace(tutorialHref(legacyId, section))
       return
     }

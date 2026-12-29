@@ -95,6 +95,9 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		if redirectPublicPage(c) {
+			return
+		}
 		if s.serveStandaloneStudio(c) {
 			return
 		}
@@ -134,6 +137,59 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 		s.fileServer.ServeHTTP(c.Writer, c.Request)
 		c.Abort()
 	}
+}
+
+// 只处理网页导航。来源不明、带业务参数或站内回跳时保留仪表盘的鉴权流程。
+func redirectPublicPage(c *gin.Context) bool {
+	req := c.Request
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return false
+	}
+	if req.URL.Path != "/home" && req.URL.Path != "/home/" && req.URL.Path != "/dashboard" {
+		return false
+	}
+	if dest := req.Header.Get("Sec-Fetch-Dest"); dest != "" && dest != "document" {
+		return false
+	}
+	accept := req.Header.Get("Accept")
+	if accept != "" && !strings.Contains(accept, "text/html") && !strings.Contains(accept, "*/*") {
+		return false
+	}
+	target := "/"
+	status := http.StatusMovedPermanently
+	if req.URL.Path == "/dashboard" {
+		c.Header("X-Robots-Tag", "noindex, nofollow")
+		c.Writer.Header().Add("Vary", "Referer")
+		if req.Header.Get("Authorization") != "" || req.Header.Get("Sec-Fetch-Site") == "same-origin" {
+			return false
+		}
+		ref, err := url.Parse(req.Referer())
+		if err != nil || (ref.Scheme != "https" && ref.Scheme != "http") || strings.EqualFold(ref.Hostname(), req.URL.Hostname()) || strings.EqualFold(ref.Host, req.Host) {
+			return false
+		}
+		switch strings.ToLower(ref.Hostname()) {
+		case "bing.com", "www.bing.com", "cn.bing.com", "google.com", "www.google.com", "www.google.com.hk", "www.baidu.com", "m.baidu.com", "duckduckgo.com", "chatgpt.com", "chat.openai.com", "gemini.google.com", "claude.ai", "chat.deepseek.com", "www.doubao.com", "www.perplexity.ai", "perplexity.ai", "copilot.microsoft.com":
+		default:
+			return false
+		}
+		params, err := url.ParseQuery(req.URL.RawQuery)
+		if err != nil {
+			return false
+		}
+		for key := range params {
+			if !strings.HasPrefix(key, "utm_") && key != "msclkid" && key != "gclid" {
+				return false
+			}
+		}
+		status = http.StatusFound
+	}
+	if req.URL.RawQuery != "" {
+		target += "?" + req.URL.RawQuery
+	}
+	applyHTMLNoCacheHeaders(c.Writer.Header())
+	c.Redirect(status, target)
+	c.Abort()
+	return true
 }
 
 func (s *FrontendServer) fileExists(path string) bool {
@@ -194,6 +250,7 @@ func (s *FrontendServer) serveIndexHTML(c *gin.Context) {
 		return
 	}
 
+	version := s.cache.version()
 	// Cache miss - fetch settings and render
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 	defer cancel()
@@ -202,7 +259,7 @@ func (s *FrontendServer) serveIndexHTML(c *gin.Context) {
 	if err != nil {
 		// Fallback: serve without injection
 		applyHTMLNoCacheHeaders(c.Writer.Header())
-		c.Data(http.StatusOK, "text/html; charset=utf-8", s.baseHTML)
+		c.Data(http.StatusOK, "text/html; charset=utf-8", renderNoIndex(s.baseHTML))
 		c.Abort()
 		return
 	}
@@ -211,13 +268,13 @@ func (s *FrontendServer) serveIndexHTML(c *gin.Context) {
 	if err != nil {
 		// Fallback: serve without injection
 		applyHTMLNoCacheHeaders(c.Writer.Header())
-		c.Data(http.StatusOK, "text/html; charset=utf-8", s.baseHTML)
+		c.Data(http.StatusOK, "text/html; charset=utf-8", renderNoIndex(s.baseHTML))
 		c.Abort()
 		return
 	}
 
 	rendered := s.injectSettings(settingsJSON)
-	s.cache.Set(rendered, settingsJSON)
+	s.cache.setIfCurrent(rendered, settingsJSON, version)
 	cached = s.cache.Get()
 	if cached == nil {
 		cached = &CachedHTML{Content: rendered, Settings: settingsJSON}
@@ -512,7 +569,7 @@ func (s *FrontendServer) serveSEOFile(c *gin.Context, path string) bool {
 		}
 	}
 	settings := parseSEOSettings(raw)
-	c.Header("Cache-Control", "public, max-age=3600")
+	c.Header("Cache-Control", "public, no-cache")
 	switch path {
 	case "/robots.txt":
 		c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(s.seo.robots(origin)))

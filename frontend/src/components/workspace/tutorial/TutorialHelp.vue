@@ -29,6 +29,7 @@ function selectCategory(item: string) {
 <template>
   <div class="tutorial-help">
     <div class="tutorial-help-shortcuts">
+      <RouterLink to="/pricing-guide">费用与公益额度 <Icon name="arrowRight" size="sm" /></RouterLink>
       <RouterLink :to="tutorialHref('start')">第一次使用？从快速开始读起 <Icon name="arrowRight" size="sm" /></RouterLink>
       <RouterLink :to="tutorialHref('errors')">接入遇到问题？按错误码排查 <Icon name="arrowRight" size="sm" /></RouterLink>
     </div>

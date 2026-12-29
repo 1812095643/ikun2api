@@ -277,6 +277,17 @@ func normalizeFrontendOrigin(raw string, requireEmptyPath bool) string {
 	return scheme + "://" + hostPort
 }
 
+// PublicCheckin 仅包含已开启活动的有效区间和更新时间，不暴露管理配置及用户数据。
+type PublicCheckin struct {
+	Minimum   string `json:"minimum"`
+	Maximum   string `json:"maximum"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func (s *SettingService) SetPublicCheckinReader(read func(context.Context) *PublicCheckin) {
+	s.publicCheckin = read
+}
+
 // GetPublicSettings 获取公开设置（无需登录）
 func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings, error) {
 	keys := []string{
@@ -426,7 +437,12 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		balanceLowNotifyThreshold = v
 	}
 
+	var checkin *PublicCheckin
+	if s.publicCheckin != nil && settings[SettingKeyBackendModeEnabled] != "true" {
+		checkin = s.publicCheckin(ctx)
+	}
 	return &PublicSettings{
+		Checkin:                             checkin,
 		RegistrationEnabled:                 settings[SettingKeyRegistrationEnabled] == "true",
 		EmailVerifyEnabled:                  emailVerifyEnabled,
 		ForceEmailOnThirdPartySignup:        settings[SettingKeyForceEmailOnThirdPartySignup] == "true",
@@ -599,6 +615,7 @@ func (s *SettingService) IsUserErrorViewAllowed(ctx context.Context) bool {
 // A unit test diffs this struct's JSON keys against dto.PublicSettings to catch
 // drift automatically (see setting_service_injection_test.go).
 type PublicSettingsInjectionPayload struct {
+	Checkin                             *PublicCheckin           `json:"checkin,omitempty"`
 	RegistrationEnabled                 bool                     `json:"registration_enabled"`
 	EmailVerifyEnabled                  bool                     `json:"email_verify_enabled"`
 	RegistrationEmailSuffixWhitelist    []string                 `json:"registration_email_suffix_whitelist"`
@@ -691,6 +708,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 	}
 
 	return &PublicSettingsInjectionPayload{
+		Checkin:                             settings.Checkin,
 		RegistrationEnabled:                 settings.RegistrationEnabled,
 		EmailVerifyEnabled:                  settings.EmailVerifyEnabled,
 		RegistrationEmailSuffixWhitelist:    settings.RegistrationEmailSuffixWhitelist,

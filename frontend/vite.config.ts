@@ -116,7 +116,7 @@ export default defineConfig(({ mode }) => {
         vueTsc: true
       }),
       injectPublicSettings(backendUrl),
-      seoBundle(__dirname)
+      seoBundle()
     ],
   resolve: {
     alias: {

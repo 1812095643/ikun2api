@@ -47,7 +47,8 @@ onMounted(() => {
 
 <template>
   <div v-if="homeMode === 'custom'" class="min-h-screen">
-    <nav v-if="homeContent.trim()" :aria-label="t('nav.navigationMenu')" class="flex justify-end gap-3 border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-dark-800 dark:bg-dark-950">
+    <nav v-if="homeContent.trim()" :aria-label="t('nav.navigationMenu')" class="flex flex-wrap justify-end gap-3 border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-dark-800 dark:bg-dark-950">
+      <RouterLink to="/pricing-guide" class="btn btn-secondary">{{ t('auth.page.pricingGuide') }}</RouterLink>
       <InfiniteCanvasLink class="btn btn-secondary" />
       <TutorialLink class="btn btn-secondary" />
     </nav>

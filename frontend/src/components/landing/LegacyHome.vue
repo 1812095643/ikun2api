@@ -59,6 +59,7 @@ const currentYear = new Date().getFullYear()
         <div class="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
           <!-- Language Switcher -->
           <LocaleSwitcher />
+          <RouterLink to="/pricing-guide" class="rounded-lg p-2 text-sm text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-800">{{ t('auth.page.pricingGuide') }}</RouterLink>
           <InfiniteCanvasLink class="min-h-10 rounded-lg p-2 text-sm text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-800" />
 
           <!-- Doc Link -->

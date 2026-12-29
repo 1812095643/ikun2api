@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MACOS-DO/sub4api/internal/pkg/response"
+	"github.com/MACOS-DO/sub4api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
 )
@@ -59,6 +60,23 @@ func loadCheckinSettings(ctx context.Context, db lotteryDB, lock bool) (checkinS
 		err = normalizeCheckinSettings(&s)
 	}
 	return s, err
+}
+
+// PublicCheckin 仅公开当前生效的档位。关闭活动或设置不可读时，费用页不承诺奖励。
+func (h *Handler) PublicCheckin(ctx context.Context) *service.PublicCheckin {
+	if h == nil || h.db == nil {
+		return nil
+	}
+	var s checkinSettings
+	var updated time.Time
+	err := h.db.QueryRowContext(ctx, `SELECT mode,fixed_amount::text,random_min::text,random_max::text,updated_at FROM workspace_checkin_settings WHERE id=1 AND enabled`).Scan(&s.Mode, &s.FixedAmount, &s.RandomMin, &s.RandomMax, &updated)
+	if err != nil || normalizeCheckinSettings(&s) != nil {
+		return nil
+	}
+	if s.Mode == "fixed" {
+		s.RandomMin, s.RandomMax = s.FixedAmount, s.FixedAmount
+	}
+	return &service.PublicCheckin{Minimum: s.RandomMin, Maximum: s.RandomMax, UpdatedAt: updated.In(lotteryLocation).Format("2006-01-02 15:04")}
 }
 
 func checkinReward(s checkinSettings) (string, string, string, error) {
@@ -136,6 +154,7 @@ func (h *Handler) saveCheckinSettings(c *gin.Context) {
 		fail(c, fmt.Errorf("签到设置未保存"))
 		return
 	}
+	h.settings.NotifyPublicSettingsUpdated()
 	response.Success(c, s)
 }
 

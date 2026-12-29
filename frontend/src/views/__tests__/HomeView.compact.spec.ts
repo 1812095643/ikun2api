@@ -281,6 +281,7 @@ describe('HomeView compact mode', () => {
   ])('不同欢迎页模式均提供独立教程入口：%s', async (settings) => {
     const wrapper = mountHome(settings)
     await flushPromises()
+    expect(wrapper.find('a[href="/pricing-guide"]').exists()).toBe(true)
     const links = wrapper.findAll('a[href="/tutorial"]')
     expect(links.length).toBeGreaterThan(0)
     for (const link of links) {

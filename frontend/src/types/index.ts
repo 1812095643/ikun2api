@@ -217,6 +217,7 @@ export interface LoginAgreementDocument {
 }
 
 export interface PublicSettings {
+  checkin?: { minimum: string; maximum: string; updated_at: string }
   registration_enabled: boolean
   email_verify_enabled: boolean
   force_email_on_third_party_signup: boolean

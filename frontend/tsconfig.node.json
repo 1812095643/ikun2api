@@ -2,10 +2,11 @@
   "compilerOptions": {
     "target": "ES2021",
     "composite": true,
+    "outDir": "./node_modules/.cache/config-build",
     "skipLibCheck": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true
   },
-  "include": ["vite.config.ts", "config/**/*.ts"]
+  "include": ["vite.config.ts", "config/**/*.ts", "src/data/tutorialCatalog.ts", "src/data/*.json"]
 }

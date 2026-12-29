@@ -1,4 +1,5 @@
-import { tutorialDocuments, tutorialFaqs, tutorialHeadingElements, tutorialHref, tutorialText } from './tutorial'
+import type { PublicSettings } from '@/types'
+import { withPublicPricing, tutorialDocuments, tutorialFaqs, tutorialHeadingElements, tutorialHref, tutorialText } from './tutorial'
 
 interface SearchEntry {
   href: string
@@ -16,16 +17,18 @@ interface IndexedEntry extends SearchEntry {
 
 export type TutorialSearchResult = Omit<SearchEntry, 'text'> & { excerpt: string }
 
-const starterPages = ['start', 'first-api', 'import', 'endpoints', 'errors', 'help']
+const starterPages = ['start', 'pricing-guide', 'first-api', 'import', 'endpoints', 'errors', 'help']
 let index: IndexedEntry[] | undefined
+let indexedSettings = ''
 
 function normalize(value: string) {
   return value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 }
 
-function buildIndex(): IndexedEntry[] {
-  const pages = tutorialDocuments.flatMap(article => {
-    const description = article.description.replace(/__IKUN_SITE_NAME__/g, '本站')
+function buildIndex(siteName: string, checkin?: PublicSettings['checkin']): IndexedEntry[] {
+  const pages = tutorialDocuments.flatMap(doc => {
+    const article = withPublicPricing(doc, checkin)
+    const description = article.description
     const main: SearchEntry = {
       href: tutorialHref(article.id), title: article.title, category: article.category, text: description,
     }
@@ -51,10 +54,14 @@ function buildIndex(): IndexedEntry[] {
     href: tutorialHref('help', `faq-${item.id}`), title: item.question,
     category: '常见问题', article: item.category, text: tutorialText(item.answer),
   }))
-  return [...pages, ...faqs].map(entry => ({
-    ...entry, titleTerm: normalize(entry.title), textTerm: normalize(entry.text),
-    contextTerm: normalize([entry.category, entry.article].filter(Boolean).join(' ')),
-  }))
+  const home: SearchEntry = { href: '/', title: siteName, category: '首页', text: '模型 API 接入与按量计费' }
+  return [home, ...pages, ...faqs].map(entry => {
+    const text = entry.text.replace(/__IKUN_SITE_NAME__/g, () => siteName).replace(/__IKUN_API_BASE__/g, '本站地址')
+    return {
+      ...entry, text, titleTerm: normalize(entry.title), textTerm: normalize(text),
+      contextTerm: normalize([entry.category, entry.article].filter(Boolean).join(' ')),
+    }
+  })
 }
 
 function containsEndpoint(text: string, term: string) {
@@ -91,9 +98,16 @@ function result(entry: SearchEntry, terms: string[]): TutorialSearchResult {
   return { href, title, category, article, excerpt }
 }
 
-export function searchTutorial(value: string): TutorialSearchResult[] {
-  index ??= buildIndex()
-  const query = normalize(value)
+export function searchTutorial(value: string, siteName = '本站', checkin?: PublicSettings['checkin']): TutorialSearchResult[] {
+  const key = JSON.stringify([siteName, checkin])
+  if (!index || indexedSettings !== key) {
+    index = buildIndex(siteName, checkin)
+    indexedSettings = key
+  }
+  const brand = normalize(siteName)
+  const raw = normalize(value)
+  // 中文输入常把站名和关键词连在一起，精确查询站名时仍优先给出首页。
+  const query = brand && raw.startsWith(brand) && raw !== brand ? raw.slice(brand.length).trim() : raw
   if (!query) {
     return starterPages.flatMap(id => {
       const entry = index?.find(item => item.href === tutorialHref(id))

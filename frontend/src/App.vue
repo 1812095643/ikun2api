@@ -5,6 +5,7 @@ import { computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import Toast from '@/components/common/Toast.vue'
 import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
+import { syncPublicSeo } from '@/router/publicSeo'
 import { resolveRouteDocumentTitle } from '@/router/title'
 import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore } from '@/stores'
 import { getSetupStatus } from '@/api/setup'
@@ -26,11 +27,12 @@ function updateDocumentTitle() {
     ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
     ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
   ]
-  document.title = resolveRouteDocumentTitle(route, appStore.siteName, customMenuItems, {
+  const title = resolveRouteDocumentTitle(route, appStore.siteName, customMenuItems, {
     billingMode: resolveSiteBillingMode(appStore.cachedPublicSettings),
     paymentEnabled: appStore.cachedPublicSettings?.payment_enabled,
     menuLabels: { ...appStore.cachedPublicSettings?.menu_labels, ...(authStore.isAdmin ? adminSettingsStore.menuLabels : {}) },
   })
+  void syncPublicSeo(route, appStore.siteName, appStore.cachedPublicSettings, title)
 }
 
 // Watch for site settings changes and update favicon/title
@@ -46,7 +48,10 @@ watch(
 
 watch(
   [
-    () => route.fullPath,
+    () => route.path,
+    () => appStore.cachedPublicSettings?.checkin,
+    () => appStore.cachedPublicSettings?.login_agreement_documents,
+    () => appStore.apiBaseUrl,
     () => route.meta.title,
     () => route.meta.titleKey,
     () => appStore.siteName,
@@ -60,7 +65,7 @@ watch(
     () => appStore.cachedPublicSettings?.menu_labels,
   ],
   updateDocumentTitle,
-  { deep: true }
+  { deep: true, immediate: true }
 )
 
 // Watch for authentication state and manage subscription data + announcements
@@ -162,9 +167,6 @@ onMounted(async () => {
 
   // Load public settings into appStore (will be cached for other components)
   await appStore.fetchPublicSettings()
-
-  // Re-resolve document title now that site settings are available
-  updateDocumentTitle()
 })
 </script>
 

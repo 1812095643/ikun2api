@@ -165,7 +165,7 @@ describe('feature route guard', () => {
     expect(login.next).toHaveBeenCalledWith()
   })
 
-  it.each(['/home', '/tutorial', '/tutorial/account', '/tutorial/keys'])('后台模式下未登录仍可阅读公开页面：%s', async (path) => {
+  it.each(['/', '/home', '/pricing-guide', '/tutorial', '/tutorial/account', '/tutorial/keys'])('后台模式下未登录仍可阅读公开页面：%s', async (path) => {
     authStore.isAuthenticated = false
     appStore.backendModeEnabled = true
     const { navigation, next } = runGuard({ requiresAuth: false }, path)

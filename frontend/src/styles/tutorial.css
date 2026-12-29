@@ -355,6 +355,13 @@
   font-weight: 500;
   white-space: nowrap;
 }
+.tutorial-body .pricing-example :is(th, td) { min-width: 0; font-variant-numeric: tabular-nums; }
+.tutorial-body .pricing-example :is(th, td):last-child { text-align: end; white-space: nowrap; }
+.tutorial-body .pricing-example tr:last-child strong { color: var(--ws-primary); }
+@media (max-width: 540px) {
+  .tutorial-body .pricing-example :is(th, td) { padding: 9px 7px; }
+  .tutorial-body .pricing-example :is(th, td):first-child { white-space: nowrap; }
+}
 .tutorial-body tbody tr {
   border-top: 1px solid var(--ws-line);
 }

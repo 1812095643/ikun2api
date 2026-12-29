@@ -78,6 +78,7 @@ const currentYear = new Date().getFullYear()
           >
             {{ isAuthenticated ? t('home.goToDashboard') : t('home.login') }}
           </router-link>
+          <RouterLink to="/pricing-guide" class="btn btn-secondary px-5 py-2.5">{{ t('auth.page.pricingGuide') }}</RouterLink>
           <TutorialLink v-if="showTutorialEntry" class="btn btn-secondary px-5 py-2.5" />
         </div>
       </div>

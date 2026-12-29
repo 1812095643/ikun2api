@@ -62,4 +62,14 @@ describe('使用文档链接与内容安全', () => {
     expect(searchTutorial(item.question)[0]?.href).toBe('/tutorial/help#faq-401')
     expect(searchTutorial('无对应内容的查询')).toEqual([])
   })
+
+  it('按当前站名检索费用、首页和已开放的奖励，不沿用之前站点的索引', () => {
+    const reward = { minimum: '0.01', maximum: '0.15', updated_at: '2026-12-29 08:15' }
+    expect(searchTutorial('白鹭云', '白鹭云', reward)[0]?.href).toBe('/')
+    expect(searchTutorial('白鹭云费用', '白鹭云', reward)[0]?.href).toBe('/pricing-guide')
+    expect(searchTutorial('白鹭云 费用', '白鹭云', reward)[0]?.href).toBe('/pricing-guide')
+    expect(searchTutorial('0.01～0.15', '白鹭云', reward)[0]?.href).toBe('/pricing-guide#checkin')
+    expect(searchTutorial('0.01～0.15', '白鹭云')).toEqual([])
+    expect(searchTutorial('白鹭云', '另一家站点')).toEqual([])
+  })
 })

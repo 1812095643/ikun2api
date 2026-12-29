@@ -909,9 +909,7 @@ func (s *SettingService) refreshCachedSettings(settings *SystemSettings) {
 	allowlistedUsers, _ := ParseCyberPolicyUserAllowlist(settings.CyberPolicyUserAllowlist)
 	s.cyberSessionBlockRuntimeCache.Store(&cachedCyberSessionBlockRuntime{allowlistedUsers: allowlistedUsers})
 	s.cyberSessionBlockRuntimeMu.Unlock()
-	if s.onUpdate != nil {
-		s.onUpdate() // Invalidate cache after settings update
-	}
+	s.NotifyPublicSettingsUpdated()
 	if settings.OpenAIRequestTimezoneSettings != nil {
 		s.openAIRequestTimezoneCache.Store(&cachedOpenAIRequestTimezoneSettings{settings: *settings.OpenAIRequestTimezoneSettings, expires: time.Now().Add(time.Minute)})
 	}

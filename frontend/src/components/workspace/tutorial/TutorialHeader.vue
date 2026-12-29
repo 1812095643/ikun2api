@@ -35,7 +35,7 @@ const themeLabel = computed(() => t(isDark.value ? 'nav.lightMode' : 'nav.darkMo
         </AntButton>
       </RouterLink>
       <template v-else>
-        <AntButton type="text" href="/home" class="tutorial-home-button" title="返回首页" aria-label="返回首页">
+        <AntButton type="text" href="/" class="tutorial-home-button" title="返回首页" aria-label="返回首页">
           <template #icon><ArrowLeftOutlined aria-hidden="true" /></template><span>返回首页</span>
         </AntButton>
         <RouterLink :to="{ path: '/login', query: { redirect: $route.fullPath } }" custom v-slot="{ href, navigate }">

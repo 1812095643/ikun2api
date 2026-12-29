@@ -46,7 +46,7 @@ watch(() => appStore.mobileOpen, open => {
     <div class="ikun-topbar-inner" :inert="!standaloneHome && !desktop && appStore.mobileOpen">
       <div class="ikun-masthead-brand">
         <div v-if="desktop || standaloneHome" class="ikun-masthead-identity">
-          <RouterLink :to="standaloneHome || '/home'" class="ikun-masthead-logo" :title="siteName" :aria-label="siteName">
+          <RouterLink :to="standaloneHome || '/'" class="ikun-masthead-logo" :title="siteName" :aria-label="siteName">
             <img :src="siteLogo || '/logo.svg'" alt="" />
             <span class="ikun-masthead-site-name">{{ siteName }}</span>
           </RouterLink>

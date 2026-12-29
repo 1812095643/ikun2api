@@ -349,6 +349,7 @@ type DefaultSubscriptionSetting struct {
 }
 
 type PublicSettings struct {
+	Checkin                             *PublicCheckin `json:"checkin,omitempty"`
 	RegistrationEnabled                 bool
 	EmailVerifyEnabled                  bool
 	ForceEmailOnThirdPartySignup        bool

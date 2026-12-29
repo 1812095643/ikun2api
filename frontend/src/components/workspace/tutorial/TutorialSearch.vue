@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { useAppStore } from '@/stores/app'
 import { useRouter } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
 import { ArrowRightOutlined, SearchOutlined } from '@ant-design/icons-vue'
@@ -10,6 +11,7 @@ import AntModal from 'ant-design-vue/es/modal'
 import { searchTutorial, type TutorialSearchResult } from '@/utils/tutorialSearch'
 
 const router = useRouter()
+const app = useAppStore()
 const trigger = useTemplateRef<InstanceType<typeof AntButton>>('trigger')
 const field = useTemplateRef<InstanceType<typeof AntInput>>('field')
 const list = useTemplateRef<HTMLUListElement>('list')
@@ -18,7 +20,7 @@ const query = shallowRef('')
 const selected = shallowRef(0)
 const inputId = useId()
 const resultListId = useId()
-const results = computed(() => open.value ? searchTutorial(query.value) : [])
+const results = computed(() => open.value ? searchTutorial(query.value, app.siteName, app.cachedPublicSettings?.checkin) : [])
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
 
 function optionId(index: number) {

@@ -18,7 +18,7 @@ const { t } = useI18n()
 const app = useAppStore()
 const siteName = computed(() => app.cachedPublicSettings?.site_name || app.siteName || DEFAULT_SITE_NAME)
 const siteLogo = computed(() => sanitizeUrl(app.cachedPublicSettings?.site_logo || app.siteLogo || '', { allowRelative: true, allowDataUrl: true }) || '/logo.svg')
-const brandPath = computed(() => app.backendModeEnabled ? '/login' : '/home')
+const brandPath = computed(() => app.backendModeEnabled ? '/login' : '/')
 </script>
 
 <template>
@@ -29,7 +29,8 @@ const brandPath = computed(() => app.backendModeEnabled ? '/login' : '/home')
         <span>{{ siteName }}</span>
       </RouterLink>
       <nav v-if="!app.backendModeEnabled" class="auth-masthead-links" :aria-label="t('nav.navigationMenu')">
-        <RouterLink to="/home">{{ t('auth.page.homeLink') }}</RouterLink>
+        <RouterLink to="/">{{ t('auth.page.homeLink') }}</RouterLink>
+        <slot name="links" />
         <InfiniteCanvasLink />
         <TutorialLink><template #icon></template></TutorialLink>
       </nav>

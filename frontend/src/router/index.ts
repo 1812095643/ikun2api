@@ -6,13 +6,12 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
-import { useAdminSettingsStore } from '@/stores/adminSettings'
 import { useAdminComplianceStore } from '@/stores/adminCompliance'
 import { useNavigationLoadingState } from '@/composables/useNavigationLoading'
 import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
-import { PURCHASE_ROUTE_NAME, resolveRouteDocumentTitle } from './title'
+import { PURCHASE_ROUTE_NAME } from './title'
 import { MY_SUBSCRIPTIONS_TAB, REDEEM_CODE_TAB, mySubscriptionsLocation, redeemCodeLocation } from '@/utils/siteBillingMode'
 import { invoiceID } from '@/types/invoices'
 import { workspaceRoutes } from './workspace'
@@ -37,7 +36,7 @@ const routes: RouteRecordRaw[] = [
 
   // ==================== Public Routes ====================
   {
-    path: '/home',
+    path: '/',
     name: 'Home',
     component: () => import('@/views/HomeView.vue'),
     meta: {
@@ -197,11 +196,21 @@ const routes: RouteRecordRaw[] = [
     redirect: '/model-square'
   },
 
-  // ==================== User Routes ====================
   {
-    path: '/',
-    redirect: '/home'
+    path: '/home',
+    redirect: '/'
   },
+  {
+    path: '/tutorial/pricing-guide',
+    redirect: '/pricing-guide'
+  },
+  {
+    path: '/pricing-guide',
+    name: 'PricingGuide',
+    component: () => import('@/views/workspace/TutorialView.vue'),
+    meta: { requiresAuth: false, title: '费用与公益额度' }
+  },
+  // ==================== User Routes ====================
   {
     path: '/dashboard',
     name: 'Dashboard',
@@ -814,7 +823,7 @@ const router = createRouter({
     if (savedPosition) {
       return savedPosition
     }
-    if (to.name === 'WorkspaceTutorial' && to.hash) {
+    if ((to.name === 'WorkspaceTutorial' || to.name === 'PricingGuide') && to.hash) {
       return { el: to.hash, top: 96 }
     }
     if (to.name === 'AdminUsage' && to.hash === '#usage-records') {
@@ -854,7 +863,7 @@ const BACKEND_MODE_PENDING_AUTH_PATHS = ['/register', '/email-verify']
 function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: boolean): boolean {
 	if (path === '/share/pool') return true // Data still requires a scoped share token.
   // 欢迎页和使用文档仅展示公开内容；后台模式下也应允许用户先阅读教程。
-  if (path === '/home' || path === '/tutorial' || path.startsWith('/tutorial/')) {
+  if (path === '/' || path === '/home' || path === '/pricing-guide' || path === '/tutorial' || path.startsWith('/tutorial/')) {
     return true
   }
   if (BACKEND_MODE_ALLOWED_PATHS.some((allowedPath) => path === allowedPath || path.startsWith(allowedPath))) {
@@ -889,14 +898,7 @@ router.beforeEach(async (to, _from, next) => {
     await loadAdminLocaleMessages()
   }
 
-  // Set page title
   const appStore = useAppStore()
-  const adminSettingsStore = useAdminSettingsStore()
-  const customMenuItems = [
-    ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
-    ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
-  ]
-  document.title = resolveRouteDocumentTitle(to, appStore.siteName, customMenuItems, { menuLabels: { ...appStore.cachedPublicSettings?.menu_labels, ...(authStore.isAdmin ? adminSettingsStore.menuLabels : {}) } })
 
   // Check if route requires authentication
   const requiresAuth = to.meta.requiresAuth !== false // Default to true

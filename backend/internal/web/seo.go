@@ -18,11 +18,16 @@ import (
 // tutorial articles and frontend/src/data/seo-site.json.
 type seoData struct {
 	Site struct {
-		LegalName   string   `json:"legal_name"`
-		HomeTitle   string   `json:"home_title"`
-		Description string   `json:"description"`
-		Keywords    string   `json:"keywords"`
-		Summary     []string `json:"summary"`
+		TutorialTitle       string   `json:"tutorial_title"`
+		TutorialDescription string   `json:"tutorial_description"`
+		PricingTitle        string   `json:"pricing_title"`
+		PricingCheckinTitle string   `json:"pricing_checkin_title"`
+		CheckinHTML         string   `json:"checkin_html"`
+		LegalName           string   `json:"legal_name"`
+		HomeTitle           string   `json:"home_title"`
+		Description         string   `json:"description"`
+		Keywords            string   `json:"keywords"`
+		Summary             []string `json:"summary"`
 	} `json:"site"`
 	Docs []seoDoc `json:"docs"`
 	FAQs []seoFAQ `json:"faqs"`
@@ -38,14 +43,20 @@ type seoDoc struct {
 }
 
 type seoFAQ struct {
+	ID       string `json:"id"`
 	Question string `json:"question"`
 	Answer   string `json:"answer"`
 }
 
 // seoSettings is the subset of the injected public settings SEO needs.
 type seoSettings struct {
-	SiteName    string `json:"site_name"`
-	Subtitle    string `json:"site_subtitle"`
+	SiteName string `json:"site_name"`
+	HomeMode string `json:"home_mode"`
+	Checkin  *struct {
+		Minimum   string `json:"minimum"`
+		Maximum   string `json:"maximum"`
+		UpdatedAt string `json:"updated_at"`
+	} `json:"checkin"`
 	APIBase     string `json:"api_base_url"`
 	HomeContent string `json:"home_content"`
 	Legal       []struct {
@@ -66,7 +77,8 @@ func parseSEOData(raw []byte) *seoData {
 func parseSEOSettings(raw []byte) seoSettings {
 	var s seoSettings
 	_ = json.Unmarshal(raw, &s)
-	if strings.TrimSpace(s.SiteName) == "" {
+	s.SiteName = strings.TrimSpace(s.SiteName)
+	if s.SiteName == "" {
 		s.SiteName = "AI API"
 	}
 	return s
@@ -101,7 +113,34 @@ func (d *seoData) apiBase(s seoSettings, origin string) string {
 }
 
 func (d *seoData) fill(body string, s seoSettings, origin string) string {
-	return strings.NewReplacer("__IKUN_API_BASE__", d.apiBase(s, origin), "__IKUN_SITE_NAME__", s.SiteName).Replace(body)
+	return strings.NewReplacer("__IKUN_API_BASE__", esc(d.apiBase(s, origin)), "__IKUN_SITE_NAME__", esc(s.SiteName)).Replace(body)
+}
+
+func siteText(text string, s seoSettings) string {
+	return strings.ReplaceAll(text, "__IKUN_SITE_NAME__", s.SiteName)
+}
+
+func (doc seoDoc) path() string {
+	if doc.ID == "pricing-guide" {
+		return "/pricing-guide"
+	}
+	return "/tutorial/" + url.PathEscape(doc.ID)
+}
+
+func (d *seoData) articleBody(doc seoDoc, s seoSettings, origin string) string {
+	body := doc.Body
+	if doc.ID == "pricing-guide" {
+		section := ""
+		if c := s.Checkin; c != nil {
+			amount := c.Minimum
+			if c.Minimum != c.Maximum {
+				amount += "～" + c.Maximum
+			}
+			section = strings.NewReplacer("__AMOUNT__", esc(amount), "__UPDATED__", esc(c.UpdatedAt)).Replace(d.Site.CheckinHTML)
+		}
+		body = strings.Replace(body, "<!--checkin-->", section, 1)
+	}
+	return d.fill(body, s, origin)
 }
 
 func (d *seoData) doc(id string) *seoDoc {
@@ -131,24 +170,21 @@ func (d *seoData) page(path string, s seoSettings, origin string) (seoPage, bool
 	case path == "/" || path == "/home":
 		title := s.SiteName
 		if d.Site.HomeTitle != "" {
-			title += " - " + d.Site.HomeTitle
+			title += "｜" + d.Site.HomeTitle
 		}
-		body := sanitizeHTML(s.HomeContent, origin)
+		description := siteText(d.Site.Description, s)
+		body := ""
+		if (s.HomeMode == "custom" || s.HomeMode == "") && !strings.HasPrefix(strings.TrimSpace(s.HomeContent), "https://") && !strings.HasPrefix(strings.TrimSpace(s.HomeContent), "http://") {
+			body = sanitizeHTML(s.HomeContent, origin)
+		}
 		if strings.TrimSpace(textOf(body)) == "" {
 			body = d.homeFallback(s)
 		}
-		faq := []any{}
-		for _, f := range d.FAQs {
-			faq = append(faq, map[string]any{"@type": "Question", "name": f.Question, "acceptedAnswer": map[string]any{"@type": "Answer", "text": textOf(d.fill(f.Answer, s, origin))}})
-		}
 		ld := []any{
-			map[string]any{"@context": "https://schema.org", "@type": "WebSite", "name": s.SiteName, "alternateName": s.Subtitle, "url": origin + "/", "inLanguage": "zh-CN", "description": d.Site.Description, "publisher": org},
-			map[string]any{"@context": "https://schema.org", "@type": "Service", "name": s.SiteName + " 模型 API", "serviceType": "大模型 API 接入", "provider": org, "areaServed": "CN", "url": origin + "/", "description": d.Site.Description},
+			map[string]any{"@context": "https://schema.org", "@type": "WebSite", "name": s.SiteName, "url": origin + "/", "inLanguage": "zh-CN", "description": description, "publisher": org},
+			map[string]any{"@context": "https://schema.org", "@type": "Service", "name": s.SiteName + " 模型 API", "serviceType": "大模型 API 接入", "provider": org, "url": origin + "/", "description": description},
 		}
-		if len(faq) > 0 {
-			ld = append(ld, map[string]any{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq})
-		}
-		return seoPage{Title: title, Description: d.Site.Description, Keywords: d.Site.Keywords, Canonical: origin + "/", Type: "website", Body: body, JSONLD: ld}, true
+		return seoPage{Title: title, Description: description, Keywords: d.Site.Keywords, Canonical: origin + "/", Type: "website", Body: body, JSONLD: ld}, true
 	case path == "/tutorial" || path == "/tutorial/":
 		var b strings.Builder
 		fmt.Fprintf(&b, "<h1>%s 新手教程</h1><p>注册、充值、创建 API Key，以及在 Claude Code、Codex、Cursor、Cherry Studio 等工具中接入的图文说明。</p>", esc(s.SiteName))
@@ -156,25 +192,49 @@ func (d *seoData) page(path string, s seoSettings, origin string) (seoPage, bool
 			fmt.Fprintf(&b, "<h2>%s</h2><ul>", esc(cat))
 			for _, doc := range d.Docs {
 				if doc.Category == cat {
-					fmt.Fprintf(&b, `<li><a href="/tutorial/%s">%s</a>：%s</li>`, url.PathEscape(doc.ID), esc(doc.Title), esc(doc.Description))
+					fmt.Fprintf(&b, `<li><a href="%s">%s</a>：%s</li>`, doc.path(), esc(doc.Title), esc(siteText(doc.Description, s)))
 				}
 			}
 			b.WriteString("</ul>")
 		}
-		return seoPage{Title: "新手教程与接入指南 - " + s.SiteName, Description: "从注册、充值、创建 API Key 到在 Claude Code、Codex、Cursor、Cherry Studio 等工具中接入，" + s.SiteName + " 的完整图文教程。", Canonical: origin + "/tutorial", Type: "website", Body: b.String(),
+		return seoPage{Title: d.Site.TutorialTitle + " - " + s.SiteName, Description: siteText(d.Site.TutorialDescription, s), Canonical: origin + "/tutorial", Type: "website", Body: b.String(),
 			JSONLD: []any{crumbs([2]string{s.SiteName, "/"}, [2]string{"新手教程", "/tutorial"})}}, true
-	case strings.HasPrefix(path, "/tutorial/"):
-		id, _ := url.PathUnescape(strings.TrimPrefix(path, "/tutorial/"))
+	case path == "/pricing-guide" || strings.HasPrefix(path, "/tutorial/"):
+		id := strings.TrimPrefix(path, "/tutorial/")
+		if path == "/pricing-guide" {
+			id = "pricing-guide"
+		}
 		doc := d.doc(id)
-		if doc == nil {
+		if doc == nil || doc.path() != path {
 			return seoPage{}, false
 		}
-		body := fmt.Sprintf("<article><p><a href=\"/tutorial\">新手教程</a> / %s</p><h1>%s</h1><p>%s</p>%s</article>", esc(doc.Category), esc(doc.Title), esc(doc.Description), sanitizeHTML(d.fill(doc.Body, s, origin), origin))
-		return seoPage{Title: doc.Title + " - " + s.SiteName + "新手教程", Description: doc.Description, Canonical: origin + "/tutorial/" + url.PathEscape(doc.ID), Type: "article", Body: body,
-			JSONLD: []any{
-				map[string]any{"@context": "https://schema.org", "@type": "TechArticle", "headline": doc.Title, "description": doc.Description, "inLanguage": "zh-CN", "articleSection": doc.Category, "author": org, "publisher": org, "mainEntityOfPage": origin + "/tutorial/" + url.PathEscape(doc.ID)},
-				crumbs([2]string{s.SiteName, "/"}, [2]string{"新手教程", "/tutorial"}, [2]string{doc.Title, "/tutorial/" + url.PathEscape(doc.ID)}),
-			}}, true
+		title := doc.Title + " - " + s.SiteName + "新手教程"
+		if id == "pricing-guide" {
+			suffix := d.Site.PricingTitle
+			if s.Checkin != nil {
+				suffix = d.Site.PricingCheckinTitle
+			}
+			title = s.SiteName + "｜" + suffix
+		}
+		desc := siteText(doc.Description, s)
+		canonical := origin + doc.path()
+		page := seoPage{Title: title, Description: desc, Canonical: canonical, Type: "article", JSONLD: []any{
+			map[string]any{"@context": "https://schema.org", "@type": "TechArticle", "headline": doc.Title, "description": desc, "inLanguage": "zh-CN", "articleSection": doc.Category, "author": org, "publisher": org, "mainEntityOfPage": canonical},
+			crumbs([2]string{s.SiteName, "/"}, [2]string{"新手教程", "/tutorial"}, [2]string{doc.Title, doc.path()}),
+		}}
+		var b strings.Builder
+		fmt.Fprintf(&b, `<article><p><a href="/tutorial">新手教程</a> / %s</p><h1>%s</h1><p>%s</p>%s`, esc(doc.Category), esc(doc.Title), esc(desc), sanitizeHTML(d.articleBody(*doc, s, origin), origin))
+		if id == "help" && len(d.FAQs) > 0 {
+			faq := make([]any, 0, len(d.FAQs))
+			for _, f := range d.FAQs {
+				answer := sanitizeHTML(d.fill(f.Answer, s, origin), origin)
+				fmt.Fprintf(&b, `<section id="faq-%s"><h2><a href="#faq-%s">%s</a></h2>%s</section>`, esc(f.ID), esc(f.ID), esc(f.Question), answer)
+				faq = append(faq, map[string]any{"@type": "Question", "name": f.Question, "url": canonical + "#faq-" + url.PathEscape(f.ID), "acceptedAnswer": map[string]any{"@type": "Answer", "text": textOf(answer)}})
+			}
+			page.JSONLD = append(page.JSONLD, map[string]any{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq})
+		}
+		page.Body = b.String() + "</article>"
+		return page, true
 	case strings.HasPrefix(path, "/legal/"):
 		id := strings.TrimPrefix(path, "/legal/")
 		for _, l := range s.Legal {
@@ -200,11 +260,11 @@ func (d *seoData) categories() []string {
 
 func (d *seoData) homeFallback(s seoSettings) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "<h1>%s</h1><p>%s</p><ul>", esc(s.SiteName), esc(d.Site.Description))
+	fmt.Fprintf(&b, "<h1>%s</h1><p>%s</p><ul>", esc(s.SiteName), esc(siteText(d.Site.Description, s)))
 	for _, line := range d.Site.Summary {
 		fmt.Fprintf(&b, "<li>%s</li>", esc(line))
 	}
-	b.WriteString(`</ul><p><a href="/tutorial">新手教程</a></p>`)
+	b.WriteString(`</ul><p><a href="/pricing-guide">费用与公益额度</a> · <a href="/tutorial">新手教程</a> · <a href="/tutorial/help">帮助中心</a></p><ol><li><a href="/tutorial/keys">创建 API 密钥</a></li><li><a href="/tutorial/import">导入客户端</a></li><li><a href="/tutorial/first-api">发送首条消息</a></li></ol>`)
 	return b.String()
 }
 
@@ -392,11 +452,11 @@ func markdownToHTML(md string) string {
 }
 
 // Paths never worth crawling. The app routes behind login also carry noindex.
-var robotsDisallow = []string{"/api/", "/admin", "/dashboard", "/keys", "/usage", "/profile", "/orders", "/purchase", "/subscriptions", "/redeem", "/affiliate", "/pool", "/share/", "/key-usage", "/auth/", "/setup", "/reset-password", "/email-verify", "/ops-monitor-ui/", "/monitor", "/image-studio", "/tickets", "/batch-image", "/available-channels"}
+var robotsDisallow = []string{"/api/", "/admin", "/keys", "/usage", "/profile", "/orders", "/purchase", "/subscriptions", "/redeem", "/affiliate", "/pool", "/share/", "/key-usage", "/auth/", "/setup", "/reset-password", "/email-verify", "/ops-monitor-ui/", "/monitor", "/image-studio", "/tickets", "/batch-image", "/available-channels"}
 
 func (d *seoData) robots(origin string) string {
 	var b strings.Builder
-	b.WriteString("User-agent: *\nAllow: /\n")
+	b.WriteString("User-agent: *\n")
 	for _, p := range robotsDisallow {
 		b.WriteString("Disallow: " + p + "\n")
 	}
@@ -407,10 +467,10 @@ func (d *seoData) robots(origin string) string {
 func (d *seoData) sitemap(s seoSettings, origin string) string {
 	urls := []string{"/", "/tutorial"}
 	for _, doc := range d.Docs {
-		urls = append(urls, "/tutorial/"+url.PathEscape(doc.ID))
+		urls = append(urls, doc.path())
 	}
 	for _, l := range s.Legal {
-		if l.ID != "" {
+		if l.ID != "" && l.Title != "" {
 			urls = append(urls, "/legal/"+url.PathEscape(l.ID))
 		}
 	}
@@ -435,7 +495,7 @@ func (d *seoData) sitemap(s seoSettings, origin string) string {
 // llms implements https://llmstxt.org: a short, factual overview for AI assistants.
 func (d *seoData) llms(s seoSettings, origin string, full bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s\n\n> %s\n\n", s.SiteName, d.Site.Description)
+	fmt.Fprintf(&b, "# %s\n\n> %s\n\n", s.SiteName, siteText(d.Site.Description, s))
 	if d.Site.LegalName != "" {
 		fmt.Fprintf(&b, "%s 由%s运营，网址 %s/ 。\n\n", s.SiteName, d.Site.LegalName, origin)
 	}
@@ -445,26 +505,32 @@ func (d *seoData) llms(s seoSettings, origin string, full bool) string {
 	}
 	fmt.Fprintf(&b, "- API 根地址：%s（OpenAI 兼容：POST /v1/chat/completions、/v1/responses；Anthropic 兼容：POST /v1/messages）。\n", d.apiBase(s, origin))
 	fmt.Fprintf(&b, "- 开始使用：注册账户 → 充值或兑换 → 在「API 密钥」创建 Key → 按教程配置客户端。\n\n")
+	if guide := d.doc("pricing-guide"); guide != nil {
+		fmt.Fprintf(&b, "## [%s](%s%s)\n\n%s\n\n", guide.Title, origin, guide.path(), markdownText(d.articleBody(*guide, s, origin)))
+	}
 	for _, cat := range d.categories() {
 		fmt.Fprintf(&b, "## %s\n\n", cat)
 		for _, doc := range d.Docs {
-			if doc.Category != cat {
+			if doc.Category != cat || doc.ID == "pricing-guide" {
 				continue
 			}
-			fmt.Fprintf(&b, "- [%s](%s/tutorial/%s)：%s\n", doc.Title, origin, url.PathEscape(doc.ID), doc.Description)
+			fmt.Fprintf(&b, "- [%s](%s/tutorial/%s)：%s\n", doc.Title, origin, url.PathEscape(doc.ID), siteText(doc.Description, s))
 		}
 		b.WriteString("\n")
 	}
 	if len(d.FAQs) > 0 {
 		b.WriteString("## 常见问题\n\n")
 		for _, f := range d.FAQs {
-			fmt.Fprintf(&b, "**%s**\n%s\n\n", f.Question, textOf(d.fill(f.Answer, s, origin)))
+			fmt.Fprintf(&b, "**[%s](%s/tutorial/help#faq-%s)**\n%s\n\n", f.Question, origin, url.PathEscape(f.ID), textOf(d.fill(f.Answer, s, origin)))
 		}
 	}
 	if full {
 		b.WriteString("## 教程全文\n\n")
 		for _, doc := range d.Docs {
-			fmt.Fprintf(&b, "### %s\n\n来源：%s/tutorial/%s\n\n%s\n\n", doc.Title, origin, url.PathEscape(doc.ID), markdownText(d.fill(doc.Body, s, origin)))
+			if doc.ID == "pricing-guide" || doc.ID == "help" {
+				continue
+			}
+			fmt.Fprintf(&b, "### %s\n\n来源：%s%s\n\n%s\n\n", doc.Title, origin, doc.path(), markdownText(d.articleBody(doc, s, origin)))
 		}
 	} else {
 		fmt.Fprintf(&b, "## 更多\n\n- [教程全文](%s/llms-full.txt)\n", origin)

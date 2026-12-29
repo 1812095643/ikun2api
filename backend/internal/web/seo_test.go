@@ -30,12 +30,12 @@ func TestSEOHomePageHasMetadataStructuredDataAndText(t *testing.T) {
 			t.Fatal(path)
 		}
 		out := string(renderSEO([]byte(shell), p, s.SiteName))
-		for _, want := range []string{"<title>心链词元 - 模型 API 接入平台</title>", `<meta name="description" content="一个密钥调用主流模型。">`, `<link rel="canonical" href="https://token.example.com/">`, `"@type":"FAQPage"`, `"legalName":"乘序科技"`, `<div class="seo-static"><h1>连接模型</h1><p>为开发者提供模型 API</p>`, `og:title`} {
+		for _, want := range []string{"<title>心链词元｜模型 API 接入平台</title>", `<meta name="description" content="一个密钥调用主流模型。">`, `<link rel="canonical" href="https://token.example.com/">`, `"legalName":"乘序科技"`, `<div class="seo-static"><h1>连接模型</h1><p>为开发者提供模型 API</p>`, `og:title`} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("%s: missing %s in\n%s", path, want, out)
 			}
 		}
-		if strings.Contains(out, "bad()") || strings.Contains(out, ".x{}") || strings.Count(out, "<title>") != 1 {
+		if strings.Contains(out, "FAQPage") || strings.Contains(out, "alternateName") || strings.Contains(out, "bad()") || strings.Contains(out, ".x{}") || strings.Count(out, "<title>") != 1 {
 			t.Fatal("home content must be sanitized and title replaced", out)
 		}
 	}
@@ -94,7 +94,7 @@ func TestSEOFilesForHost(t *testing.T) {
 	d, s := testSEO(t)
 	o := "https://token.example.com"
 	robots := d.robots(o)
-	if !strings.Contains(robots, "Allow: /\n") || !strings.Contains(robots, "Disallow: /admin\n") || !strings.Contains(robots, "Sitemap: https://token.example.com/sitemap.xml") {
+	if strings.Contains(robots, "Allow: /\n") || strings.Contains(robots, "Disallow: /dashboard") || !strings.Contains(robots, "Disallow: /admin\n") || !strings.Contains(robots, "Sitemap: https://token.example.com/sitemap.xml") {
 		t.Fatal(robots)
 	}
 	sm := d.sitemap(s, o)

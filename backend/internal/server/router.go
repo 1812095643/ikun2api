@@ -54,6 +54,9 @@ func SetupRouter(
 		}
 		cachedFrameOrigins.Store(&origins)
 	}
+	if handlers != nil && handlers.Workspace != nil && settingService != nil {
+		settingService.SetPublicCheckinReader(handlers.Workspace.PublicCheckin)
+	}
 	refreshFrameOrigins() // 启动时初始化
 	// Generate deployment-specific files before serving the first client.
 	if settingService != nil {

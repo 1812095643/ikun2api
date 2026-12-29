@@ -658,7 +658,7 @@ onBeforeUnmount(() => {
       :inert="!desktop && !mobileOpen"
     >
       <div v-if="!desktop" class="ikun-drawer-heading">
-        <RouterLink to="/home" class="ikun-drawer-brand" :title="siteName" @click="closeMobile">
+        <RouterLink to="/" class="ikun-drawer-brand" :title="siteName" @click="closeMobile">
           <img :src="siteLogo || '/logo.svg'" alt="" />
           <strong>{{ siteName }}</strong>
         </RouterLink>

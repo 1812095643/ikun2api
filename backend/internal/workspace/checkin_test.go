@@ -201,3 +201,32 @@ func TestCheckinLedgerAndRecordAreAtomic(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicCheckinEffectiveRange(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := Handler{db: db}
+	for _, tc := range []struct{ mode, min, max string }{{"fixed", "0.25", "0.25"}, {"random", "0.001", "0.1"}, {"bad", "", ""}, {"", "", ""}} {
+		rows := sqlmock.NewRows([]string{"mode", "fixed", "min", "max", "updated_at"})
+		if tc.mode != "" {
+			rows.AddRow(tc.mode, "0.25", "0.001", "0.100", time.Now())
+		}
+		mock.ExpectQuery("FROM workspace_checkin_settings WHERE id=1 AND enabled").WillReturnRows(rows)
+		got := h.PublicCheckin(context.Background())
+		if tc.min == "" {
+			if got != nil {
+				t.Fatalf("unexpected reward: %v", got)
+			}
+			continue
+		}
+		if got == nil || got.Minimum != tc.min || got.Maximum != tc.max || got.UpdatedAt == "" {
+			t.Fatalf("unexpected reward: %v", got)
+		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

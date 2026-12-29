@@ -128,6 +128,7 @@ type SettingService struct {
 	defaultSubGroupReader              DefaultSubscriptionGroupReader
 	proxyRepo                          ProxyRepository // for resolving websearch provider proxy URLs
 	cfg                                *config.Config
+	publicCheckin                      func(context.Context) *PublicCheckin
 	onUpdate                           func() // Callback when settings are updated (for cache invalidation)
 	webSearchManagerBuilder            WebSearchManagerBuilder
 	antigravityUAVersionCache          atomic.Value // *cachedAntigravityUserAgentVersion
@@ -411,6 +412,13 @@ func (s *SettingService) GetAllSettings(ctx context.Context) (*SystemSettings, e
 // This is used for cache invalidation (e.g., HTML cache in frontend server)
 func (s *SettingService) SetOnUpdateCallback(callback func()) {
 	s.onUpdate = callback
+}
+
+// NotifyPublicSettingsUpdated 让独立保存的公开设置也能刷新嵌入页面。
+func (s *SettingService) NotifyPublicSettingsUpdated() {
+	if s != nil && s.onUpdate != nil {
+		s.onUpdate()
+	}
 }
 
 // SubscribeChannelMonitorRuntime registers a listener that is invoked after

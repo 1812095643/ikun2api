@@ -67,9 +67,22 @@ func (c *HTMLCache) Get() *CachedHTML {
 
 // Set updates the cache with new rendered HTML
 func (c *HTMLCache) Set(html []byte, settingsJSON []byte) {
+	c.setIfCurrent(html, settingsJSON, c.version())
+}
+
+func (c *HTMLCache) version() uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.settingsVersion
+}
+
+// 读取配置期间若发生保存，旧请求不得覆盖刚失效的缓存。
+func (c *HTMLCache) setIfCurrent(html, settingsJSON []byte, version uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
+	if version != c.settingsVersion {
+		return
+	}
 	c.cachedHTML = html
 	c.settingsJSON = settingsJSON
 	c.etag = c.generateETag(settingsJSON)

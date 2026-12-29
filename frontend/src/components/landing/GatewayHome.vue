@@ -75,7 +75,9 @@ function returnHome(event: MouseEvent) {
 
 <template>
   <div class="ikun-auth-page gateway-home">
-    <AuthMasthead :dark="isDark" @toggle-theme="$emit('theme')" @click="returnHome" />
+    <AuthMasthead :dark="isDark" @toggle-theme="$emit('theme')" @click="returnHome">
+      <template #links><RouterLink to="/pricing-guide">{{ t('auth.page.pricingGuide') }}</RouterLink></template>
+    </AuthMasthead>
     <nav class="gateway-chapters" :aria-label="t('home.gateway.chapters')">
       <button v-for="(label, index) in chapters" :key="index" type="button" :aria-label="label" :title="label"
         :aria-current="index === current ? 'step' : undefined" @click="goTo(index)" />
@@ -121,6 +123,13 @@ function returnHome(event: MouseEvent) {
             </article>
           </div>
           <GatewayActions :can-register="canRegister" :dashboard-path="dashboardPath" />
+          <nav v-if="menuVisible('/tutorial')" class="gateway-start-steps" :aria-label="t('home.gateway.start')">
+            <RouterLink to="/tutorial/keys">{{ t('auth.page.createKeyStep') }}</RouterLink>
+            <span aria-hidden="true">→</span>
+            <RouterLink to="/tutorial/import">{{ t('auth.page.importStep') }}</RouterLink>
+            <span aria-hidden="true">→</span>
+            <RouterLink to="/tutorial/first-api">{{ t('auth.page.messageStep') }}</RouterLink>
+          </nav>
           <button type="button" class="gateway-top" @click="goTo(0)">
             <UpOutlined aria-hidden="true" /> {{ t('home.gateway.start') }}
           </button>
@@ -313,6 +322,18 @@ h1 {
 .gateway-principles h3 { font-size: 21px; margin: 18px 0 10px; }
 .gateway-principles p { margin: 0; font-size: 16px; line-height: 1.85; color: var(--gateway-ink); }
 .gateway-benefits :deep(.auth-site-footer) { position: absolute; inset: auto 0 0; }
+.gateway-start-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0 clamp(6px, 1vw, 14px);
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--gateway-muted);
+}
+.gateway-start-steps a { padding-block: 8px; color: inherit; }
+.gateway-start-steps a:hover { color: var(--auth-accent); }
 .gateway-top {
   display: inline-flex;
   align-items: center;
