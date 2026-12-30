@@ -13,6 +13,7 @@ import (
 )
 
 type Evaluator struct {
+	sources       sourceSet
 	Report        func(string, time.Time, error)
 	Store         *store.Store
 	Manager       *incidents.Manager
@@ -105,19 +106,12 @@ func (e *Evaluator) Poll(ctx context.Context) (result error) {
 		checkpoint.TaskCycle = now
 	}
 	checkpoint.TaskAfter = nextTask
-	cursors, err := e.Store.Cursors(ctx)
+	view, err := e.sources.read(ctx, e.Store, now)
 	if err != nil {
 		return err
 	}
-	for _, c := range cursors {
-		staleAfter := 2 * time.Minute
-		if c.Source == "notification" {
-			continue
-		}
-		if strings.Contains(c.Source, "reconcile") {
-			staleAfter = 2 * time.Hour
-		}
-		if !c.LastSuccess.IsZero() && now.Sub(c.LastSuccess) > staleAfter {
+	for _, c := range view.active {
+		if view.overdue[c.Source] {
 			all = append(all, domain.Observation{Schema: 1, Site: cfg.Site, Source: "monitor", EventID: fmt.Sprintf("stale:%s:%d", c.Source, now.Unix()/30), Kind: "source.unavailable", TaskID: c.Source, Reason: "stale_heartbeat", Quality: domain.Fresh, OccurredAt: now, ObservedAt: now})
 		}
 	}
@@ -139,8 +133,15 @@ func (e *Evaluator) Poll(ctx context.Context) (result error) {
 	if err != nil {
 		return err
 	}
-	complete := !truncated && incidents.SourcesFresh(cursors, now)
+	complete := !truncated && incidents.SourcesFresh(view.active, now)
+	if complete {
+		all = append(all, view.gatewayRecoveries(active, cfg.Site)...)
+	}
 	for _, f := range detectors.Evaluate(all, now, cfg, active...) {
+		// 时间窗口仍可能含退役前的缺口，不能据此重新打开已归档的来源事件。
+		if f.Rule == "M01" && view.retired[f.Scope] {
+			continue
+		}
 		if f.Healthy && !complete {
 			continue
 		}
@@ -151,8 +152,8 @@ func (e *Evaluator) Poll(ctx context.Context) (result error) {
 			return err
 		}
 	}
-	if !truncated && incidents.SourcesFresh(cursors, now) {
-		if _, err = e.Manager.CloseQuiet(ctx, cfg, now); err != nil {
+	if complete {
+		if _, err = e.Manager.CloseInactive(ctx, cfg, now, view.retired); err != nil {
 			return err
 		}
 	}

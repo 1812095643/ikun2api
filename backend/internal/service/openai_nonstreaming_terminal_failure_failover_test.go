@@ -278,7 +278,7 @@ func TestNonStreamingSSEToJSON_DeterministicClientErrorAfterCompactKeepaliveComm
 	waitForKeepaliveBeats()
 
 	svc := newNonStreamingFailoverService()
-	data := `{"type":"error","error":{"type":"invalid_request_error","code":"invalid_prompt","message":"Response input messages must contain the word 'json' in some form to use 'text.format' of type 'json_object'."}}`
+	data := `{"type":"error","error":{"type":"invalid_request_error","code":"invalid_prompt","param":"input[1].content","message":"Response input messages must contain the word 'json' in some form to use 'text.format' of type 'json_object'."}}`
 
 	res, err := svc.handleSSEToJSON(newNonStreamingSSEResponse(), c, newNonStreamingFailoverAccount(), sseTerminalBody("error", data), "model", "model")
 	require.Nil(t, res)
@@ -296,6 +296,10 @@ func TestNonStreamingSSEToJSON_DeterministicClientErrorAfterCompactKeepaliveComm
 	require.Contains(t, body, "event: response.failed")
 	require.Contains(t, body, `"code":"invalid_prompt"`)
 	require.Contains(t, body, "json_object")
+	events := parseCompactBridgeSSE(t, stripKeepaliveComments(body))
+	require.Len(t, events, 1)
+	require.Equal(t, "input[1].content", gjson.Get(events[0][1], "response.error.param").String())
+	require.False(t, gjson.Get(events[0][1], "response.usage").Exists())
 }
 
 func TestIsOpenAIStreamDeterministicClientError_GuardsProviderAndTransientErrors(t *testing.T) {

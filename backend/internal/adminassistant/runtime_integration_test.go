@@ -229,11 +229,11 @@ func TestGrantRotationAndRecoveryPostgres(t *testing.T) {
 		require.NoError(t, err)
 	}
 	call := &toolCall{Name: "tool_search", Arguments: map[string]any{"query": "今日流水"}}
-	result, _, err := r.tool(ctx, l, fresh, roundTools(l), call)
+	result, _, err := r.tool(ctx, l, &fresh, roundTools(l), call)
 	require.NoError(t, err)
 	require.Contains(t, result, "admin_payment_dashboard")
 	auth.revoked.Store(true)
-	_, _, err = r.tool(ctx, l, fresh, roundTools(l), call)
+	_, _, err = r.tool(ctx, l, &fresh, roundTools(l), call)
 	require.ErrorIs(t, err, ErrSession)
 	_, err = s.db.Exec("UPDATE runs SET lease_until=?", nowMS())
 	require.NoError(t, err)
@@ -242,4 +242,35 @@ func TestGrantRotationAndRecoveryPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Greater(t, resumed.generation, l.generation)
 	require.ErrorIs(t, r.check(ctx, resumed), ErrSession)
+}
+
+func TestHandoffRevokesOutgoingGrantPostgres(t *testing.T) {
+	db := localLedger(t)
+	ctx := t.Context()
+	s, user, cid := testStore(t)
+	ledger, err := agenttools.NewExecutionLedger(db)
+	require.NoError(t, err)
+	r := &Runtime{store: s, db: db, auth: &testSession{}, ledger: ledger, ctx: ctx}
+	r.online.Store(true)
+	req := dispatchTo(Meijiaoyang)
+	req.AllowHandoff = true
+	_, err = s.dispatch(ctx, user, cid, req)
+	require.NoError(t, err)
+	l, err := s.claim(ctx, Meijiaoyang, 1)
+	require.NoError(t, err)
+	grant, err := r.newGrant(ctx, l)
+	require.NoError(t, err)
+	outgoing := grant
+	call := &toolCall{Name: "handoff", Arguments: map[string]any{"brief": "请核对支付情况"}}
+	_, terminal, err := r.tool(ctx, l, &grant, roundTools(l), call)
+	require.NoError(t, err)
+	require.True(t, terminal)
+	_, err = ledger.ValidateTask(ctx, r.auth, outgoing, l.task, l.agent, time.Now())
+	require.ErrorIs(t, err, agenttools.ErrInvalidTaskGrant)
+	next, err := s.claim(ctx, Zhengxiatou, 1)
+	require.NoError(t, err)
+	fresh, err := r.newGrant(ctx, next)
+	require.NoError(t, err)
+	_, err = ledger.ValidateTask(ctx, r.auth, fresh, next.task, next.agent, time.Now())
+	require.NoError(t, err)
 }

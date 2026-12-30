@@ -1,15 +1,17 @@
 package handler
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/MACOS-DO/sub4api/internal/config"
 	"github.com/MACOS-DO/sub4api/internal/server/middleware"
 	"github.com/MACOS-DO/sub4api/internal/service"
+	"github.com/MACOS-DO/sub4api/internal/testutil/subscriptiontest"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -20,25 +22,18 @@ func TestUsageUnrestrictedIncludesWeeklyWindowStart(t *testing.T) {
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodGet, "/v1/usage", nil)
 
-	weeklyWindowStart := time.Date(2026, time.July, 13, 0, 30, 0, 0, time.FixedZone("UTC+8", 8*60*60))
-	c.Set(string(middleware.ContextKeySubscription), &service.UserSubscription{
-		WeeklyWindowStart: &weeklyWindowStart,
-	})
-
-	handler := &GatewayHandler{}
-	handler.usageUnrestricted(
-		c,
-		context.Background(),
-		&service.APIKey{Group: &service.Group{
-			Name:             "Weekly plan",
-			SubscriptionType: service.SubscriptionTypeSubscription,
-		}},
-		middleware.AuthSubject{},
-		nil,
-		nil,
-		nil,
-	)
-
+	weeklyWindowStart := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	client, m := subscriptiontest.Client(t)
+	m.ExpectQuery("SELECT count").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	m.ExpectQuery("FROM universal_subscriptions").WithArgs(7, 0, "", sqlmock.AnyArg(), 200, 0).WillReturnRows(subscriptiontest.ActiveRows(7, weeklyWindowStart, 1))
+	subscriptiontest.ExpectHolds(m, 0)
+	m.ExpectQuery("FROM users").WithArgs(7).WillReturnRows(sqlmock.NewRows([]string{"email", "username"}).AddRow("test@example.test", "test"))
+	billing := service.ProvideBillingCacheService(nil, nil, nil, nil, nil, nil, &config.Config{}, nil, client)
+	t.Cleanup(billing.Stop)
+	c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 42, UserID: 7, FundingSource: service.FundingSourceUniversal})
+	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 7})
+	handler := &GatewayHandler{billingCacheService: billing}
+	handler.Usage(c)
 	require.Equal(t, http.StatusOK, recorder.Code)
 	var response struct {
 		Subscription struct {

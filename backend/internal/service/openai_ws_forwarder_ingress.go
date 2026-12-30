@@ -665,13 +665,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			storeDisabled,
 		)
 		currentBridgePayload := firstPayload
-		// Keep the first turn as the stable conversation seed. The mapped model
-		// is resolved again for each turn below so an in-connection model switch
-		// cannot reuse another model's upstream cache identity.
-		grokCacheSeedPayload := firstPayload.payloadRaw
-		// The seed is fixed for this socket. Keep only the last model's digest;
-		// never retain a second copy of the first frame or share it across sockets.
-		var cachedSeedModel, cachedSeedIdentity string
+		// 每个连接只保留首帧和当前模型的缓存标识，不跨连接保存转换后的大正文。
+		grokCache := grokWSCache{seed: firstPayload.payloadRaw}
 		history := openAIWSLegacyBridgeHistory{budget: &ResponsesWSBridgeHistory{}}
 		if hooks != nil && hooks.BridgeHistory != nil {
 			history.budget = hooks.BridgeHistory
@@ -755,7 +750,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			bridgePayloadRaw := currentBridgePayload.payloadRaw
 			bridgePayloadBytes := currentBridgePayload.payloadBytes
-			toolOutputCoverage := AnalyzeToolCallOutputContextCoverageBytes(currentBridgePayload.payloadRaw)
+			// 必须在上下文修正之后取值。仅在当前帧中共享，回放改写后的请求仍按新正文处理。
+			input := gjson.Get(openAIWSPayloadStringView(currentBridgePayload.payloadRaw), "input")
+			toolOutputCoverage := analyzeToolCallOutputInput(input)
 			needsBridgeReplay := currentBridgePayload.previousResponseID != "" ||
 				(toolOutputCoverage.HasFunctionCallOutput && !toolOutputCoverage.ContextCoversAllCallIDs)
 			if needsBridgeReplay && historyLost {
@@ -793,9 +790,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			var turnReplayInputExists, turnAccountFailoverInputExists bool
 			var turnItems []json.RawMessage
 			var turnItemsExists, turnItemsParsed bool
-			cacheTurn := ResponsesWSBridgeReplayInputFits(currentBridgePayload.payloadRaw, ResponsesWSBridgeHistoryLimit)
+			cacheTurn := bridgeReplayInputFits(input, ResponsesWSBridgeHistoryLimit)
 			if cacheTurn {
-				items, exists, extractErr := openAIWSExtractNormalizedInputSequence(currentBridgePayload.payloadRaw)
+				items, exists, extractErr := normalizedWSInputItems(currentBridgePayload.payloadRaw, input)
 				if extractErr != nil {
 					return fmt.Errorf("build websocket http bridge replay input: %w", extractErr)
 				}
@@ -806,9 +803,14 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					turnReplayInput, turnReplayInputExists = buildOpenAIWSReplayInputSequenceFromItems(
 						bridgeReplayInput, bridgeReplayInputExists, items, exists, needsBridgeReplay,
 					)
-					turnAccountFailoverInput, turnAccountFailoverInputExists = buildOpenAIWSReplayInputSequenceFromItems(
-						bridgeAccountFailoverInput, bridgeAccountFailoverInputExists, items, exists, needsBridgeReplay,
-					)
+					if needsBridgeReplay && bridgeReplayInputExists && bridgeAccountFailoverInputExists && sameBridgeHistory(bridgeReplayInput, bridgeAccountFailoverInput) {
+						turnAccountFailoverInput = reuseBridgeReplayItems(turnReplayInput, items)
+						turnAccountFailoverInputExists = turnReplayInputExists
+					} else {
+						turnAccountFailoverInput, turnAccountFailoverInputExists = buildOpenAIWSReplayInputSequenceFromItems(
+							bridgeAccountFailoverInput, bridgeAccountFailoverInputExists, items, exists, needsBridgeReplay,
+						)
+					}
 					turnBytes := ResponsesWSBridgeReplayUnionBytes(turnReplayInput, turnAccountFailoverInput)
 					cacheTurn = history.resize(turnBytes)
 				}
@@ -824,7 +826,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				// 本轮不进入历史，但独立请求仍须能跨账号重试：failover 输入仅在本轮
 				// 生命周期内引用（回合结束即随 historyLost 丢弃），不占用历史预算。
 				if !turnItemsParsed {
-					items, exists, extractErr := openAIWSExtractNormalizedInputSequence(currentBridgePayload.payloadRaw)
+					items, exists, extractErr := normalizedWSInputItems(currentBridgePayload.payloadRaw, input)
 					if extractErr != nil {
 						return fmt.Errorf("build websocket http bridge failover input: %w", extractErr)
 					}
@@ -849,27 +851,20 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					turn,
 					len(turnReplayInput),
 					currentBridgePayload.previousResponseID != "",
-					openAIWSRawPayloadHasToolCallOutput(currentBridgePayload.payloadRaw),
+					toolOutputCoverage.HasFunctionCallOutput,
 				)
 			}
-			grokCacheIdentity := ""
 			if account.Platform == PlatformGrok {
-				model := resolveGrokWSUpstreamModel(account, currentBridgePayload.payloadRaw, currentBridgePayload.originalModel)
-				if model != cachedSeedModel {
-					cachedSeedIdentity, err = resolveGrokWSCacheIdentity(c, account, grokCacheSeedPayload, currentBridgePayload.payloadRaw, currentBridgePayload.originalModel)
-					if err != nil {
-						return fmt.Errorf("resolve Grok websocket cache identity: %w", err)
-					}
-					cachedSeedModel = model
+				if err := grokCache.prepare(c, account, currentBridgePayload.payloadRaw, bridgePayloadRaw, currentBridgePayload.originalModel, turn); err != nil {
+					return fmt.Errorf("resolve Grok websocket cache identity: %w", err)
 				}
-				grokCacheIdentity = cachedSeedIdentity
 			}
 			collector := &openAIWSToolCallReplayCollector{
 				all:      openAIWSReplayOutput{reserve: history.reserve},
 				reserve:  history.reserve,
 				disabled: !cacheTurn,
 			}
-			result, bridgeErr := s.proxyOpenAIWSHTTPBridgeTurn(
+			result, bridgeErr := s.forwardWSHTTPBridgeTurn(
 				ctx,
 				c,
 				account,
@@ -880,7 +875,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				currentBridgePayload.imageBillingModel,
 				currentBridgePayload.imageSizeTier,
 				currentBridgePayload.imageInputSize,
-				grokCacheIdentity,
+				&grokCache,
 				turn,
 				collector,
 				writeClientMessage,

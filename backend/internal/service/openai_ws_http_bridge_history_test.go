@@ -270,6 +270,24 @@ func TestOpenAIWSHTTPBridgeCompactionHistory(t *testing.T) {
 	require.Equal(t, []json.RawMessage{message, assistant, summary}, retry)
 }
 
+func TestResponsesWSBridgeReusePreservesHistoryBudget(t *testing.T) {
+	first := json.RawMessage(`"first"`)
+	second := json.RawMessage(`"second"`)
+	history := []json.RawMessage{first, second}
+	failover := []json.RawMessage{first, second}
+	require.True(t, sameBridgeHistory(history, failover))
+	require.False(t, sameBridgeHistory(history, []json.RawMessage{first, json.RawMessage(`"edited"`)}))
+	require.False(t, sameBridgeHistory(history, []json.RawMessage{first, second[:5]}))
+	require.False(t, sameBridgeHistory(history, CloneResponsesWSBridgeReplayItems(history)))
+	for _, current := range [][]json.RawMessage{nil, {json.RawMessage(`"next"`)}, {first, second, json.RawMessage(`"next"`)}} {
+		merged, _ := buildOpenAIWSReplayInputSequenceFromItems(history, true, current, true, true)
+		separate, _ := buildOpenAIWSReplayInputSequenceFromItems(failover, true, current, true, true)
+		reused := reuseBridgeReplayItems(merged, current)
+		require.Equal(t, separate, reused)
+		require.Equal(t, ResponsesWSBridgeReplayUnionBytes(merged, separate), ResponsesWSBridgeReplayUnionBytes(merged, reused))
+	}
+}
+
 func TestResponsesWSBridgeReplayUnionBytes(t *testing.T) {
 	shared := []json.RawMessage{json.RawMessage(`{"a":1}`), json.RawMessage(`{"b":2}`)}
 	require.Equal(t, ResponsesWSBridgeReplayItemsBytes(shared), ResponsesWSBridgeReplayUnionBytes(shared, shared))

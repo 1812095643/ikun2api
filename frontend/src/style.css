@@ -1,3 +1,4 @@
+@import './assets/fonts/noto-sans-sc/regular.css';
 @import './styles/console-typography.css';
 
 @tailwind base;

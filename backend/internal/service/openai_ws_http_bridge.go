@@ -2,6 +2,7 @@ package service
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -202,7 +203,23 @@ func skipOpenAIWSJSONSpace(payload []byte, i int) int {
 }
 
 func scanOpenAIWSJSONString(payload []byte, i int) int {
-	for i++; i < len(payload); i++ {
+	i++
+	// 大帧的普通文本和图片先批量查找引号，遇到转义时按原规则逐对跳过反斜杠。
+	if len(payload)-i >= 256 {
+		offset := bytes.IndexByte(payload[i:], '"')
+		if offset < 0 {
+			return len(payload)
+		}
+		start := i
+		i += offset
+		if i == start || payload[i-1] != '\\' {
+			return i + 1
+		}
+		for i > start && payload[i-1] == '\\' {
+			i--
+		}
+	}
+	for ; i < len(payload); i++ {
 		switch payload[i] {
 		case '\\':
 			i++
@@ -241,6 +258,14 @@ func skipOpenAIWSJSONValue(payload []byte, i int) int {
 }
 
 func prepareOpenAIWSHTTPBridgeBody(account *Account, payload []byte) ([]byte, error) {
+	body, err := decodeOpenAIWSHTTPBridgeBody(account, payload)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(body)
+}
+
+func decodeOpenAIWSHTTPBridgeBody(account *Account, payload []byte) (map[string]any, error) {
 	var body map[string]any
 	if err := decodeOpenAIJSONUseNumber(payload, &body); err != nil {
 		return nil, err
@@ -253,7 +278,7 @@ func prepareOpenAIWSHTTPBridgeBody(account *Account, payload []byte) ([]byte, er
 	delete(body, "previous_response_id")
 	deleteOpenAIResponsesNoneReasoningEffortFromObject(account, body)
 	body["stream"] = true
-	return json.Marshal(body)
+	return body, nil
 }
 
 type openAIWSToolCallReplayCollector struct {
@@ -450,7 +475,7 @@ func buildOpenAIWSHTTPBridgeFailedEvent(responseID, model string, createdAt int6
 	return body
 }
 
-func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
+func (s *OpenAIGatewayService) forwardWSHTTPBridgeTurn(
 	ctx context.Context,
 	c *gin.Context,
 	account *Account,
@@ -461,7 +486,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	imageBillingModel string,
 	imageSizeTier string,
 	imageInputSize string,
-	grokCacheIdentity string,
+	grokCache *grokWSCache,
 	turn int,
 	replayCollector *openAIWSToolCallReplayCollector,
 	writeClientMessage func([]byte) error,
@@ -480,10 +505,18 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 	responseModelObserver := &upstreamResponseModelObserver{}
 
-	body, err := prepareOpenAIWSHTTPBridgeBody(account, payload)
+	inheritedState, _ := openAIWSHTTPBridgeToolStateFromContext(c)
+	body, textInput, err := prepareWSBridgeTurnBody(account, payload, inheritedState)
 	if err != nil {
 		return nil, fmt.Errorf("prepare http bridge body: %w", err)
 	}
+	// 仅纯文本可以共用转换结果。工具、图片和继承映射仍在任何请求适配前独立计算。
+	if grokCache.pending && textInput == nil {
+		if err := grokCache.resolve(c, account, payload, originalModel); err != nil {
+			return nil, fmt.Errorf("resolve Grok websocket cache identity: %w", err)
+		}
+	}
+	seedUnchanged := grokCache.pending
 	// Codex fingerprint convergence, same as Forward / forwardOpenAIPassthrough. Builders only read
 	// staged IDs; without staging, the bridge sends no account-level session_id, so clients without
 	// prompt_cache_key get random upstream prompt-cache routing and rarely hit the cache.
@@ -501,23 +534,25 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			}
 			if fpChanged {
 				body = fpBody
+				seedUnchanged = false
 			}
 		}
 		stageCodexFingerprintIDs(c, fpIDs)
 	}
-	grokIntentSourceBody := append([]byte(nil), body...)
-	_, grokExplicitToolsField := openAIWSHTTPBridgeRawField(grokIntentSourceBody, "tools")
-	grokExplicitToolIntent := account.Platform == PlatformGrok && hasGrokResponsesToolIntent(grokIntentSourceBody)
+	var grokIntentSourceBody []byte
 	var clientToolMapping apicompat.ResponsesClientToolMapping
 	functionToolUpstream := (account.Platform == PlatformOpenAI && account.Type == AccountTypeAPIKey) || account.Platform == PlatformGrok
 	if functionToolUpstream {
+		var grokExplicitToolsField, grokExplicitToolIntent bool
 		if account.Platform == PlatformGrok {
+			grokIntentSourceBody = append([]byte(nil), body...)
+			_, grokExplicitToolsField = openAIWSHTTPBridgeRawField(grokIntentSourceBody, "tools")
+			grokExplicitToolIntent = hasGrokResponsesToolIntent(grokIntentSourceBody)
 			body, err = sanitizeGrokResponsesInput(body)
 			if err != nil {
 				return nil, fmt.Errorf("sanitize Grok WS HTTP bridge input: %w", err)
 			}
 		}
-		inheritedState, _ := openAIWSHTTPBridgeToolStateFromContext(c)
 		inheritedLoweredTools := decodeOpenAIWSHTTPBridgeLoweredTools(inheritedState.LoweredTools)
 		body, clientToolMapping, err = adaptResponsesClientToolsForFunctionUpstreamWithMapping(
 			body,
@@ -545,7 +580,8 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			LoweredTools:  loweredTools,
 		})
 	}
-	if account.Platform != PlatformGrok && isOpenAIResponsesLiteWebSocketPayload(payload) {
+	responsesLite := account.Platform != PlatformGrok && isOpenAIResponsesLiteWebSocketPayload(payload)
+	if responsesLite {
 		liteBody, liteChanged, liteErr := normalizeOpenAIResponsesLitePayloadForAccount(body, account)
 		if liteErr != nil {
 			return nil, fmt.Errorf("normalize responses Lite payload: %w", liteErr)
@@ -564,14 +600,14 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		var upstreamReq *http.Request
 		var buildErr error
 		if account.Platform == PlatformGrok {
-			upstreamReq, buildErr = buildGrokResponsesRequest(upstreamCtx, c, account, requestBody, token, grokCacheIdentity, s.cfg, s.settingService)
+			upstreamReq, buildErr = buildGrokResponsesRequest(upstreamCtx, c, account, requestBody, token, grokCache.identity, s.cfg, s.settingService)
 		} else {
 			upstreamReq, buildErr = s.buildUpstreamRequestOpenAIPassthrough(upstreamCtx, c, account, requestBody, token)
 		}
 		if buildErr != nil {
 			return nil, buildErr
 		}
-		if account.Platform != PlatformGrok && isOpenAIResponsesLiteWebSocketPayload(payload) {
+		if responsesLite {
 			upstreamReq.Header.Set(responsesLiteHeader, "true")
 		}
 		if err := applyMappedGPT55LiteCompatibility(upstreamReq, account, requestBody); err != nil {
@@ -581,18 +617,35 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 	if account.Platform == PlatformGrok {
 		upstreamModel := resolveGrokWSUpstreamModel(account, body, originalModel)
-		body, err = patchGrokResponsesBody(body, upstreamModel)
+		// 只在元数据仍逐字节相同的情况下使用最终正文。任何改写都退回按首帧独立计算。
+		share := seedUnchanged && upstreamModel == grokCache.model && bytes.Equal(grokIntentSourceBody, body)
+		if grokCache.pending && !share {
+			if err := grokCache.resolve(c, account, payload, originalModel); err != nil {
+				return nil, fmt.Errorf("resolve Grok websocket cache identity: %w", err)
+			}
+		}
+		body, err = textInput.patchGrokBody(body, upstreamModel)
 		if err != nil {
 			return nil, err
 		}
-		grokMixedCacheIntentBody := append([]byte(nil), body...)
-		body, err = applyGrokResponsesCacheIdentity(body, grokIntentSourceBody, grokCacheIdentity, account.IsGrokOAuth())
+		if share {
+			grokCache.identity = resolveGrokCacheIdentity(c, body, "", upstreamModel)
+			grokCache.pending = false
+		}
+		// 纯文本路径已排除工具声明和继承映射，无需为混合工具路由再复制一份完整正文。
+		var grokMixedCacheIntentBody []byte
+		if textInput == nil {
+			grokMixedCacheIntentBody = append([]byte(nil), body...)
+		}
+		body, err = applyGrokResponsesCacheIdentity(body, grokIntentSourceBody, grokCache.identity, account.IsGrokOAuth())
 		if err != nil {
 			return nil, fmt.Errorf("apply grok prompt cache identity: %w", err)
 		}
-		body, err = applyGrokFreeRequestToolCacheRoute(c, body, grokMixedCacheIntentBody, account, grokCacheIdentity)
-		if err != nil {
-			return nil, fmt.Errorf("apply grok Free function-tool cache route: %w", err)
+		if textInput == nil {
+			body, err = applyGrokFreeRequestToolCacheRoute(c, body, grokMixedCacheIntentBody, account, grokCache.identity)
+			if err != nil {
+				return nil, fmt.Errorf("apply grok Free function-tool cache route: %w", err)
+			}
 		}
 	}
 	actualModel := strings.TrimSpace(gjson.GetBytes(body, "model").String())
@@ -1107,18 +1160,46 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	return resultWithUsage(), terminalErr
 }
 
+type grokWSCache struct {
+	seed            []byte
+	model, identity string
+	pending         bool
+}
+
+func (cache *grokWSCache) prepare(c *gin.Context, account *Account, current, forward []byte, original string, turn int) error {
+	model := resolveGrokWSUpstreamModel(account, current, original)
+	if model == cache.model {
+		return nil
+	}
+	cache.model = model
+	// 仅首轮大帧且仍是同一份未改写的输入时，才允许在发送前复用转换结果。
+	if turn == 1 && len(current) >= grokWSTextThreshold &&
+		sameResponsesWSBridgeReplayBody(cache.seed, current) && sameResponsesWSBridgeReplayBody(current, forward) &&
+		getAPIKeyIDFromContext(c) > 0 && !isOpenAIResponsesCompactPath(c) {
+		cache.pending = true
+		return nil
+	}
+	return cache.resolve(c, account, current, original)
+}
+
+func (cache *grokWSCache) resolve(c *gin.Context, account *Account, current []byte, original string) error {
+	identity, err := resolveGrokWSCacheIdentity(c, account, cache.seed, current, original)
+	cache.identity, cache.pending = identity, false
+	return err
+}
+
 func resolveGrokWSCacheIdentity(c *gin.Context, account *Account, seedPayload, currentPayload []byte, originalModel string) (string, error) {
 	// Same exclusions as resolveGrokCacheIdentity. Do not reparse and
 	// normalize the conversation seed when cache routing is inapplicable.
 	if getAPIKeyIDFromContext(c) <= 0 || isOpenAIResponsesCompactPath(c) {
 		return "", nil
 	}
-	body, err := prepareOpenAIWSHTTPBridgeBody(account, seedPayload)
+	body, textInput, err := prepareWSBridgeTurnBody(account, seedPayload, openAIWSHTTPBridgeToolState{})
 	if err != nil {
 		return "", err
 	}
 	upstreamModel := resolveGrokWSUpstreamModel(account, currentPayload, originalModel)
-	body, err = patchGrokResponsesBody(body, upstreamModel)
+	body, err = textInput.patchGrokBody(body, upstreamModel)
 	if err != nil {
 		return "", err
 	}

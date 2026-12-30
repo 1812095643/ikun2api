@@ -91,7 +91,7 @@ func TestAssistantCreditPostgres(t *testing.T) {
 		require.NoError(t, e)
 		grant, e := r.issueGrant(ctx, l, []string{spec.Name}, time.Now())
 		require.NoError(t, e)
-		_, pause, e := r.tool(ctx, l, grant, []Tool{l.discovery(spec)}, &toolCall{Name: spec.Name, Arguments: map[string]any{"id": float64(8), "body": map[string]any{"balance": float64(100), "operation": "add"}}})
+		_, pause, e := r.tool(ctx, l, &grant, []Tool{l.discovery(spec)}, &toolCall{Name: spec.Name, Arguments: map[string]any{"id": float64(8), "body": map[string]any{"balance": float64(100), "operation": "add"}}})
 		require.NoError(t, e)
 		require.True(t, pause)
 		read := func() RunStatus {

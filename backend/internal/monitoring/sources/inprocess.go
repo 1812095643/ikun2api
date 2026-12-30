@@ -16,7 +16,8 @@ type InProcess struct {
 	Instance string
 }
 
-func (s *InProcess) Name() string { return "gateway." + s.Instance }
+func GatewayName(instance string) string { return "gateway." + instance }
+func (s *InProcess) Name() string        { return GatewayName(s.Instance) }
 func (s *InProcess) Poll(_ context.Context, c domain.Cursor, now time.Time) (Batch, error) {
 	if s.Hub == nil {
 		return Batch{}, ErrSourceUnavailable

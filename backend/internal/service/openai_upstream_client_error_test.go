@@ -290,6 +290,29 @@ func TestIsOpenAIDeterministicClientError(t *testing.T) {
 	}
 }
 
+func TestWriteOpenAIUpstreamClientErrorAfterKeepalive(t *testing.T) {
+	for _, tc := range []struct{ name, body, param string }{
+		{"path", openAIInvalidFunctionParametersBody, "input[8].tools[1].tools[2].parameters"},
+		{"object", `{"error":{"param":{"detail":"secret123"}}}`, ""},
+		{"oversized", `{"error":{"param":"` + strings.Repeat("a", openAIPassthroughClientErrorFieldMaxBytes+1) + `"}}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, rec := newCompactBridgeTestContext(t, true)
+			stop := StartOpenAICompactSSEKeepalive(c, keepaliveTestInterval)
+			defer stop()
+			waitForKeepaliveBeats()
+			writeOpenAIUpstreamClientError(c, http.StatusBadRequest, []byte(tc.body), "invalid input")
+			events := parseCompactBridgeSSE(t, stripKeepaliveComments(rec.Body.String()))
+			require.Len(t, events, 1)
+			require.Equal(t, "response.failed", events[0][0])
+			field := gjson.Get(events[0][1], "response.error.param")
+			require.Equal(t, tc.param != "", field.Exists())
+			require.Equal(t, tc.param, field.String())
+			require.NotContains(t, rec.Body.String(), "secret123")
+		})
+	}
+}
+
 func TestWriteOpenAIUpstreamClientError_PayloadShape(t *testing.T) {
 	cases := []struct {
 		name        string

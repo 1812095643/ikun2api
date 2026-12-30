@@ -54,35 +54,35 @@ func writeOpenAIContextLengthExceededError(c *gin.Context, statusCode int, messa
 }
 
 func writeOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte, upstreamMsg string) {
-	errType := strings.TrimSpace(gjson.GetBytes(body, "error.type").String())
+	errType := openAIPassthroughClientErrorField(nil, gjson.GetBytes(body, "error.type"))
 	if errType == "" {
 		errType = openAIUpstreamClientErrorFallbackType
 	}
-	code := strings.TrimSpace(extractUpstreamErrorCode(body))
+	code := openAIPassthroughClientErrorCode(nil, body)
 	message := strings.TrimSpace(upstreamMsg)
 	if message == "" {
 		message = openAIUpstreamClientErrorFallbackMessage
 	}
+	param := openAIPassthroughClientErrorField(nil, gjson.GetBytes(body, "error.param"))
+	errorPayload := openAIClientErrorBody(errType, code, param, message)
 	if isOpenAISSEStreamCommitted(c) {
-		sseCode := code
-		if sseCode == "" {
-			sseCode = errType
-		}
-		writeOpenAICompactSSERequestScopedFailureEvent(c, statusCode, errType, sseCode, message)
+		writeOpenAIResponsesSSEFailureEvent(c, statusCode, errorPayload, errType, true)
 		return
 	}
-	errorPayload := gin.H{
-		"type":    errType,
-		"message": message,
-	}
-	if code != "" {
-		errorPayload["code"] = code
-	}
-	if param := strings.TrimSpace(gjson.GetBytes(body, "error.param").String()); param != "" {
-		errorPayload["param"] = param
-	}
-
 	writeOpenAIResponsesErrorJSON(c, statusCode, gin.H{"error": errorPayload})
+}
+
+// 由调用方完成上游字段的提取和脱敏。JSON 和保活后 SSE 共用错误字段，
+// 避免切换传输格式时丢失出错参数。SSE 缺失的 code 由统一写出逻辑从 type 补全。
+func openAIClientErrorBody(errType, code, param, message string) gin.H {
+	body := gin.H{"type": errType, "message": message}
+	if code != "" {
+		body["code"] = code
+	}
+	if param != "" {
+		body["param"] = param
+	}
+	return body
 }
 
 // WriteOpenAIUpstreamClientError preserves a structured deterministic upstream

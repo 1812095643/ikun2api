@@ -120,7 +120,21 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool, call *toolCall) (result string, terminal bool, err error) {
+// 退出时即使任务上下文已取消，也只撤销本轮持有的凭证。撤销失败时保留凭证供退出清理重试。
+func (r *Runtime) revokeGrant(l lease, grant *string) error {
+	if *grant == "" {
+		return nil
+	}
+	cleanup, stop := context.WithTimeout(context.Background(), 2*time.Second)
+	defer stop()
+	if err := r.ledger.RevokeIssuedGrant(cleanup, l.task, l.agent, *grant, time.Now()); err != nil {
+		return err
+	}
+	*grant = ""
+	return nil
+}
+
+func (r *Runtime) tool(ctx context.Context, l lease, grant *string, tools []Tool, call *toolCall) (result string, terminal bool, err error) {
 	if err = r.check(ctx, l); err != nil {
 		return "", false, err
 	}
@@ -187,9 +201,9 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 	var bound agenttools.TaskAuthorization
 	switch call.Name {
 	case "ask_admin", "handoff", "team_status", "tool_search", "assistant_memory_append":
-		bound, err = r.ledger.ValidateTask(ctx, r.auth, grant, l.task, l.agent, time.Now())
+		bound, err = r.ledger.ValidateTask(ctx, r.auth, *grant, l.task, l.agent, time.Now())
 	default:
-		bound, err = r.ledger.AuthorizeTaskTool(ctx, r.auth, grant, l.task, l.agent, call.Name, time.Now())
+		bound, err = r.ledger.AuthorizeTaskTool(ctx, r.auth, *grant, l.task, l.agent, call.Name, time.Now())
 	}
 	if err != nil || bound.AdminUserID != l.session.UserID || bound.SessionID != l.session.ID || bound.TokenVersion != l.session.Version {
 		return "", false, ErrSession
@@ -217,6 +231,10 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 		}
 		return "", true, r.store.finish(ctx, l, "waiting_input", "等待管理员补充", params.Question)
 	case "handoff":
+		// 交接会在同一笔事务里结束原助理的执行并排入下一位助理的任务。
+		if err := r.revokeGrant(l, grant); err != nil {
+			return "", false, ErrUnavailable
+		}
 		target := Meijiaoyang
 		if l.agent == target {
 			target = Zhengxiatou
@@ -257,7 +275,7 @@ func (r *Runtime) tool(ctx context.Context, l lease, grant string, tools []Tool,
 			return "", true, r.askCreditMethod(ctx, l, call)
 		}
 		if spec.Approval != agenttools.ApprovalNone {
-			return "", true, r.requestReview(ctx, l, grant, spec, call.Arguments)
+			return "", true, r.requestReview(ctx, l, *grant, spec, call.Arguments)
 		}
 		if err = r.check(ctx, l); err != nil {
 			return "", false, err

@@ -242,11 +242,11 @@ type ToolCallOutputContextCoverage struct {
 // 与可重建上下文。不能复用 ValidateFunctionCallOutputContextBytes 的 HasToolCallContext：
 // 该标志只代表"存在某一个上下文项"，部分覆盖的续链仍会被上游拒绝。
 func AnalyzeToolCallOutputContextCoverageBytes(body []byte) ToolCallOutputContextCoverage {
+	return analyzeToolCallOutputInput(parseRawJSONView(body).Get("input"))
+}
+
+func analyzeToolCallOutputInput(input gjson.Result) ToolCallOutputContextCoverage {
 	coverage := ToolCallOutputContextCoverage{}
-	if len(body) == 0 {
-		return coverage
-	}
-	input := parseRawJSONView(body).Get("input")
 	if !input.IsArray() && !input.IsObject() {
 		return coverage
 	}

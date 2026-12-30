@@ -1130,7 +1130,20 @@ func (s *BillingCacheService) DescribeUniversalFunding(ctx context.Context, key 
 		response["remaining"] = remaining
 		response["isValid"] = remaining > 0
 		response["expires_at"] = x.ExpiresAt
-		response["subscription"] = map[string]any{"id": x.ID, "total_credit_usd": x.TotalCreditUSD, "total_used_usd": x.TotalUsedUSD, "held_usd": x.HeldUSD, "daily_usage_usd": x.DailyUsedUSD, "weekly_usage_usd": x.WeeklyUsedUSD, "monthly_usage_usd": x.MonthlyUsedUSD, "daily_limit_usd": x.DailyLimitUSD, "weekly_limit_usd": x.WeeklyLimitUSD, "monthly_limit_usd": x.MonthlyLimitUSD, "expires_at": x.ExpiresAt}
+		response["subscription"] = map[string]any{
+			"id":                  x.ID,
+			"total_credit_usd":    x.TotalCreditUSD,
+			"total_used_usd":      x.TotalUsedUSD,
+			"held_usd":            x.HeldUSD,
+			"daily_usage_usd":     x.DailyUsedUSD,
+			"weekly_usage_usd":    x.WeeklyUsedUSD,
+			"weekly_window_start": x.WeeklyWindowStart,
+			"monthly_usage_usd":   x.MonthlyUsedUSD,
+			"daily_limit_usd":     x.DailyLimitUSD,
+			"weekly_limit_usd":    x.WeeklyLimitUSD,
+			"monthly_limit_usd":   x.MonthlyLimitUSD,
+			"expires_at":          x.ExpiresAt,
+		}
 		return response, nil
 	}
 	return response, nil

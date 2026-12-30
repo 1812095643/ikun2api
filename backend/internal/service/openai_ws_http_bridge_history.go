@@ -86,7 +86,10 @@ func (h *ResponsesWSBridgeHistory) LogLimit(path, reason string) {
 // before allocating a replay slice. The normalized items are measured again
 // after parsing, since string inputs can grow during conversion.
 func ResponsesWSBridgeReplayInputFits(payload []byte, limit int) bool {
-	input := gjson.Get(openAIWSPayloadStringView(payload), "input")
+	return bridgeReplayInputFits(gjson.Get(openAIWSPayloadStringView(payload), "input"), limit)
+}
+
+func bridgeReplayInputFits(input gjson.Result, limit int) bool {
 	if !input.IsArray() {
 		return !input.Exists() || len(input.Raw)+responsesWSBridgeHistoryItemOverhead <= limit
 	}
@@ -145,6 +148,20 @@ func sameResponsesWSBridgeReplayBody(a, b json.RawMessage) bool {
 		return false
 	}
 	return len(a) == 0 || &a[0] == &b[0]
+}
+
+// 故障切换链可能还包含额外输出，仅当每条历史都指向相同正文时复用本轮解析结果。
+func sameBridgeHistory(replay, failover []json.RawMessage) bool {
+	return len(replay) > 0 && slices.EqualFunc(replay, failover, sameResponsesWSBridgeReplayBody)
+}
+
+// 仅共享不可变正文。重发完整历史时，原流程直接返回本轮序列，两个持有者共用同一个切片。
+func reuseBridgeReplayItems(merged, current []json.RawMessage) []json.RawMessage {
+	if len(merged) > 0 && len(merged) == len(current) && &merged[0] == &current[0] {
+		return merged
+	}
+	// 增量续聊时继续独立持有切片头，保持两条回放链的原始内存计量。
+	return slices.Clone(merged)
 }
 
 // CloneResponsesWSBridgeReplayItems gives replay items their own backing bytes

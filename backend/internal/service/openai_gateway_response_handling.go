@@ -2405,13 +2405,9 @@ func (s *OpenAIGatewayService) writeOpenAINonStreamingProtocolError(resp *http.R
 		errType, code, param, clientMsg := openAINonStreamingClientErrorPayload(account, payload, message)
 		MarkOpsRequestScopedError(c, errType)
 		setOpsUpstreamError(c, http.StatusBadRequest, clientMsg, "")
+		errorBody := openAIClientErrorBody(errType, code, param, clientMsg)
 		if isOpenAISSEStreamCommitted(c) {
-			MarkResponseCommitted(c)
-			sseCode := code
-			if sseCode == "" {
-				sseCode = errType
-			}
-			writeOpenAICompactSSERequestScopedFailureEvent(c, http.StatusBadRequest, errType, sseCode, clientMsg)
+			writeOpenAIResponsesSSEFailureEvent(c, http.StatusBadRequest, errorBody, errType, true)
 			return fmt.Errorf("non-streaming openai protocol error: %s", clientMsg)
 		}
 		MarkResponseCommitted(c)
@@ -2419,16 +2415,6 @@ func (s *OpenAIGatewayService) writeOpenAINonStreamingProtocolError(resp *http.R
 			responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
 		}
 		c.Writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-		errorBody := gin.H{
-			"type":    errType,
-			"message": clientMsg,
-		}
-		if code != "" {
-			errorBody["code"] = code
-		}
-		if param != "" {
-			errorBody["param"] = param
-		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": errorBody})
 		return fmt.Errorf("non-streaming openai protocol error: %s", clientMsg)
 	}

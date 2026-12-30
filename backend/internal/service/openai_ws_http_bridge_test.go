@@ -20,6 +20,11 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+// 单轮测试直接使用预先指定的标识，多轮入口负责建立每个连接独立的首帧状态。
+func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(ctx context.Context, c *gin.Context, account *Account, token string, payload []byte, payloadBytes int, originalModel, imageBillingModel, imageSizeTier, imageInputSize, identity string, turn int, collector *openAIWSToolCallReplayCollector, write func([]byte) error) (*OpenAIForwardResult, error) {
+	return s.forwardWSHTTPBridgeTurn(ctx, c, account, token, payload, payloadBytes, originalModel, imageBillingModel, imageSizeTier, imageInputSize, &grokWSCache{identity: identity}, turn, collector, write)
+}
+
 func TestResolveOpenAIWSClientFirstMessageTimeout(t *testing.T) {
 	defaultTimeout := time.Duration(config.DefaultOpenAIWSClientFirstMessageTimeoutSeconds) * time.Second
 	require.Equal(t, defaultTimeout, ResolveOpenAIWSClientFirstMessageTimeout(nil))
@@ -2420,9 +2425,10 @@ func TestProxyOpenAIWSHTTPBridgeTurn_StagesCodexFingerprint(t *testing.T) {
 	require.Equal(t, ids.sessionID, getHeaderRaw(first.Header, "session-id"))
 	require.Equal(t, ids.installationID, gjson.Get(getHeaderRaw(first.Header, "x-codex-turn-metadata"), "installation_id").String())
 	require.Empty(t, getHeaderRaw(first.Header, "session_id"))
-	require.Empty(t, getHeaderRaw(first.Header, "x-codex-installation-id"))
-	// The bridge shares the existing HTTP contract: normalized headers and
-	// embedded metadata carry the staged identity consistently across turns.
+	// 通过认证且发往可信目标时，安装标识应与轮次元数据一致。
+	require.True(t, isTrustedCodexInstallationDestination(first.URL.String()))
+	require.True(t, hasCodexOutboundAuthentication(first.Header.Get("Authorization")))
+	require.Equal(t, ids.installationID, getHeaderRaw(first.Header, "x-codex-installation-id"))
 	require.Equal(t, getHeaderRaw(first.Header, "session-id"), getHeaderRaw(run(full).Header, "session-id"))
 
 	off := newTestOAuthAccount(7102, map[string]any{"codex_fingerprint_mode": "off"})

@@ -648,10 +648,10 @@ func normalizeOpenAIWSPayloadWithoutInputAndPreviousResponseID(payload []byte) (
 // openAIWSExtractNormalizedInputSequence 拆出 input 序列。返回的正文尽可能与
 // payload 共享底层数组（零拷贝），受 replay 所有权不变式保护。
 func openAIWSExtractNormalizedInputSequence(payload []byte) ([]json.RawMessage, bool, error) {
-	if len(payload) == 0 {
-		return nil, false, nil
-	}
-	inputValue := gjson.Get(openAIWSPayloadStringView(payload), "input")
+	return normalizedWSInputItems(payload, gjson.Get(openAIWSPayloadStringView(payload), "input"))
+}
+
+func normalizedWSInputItems(payload []byte, inputValue gjson.Result) ([]json.RawMessage, bool, error) {
 	if !inputValue.Exists() {
 		return nil, false, nil
 	}
