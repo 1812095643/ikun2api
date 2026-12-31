@@ -352,7 +352,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 			return nil, foErr
 		}
 		if nativeDeepSeek {
-			return s.handleCompatErrorResponseWithNativeClientErrors(resp, c, account, writeChatCompletionsError, true, billingModel)
+			return s.handleCompatErrorResponseWithCode(resp, c, account, writeChatCompletionsError, nil, true, billingModel)
 		}
 		return s.handleChatCompletionsErrorResponse(resp, c, account, billingModel)
 	}

@@ -38,14 +38,15 @@
         </div>
         <div v-if="showModelSelect">
           <label class="input-label" for="test-model">{{ t('admin.accounts.testModel') }}</label>
-          <AntSelect id="test-model" :value="selectedModelId || undefined" show-search option-filter-prop="label"
-            :options="modelChoices" :loading="loadingModels" :disabled="loadingModels || isRunning || !modelChoices.length"
+          <AntSelect id="test-model" :value="selectedModelId || undefined" show-search :filter-option="false"
+            :options="searchableModels" :loading="loadingModels" :disabled="loadingModels || isRunning"
+            @search="modelSearch = $event" @dropdown-visible-change="modelSearch = ''"
             :placeholder="loadingModels ? t('common.loading') : t('admin.accounts.selectTestModel')"
-            @update:value="selectedModelId = String($event)" />
+            @update:value="selectTestModel(String($event))" />
         </div>
       </div>
-      <AntAlert v-if="showModelSelect && !loadingModels && !modelChoices.length" show-icon :type="modelLoadFailed ? 'error' : 'warning'"
-        :message="t(modelLoadFailed ? 'admin.accounts.testModelsUnavailable' : 'admin.accounts.testModelsEmpty')">
+      <AntAlert v-if="showModelSelect && !loadingModels && !modelChoices.length && !selectedModelId" show-icon :type="modelLoadFailed ? 'error' : 'warning'"
+        :message="t(modelLoadFailed ? 'admin.accounts.testModelsUnavailable' : 'admin.accounts.emptyTestModelsHint')">
         <template #action><AntButton size="small" type="link" @click="loadAvailableModels">{{ t('common.tryAgain') }}</AntButton></template>
       </AntAlert>
       <p v-if="isGrokAccount" class="input-hint">{{ t('admin.accounts.grok.testModeHint') }}</p>
@@ -379,11 +380,16 @@ const supportsGeminiImageTest = computed(() => {
   return isGeminiImageGenerationModel(selectedModelId.value, account.credentials?.model_mapping)
 })
 
-const supportsOpenAIImageTest = computed(() => {
-  const modelID = selectedModelId.value.toLowerCase()
-  if (!modelID.startsWith('gpt-image-')) return false
-  return props.account?.platform === 'openai'
-})
+function isOpenAIImageModel(id: string) {
+  const account = props.account
+  if (account?.platform !== 'openai') return false
+  // 透传模式的映射键只用于筛选，不能用旧的映射目标判断测试端点。
+  const passthrough = account.extra?.openai_passthrough ?? account.extra?.openai_oauth_passthrough
+  const mapping = account.credentials?.model_mapping as Record<string, unknown> | undefined
+  const target = passthrough ? id : mapping?.[id]
+  return (typeof target === 'string' && target.trim() || id).toLowerCase().startsWith('gpt-image-')
+}
+const supportsOpenAIImageTest = computed(() => isOpenAIImageModel(selectedModelId.value))
 
 const isGrokImageModel = (id: string) => {
   const modelID = id.toLowerCase()
@@ -419,7 +425,7 @@ const showModelSelect = computed(() => {
 
 const isImageGenerationModel = (id: string) => {
   const account = props.account
-  if (account?.platform === 'openai') return id.toLowerCase().startsWith('gpt-image-')
+  if (account?.platform === 'openai') return isOpenAIImageModel(id)
   if (account?.platform === 'gemini' || account?.platform === 'antigravity') {
     return isGeminiImageGenerationModel(id, account.credentials?.model_mapping)
   }
@@ -593,6 +599,23 @@ const modelChoices = computed(() => modelOptionsForMode.value.map(model => ({
   value: model.id, label: model.display_name && model.display_name !== model.id ? `${model.display_name} · ${model.id}` : model.id
 })))
 
+const modelSearch = ref('')
+const searchableModels = computed(() => {
+  const id = modelSearch.value.trim()
+  if (!id) return modelChoices.value
+  const matches = modelChoices.value.filter(option => option.label.toLowerCase().includes(id.toLowerCase()))
+  if (!matches.some(option => option.value === id)) {
+    matches.push({ value: id, label: `${t('admin.accounts.useCustomTestModel')} ${id}` })
+  }
+  return matches
+})
+
+function selectTestModel(id: string) {
+  modelSearch.value = ''
+  if (supportsManualTestType.value) testKind.value = isImageGenerationModel(id) ? 'image' : 'text'
+  selectedModelId.value = id
+}
+
 const canStartTest = computed(() => {
   if (status.value === 'connecting') return false
   if (isGrokAccount.value) {
@@ -659,6 +682,7 @@ let catalogVersion = 0
 async function loadAvailableModels() {
   const account = props.account
   if (!account || !props.show) return
+  modelSearch.value = ''
   const version = ++catalogVersion
   loadingModels.value = true
   modelLoadFailed.value = false
@@ -739,11 +763,11 @@ onBeforeUnmount(stopRequests)
 
 watch(testKind, () => {
   if (!supportsManualTestType.value) return
-  selectedModelId.value = ''
+  const keepSelection = selectedModelId.value && isImageGenerationModel(selectedModelId.value) === (testKind.value === 'image')
   testMode.value = 'default'
   testEndpoint.value = testKind.value === 'image' && props.account?.platform === 'openai' ? 'images' : defaultTestEndpoint.value
   clearMediaUploads()
-  pickDefaultModelForMode()
+  if (!keepSelection) pickDefaultModelForMode()
   applyDefaultPromptForMode()
 })
 

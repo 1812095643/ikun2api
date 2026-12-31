@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import AntSelect from 'ant-design-vue/es/select'
 import AccountTestModal from '../AccountTestModal.vue'
 
 const { getAvailableModels, copyToClipboard } = vi.hoisted(() => ({
@@ -371,5 +372,59 @@ describe('AccountTestModal', () => {
       prompt: '',
       mode: 'compact'
     })
+  })
+
+  it('上游模型列表为空时展示提示，并支持手动输入 OpenAI 图片模型直接测试', async () => {
+    getAvailableModels.mockResolvedValue([])
+    global.fetch = vi.fn().mockResolvedValue(
+      createStreamResponse([
+        'data: {"type":"test_start","model":"gpt-image-2.6-sunburst"}\n',
+        'data: {"type":"image","image_url":"data:image/png;base64,QUJD","mime_type":"image/png"}\n',
+        'data: {"type":"test_complete","success":true}\n'
+      ])
+    ) as any
+
+    const wrapper = mountModal({ id: 99, name: 'OpenAI Key', platform: 'openai', type: 'apikey', status: 'active' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.accounts.emptyTestModelsHint')
+    const startButton = wrapper.findAll('button').find(btn => btn.text().includes('admin.accounts.startTest'))!
+    expect(startButton.attributes('disabled')).toBeDefined()
+
+    const model = 'gpt-image-2.6-sunburst'
+    const select = wrapper.findAllComponents(AntSelect).find(item => item.attributes('id') === 'test-model' || item.find('#test-model').exists())!
+    expect(select.props('disabled')).toBe(false)
+    select.vm.$emit('search', model)
+    await flushPromises()
+    expect(select.props('options')).toContainEqual({ label: `admin.accounts.useCustomTestModel ${model}`, value: model })
+    select.vm.$emit('update:value', model)
+    await flushPromises()
+    await wrapper.get('textarea#test-prompt').setValue('draw a sunburst poster')
+    expect(startButton.attributes('disabled')).toBeUndefined()
+    await startButton.trigger('click')
+    await flushPromises()
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    const [, request] = (global.fetch as any).mock.calls[0]
+    expect(JSON.parse(request.body)).toMatchObject({
+      model_id: model, prompt: 'draw a sunburst poster', mode: 'default', endpoint: 'images'
+    })
+    wrapper.unmount()
+  })
+
+  it.each([false, true])('按透传状态区分生图模型别名与普通模型 (passthrough=%s)', async (passthrough) => {
+    getAvailableModels.mockResolvedValue([{ id: 'my-image', display_name: 'Studio' }])
+    const wrapper = mountModal({
+      id: 42, name: 'OpenAI Key', platform: 'openai', type: 'apikey', status: 'active',
+      extra: { openai_passthrough: passthrough },
+      credentials: { model_mapping: { 'my-image': 'gpt-image-2' } }
+    })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    const vm = wrapper.vm as any
+    expect(vm.selectedModelId).toBe(passthrough ? 'my-image' : '')
+    vm.testKind = 'image'
+    await flushPromises()
+    expect(vm.selectedModelId).toBe(passthrough ? '' : 'my-image')
+    wrapper.unmount()
   })
 })
