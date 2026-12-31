@@ -735,6 +735,18 @@ func (_u *GroupUpdate) ClearVideoPrice1080p() *GroupUpdate {
 	return _u
 }
 
+// SetVideoPolicy sets the "video_policy" field.
+func (_u *GroupUpdate) SetVideoPolicy(v map[string]interface{}) *GroupUpdate {
+	_u.mutation.SetVideoPolicy(v)
+	return _u
+}
+
+// ClearVideoPolicy clears the value of the "video_policy" field.
+func (_u *GroupUpdate) ClearVideoPolicy() *GroupUpdate {
+	_u.mutation.ClearVideoPolicy()
+	return _u
+}
+
 // SetVideoModelPrices sets the "video_model_prices" field.
 func (_u *GroupUpdate) SetVideoModelPrices(v map[string]map[string]float64) *GroupUpdate {
 	_u.mutation.SetVideoModelPrices(v)
@@ -1919,6 +1931,12 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.VideoPrice1080pCleared() {
 		_spec.ClearField(group.FieldVideoPrice1080p, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.VideoPolicy(); ok {
+		_spec.SetField(group.FieldVideoPolicy, field.TypeJSON, value)
+	}
+	if _u.mutation.VideoPolicyCleared() {
+		_spec.ClearField(group.FieldVideoPolicy, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.VideoModelPrices(); ok {
 		_spec.SetField(group.FieldVideoModelPrices, field.TypeJSON, value)
@@ -3118,6 +3136,18 @@ func (_u *GroupUpdateOne) AddVideoPrice1080p(v float64) *GroupUpdateOne {
 // ClearVideoPrice1080p clears the value of the "video_price_1080p" field.
 func (_u *GroupUpdateOne) ClearVideoPrice1080p() *GroupUpdateOne {
 	_u.mutation.ClearVideoPrice1080p()
+	return _u
+}
+
+// SetVideoPolicy sets the "video_policy" field.
+func (_u *GroupUpdateOne) SetVideoPolicy(v map[string]interface{}) *GroupUpdateOne {
+	_u.mutation.SetVideoPolicy(v)
+	return _u
+}
+
+// ClearVideoPolicy clears the value of the "video_policy" field.
+func (_u *GroupUpdateOne) ClearVideoPolicy() *GroupUpdateOne {
+	_u.mutation.ClearVideoPolicy()
 	return _u
 }
 
@@ -4335,6 +4365,12 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if _u.mutation.VideoPrice1080pCleared() {
 		_spec.ClearField(group.FieldVideoPrice1080p, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.VideoPolicy(); ok {
+		_spec.SetField(group.FieldVideoPolicy, field.TypeJSON, value)
+	}
+	if _u.mutation.VideoPolicyCleared() {
+		_spec.ClearField(group.FieldVideoPolicy, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.VideoModelPrices(); ok {
 		_spec.SetField(group.FieldVideoModelPrices, field.TypeJSON, value)

@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -27,7 +29,9 @@ func (h *GatewayHandler) SmartRouteMatchesRequest(c *gin.Context, key *service.A
 	if imageRequest && platform != service.PlatformOpenAI && platform != service.PlatformGrok && platform != service.PlatformComposite {
 		return false, nil
 	}
-	if strings.Contains(path, "/videos") && platform != service.PlatformGrok && platform != service.PlatformComposite {
+	miniMaxVideo := path == "/v2/video_generation" || strings.HasPrefix(path, "/v2/query/video_generation/")
+	video := miniMaxVideo || strings.Contains(path, "/videos") || strings.Contains(path, "/contents/generations/tasks")
+	if video && platform != service.PlatformMiniMax && platform != service.PlatformOpenAI && platform != service.PlatformGrok && platform != service.PlatformComposite {
 		return false, nil
 	}
 	if strings.Contains(path, "/embeddings") && platform != service.PlatformOpenAI && platform != service.PlatformComposite {
@@ -41,6 +45,22 @@ func (h *GatewayHandler) SmartRouteMatchesRequest(c *gin.Context, key *service.A
 	}
 	// Async video polling has no model. Resolve only this authenticated
 	// key/user's server-owned task binding; never probe arbitrary upstream IDs.
+	if video && c.Request.Method != http.MethodPost && h != nil && h.openAIGatewayService != nil && h.openAIGatewayService.Videos != nil {
+		if c.Request.Method == http.MethodGet && strings.HasSuffix(path, "/contents/generations/tasks") {
+			return platform == service.PlatformOpenAI || platform == service.PlatformComposite, nil
+		}
+		id := firstNonEmptyString(c.Param("request_id"), c.Param("task_id"))
+		task, e := h.openAIGatewayService.Videos.Lookup(c.Request.Context(), key.UserID, key.ID, group.ID, id)
+		if e == nil {
+			return (!miniMaxVideo || task.Connection.Protocol == service.PlatformMiniMax) && group.ModelAllowlist.Allows(task.Model), nil
+		}
+		if !errors.Is(e, sql.ErrNoRows) {
+			return false, e
+		}
+		if strings.HasPrefix(id, "vid_") {
+			return false, nil
+		}
+	}
 	if c.Request.Method == http.MethodGet && strings.Contains(path, "/videos/") && c.Param("request_id") != "" {
 		if h == nil || h.openAIGatewayService == nil {
 			return false, service.ErrSchedulerCacheNotReady
@@ -82,6 +102,15 @@ func (h *GatewayHandler) SmartRouteMatchesRequest(c *gin.Context, key *service.A
 	}
 	if group.ModelAllowlistEnabled() && !group.ModelAllowlist.Allows(model) {
 		return false, nil
+	}
+	if video && c.Request.Method == http.MethodPost && h != nil && h.openAIGatewayService != nil && h.openAIGatewayService.Videos != nil {
+		op := ""
+		if strings.Contains(path, "/contents/generations/tasks") {
+			op = "ark"
+		} else if miniMaxVideo {
+			op = service.PlatformMiniMax
+		}
+		return h.openAIGatewayService.Videos.Matches(c.Request.Context(), key, model, op)
 	}
 	if platform == service.PlatformComposite {
 		return true, nil

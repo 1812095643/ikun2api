@@ -546,6 +546,12 @@ func (_c *GroupCreate) SetNillableVideoPrice1080p(v *float64) *GroupCreate {
 	return _c
 }
 
+// SetVideoPolicy sets the "video_policy" field.
+func (_c *GroupCreate) SetVideoPolicy(v map[string]interface{}) *GroupCreate {
+	_c.mutation.SetVideoPolicy(v)
+	return _c
+}
+
 // SetVideoModelPrices sets the "video_model_prices" field.
 func (_c *GroupCreate) SetVideoModelPrices(v map[string]map[string]float64) *GroupCreate {
 	_c.mutation.SetVideoModelPrices(v)
@@ -1757,6 +1763,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 		_spec.SetField(group.FieldVideoPrice1080p, field.TypeFloat64, value)
 		_node.VideoPrice1080p = &value
 	}
+	if value, ok := _c.mutation.VideoPolicy(); ok {
+		_spec.SetField(group.FieldVideoPolicy, field.TypeJSON, value)
+		_node.VideoPolicy = value
+	}
 	if value, ok := _c.mutation.VideoModelPrices(); ok {
 		_spec.SetField(group.FieldVideoModelPrices, field.TypeJSON, value)
 		_node.VideoModelPrices = value
@@ -2682,6 +2692,24 @@ func (u *GroupUpsert) AddVideoPrice1080p(v float64) *GroupUpsert {
 // ClearVideoPrice1080p clears the value of the "video_price_1080p" field.
 func (u *GroupUpsert) ClearVideoPrice1080p() *GroupUpsert {
 	u.SetNull(group.FieldVideoPrice1080p)
+	return u
+}
+
+// SetVideoPolicy sets the "video_policy" field.
+func (u *GroupUpsert) SetVideoPolicy(v map[string]interface{}) *GroupUpsert {
+	u.Set(group.FieldVideoPolicy, v)
+	return u
+}
+
+// UpdateVideoPolicy sets the "video_policy" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateVideoPolicy() *GroupUpsert {
+	u.SetExcluded(group.FieldVideoPolicy)
+	return u
+}
+
+// ClearVideoPolicy clears the value of the "video_policy" field.
+func (u *GroupUpsert) ClearVideoPolicy() *GroupUpsert {
+	u.SetNull(group.FieldVideoPolicy)
 	return u
 }
 
@@ -4028,6 +4056,27 @@ func (u *GroupUpsertOne) UpdateVideoPrice1080p() *GroupUpsertOne {
 func (u *GroupUpsertOne) ClearVideoPrice1080p() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearVideoPrice1080p()
+	})
+}
+
+// SetVideoPolicy sets the "video_policy" field.
+func (u *GroupUpsertOne) SetVideoPolicy(v map[string]interface{}) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetVideoPolicy(v)
+	})
+}
+
+// UpdateVideoPolicy sets the "video_policy" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateVideoPolicy() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateVideoPolicy()
+	})
+}
+
+// ClearVideoPolicy clears the value of the "video_policy" field.
+func (u *GroupUpsertOne) ClearVideoPolicy() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearVideoPolicy()
 	})
 }
 
@@ -5635,6 +5684,27 @@ func (u *GroupUpsertBulk) UpdateVideoPrice1080p() *GroupUpsertBulk {
 func (u *GroupUpsertBulk) ClearVideoPrice1080p() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearVideoPrice1080p()
+	})
+}
+
+// SetVideoPolicy sets the "video_policy" field.
+func (u *GroupUpsertBulk) SetVideoPolicy(v map[string]interface{}) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetVideoPolicy(v)
+	})
+}
+
+// UpdateVideoPolicy sets the "video_policy" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateVideoPolicy() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateVideoPolicy()
+	})
+}
+
+// ClearVideoPolicy clears the value of the "video_policy" field.
+func (u *GroupUpsertBulk) ClearVideoPolicy() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearVideoPolicy()
 	})
 }
 

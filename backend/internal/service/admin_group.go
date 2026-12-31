@@ -432,6 +432,11 @@ func normalizeUpdateGroupInputForSimpleMode(input *UpdateGroupInput) {
 var errUnsupportedGroupPlatform = infraerrors.BadRequest("INVALID_GROUP_PLATFORM", "请选择可用的分组平台")
 
 func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupInput) (*Group, error) {
+	if input != nil {
+		if err := validateVideoPolicy(input.VideoPolicy); err != nil {
+			return nil, err
+		}
+	}
 	if !domain.IsGroupPlatform(NormalizeGroupPlatform(input.Platform)) {
 		return nil, errUnsupportedGroupPlatform
 	}
@@ -656,6 +661,7 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		VideoPrice480P:                  videoPrice480P,
 		VideoPrice720P:                  videoPrice720P,
 		VideoPrice1080P:                 videoPrice1080P,
+		VideoPolicy:                     input.VideoPolicy,
 		VideoModelPrices:                NormalizeVideoModelPrices(input.VideoModelPrices),
 		WebSearchPricePerCall:           webSearchPricePerCall,
 		SearchPricePer1k:                searchPricePer1k,
@@ -817,6 +823,11 @@ func (s *adminServiceImpl) validateFallbackGroupOnInvalidRequest(ctx context.Con
 }
 
 func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *UpdateGroupInput) (*Group, error) {
+	if input != nil {
+		if err := validateVideoPolicy(input.VideoPolicy); err != nil {
+			return nil, err
+		}
+	}
 	group, err := s.groupRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -998,6 +1009,9 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		group.VideoPrice1080P = normalizePrice(input.VideoPrice1080P)
 	}
 	// nil = leave unchanged; empty map = clear per-model prices.
+	if input.VideoPolicy != nil {
+		group.VideoPolicy = input.VideoPolicy
+	}
 	if input.VideoModelPrices != nil {
 		group.VideoModelPrices = NormalizeVideoModelPrices(input.VideoModelPrices)
 	}

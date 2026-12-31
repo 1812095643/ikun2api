@@ -610,6 +610,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 }
 
 func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccountInput) (*Account, error) {
+	if err := validateAccountVideo(input.Extra); err != nil {
+		return nil, err
+	}
 	if err := ValidateAccountStreamTimeoutExtra(input.Extra); err != nil {
 		return nil, err
 	}
@@ -753,6 +756,9 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 }
 
 func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *UpdateAccountInput) (*Account, error) {
+	if err := validateAccountVideo(input.Extra); err != nil {
+		return nil, err
+	}
 	if err := ValidateAccountStreamTimeoutExtra(input.Extra); err != nil {
 		return nil, err
 	}
@@ -1313,6 +1319,9 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 // BulkUpdateAccounts updates multiple accounts in one request.
 // It merges credentials/extra keys instead of overwriting the whole object.
 func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUpdateAccountsInput) (*BulkUpdateAccountsResult, error) {
+	if err := validateAccountVideo(input.Extra); err != nil {
+		return nil, err
+	}
 	if err := ValidateAccountStreamTimeoutExtra(input.Extra); err != nil {
 		return nil, err
 	}

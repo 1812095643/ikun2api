@@ -27,7 +27,7 @@ const hasTokenOffers = computed(() => !props.entry.offers.length || props.entry.
 const mediaRows = computed(() => mediaPriceRows(props.entry, props.currency, props.creditsPerCny).map(row => ({
   ...row,
   tiers: row.tiers.map(tier => ({ ...tier, label: modelPlazaImageLevelLabel(tier.level, t), key: modelPlazaUnitLevelKey(tier.level) })),
-  suffix: t('modelPlaza.table.' + modelPlazaBillingUnit(row.mode).suffix)
+  suffix: row.unit==='token' ? '/ 百万 Token' : row.unit==='request' ? '/ 次' : t('modelPlaza.table.' + modelPlazaBillingUnit(row.mode).suffix)
 })))
 const priceFields: { label: string; key: ModelPlazaTokenPriceKey }[] = [
   { label: '输入', key: 'input_price' },
@@ -73,7 +73,7 @@ async function copy() {
       <div v-for="row in rows" :key="row.key" class="model-price-row" :data-price-field="row.key"><span>{{ row.label }}</span><strong>{{ row.paid }}</strong><span class="model-original-price">{{ row.official }}</span></div>
       <p v-if="!rows.length" class="ws-muted">查看分组计价</p>
     </div>
-    <div v-for="row in mediaRows" :key="row.mode" class="model-media" :data-billing-mode="row.mode">
+    <div v-for="row in mediaRows" :key="row.mode+row.unit" class="model-media" :data-billing-mode="row.mode">
       <template v-if="row.tiers.length">
         <div v-for="tier in row.tiers" :key="tier.key" class="model-image-tier" :data-resolution="tier.level.resolution" :data-quality="tier.level.quality">
           <span>{{ tier.label }}</span><strong>{{ tier.price }}</strong><span>{{ row.suffix }}</span>

@@ -132,6 +132,7 @@
             <div class="account-platform">
               <div class="flex items-center gap-1">
                 <PlatformTypeBadge :platform="row.platform" :type="row.type"
+                  :brand="row.extra?.video?.only ? videoBrand(row.extra.video.provider) : undefined"
                   :auth-mode="getOpenAIAuthMode(row)"
                   :plan-type="getAccountPlanType(row)"
                   :privacy-mode="row.extra?.privacy_mode || row.parent_privacy_mode"
@@ -144,7 +145,7 @@
                 </span>
               </div>
               <div
-                v-if="getOpenAICompactMeta(row)"
+                v-if="!row.extra?.video?.only && getOpenAICompactMeta(row)"
                 :class="[
                   'inline-flex items-center gap-1.5 pl-0.5 text-[11px] font-medium leading-4',
                   getOpenAICompactMeta(row)?.className
@@ -395,6 +396,7 @@
 </template>
 
 <script setup lang="ts">
+import { videoBrand } from '@/components/account/videoSettings'
 import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'

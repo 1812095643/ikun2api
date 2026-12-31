@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { isMiniMaxVideo, videoSizes } from '@/components/account/videoSettings'
 import { useChatModels } from '@/composables/workspace/chat/useChatModels'
 import InfiniteCanvasLink from '@/components/common/InfiniteCanvasLink.vue'
 import { useRouter } from 'vue-router'
@@ -105,6 +106,13 @@ const formatTokens = (value: number) => new Intl.NumberFormat(locale.value).form
             <div class="identity-provider">
               {{ metadata?.vendor || platformLabel(entry.platform) }}
               <span v-if="deprecated" class="feature-chip identity-lifecycle">{{ t('modelPlaza.workspace.deprecated') }}</span>
+            </div>
+            <div v-if="entry.billingMode==='video'" class="identity-description">
+              <div v-if="isMiniMaxVideo(entry.name)">首尾帧 · 多模态参考 · {{ videoSizes(entry.name).join(' / ').toUpperCase() }} · {{ entry.name.toLowerCase()==='minimax-h3-max' ? 5 : 4 }}–15 秒</div>
+              <div v-else-if="entry.name.startsWith('muse-video-2')">文生视频 · 多图参考 · 720p · 4–30 秒</div>
+              <div v-else-if="entry.name.includes('seedance')">文生视频 · 图生视频 · 首尾帧</div>
+              <div v-else-if="entry.name.startsWith('grok-imagine-video')">文生视频 · 图生视频 · 1–15 秒</div>
+              <code>POST /v1/videos</code><pre class="whitespace-pre-wrap">{{JSON.stringify({model:entry.name,prompt:'海边日落',duration:8,resolution:isMiniMaxVideo(entry.name)?'768P':'720p'},null,2)}}</pre>
             </div>
             <p v-if="description" class="identity-description">{{ description }}</p>
           </div>

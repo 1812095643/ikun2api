@@ -3,7 +3,7 @@
     <!-- Row 1: Platform + Type -->
     <div class="inline-flex items-center overflow-hidden rounded-md">
       <span :class="['inline-flex items-center gap-1 px-2 py-1', platformClass]">
-        <PlatformBrandIcon :platform="platform" :size="13" />
+        <PlatformBrandIcon :platform="brand?.icon ?? platform" :size="13" />
         <span>{{ platformLabel }}</span>
       </span>
       <span :class="['inline-flex items-center gap-1 px-1.5 py-1', typeClass]">
@@ -77,6 +77,7 @@ import Icon from '@/components/icons/Icon.vue'
 const { t } = useI18n()
 
 interface Props {
+  brand?: { label: string; icon: string }
   platform: AccountPlatform
   type: AccountType
   authMode?: string
@@ -87,7 +88,7 @@ interface Props {
 
 const props = defineProps<Props>()
 
-const platformLabel = computed(() => sharedPlatformLabel(props.platform))
+const platformLabel = computed(() => props.brand?.label ?? sharedPlatformLabel(props.platform))
 
 const normalizedAuthMode = computed(() =>
   (props.authMode || '').trim().toLowerCase().replace(/[\s_-]+/g, '')
@@ -176,6 +177,9 @@ const planIconName = computed<'bolt' | null>(() => {
 })
 
 const platformClass = computed(() => {
+  if (props.brand?.icon === 'muse') return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+  if (props.brand?.icon === 'doubao') return 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300'
+  if (props.brand?.icon === 'video') return 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300'
   if (props.platform === 'anthropic') {
     return 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400'
   }
@@ -204,6 +208,7 @@ const platformClass = computed(() => {
 })
 
 const typeClass = computed(() => {
+  if (props.brand) return platformClass.value
   if (props.platform === 'anthropic') {
     return 'bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400'
   }

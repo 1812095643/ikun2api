@@ -2089,6 +2089,7 @@ type CostInput struct {
 	Tokens                    UsageTokens
 	RequestCount              int // 按次计费时使用
 	VideoDurationSeconds      int
+	VideoWithReference        *bool
 	VideoWithAudio            *bool
 	UsageUnits                float64 // 音频等连续计量单位（分钟/小时/百万字符）
 	SizeTier                  string  // 按次/图片模式的层级标签（"1K","2K","4K","HD" 等）

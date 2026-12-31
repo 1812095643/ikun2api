@@ -7,6 +7,7 @@ import (
 	"github.com/MACOS-DO/sub4api/internal/handler/admin"
 	"github.com/MACOS-DO/sub4api/internal/securityaudit"
 	"github.com/MACOS-DO/sub4api/internal/service"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/MACOS-DO/sub4api/internal/workspace"
 
@@ -142,6 +143,7 @@ func ProvideGatewayHandler(
 }
 
 func ProvideOpenAIGatewayHandler(
+	db *sql.DB, redisClient *redis.Client, ledger service.UsageBillingBatchRepository,
 	gatewayService *service.OpenAIGatewayService,
 	pluginManager *service.PluginManager,
 	concurrencyService *service.ConcurrencyService,
@@ -158,6 +160,9 @@ func ProvideOpenAIGatewayHandler(
 	compositeResolver *service.CompositeRouteResolver,
 ) *OpenAIGatewayHandler {
 	gatewayService.SetPluginManager(pluginManager)
+	if videoLedger, ok := ledger.(service.VideoLedger); ok {
+		gatewayService.StartVideos(db, redisClient, videoLedger)
+	}
 	h := NewOpenAIGatewayHandler(gatewayService, concurrencyService, billingCacheService, apiKeyService,
 		usageRecordWorkerPool, errorPassthroughService, contentModerationService, opsService, cfg)
 	h.compositeResolver = compositeResolver

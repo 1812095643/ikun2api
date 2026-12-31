@@ -258,6 +258,19 @@ func (s *ModelPlazaService) collectPlazaGroups(ctx context.Context, listModels f
 				return !g.ModelAllowlist.Allows(model.Name)
 			})
 		}
+		if enabled, explicit := g.VideoPolicy["enabled"].(bool); explicit && !enabled {
+			pg.Models = slices.DeleteFunc(pg.Models, func(m PlazaModel) bool { return m.Pricing != nil && m.Pricing.BillingMode == BillingModeVideo })
+		}
+		if GroupAllowsVideo(g) {
+			for _, rate := range videoDecode[VideoPolicy](g.VideoPolicy).Rates {
+				if !g.ModelAllowlist.Allows(rate.Model) || rate.Price == nil && len(rate.Tiers) == 0 {
+					continue
+				}
+				if !slices.ContainsFunc(pg.Models, func(m PlazaModel) bool { return strings.EqualFold(m.Name, rate.Model) }) {
+					pg.Models = append(pg.Models, PlazaModel{Name: rate.Model, Platform: g.Platform})
+				}
+			}
+		}
 		if !withPricing {
 			out = append(out, *pg)
 			continue
@@ -308,6 +321,33 @@ func (s *ModelPlazaService) plazaDeepSeekToolPrices(ctx context.Context, group *
 // token 模型取计费阶梯表（单价与档位均由真实计费函数得出），
 // 图片/按次模型（或阶梯表不可用时）沿用渠道定价与分组图片档位价。
 func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group) {
+	if GroupAllowsVideo(g) {
+		if rate, found := findVideoRate(videoDecode[VideoPolicy](g.VideoPolicy).Rates, m.Name, "group"); found && (rate.Price != nil || len(rate.Tiers) > 0) {
+			m.Pricing = &ChannelModelPricing{BillingMode: BillingModeVideo, PerRequestPrice: rate.Price, Options: &ChannelPricingOptions{Video: &ChannelVideoRate{Unit: rate.Unit, Tiers: rate.Tiers}}}
+			for idx, tier := range rate.Tiers {
+				label := tier.Resolution
+				if tier.Seconds > 0 {
+					label += fmt.Sprintf(" %ds", tier.Seconds)
+				}
+				if tier.Audio != nil {
+					if *tier.Audio {
+						label += " 音频"
+					} else {
+						label += " 静音"
+					}
+				}
+				if tier.Reference != nil {
+					if *tier.Reference {
+						label += " 参考视频"
+					} else {
+						label += " 无参考视频"
+					}
+				}
+				m.Pricing.Intervals = append(m.Pricing.Intervals, PricingInterval{TierLabel: strings.TrimSpace(label), PerRequestPrice: &tier.Price, SortOrder: idx})
+			}
+			return
+		}
+	}
 	if groupPricing := matchGroupModelPricing(g, m.Name); groupPricing != nil {
 		m.Pricing = groupPricing
 		// 分组模型级固定价就是实收价，不能再被分组图片兜底档位覆盖。

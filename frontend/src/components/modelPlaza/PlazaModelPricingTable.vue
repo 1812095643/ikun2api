@@ -456,6 +456,8 @@ function billingMode(m: PlazaModel): BillingMode {
 }
 
 function billingModeLabel(m: PlazaModel): string {
+  if(m.video_unit==='request')return '按次'
+  if(m.video_unit==='token')return '百万 Token'
   return t('modelPlaza.table.' + modelPlazaBillingUnit(billingMode(m)).label)
 }
 
@@ -523,6 +525,8 @@ function official(value: number | null | undefined): string {
 
 /** 单位与计费模式一一对应，视频价格按秒展示。 */
 function perUnitSuffix(m: PlazaModel): string {
+  if(m.video_unit==='request')return '/ 次'
+  if(m.video_unit==='token')return '/ 百万 Token'
   return t('modelPlaza.table.' + modelPlazaBillingUnit(billingMode(m)).suffix)
 }
 

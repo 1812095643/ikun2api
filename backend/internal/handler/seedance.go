@@ -25,8 +25,15 @@ func (h *OpenAIGatewayHandler) SeedanceTasks(c *gin.Context) {
 		h.errorResponse(c, http.StatusForbidden, "permission_error", "Seedance requires an OpenAI or composite group")
 		return
 	}
-	endpoint := service.SeedanceEndpointCreate
 	setActualUpstreamEndpoint(c, EndpointSeedanceTasks)
+	if h.Video(c, "ark") {
+		return
+	}
+	if c.Request.Method == http.MethodGet && c.Param("task_id") == "" {
+		h.errorResponse(c, 503, "video_error", "视频任务服务暂不可用")
+		return
+	}
+	endpoint := service.SeedanceEndpointCreate
 	taskID := ""
 	if c.Request.Method != http.MethodPost {
 		taskID = service.SeedanceTaskKey(c.Param("task_id"))

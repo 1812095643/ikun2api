@@ -5,7 +5,10 @@
     width="wide"
     :blocked="previewOpen" @close="handleClose"
   >
-    <div class="test-panel">
+    <AntButton v-if="mixedVideo && !useVideoTest" class="mb-3" @click="grokTestMode='video'">测试视频生成</AntButton>
+    <AntButton v-if="useVideoTest && !videoOnly" class="mb-3" @click="grokTestMode='text'">返回其他测试</AntButton>
+    <VideoTest v-if="show && account && useVideoTest" :account="account" :key="account.id"/>
+    <div v-else class="test-panel">
       <div v-if="account" class="account-drawer-context">
         <div class="test-identity">
           <PlatformBrandIcon :platform="account.platform" :size="24" />
@@ -200,7 +203,7 @@
     <template #footer>
       <div class="flex justify-end gap-3">
         <AntButton @click="handleClose">{{ t('common.close') }}</AntButton>
-        <AntButton type="primary" :disabled="!canStartTest" :loading="status === 'connecting'" @click="startTest">
+        <AntButton v-if="!useVideoTest" type="primary" :disabled="!canStartTest" :loading="status === 'connecting'" @click="startTest">
           <template v-if="status !== 'connecting'" #icon>
             <PlayCircleOutlined v-if="status === 'idle'" /><ReloadOutlined v-else />
           </template>
@@ -319,6 +322,10 @@ const uploadAudioName = ref('')
 const imageFileInput = ref<HTMLInputElement | null>(null)
 const audioFileInput = ref<HTMLInputElement | null>(null)
 const isOpenAIAccount = computed(() => props.account?.platform === 'openai')
+import VideoTest from './VideoTest.vue'
+const videoOnly = computed(()=>!!(props.account?.extra?.video as {only?:boolean})?.only)
+const mixedVideo = computed(()=>(props.account?.platform==='openai'||props.account?.platform==='minimax') && !videoOnly.value && (!!props.account.extra?.video || (props.account.credentials?.openai_capabilities as string[] | undefined)?.includes('seedance')))
+const useVideoTest=computed(()=>videoOnly.value || grokTestMode.value==='video' && (props.account?.platform==='grok'||mixedVideo.value))
 const isGrokAccount = computed(() => props.account?.platform === 'grok')
 const supportsManualTestType = computed(() => ['openai', 'gemini', 'antigravity'].includes(props.account?.platform || ''))
 const testKindOptions = computed(() => [

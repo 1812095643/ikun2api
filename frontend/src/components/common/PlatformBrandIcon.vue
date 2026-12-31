@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import PlatformIcon from './PlatformIcon.vue'
+import ModelIcon from './ModelIcon.vue'
+import { VideoCameraFilled } from '@ant-design/icons-vue'
 import antigravity from '@/assets/icons/providers/antigravity.svg'
 import claude from '@/assets/icons/providers/claude.svg'
 import cline from '@/assets/icons/providers/cline.svg'
@@ -45,8 +47,10 @@ const logo = computed(() => logos.get(props.platform))
     <img class="platform-brand-default" :src="logo.src" alt="" :width="size" :height="size" />
     <img v-if="logo.darkSrc" class="platform-brand-dark" :src="logo.darkSrc" alt="" :width="size" :height="size" />
   </span>
-  <span v-else class="platform-brand-icon" aria-hidden="true">
-    <PlatformIcon :platform="platform" :style="{ width: `${size}px`, height: `${size}px` }" />
+  <span v-else class="platform-brand-icon" :data-brand="platform" aria-hidden="true">
+    <ModelIcon v-if="platform === 'muse' || platform === 'doubao'" :model="platform" :size="size + 'px'" />
+    <VideoCameraFilled v-else-if="platform === 'video'" :style="{ fontSize: size + 'px' }" />
+    <PlatformIcon v-else :platform="platform" :style="{ width: `${size}px`, height: `${size}px` }" />
   </span>
 </template>
 
@@ -54,6 +58,7 @@ const logo = computed(() => logos.get(props.platform))
 .platform-brand-icon { display: grid; flex: none; place-items: center; }
 .platform-brand-icon img { width: v-bind('size + "px"'); height: v-bind('size + "px"'); object-fit: contain; }
 .platform-brand-icon .platform-brand-dark { display: none; }
+.platform-brand-icon:is([data-brand='muse'], [data-brand='doubao']) { border-radius: 3px; background: white; }
 html.dark .platform-brand-icon.has-dark-asset .platform-brand-default { display: none; }
 html.dark .platform-brand-icon .platform-brand-dark { display: block; }
 html.dark .platform-brand-icon[data-brand='cline'] { border-radius: 3px; background: #f0eff3; }

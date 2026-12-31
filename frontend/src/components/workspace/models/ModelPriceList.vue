@@ -66,7 +66,7 @@ const list = computed(() => props.groups.map(group => ({
         <table class="compact-table" :class="{ 'token-table': section.mode === 'token' }">
           <caption>
             {{ t('modelPlaza.billingSections.' + section.mode) }}
-            <span>{{ t('modelPlaza.table.' + modelPlazaBillingUnit(section.mode).suffix) }}</span>
+            <span v-if="section.mode!=='video'">{{ t('modelPlaza.table.' + modelPlazaBillingUnit(section.mode).suffix) }}</span>
           </caption>
           <thead>
             <tr>
@@ -96,7 +96,7 @@ const list = computed(() => props.groups.map(group => ({
                 <dl v-if="index === 0 && imagePrices.length" class="unit-tiers">
                   <div v-for="tier in imagePrices" :key="tier.key"><dt>{{ tier.label }}</dt><dd>{{ tier.price }}</dd></div>
                 </dl>
-                <template v-else><span v-if="line.from" class="unit-prefix">{{ t('modelPlaza.workspace.from') }}</span>{{ amount }}</template>
+                <template v-else><span v-if="line.from" class="unit-prefix">{{ t('modelPlaza.workspace.from') }}</span>{{ amount }}<small v-if="section.mode==='video' && index===0"> / {{model.video_unit==='token'?'百万 Token':model.video_unit==='request'?'次':'秒'}}</small></template>
               </td>
               <td v-if="index === 0" :rowspan="amounts.length" class="action-cell">
                 <AntButton type="text" size="small" class="detail-button" :aria-label="t('modelPlaza.workspace.detailsFor', { model: model.name })" @click="emit('detail', group, model)">

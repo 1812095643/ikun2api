@@ -198,7 +198,7 @@ const iconKey = computed(() => {
       modelLower.includes('voxtral') || modelLower.includes('magistral')) return 'mistral'
 
   // Meta Llama
-  if (modelLower.includes('llama')) return 'meta'
+  if (modelLower.includes('llama') || modelLower === 'muse' || modelLower.includes('muse-video')) return 'meta'
 
   // Cohere
   if (modelLower.includes('command') || modelLower.includes('c4ai-') ||
@@ -214,7 +214,7 @@ const iconKey = computed(() => {
   if (modelLower.includes('moonshot') || modelLower.includes('kimi')) return 'moonshot'
 
   // Doubao (ByteDance)
-  if (modelLower.includes('doubao')) return 'doubao'
+  if (modelLower.includes('doubao') || modelLower.includes('seedance')) return 'doubao'
 
   // MiniMax
   if (modelLower.includes('abab') || modelLower.includes('minimax')) return 'minimax'

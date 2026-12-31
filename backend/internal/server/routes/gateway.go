@@ -132,6 +132,9 @@ func RegisterGatewayRoutes(
 		}
 	}
 	videoGenerationHandler := func(c *gin.Context) {
+		if h.OpenAIGateway.Video(c, "") {
+			return
+		}
 		// Video status/content lookups below already allow Composite groups; keep
 		// task creation aligned so composite keys that route to Grok accounts can
 		// submit video generation jobs.
@@ -148,6 +151,9 @@ func RegisterGatewayRoutes(
 		})
 	}
 	videoStatusHandler := func(c *gin.Context) {
+		if h.OpenAIGateway.Video(c, "status") {
+			return
+		}
 		// Video status requests do not carry a model, so composite groups cannot
 		// be resolved by compositeTargetPlatformMiddleware. Route them through
 		// the Grok handler and let scheduler/account selection enforce capacity.
@@ -164,6 +170,9 @@ func RegisterGatewayRoutes(
 		})
 	}
 	videoContentHandler := func(c *gin.Context) {
+		if h.OpenAIGateway.Video(c, "content") {
+			return
+		}
 		// Video content requests do not carry a model, so composite groups cannot
 		// be resolved by compositeTargetPlatformMiddleware. Route them through
 		// the Grok handler just like video status lookups.
@@ -180,6 +189,9 @@ func RegisterGatewayRoutes(
 		})
 	}
 	videoEditHandler := func(c *gin.Context) {
+		if h.OpenAIGateway.Video(c, "edits") {
+			return
+		}
 		if getGroupPlatform(c) == service.PlatformGrok {
 			h.OpenAIGateway.GrokVideoEdit(c)
 			return
@@ -188,6 +200,9 @@ func RegisterGatewayRoutes(
 		c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "not_found_error", "message": "Videos API is not supported for this platform"}})
 	}
 	videoExtensionHandler := func(c *gin.Context) {
+		if h.OpenAIGateway.Video(c, "extensions") {
+			return
+		}
 		if getGroupPlatform(c) == service.PlatformGrok {
 			h.OpenAIGateway.GrokVideoExtension(c)
 			return
@@ -424,8 +439,16 @@ func RegisterGatewayRoutes(
 	rootRoute := func(method, path string, limit gin.HandlerFunc, handler gin.HandlerFunc) {
 		r.Handle(method, path, clientRequestID, observation, connectionDiagnostics, limit, smartRoute, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), bridgeGroupAccess, smartRouteGuard, groupModelAllowlist, rejectConflictingFields, compositeTarget, identifierPrivacy, requireGroupAnthropic, handler)
 	}
+	miniMaxVideo := func(c *gin.Context) {
+		if !h.OpenAIGateway.Video(c, service.PlatformMiniMax) {
+			c.Status(http.StatusServiceUnavailable)
+		}
+	}
+	rootRoute(http.MethodPost, "/v2/video_generation", bodyLimit, miniMaxVideo)
+	rootRoute(http.MethodGet, "/v2/query/video_generation/:task_id", bodyLimit, miniMaxVideo)
 	for _, prefix := range []string{"/api/v3", "/v3", "/v1", ""} {
 		rootRoute(http.MethodPost, prefix+"/contents/generations/tasks", bodyLimit, h.OpenAIGateway.SeedanceTasks)
+		rootRoute(http.MethodGet, prefix+"/contents/generations/tasks", bodyLimit, h.OpenAIGateway.SeedanceTasks)
 		rootRoute(http.MethodGet, prefix+"/contents/generations/tasks/:task_id", bodyLimit, h.OpenAIGateway.SeedanceTasks)
 		rootRoute(http.MethodDelete, prefix+"/contents/generations/tasks/:task_id", bodyLimit, h.OpenAIGateway.SeedanceTasks)
 	}

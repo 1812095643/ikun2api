@@ -77,6 +77,7 @@ import AntTag from 'ant-design-vue/es/tag'
 import AntButton from 'ant-design-vue/es/button'
 import AntPopover from 'ant-design-vue/es/popover'
 import { BorderOutlined, CheckSquareFilled, CloseOutlined, CopyOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons-vue'
+import { miniMaxVideoModels, isMiniMaxVideo } from './videoSettings'
 import { allModels, getModelsByPlatform } from '@/composables/useModelWhitelist'
 import { supportsUpstreamModelSync } from '@/constants/platformCatalog'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -92,6 +93,8 @@ const props = withDefaults(defineProps<{
   modelCandidates?: string[]
   useUpstreamCatalog?: boolean
   syncCredentials?: SyncUpstreamPreviewParams
+  videoOnly?: boolean
+  miniMaxVideo?: boolean
   showSyncButton?: boolean
 }>(), { showSyncButton: true })
 
@@ -170,6 +173,10 @@ const supportsSync = computed(() => {
 const missingPreviewKey = computed(() => !props.accountId && !props.syncCredentials?.api_key.trim())
 
 const availableOptions = computed(() => {
+  if (props.miniMaxVideo) {
+    const supported = props.videoOnly ? [] : getModelsByPlatform('minimax')
+    return [...new Set([...miniMaxVideoModels,...supported])].map(value => ({ value, label:value }))
+  }
   const candidates = props.modelCandidates ?? (props.useUpstreamCatalog ? upstreamCatalog.value : undefined)
   if (candidates !== undefined) {
     return [...new Set(candidates)].map(model => ({ value: model, label: model }))
@@ -248,7 +255,7 @@ const handleEnter = () => {
 }
 
 const fillRelated = () => {
-  const related = props.modelCandidates ?? (props.useUpstreamCatalog ? upstreamCatalog.value : normalizedPlatforms.value.flatMap(platform => getModelsByPlatform(platform)))
+  const related = props.miniMaxVideo ? availableOptions.value.map(option=>option.value) : props.modelCandidates ?? (props.useUpstreamCatalog ? upstreamCatalog.value : normalizedPlatforms.value.flatMap(platform => getModelsByPlatform(platform)))
   emit('update:modelValue', [...new Set([...props.modelValue, ...related])])
 }
 
@@ -279,6 +286,13 @@ const syncUpstreamModels = async () => {
     }
 
     const upstreamModels = result.models.map(model => model.trim()).filter(Boolean)
+    if (props.miniMaxVideo && props.videoOnly) {
+      const supported = upstreamModels.filter(isMiniMaxVideo)
+      if (!supported.length) { appStore.showInfo('上游未列出 H3 视频模型，保留现有选择'); return }
+      emit('update:modelValue', [...new Set([...props.modelValue,...supported])])
+      showDropdown.value = true
+      return
+    }
     if (props.useUpstreamCatalog) upstreamCatalog.value = upstreamModels
     if (upstreamModels.length === 0) {
       appStore.showInfo(t('admin.accounts.syncUpstreamModelsEmpty'))
@@ -289,6 +303,11 @@ const syncUpstreamModels = async () => {
       emit('upstream-synced')
     }
 
+    if(props.videoOnly){
+      upstreamCatalog.value=upstreamModels
+      showDropdown.value=true
+      return
+    }
     const newModels = [...props.modelValue]
     let addedCount = 0
     for (const model of upstreamModels) {

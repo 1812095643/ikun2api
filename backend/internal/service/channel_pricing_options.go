@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 
@@ -15,15 +16,37 @@ type ChannelPricingOptions struct {
 }
 
 type ChannelVideoRate struct {
-	Unit  string                 `json:"unit"`
-	Tiers []ChannelVideoRateTier `json:"tiers,omitempty"`
+	Unit      string                 `json:"unit"`
+	MaxTokens int                    `json:"max_tokens,omitempty"`
+	Tiers     []ChannelVideoRateTier `json:"tiers,omitempty"`
 }
 
 type ChannelVideoRateTier struct {
-	Resolution string  `json:"resolution,omitempty"`
-	Seconds    int     `json:"seconds,omitempty"`
-	Audio      *bool   `json:"audio,omitempty"`
-	Price      float64 `json:"price"`
+	InputPrice *float64 `json:"input_price,omitempty"`
+	ImagePrice *float64 `json:"image_price,omitempty"`
+	Resolution string   `json:"resolution,omitempty"`
+	Seconds    int      `json:"seconds,omitempty"`
+	Reference  *bool    `json:"reference,omitempty"`
+	Audio      *bool    `json:"audio,omitempty"`
+	Price      float64  `json:"price"`
+}
+
+// 留空时应省略整条细分规则，避免 JSON 缺失字段时被 Go 的零值误判为免费。
+func (t *ChannelVideoRateTier) UnmarshalJSON(data []byte) error {
+	type fields ChannelVideoRateTier
+	var input struct {
+		fields
+		Price *float64 `json:"price"`
+	}
+	if err := json.Unmarshal(data, &input); err != nil {
+		return err
+	}
+	if input.Price == nil {
+		return fmt.Errorf("请填写视频细分单价或移除此档，免费请明确填写 0")
+	}
+	*t = ChannelVideoRateTier(input.fields)
+	t.Price = *input.Price
+	return nil
 }
 
 func (o *ChannelPricingOptions) clone() *ChannelPricingOptions {
@@ -35,6 +58,10 @@ func (o *ChannelPricingOptions) clone() *ChannelPricingOptions {
 		video := *o.Video
 		video.Tiers = append([]ChannelVideoRateTier(nil), video.Tiers...)
 		for i := range video.Tiers {
+			if ref := video.Tiers[i].Reference; ref != nil {
+				value := *ref
+				video.Tiers[i].Reference = &value
+			}
 			if audio := video.Tiers[i].Audio; audio != nil {
 				value := *audio
 				video.Tiers[i].Audio = &value
@@ -60,19 +87,27 @@ func validateChannelPricingOptions(p ChannelModelPricing) error {
 	if o.Video == nil {
 		return nil
 	}
-	if p.BillingMode != BillingModeVideo || (o.Video.Unit != "second" && o.Video.Unit != "request") || len(o.Video.Tiers) > 48 || p.PerRequestPrice == nil {
+	if o.Video.MaxTokens < 0 || o.Video.MaxTokens > 1000000000 {
+		return invalid("请检查视频预留 Token 上限")
+	}
+	if p.BillingMode != BillingModeVideo || (o.Video.Unit != "second" && o.Video.Unit != "request" && o.Video.Unit != "token") || len(o.Video.Tiers) > 48 || p.PerRequestPrice == nil {
 		return invalid("请选择视频计费单位，填写默认单价；细分价最多 48 档")
 	}
 	seen := map[string]bool{}
 	for i, tier := range o.Video.Tiers {
 		if tier.Resolution != "" {
-			size, ok := LookupVideoBillingResolution(tier.Resolution)
+			size, ok := videoTaskResolution(tier.Resolution)
 			if !ok {
-				return invalid("视频分辨率须为 480p、720p 或 1080p")
+				return invalid("视频分辨率须为 480p、720p、768p、1080p、2K 或 4K")
 			}
 			o.Video.Tiers[i].Resolution = size
 		}
-		if math.IsNaN(tier.Price) || math.IsInf(tier.Price, 0) || tier.Price < 0 || tier.Price > 1e6 || tier.Seconds < 0 || tier.Seconds > VideoBillingMaxDurationSeconds {
+		for _, p := range []*float64{tier.InputPrice, tier.ImagePrice} {
+			if p != nil && (*p < 0 || *p > 1e6 || math.IsNaN(*p)) {
+				return invalid("请检查参考素材单价")
+			}
+		}
+		if math.IsNaN(tier.Price) || math.IsInf(tier.Price, 0) || tier.Price < 0 || tier.Price > 1e6 || tier.Seconds < 0 || tier.Seconds > 86400 {
 			return invalid("请检查视频时长和单价")
 		}
 		audio := "any"
@@ -80,6 +115,14 @@ func validateChannelPricingOptions(p ChannelModelPricing) error {
 			audio = fmt.Sprint(*tier.Audio)
 		}
 		key := fmt.Sprintf("%s/%d/%s", o.Video.Tiers[i].Resolution, tier.Seconds, audio)
+		if tier.Reference != nil {
+			key += fmt.Sprint(*tier.Reference)
+		}
+		for _, prior := range o.Video.Tiers[:i] {
+			if overlapVideoTiers(prior, o.Video.Tiers[i]) {
+				return invalid("同一优先级的视频价格条件重叠")
+			}
+		}
 		if seen[key] {
 			return invalid("视频价格有重复的条件")
 		}
@@ -118,6 +161,7 @@ func channelPricingInUSD(p ChannelModelPricing) *ChannelModelPricing {
 		for i := range p.Options.Video.Tiers {
 			t := &p.Options.Video.Tiers[i]
 			t.Price = *convert(&t.Price)
+			t.InputPrice, t.ImagePrice = convert(t.InputPrice), convert(t.ImagePrice)
 		}
 	}
 	p.Options.Currency = "USD"
@@ -125,32 +169,41 @@ func channelPricingInUSD(p ChannelModelPricing) *ChannelModelPricing {
 }
 
 func channelVideoCost(rate *ChannelVideoRate, unitPrice float64, input CostInput) float64 {
-	seconds := NormalizeVideoBillingDurationSecondsOrDefault(input.VideoDurationSeconds)
+	seconds := input.VideoDurationSeconds
+	if seconds <= 0 {
+		seconds = VideoBillingDefaultDurationSeconds
+	}
 	size := NormalizeVideoBillingResolutionOrDefault(input.SizeTier)
 	score := -1
 	for _, tier := range rate.Tiers {
-		rank := 0
+		if tier.Reference != nil && (input.VideoWithReference == nil || *tier.Reference != *input.VideoWithReference) {
+			continue
+		}
+		rank := tierScore(tier)
 		if tier.Resolution != "" {
 			if tier.Resolution != size {
 				continue
 			}
-			rank += 4
+
 		}
 		if tier.Seconds > 0 {
 			if tier.Seconds != seconds {
 				continue
 			}
-			rank += 2
+
 		}
 		if tier.Audio != nil {
 			if input.VideoWithAudio == nil || *tier.Audio != *input.VideoWithAudio {
 				continue
 			}
-			rank++
+
 		}
 		if rank > score {
 			score, unitPrice = rank, tier.Price
 		}
+	}
+	if rate.Unit == "token" {
+		return unitPrice * float64(input.Tokens.OutputTokens) / 1e6
 	}
 	count := max(1, input.RequestCount)
 	if rate.Unit == "second" {

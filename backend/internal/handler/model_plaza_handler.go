@@ -75,6 +75,8 @@ type modelPlazaModel struct {
 	Name              string                          `json:"name"`
 	Platform          string                          `json:"platform"`
 	Pricing           *userSupportedModelPricing      `json:"pricing"`
+	VideoTiers        []service.ChannelVideoRateTier  `json:"video_tiers,omitempty"`
+	VideoUnit         string                          `json:"video_unit,omitempty"`
 	ImagePriceTiers   []service.PlazaImagePriceTier   `json:"image_price_tiers,omitempty"`
 	ImageTokenPricing *service.PlazaImageTokenPricing `json:"image_token_pricing,omitempty"`
 	OfficialPricing   *modelPlazaOfficialPricing      `json:"official_pricing"`
@@ -280,7 +282,15 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 	models := make([]modelPlazaModel, 0, len(g.Models))
 	for i := range g.Models {
 		m := g.Models[i]
-		models = append(models, modelPlazaModel{
+		var videoUnit string
+		var videoTiers []service.ChannelVideoRateTier
+		if m.Pricing != nil && m.Pricing.Options != nil && m.Pricing.Options.Video != nil {
+			videoUnit = m.Pricing.Options.Video.Unit
+			if videoUnit == "second" && (m.Platform == service.PlatformMiniMax || g.Platform == service.PlatformMiniMax) {
+				videoTiers = m.Pricing.Options.Video.Tiers
+			}
+		}
+		models = append(models, modelPlazaModel{VideoUnit: videoUnit, VideoTiers: videoTiers,
 			Name:              m.Name,
 			Platform:          m.Platform,
 			Pricing:           toUserPricing(m.Pricing),

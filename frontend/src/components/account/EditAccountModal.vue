@@ -2,8 +2,8 @@
   <AccountDrawer :show="show" :title="t('admin.accounts.editAccount')" width="wide"
     :busy="saving" :blocked="showMixedChannelWarning || pendingErrorCode !== null" :page="account?.id" @close="handleClose">
     <template v-if="account" #extra>
-      <span class="account-drawer-brand" :title="platformLabel(account.platform)">
-        <PlatformBrandIcon :platform="account.platform" :size="20" />
+      <span class="account-drawer-brand" :title="videoBrand(video.connection.provider)?.label ?? platformLabel(account.platform)">
+        <PlatformBrandIcon :platform="videoBrand(video.connection.provider)?.icon ?? account.platform" :size="20" />
       </span>
     </template>
     <form v-if="account" id="edit-account-form" class="account-editor" :inert="saving || showMixedChannelWarning" @submit.prevent="handleSubmit">
@@ -42,8 +42,10 @@
           <label class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
           <AntInput v-model:value="editBaseUrl"
             data-testid="edit-account-base-url"
+            :required="video.connection.provider === 'custom'"
             type="text"
             :placeholder="
+              video.connection.provider ? (videoBrand(video.connection.provider)?.url || 'https://api.example.com/v1') :
               isCNApiKeyAccount ? defaultBaseUrl :
               account.platform === 'openai'
                 ? 'https://api.openai.com'
@@ -57,7 +59,7 @@
             " />
           <p v-if="baseUrlHint" class="input-hint">{{ baseUrlHint }}</p>
           <OpenAIRequestCompressionField
-            v-if="account.platform === 'openai' && supportsCustomRequestCompression(editBaseUrl)"
+            v-if="!video.connection.only && account.platform === 'openai' && supportsCustomRequestCompression(editBaseUrl)"
             v-model="openAIRequestCompression"
           />
           <GrokBaseUrlPresets
@@ -66,7 +68,7 @@
             @select="editBaseUrl = $event"
           />
           <CnBaseUrlPresets
-            v-if="isCNApiKeyAccount && isCNProviderPlatform(account.platform)"
+            v-if="!video.connection.only && isCNApiKeyAccount && isCNProviderPlatform(account.platform)"
             class="mt-2"
             :platform="cnPresetPlatform"
             :mode="cnPresetMode"
@@ -123,7 +125,7 @@
             data-testid="edit-ollama-monthly-credit-usd" />
         </div>
         <!-- Account Mode Selection (CN providers) -->
-        <div v-if="isCNApiKeyAccount && isCNProviderPlatform(account.platform)">
+        <div v-if="!video.connection.only && isCNApiKeyAccount && isCNProviderPlatform(account.platform)">
           <label class="input-label">{{ t('admin.accounts.cnProviders.accountMode.title') }}</label>
           <div class="mt-2 flex flex-wrap gap-2">
             <AntButton v-for="opt in cnAccountModeOptions"
@@ -136,7 +138,7 @@
           <p class="input-hint">{{ t(`admin.accounts.cnProviders.accountMode.${editAccountMode}Desc`) }}</p>
         </div>
         <!-- API Protocol Selection (CN providers / OpenCode) -->
-        <div v-if="isCNApiKeyAccount">
+        <div v-if="!video.connection.only && isCNApiKeyAccount">
           <label class="input-label">{{ t('admin.accounts.cnProviders.apiProtocol.title') }}</label>
           <div class="mt-2 flex flex-wrap gap-2">
             <AntButton v-for="opt in cnProtocolOptions"
@@ -243,7 +245,8 @@
               </AntButton>
             </div>
 
-            <ModelWhitelistSelector
+            <ModelWhitelistSelector :video-only="video.connection.only" :use-upstream-catalog="video.connection.only && video.connection.provider !== 'minimax'"
+                :mini-max-video="video.connection.provider === 'minimax'"
               ref="grokApiKeyWhitelistRef"
               v-show="modelRestrictionMode === 'whitelist'"
               v-model="allowedModels"
@@ -1055,6 +1058,7 @@
         <ProxySelector v-model="form.proxy_id" :proxies="proxies" />
       </div>
 
+      <VideoConnection editing v-if="account && (account.platform==='grok'||((account.platform==='openai'||account.platform==='minimax' && editAccountMode==='payg')&&account.type==='apikey'))" v-model="video.connection" :base="editBaseUrl" :platform="account.platform" @select="selectVideo" />
       <div class="account-policy-grid grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div>
           <label class="input-label">{{ t('admin.accounts.concurrency') }}</label>
@@ -1099,6 +1103,7 @@
           v-model:probe="upstreamBillingAutoProbeEnabled" v-model:rate-sync="upstreamBillingRateSyncEnabled"
           v-model:group-sync="upstreamGroupSyncEnabled" />
       </div>
+      <VideoRates v-if="video.connection.provider" v-model="video.rates" :provider="video.connection.provider" cost :multiplier="Number(form.rate_multiplier ?? 1)"/>
       <AccountExpiryField v-model="form.expires_at" v-model:auto-pause="autoPauseOnExpired"
         class="border-t border-gray-200 pt-4 dark:border-dark-600" />
 
@@ -1905,7 +1910,7 @@
 
       <!-- 透传统一放在高级设置，国产平台仍按账号白名单筛选。 -->
       <div
-        v-if="hasCNRequestControls || (account.platform === 'openai' && (account.type === 'oauth' || account.type === 'setup-token' || account.type === 'apikey'))"
+        v-if="hasCNRequestControls || (!video.connection.only && account.platform === 'openai' && (account.type === 'oauth' || account.type === 'setup-token' || account.type === 'apikey'))"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -1919,7 +1924,7 @@
             :aria-label="t('admin.accounts.cnProviders.passthrough')" />
           <AntSwitch v-else data-testid="edit-openai-passthrough-toggle" v-model:checked="openaiPassthroughEnabled" />
         </div>
-        <label v-if="account.platform === 'openai' && openaiPassthroughEnabled" class="mt-3 flex items-start gap-2">
+        <label v-if="!video.connection.only && account.platform === 'openai' && openaiPassthroughEnabled" class="mt-3 flex items-start gap-2">
           <AntCheckbox v-model:checked="openaiPassthroughModelFilterEnabled"
             data-testid="edit-openai-passthrough-model-filter" />
           <span class="text-sm">
@@ -1937,7 +1942,7 @@
 
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->
       <div
-        v-if="account?.platform === 'openai' && account?.type === 'oauth'"
+        v-if="!video.connection.only && account?.platform === 'openai' && account?.type === 'oauth'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between">
@@ -1953,7 +1958,7 @@
 
       <!-- OpenAI Codex hosted image_generation bridge policy -->
       <div
-        v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
+        v-if="!video.connection.only && account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="account-bridge-heading">
@@ -1972,7 +1977,7 @@
         <p id="codex-image-bridge-help" class="input-hint">{{ codexImageToolHint }}</p>
       </div>
 
-      <div v-if="account?.platform === 'openai' && (account.type === 'oauth' || account.type === 'apikey') && !isSparkShadow" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+      <div v-if="!video.connection.only && account?.platform === 'openai' && (account.type === 'oauth' || account.type === 'apikey') && !isSparkShadow" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div class="min-w-0">
             <label class="input-label mb-0" for="edit-codex-video-read-bridge">{{ t('admin.accounts.openai.codexVideoReadBridge') }}</label>
@@ -1985,7 +1990,7 @@
 
       <!-- OpenAI WS Mode 三态（off/ctx_pool/passthrough） -->
       <div
-        v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
+        v-if="!video.connection.only && account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -2006,7 +2011,7 @@
 
       <!-- OpenAI APIKey Responses API support mode -->
       <div
-        v-if="account?.platform === 'openai' && account?.type === 'apikey'"
+        v-if="!video.connection.only && account?.platform === 'openai' && account?.type === 'apikey'"
         class="space-y-4 border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -2056,7 +2061,7 @@
 
       <!-- OpenAI APIKey images: backfill b64_json from url -->
       <div
-        v-if="account?.platform === 'openai' && account?.type === 'apikey'"
+        v-if="!video.connection.only && account?.platform === 'openai' && account?.type === 'apikey'"
         class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div>
@@ -2070,7 +2075,7 @@
 
       <!-- OpenAI images: size tier routing -->
       <div
-        v-if="account?.platform === 'openai'"
+        v-if="!video.connection.only && account?.platform === 'openai'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <OpenAIImageSizeTiersField v-model="openAIImageSizeTiers" />
@@ -2217,7 +2222,7 @@
 
       <!-- OpenAI API 长上下文计费开关 -->
       <div
-        v-if="account?.platform === 'openai' && !isSparkShadow && !hideAccountLongContextBilling && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
+        v-if="!video.connection.only && account?.platform === 'openai' && !isSparkShadow && !hideAccountLongContextBilling && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -2233,7 +2238,7 @@
 
       <!-- 自建推理上游：客户端断开即取消上游 / 非流式 Responses 空白心跳 -->
       <div
-        v-if="account?.platform === 'openai' && account?.type === 'apikey'"
+        v-if="!video.connection.only && account?.platform === 'openai' && account?.type === 'apikey'"
         class="space-y-4 border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div
@@ -2253,7 +2258,7 @@
 
       <!-- OpenAI API Key 忽略上游 default 档位降级开关 -->
       <div
-        v-if="account?.platform === 'openai' && account?.type === 'apikey'"
+        v-if="!video.connection.only && account?.platform === 'openai' && account?.type === 'apikey'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -2282,7 +2287,7 @@
       </div>
 
       <div
-        v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token')"
+        v-if="!video.connection.only && account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token')"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between">
@@ -2323,7 +2328,7 @@
         <div class="mt-3 grid gap-2 sm:grid-cols-2"><div v-for="ticket in codexTurnTickets" :key="ticket.model" class="rounded-lg border border-gray-200 p-3 text-xs dark:border-dark-600"><div class="flex justify-between gap-2"><span class="break-all font-mono font-semibold">{{ ticket.model }}</span><span :class="ticket.ready ? 'text-emerald-600' : 'text-amber-600'">{{ ticket.ready ? '●' : '○' }} {{ t(ticket.ready ? 'admin.accounts.openai.codexTicketReadyShort' : 'admin.accounts.openai.codexTicketMissingShort') }}</span></div><p class="mt-2 text-gray-500">{{ ticket.length }} bytes · turn-state {{ ticket.turn_state_present ? '✓' : '—' }} · Cookie {{ ticket.cookie_present ? '✓' : '—' }}</p></div></div>
       </div>
       <div
-        v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token')"
+        v-if="!video.connection.only && account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token')"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between">
@@ -2339,7 +2344,7 @@
 
       <!-- Codex 指纹收敛模式（仅 OpenAI OAuth） -->
       <div
-        v-if="account?.platform === 'openai' && account?.type === 'oauth'"
+        v-if="!video.connection.only && account?.platform === 'openai' && account?.type === 'oauth'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -2357,7 +2362,7 @@
 
       <!-- OpenAI 订阅档位手动覆盖（Plus/Pro/Free），仅 OAuth 非影子账号 -->
       <div
-        v-if="account?.platform === 'openai' && account?.type === 'oauth' && !isSparkShadow"
+        v-if="!video.connection.only && account?.platform === 'openai' && account?.type === 'oauth' && !isSparkShadow"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -2374,7 +2379,7 @@
       </div>
 
       <div
-        v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
+        v-if="!video.connection.only && account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
         class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4"
       >
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -2461,6 +2466,10 @@
 </template>
 
 <script setup lang="ts">
+import VideoConnection from './VideoConnection.vue'
+import VideoRates from './VideoRates.vue'
+import { videoBrand, videoForm, videoExtra } from './videoSettings'
+import {nextTick as afterVideoSelection} from 'vue'
 import AntInput from 'ant-design-vue/es/input'
 import { Textarea as AntTextarea } from 'ant-design-vue/es/input'
 import AntSelect, { SelectOption as AntSelectOption, SelectOptGroup as AntSelectGroup } from 'ant-design-vue/es/select'
@@ -2764,6 +2773,7 @@ onMounted(() => {
 
 // Platform-specific hint for Base URL
 const baseUrlHint = computed(() => {
+  if (video.value.connection.provider) return ''
   if (!props.account) return t('admin.accounts.baseUrlHint')
   if (props.account?.platform === 'qwen') return t('admin.accounts.qwenBaseUrlHint')
   if (customCnEndpointAccount.value) return t('admin.accounts.cnProviders.baseUrlHint')
@@ -2809,7 +2819,7 @@ const customCnEndpointAccount = computed(
   () => isCNApiKeyAccount.value && isCNProviderPlatform(props.account?.platform ?? '')
 )
 const hasCNRequestControls = computed(
-  () => props.account?.type === 'apikey' && supportsCNRequestControls(props.account.platform)
+  () => !video.value.connection.only && props.account?.type === 'apikey' && supportsCNRequestControls(props.account.platform)
 )
 // 前端没有专属界面、走通用表单的多协议供应商：模式 / 协议 / 默认端点来自 profile。
 const isGenericMultiProtocolAccount = computed(
@@ -3695,6 +3705,14 @@ const mixedChannelWarningMessageText = computed(() => {
 
 const webSK = ref('')
 watch(() => props.account?.id, () => { webSK.value = '' })
+const video = ref(videoForm())
+async function selectVideo(id:string){
+  const item = videoBrand(id)
+  if(!item || video.value.connection.provider===id) return
+  await afterVideoSelection()
+  if(!video.value.connection.provider) video.value.connection.only=false
+  Object.assign(video.value.connection,{provider:id,protocol:item.protocol,create_path:'',status_path:'',link_path:'',content_path:''})
+}
 const form = reactive({
   name: '',
   notes: '',
@@ -3808,6 +3826,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   form.concurrency = newAccount.concurrency
   form.load_factor = newAccount.load_factor ?? null
   form.priority = newAccount.priority
+  video.value = videoForm(newAccount.extra ?? undefined)
   form.rate_multiplier = newAccount.rate_multiplier ?? 1
   form.status = (newAccount.status === 'active' || newAccount.status === 'inactive' || newAccount.status === 'error')
     ? newAccount.status
@@ -4983,7 +5002,7 @@ const prepareSubmission = async () => {
     // For apikey type, handle credentials update
     if (props.account.type === 'apikey') {
       const currentCredentials = (props.account.credentials as Record<string, unknown>) || {}
-      const newBaseUrl = editBaseUrl.value.trim() || (customCnEndpointAccount.value ? '' : defaultBaseUrl.value)
+      const newBaseUrl = editBaseUrl.value.trim() || (videoBrand(video.value.connection.provider)?.url ?? (customCnEndpointAccount.value ? '' : defaultBaseUrl.value))
       const shouldApplyModelMapping = !isOpenAIModelRestrictionDisabled.value
 
       // Always update credentials for apikey type to handle model mapping changes
@@ -5815,6 +5834,7 @@ const prepareSubmission = async () => {
       delete sanitizedExtra.codex_auto_reset_credit_state
     }
 
+    if(video.value.connection.provider) updatePayload.extra={...(updatePayload.extra || props.account.extra),...videoExtra(video.value)}
     const canContinue = await ensureAntigravityMixedChannelConfirmed(async () => {
       await submitUpdateAccount(accountID, updatePayload)
     })

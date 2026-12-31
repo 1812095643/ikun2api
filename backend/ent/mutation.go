@@ -22529,6 +22529,7 @@ type GroupMutation struct {
 	addvideo_price_720p                     *float64
 	video_price_1080p                       *float64
 	addvideo_price_1080p                    *float64
+	video_policy                            *map[string]interface{}
 	video_model_prices                      *map[string]map[string]float64
 	web_search_price_per_call               *float64
 	addweb_search_price_per_call            *float64
@@ -24636,6 +24637,55 @@ func (m *GroupMutation) ResetVideoPrice1080p() {
 	delete(m.clearedFields, group.FieldVideoPrice1080p)
 }
 
+// SetVideoPolicy sets the "video_policy" field.
+func (m *GroupMutation) SetVideoPolicy(value map[string]interface{}) {
+	m.video_policy = &value
+}
+
+// VideoPolicy returns the value of the "video_policy" field in the mutation.
+func (m *GroupMutation) VideoPolicy() (r map[string]interface{}, exists bool) {
+	v := m.video_policy
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVideoPolicy returns the old "video_policy" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldVideoPolicy(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVideoPolicy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVideoPolicy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVideoPolicy: %w", err)
+	}
+	return oldValue.VideoPolicy, nil
+}
+
+// ClearVideoPolicy clears the value of the "video_policy" field.
+func (m *GroupMutation) ClearVideoPolicy() {
+	m.video_policy = nil
+	m.clearedFields[group.FieldVideoPolicy] = struct{}{}
+}
+
+// VideoPolicyCleared returns if the "video_policy" field was cleared in this mutation.
+func (m *GroupMutation) VideoPolicyCleared() bool {
+	_, ok := m.clearedFields[group.FieldVideoPolicy]
+	return ok
+}
+
+// ResetVideoPolicy resets all changes to the "video_policy" field.
+func (m *GroupMutation) ResetVideoPolicy() {
+	m.video_policy = nil
+	delete(m.clearedFields, group.FieldVideoPolicy)
+}
+
 // SetVideoModelPrices sets the "video_model_prices" field.
 func (m *GroupMutation) SetVideoModelPrices(value map[string]map[string]float64) {
 	m.video_model_prices = &value
@@ -26729,7 +26779,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 75)
+	fields := make([]string, 0, 76)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26843,6 +26893,9 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.video_price_1080p != nil {
 		fields = append(fields, group.FieldVideoPrice1080p)
+	}
+	if m.video_policy != nil {
+		fields = append(fields, group.FieldVideoPolicy)
 	}
 	if m.video_model_prices != nil {
 		fields = append(fields, group.FieldVideoModelPrices)
@@ -27039,6 +27092,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.VideoPrice720p()
 	case group.FieldVideoPrice1080p:
 		return m.VideoPrice1080p()
+	case group.FieldVideoPolicy:
+		return m.VideoPolicy()
 	case group.FieldVideoModelPrices:
 		return m.VideoModelPrices()
 	case group.FieldWebSearchPricePerCall:
@@ -27198,6 +27253,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldVideoPrice720p(ctx)
 	case group.FieldVideoPrice1080p:
 		return m.OldVideoPrice1080p(ctx)
+	case group.FieldVideoPolicy:
+		return m.OldVideoPolicy(ctx)
 	case group.FieldVideoModelPrices:
 		return m.OldVideoModelPrices(ctx)
 	case group.FieldWebSearchPricePerCall:
@@ -27546,6 +27603,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetVideoPrice1080p(v)
+		return nil
+	case group.FieldVideoPolicy:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVideoPolicy(v)
 		return nil
 	case group.FieldVideoModelPrices:
 		v, ok := value.(map[string]map[string]float64)
@@ -28232,6 +28296,9 @@ func (m *GroupMutation) ClearedFields() []string {
 	if m.FieldCleared(group.FieldVideoPrice1080p) {
 		fields = append(fields, group.FieldVideoPrice1080p)
 	}
+	if m.FieldCleared(group.FieldVideoPolicy) {
+		fields = append(fields, group.FieldVideoPolicy)
+	}
 	if m.FieldCleared(group.FieldVideoModelPrices) {
 		fields = append(fields, group.FieldVideoModelPrices)
 	}
@@ -28320,6 +28387,9 @@ func (m *GroupMutation) ClearField(name string) error {
 		return nil
 	case group.FieldVideoPrice1080p:
 		m.ClearVideoPrice1080p()
+		return nil
+	case group.FieldVideoPolicy:
+		m.ClearVideoPolicy()
 		return nil
 	case group.FieldVideoModelPrices:
 		m.ClearVideoModelPrices()
@@ -28472,6 +28542,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldVideoPrice1080p:
 		m.ResetVideoPrice1080p()
+		return nil
+	case group.FieldVideoPolicy:
+		m.ResetVideoPolicy()
 		return nil
 	case group.FieldVideoModelPrices:
 		m.ResetVideoModelPrices()

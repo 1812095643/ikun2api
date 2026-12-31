@@ -799,11 +799,15 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		case "cancelled":
 			tracker.Task("media.cancelled", requestID, "task_cancelled", nil, time.Now())
 		}
-		respBody = rewriteGrokMediaVideoContentURLs(
-			respBody,
-			requestID,
-			grokMediaContentProxyURL(c, requestID),
-		)
+		if grokMediaSignedVideoContentURL(respBody, requestID) != "" && s.Videos != nil {
+			c.Header("Cache-Control", "private, no-store")
+		} else {
+			respBody = rewriteGrokMediaVideoContentURLs(
+				respBody,
+				requestID,
+				grokMediaContentProxyURL(c, requestID),
+			)
+		}
 	}
 	writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
 	usage := grokMediaUsageFromResponse(endpoint, requestInfo, respBody)
@@ -909,6 +913,16 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 
 	contentURL := grokMediaSignedVideoContentURL(statusBody, requestID)
 	signedContent := contentURL != ""
+	// 历史任务继续使用原有计费键，只改变已校验的官方签名文件交付方式。
+	if signedContent && s.Videos != nil && c != nil {
+		if billed := ExtractGrokVideoBillingFromStatusBody(statusBody, nil, requestID); billed != nil {
+			c.Header("Cache-Control", "private, no-store")
+			c.Header("Referrer-Policy", "no-referrer")
+			c.Header("Location", contentURL)
+			c.Status(http.StatusFound)
+			return &OpenAIForwardResult{RequestID: statusRequestID, ResponseID: firstNonEmpty(billed.ResponseID, requestID), Model: billed.Model, UpstreamModel: billed.UpstreamModel, BillingModel: billed.BillingModel, VideoCount: billed.VideoCount, VideoResolution: billed.VideoResolution, VideoDurationSeconds: billed.VideoDurationSeconds, Duration: time.Since(startTime)}, nil
+		}
+	}
 	if !signedContent {
 		contentURL, err = buildGrokMediaURL(account, s.cfg, GrokMediaEndpointVideoContent, requestID)
 		if err != nil {

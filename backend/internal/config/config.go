@@ -1076,6 +1076,8 @@ const (
 
 // GatewayConfig API网关相关配置
 type GatewayConfig struct {
+	// 仅清理已完成对账的视频任务。未约定争议和下载窗口时默认不清理。
+	VideoTaskRetentionDays int `mapstructure:"video_task_retention_days"`
 	// MinOutputTokens is the minimum max_output_tokens used when
 	// converting Chat Completions or Anthropic requests to Responses.
 	MinOutputTokens int `mapstructure:"min_output_tokens"`
@@ -2808,6 +2810,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.antigravity_fallback_cooldown_minutes", 1)
 	viper.SetDefault("gateway.antigravity_extra_retries", 10)
 	viper.SetDefault("gateway.max_body_size", int64(256*1024*1024))
+	viper.SetDefault("gateway.video_task_retention_days", 0)
 	// Without explicit config or env, load() replaces this with a size derived
 	// from the memory limit (see autoRequestBodyMemoryBudget).
 	viper.SetDefault("gateway.request_body_memory_budget_bytes", defaultRequestBodyMemoryBudgetBytes)

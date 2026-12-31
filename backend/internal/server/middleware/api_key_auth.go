@@ -498,7 +498,7 @@ func isAsyncVideoTaskRead(method, path string) bool {
 	if method != http.MethodGet {
 		return false
 	}
-	return strings.HasPrefix(path, "/v1/videos/") || strings.HasPrefix(path, "/videos/") || strings.HasPrefix(path, "/v1/contents/generations/tasks/") || strings.HasPrefix(path, "/contents/generations/tasks/")
+	return strings.HasPrefix(path, "/v2/query/video_generation/") || path == "/api/v3/contents/generations/tasks" || path == "/v3/contents/generations/tasks" || path == "/v1/contents/generations/tasks" || path == "/contents/generations/tasks" || strings.HasPrefix(path, "/api/v3/contents/generations/tasks/") || strings.HasPrefix(path, "/v3/contents/generations/tasks/") || strings.HasPrefix(path, "/v1/videos/") || strings.HasPrefix(path, "/videos/") || strings.HasPrefix(path, "/v1/contents/generations/tasks/") || strings.HasPrefix(path, "/contents/generations/tasks/")
 }
 
 // abortIfAPIKeyLookupClientGone 处理 GetByKey 的非业务错误。

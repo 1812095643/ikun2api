@@ -59,6 +59,8 @@ export interface PlazaImagePriceTier {
 }
 
 export interface PlazaModel {
+  video_tiers?: import('./admin/channels').ChannelVideoRateTier[]
+  video_unit?: 'request'|'second'|'token'
   metadata?: {
     vendor?: string
     description_zh?: string

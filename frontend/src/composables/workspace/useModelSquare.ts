@@ -97,16 +97,21 @@ export function mediaPrice(
 }
 
 export function mediaPriceRows(entry: ModelEntry, currency: ModelPlazaCurrency = 'usd', creditsPerCny = 0) {
+  const videoUnits = new Set(entry.offers.filter(o=>o.model.pricing?.billing_mode==='video').map(o=>o.model.video_unit || 'second'))
   return mediaBillingModes
     .filter(mode => entry.offers.some(offer => offer.model.pricing?.billing_mode === mode))
-    .map(mode => {
+    .flatMap<{ mode: MediaBillingMode; unit: string; price: string; tiers: { level: ModelPlazaUnitLevel; price: string }[]; from: boolean }>(mode => {
+      if(mode==='video')return [...videoUnits].map(unit=>{
+        const offers=entry.offers.filter(o=>o.model.pricing?.billing_mode==='video' && (o.model.video_unit || 'second')===unit)
+        return {mode, unit, price:mediaPrice({...entry,offers},currency,creditsPerCny,mode),tiers:[] as {level:ModelPlazaUnitLevel;price:string}[],from:offers.some(o=>!!o.model.pricing?.intervals?.length)}
+      })
       const levels = mode === 'image' ? entry.offers.flatMap(({ model }) =>
         model.pricing?.billing_mode === 'image' ? modelPlazaUnitLevels(model) : []
       ) : []
       const tiers = [...new Map(levels.filter(level => level.resolution || level.quality)
         .map(level => [modelPlazaUnitLevelKey(level), level])).values()]
       return {
-        mode,
+        mode, unit: '' as string,
         price: mediaPrice(entry, currency, creditsPerCny, mode),
         tiers: tiers.length <= 6 ? tiers.map(level => ({ level, price: mediaPrice(entry, currency, creditsPerCny, mode, level) })) : [],
         from: tiers.length > 6

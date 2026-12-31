@@ -320,6 +320,7 @@ func provideAppLifecycle(
 		}},
 		{"OpenAICodexTicketHarvester", func() error {
 			if openAIGateway != nil {
+				openAIGateway.StopVideos()
 				openAIGateway.StopOpenAICodexTicketHarvester()
 			}
 			return nil

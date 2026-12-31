@@ -185,6 +185,8 @@
         </div>
       </div>
 
+      <div v-if="targetSelectedPlatforms.length>0 && targetSelectedPlatforms.every(p=>p==='openai'||p==='grok'||p==='minimax')" class="col-span-full"><AntCheckbox v-model:checked="overwriteVideo">覆盖视频成本价</AntCheckbox>
+          <VideoRates v-if="overwriteVideo" v-model="videoCosts" :multiplier="Number(rateMultiplier ?? 1)" cost /></div>
       <h3 class="account-editor-heading">{{ t('admin.accounts.editorSections.models') }}</h3>
 
       <!-- Base URL (API Key only) -->
@@ -1187,6 +1189,8 @@
 </template>
 
 <script setup lang="ts">
+import VideoRates from './VideoRates.vue'
+import type {VideoRate} from './videoSettings'
 import AntInput from 'ant-design-vue/es/input'
 import AntSelect from 'ant-design-vue/es/select'
 import AntSwitch from 'ant-design-vue/es/switch'
@@ -1407,6 +1411,8 @@ const enableProxy = ref(false)
 const enableConcurrency = ref(false)
 const enableLoadFactor = ref(false)
 const enablePriority = ref(false)
+const overwriteVideo=ref(false)
+const videoCosts=ref<VideoRate[]>([])
 const enableRateMultiplier = ref(false)
 const enableStatus = ref(false)
 const enableGroups = ref(false)
@@ -1726,6 +1732,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     updates.priority = resolvePositiveIntInput(priority.value, 1)
   }
 
+  if(overwriteVideo.value) ensureExtra().video_costs=videoCosts.value
   if (enableRateMultiplier.value) {
     updates.rate_multiplier = resolveNonNegativeNumberInput(rateMultiplier.value, 1)
   }
@@ -2025,6 +2032,7 @@ const changeCount = computed(() => [
   enableConcurrency.value,
   enableLoadFactor.value,
   enablePriority.value,
+  overwriteVideo.value,
   enableRateMultiplier.value,
   enableStatus.value,
   enableGroups.value,
@@ -2186,6 +2194,8 @@ watch(
       enableConcurrency.value = false
       enableLoadFactor.value = false
       enablePriority.value = false
+      overwriteVideo.value=false
+      videoCosts.value=[]
       enableRateMultiplier.value = false
       enableStatus.value = false
       enableGroups.value = false

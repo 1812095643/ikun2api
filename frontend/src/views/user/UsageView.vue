@@ -26,6 +26,7 @@
           <AntButton :loading="activeTab === 'errors' ? errorLoading : loading" @click="refreshData">
             <template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}
           </AntButton>
+          <VideoRecords/>
           <AntButton @click="resetFilters">{{ t('common.reset') }}</AntButton>
           <UsageSettingsMenu kind="filter" :label="t('usage.filterSettings')" :options="filterSettings" can-reset
             @toggle="toggleFilter" @reset="resetFilterVisibility" />
@@ -105,6 +106,7 @@
 </template>
 
 <script setup lang="ts">
+import VideoRecords from '@/components/usage/VideoRecords.vue'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AntAlert from 'ant-design-vue/es/alert'

@@ -480,19 +480,10 @@
                 {{ t("admin.groups.imagePricing.batchGeminiOnlyHint") }}
               </p>
             </div>
-            <!-- 视频生成计费配置（仅 Grok 平台） -->
-            <div
-              v-if="supportsVideoPricingPlatform(createForm.platform)"
-              class="group-editor-block"
-            >
-              <label
-                class="block mb-2 font-medium text-gray-700 dark:text-gray-300"
-              >
-                {{ t(videoPricingI18nKey("title")) }}
-              </label>
-              <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
-                {{ t(videoPricingI18nKey("description")) }}
-              </p>
+            <!-- 视频生成计费配置 -->
+            <div v-if="['openai','grok','minimax','composite'].includes(createForm.platform)" class="group-editor-block space-y-3">
+              <AntCheckbox :checked="createForm.video_policy.enabled ?? createForm.allow_image_generation" @update:checked="createForm.video_policy.enabled=$event">允许视频生成</AntCheckbox>
+              <VideoRates :provider="createForm.platform" v-model="createForm.video_policy.rates" :multiplier="Number(createForm.video_rate_independent ? createForm.video_rate_multiplier : createForm.rate_multiplier)" />
               <div class="mb-4">
                 <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="createForm.video_rate_independent">
                   {{ t(videoPricingI18nKey("independentMultiplier")) }}
@@ -513,7 +504,7 @@
                   placeholder="1"
                 />
               </div>
-              <div class="grid grid-cols-3 gap-3">
+              <details v-if="supportsVideoPricingPlatform(createForm.platform)"><summary>Grok 兼容价格</summary><div class="grid grid-cols-3 gap-3">
                 <div>
                   <label class="input-label">480p ($/s)</label>
                   <AntInputNumber
@@ -590,7 +581,7 @@
               <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
                 {{ t(videoPricingI18nKey("modeHint")) }}
               </p>
-              <GroupPricePreview :title="t(videoPricingI18nKey('finalPricePreview'))" :prices="createVideoFinalPricePreview" />
+              <GroupPricePreview :title="t(videoPricingI18nKey('finalPricePreview'))" :prices="createVideoFinalPricePreview" /></details>
             </div>
             <!-- 高峰时段倍率配置（仅订阅类型分组） -->
             <div v-if="createForm.subscription_type === 'subscription'" class="group-editor-block">
@@ -1765,19 +1756,10 @@
                 {{ t("admin.groups.imagePricing.batchGeminiOnlyHint") }}
               </p>
             </div>
-            <!-- 视频生成计费配置（仅 Grok 平台） -->
-            <div
-              v-if="supportsVideoPricingPlatform(editForm.platform)"
-              class="group-editor-block"
-            >
-              <label
-                class="block mb-2 font-medium text-gray-700 dark:text-gray-300"
-              >
-                {{ t(videoPricingI18nKey("title")) }}
-              </label>
-              <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
-                {{ t(videoPricingI18nKey("description")) }}
-              </p>
+            <!-- 视频生成计费配置 -->
+            <div v-if="['openai','grok','minimax','composite'].includes(editForm.platform)" class="group-editor-block space-y-3">
+              <AntCheckbox :checked="editForm.video_policy.enabled ?? editForm.allow_image_generation" @update:checked="editForm.video_policy.enabled=$event">允许视频生成</AntCheckbox>
+              <VideoRates :provider="editForm.platform" v-model="editForm.video_policy.rates" :multiplier="Number(editForm.video_rate_independent ? editForm.video_rate_multiplier : editForm.rate_multiplier)" />
               <div class="mb-4">
                 <AntCheckbox class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300" v-model:checked="editForm.video_rate_independent">
                   {{ t(videoPricingI18nKey("independentMultiplier")) }}
@@ -1798,7 +1780,7 @@
                   placeholder="1"
                 />
               </div>
-              <div class="grid grid-cols-3 gap-3">
+              <details v-if="supportsVideoPricingPlatform(editForm.platform)"><summary>Grok 兼容价格</summary><div class="grid grid-cols-3 gap-3">
                 <div>
                   <label class="input-label">480p ($/s)</label>
                   <AntInputNumber
@@ -1875,7 +1857,7 @@
               <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
                 {{ t(videoPricingI18nKey("modeHint")) }}
               </p>
-              <GroupPricePreview :title="t(videoPricingI18nKey('finalPricePreview'))" :prices="editVideoFinalPricePreview" />
+              <GroupPricePreview :title="t(videoPricingI18nKey('finalPricePreview'))" :prices="editVideoFinalPricePreview" /></details>
             </div>
             <!-- 高峰时段倍率配置（仅订阅类型分组） -->
             <div v-if="editForm.subscription_type === 'subscription'" class="group-editor-block">
@@ -3297,6 +3279,8 @@ import PlatformBrandIcon from "@/components/common/PlatformBrandIcon.vue";
 import { platformLabel } from "@/utils/platformColors";
 import Icon from "@/components/icons/Icon.vue";
 import GroupI18nField from "@/components/admin/group/GroupI18nField.vue";
+import VideoRates from '@/components/account/VideoRates.vue'
+import type {VideoPolicy} from '@/components/account/videoSettings'
 import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
 import GroupCapacityBadge from "@/components/common/GroupCapacityBadge.vue";
@@ -3983,6 +3967,7 @@ const createForm = reactive({
   video_price_480p: null as number | null,
   video_price_720p: null as number | null,
   video_price_1080p: null as number | null,
+  video_policy: {rates:[]} as VideoPolicy,
   video_model_prices: createVideoModelPricesForm(),
   // Codex 网页搜索按次计费（仅 openai 平台使用）；null = 使用默认价 0.01
   web_search_price_per_call: null as number | null,
@@ -4328,6 +4313,7 @@ const editForm = reactive({
   video_price_480p: null as number | null,
   video_price_720p: null as number | null,
   video_price_1080p: null as number | null,
+  video_policy: {rates:[]} as VideoPolicy,
   video_model_prices: createVideoModelPricesForm(),
   // Codex 网页搜索按次计费（仅 openai 平台使用）；null = 使用默认价 0.01
   web_search_price_per_call: null as number | null,
@@ -4867,6 +4853,7 @@ const closeCreateModal = () => {
   createForm.video_price_480p = null;
   createForm.video_price_720p = null;
   createForm.video_price_1080p = null;
+  createForm.video_policy = {rates:[]};
   createForm.video_model_prices = createVideoModelPricesForm();
   createForm.long_context_pricing_enabled = true;
   createForm.force_openai_fast = false;
@@ -5179,6 +5166,8 @@ const handleEdit = (group: AdminGroup) => {
   editForm.video_price_480p = group.video_price_480p;
   editForm.video_price_720p = group.video_price_720p;
   editForm.video_price_1080p = group.video_price_1080p;
+  editForm.video_policy = JSON.parse(JSON.stringify(group.video_policy || {rates:[]}));
+  editForm.video_policy.rates ??= [];
   editForm.video_model_prices = createVideoModelPricesForm(
     group.video_model_prices,
   );
@@ -5302,6 +5291,7 @@ const closeEditModal = () => {
   editForm.video_price_480p = null;
   editForm.video_price_720p = null;
   editForm.video_price_1080p = null;
+  editForm.video_policy = {rates:[]};
   editForm.video_model_prices = createVideoModelPricesForm();
   editForm.long_context_pricing_enabled = true;
   editForm.force_openai_fast = false;

@@ -37,6 +37,16 @@ func RegisterAdminRoutes(
 	admin.Use(middleware.AdminComplianceGuard(settingService))
 	// 受限密钥的账户操作走独立资源校验，普通管理员保持原处理器。
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
+	if h.OpenAIGateway != nil {
+		v1.GET("/video-test-preview/:id", h.OpenAIGateway.VideoPreview)
+		videos := h.OpenAIGateway.VideoPanel(true)
+		admin.GET("/video-tasks", videos)
+		admin.POST("/video-tasks", videos)
+		admin.PUT("/video-tasks/tariff", gin.HandlerFunc(stepUpAuth), videos)
+		admin.GET("/video-tasks/:id", videos)
+		admin.GET("/video-tasks/:id/content", videos)
+		admin.POST("/video-tasks/:id/reconcile", gin.HandlerFunc(stepUpAuth), videos)
+	}
 	{
 		registerAdminAssistant(admin, h.Assistant, h.Workspace)
 		admin.GET("/ai-assistant/tools", func(c *gin.Context) {

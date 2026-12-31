@@ -2005,6 +2005,16 @@ func VideoPrice1080pNotNil() predicate.Group {
 	return predicate.Group(sql.FieldNotNull(FieldVideoPrice1080p))
 }
 
+// VideoPolicyIsNil applies the IsNil predicate on the "video_policy" field.
+func VideoPolicyIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldVideoPolicy))
+}
+
+// VideoPolicyNotNil applies the NotNil predicate on the "video_policy" field.
+func VideoPolicyNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldVideoPolicy))
+}
+
 // VideoModelPricesIsNil applies the IsNil predicate on the "video_model_prices" field.
 func VideoModelPricesIsNil() predicate.Group {
 	return predicate.Group(sql.FieldIsNull(FieldVideoModelPrices))

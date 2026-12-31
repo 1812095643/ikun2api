@@ -25,6 +25,7 @@ const pricedOffer = computed(() => props.effectiveRate == null ? props.offer : {
 const rate = computed(() => modelOfferRate(pricedOffer.value))
 const paidLevels = computed(() => mode.value === 'token' ? modelOfferTokenLevels(model.value) : [])
 const references = computed(() => mode.value === 'token' ? modelOfferTokenLevels(model.value, true) : [])
+const referenceRates = computed(() => mode.value === 'video' ? (model.value.video_tiers ?? []).filter(row => row.input_price != null || row.image_price != null) : [])
 const singlePrices = computed(() => mode.value === 'token' ? [] : modelPlazaUnitLevels(model.value))
 const hasQuality = computed(() => singlePrices.value.some(price => price.quality))
 const hasResolution = computed(() => singlePrices.value.some(price => price.resolution))
@@ -136,6 +137,11 @@ const hasRules = computed(() => peakWindow.value || periods.value.length || reas
       </tbody>
     </table>
     <p v-else class="pricing-note">{{ t('modelPlaza.detail.noPricing') }}</p>
+    <p v-for="(row,i) in referenceRates" :key="i" class="pricing-note">
+      {{ row.resolution?.toUpperCase() }} {{ row.seconds ? row.seconds + ' 秒' : '' }}{{ row.audio == null ? '' : row.audio ? ' 有声' : ' 静音' }}{{ row.reference == null ? '' : row.reference ? ' 有参考' : ' 无参考' }}
+      · 参考视频 {{ paid(row.input_price ?? row.price,1) }}/秒
+      <template v-if="row.image_price != null"> · 超额图片 {{ paid(row.image_price,1) }}/张</template>
+    </p>
 
     <details v-if="hasRules" class="pricing-rules">
       <summary>{{ t('modelPlaza.workspace.billingRules') }}</summary>

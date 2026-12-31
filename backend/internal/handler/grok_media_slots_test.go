@@ -14,6 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/DATA-DOG/go-sqlmock"
+	dbent "github.com/MACOS-DO/sub4api/ent"
 	"github.com/MACOS-DO/sub4api/internal/config"
 	middleware2 "github.com/MACOS-DO/sub4api/internal/server/middleware"
 	"github.com/MACOS-DO/sub4api/internal/service"
@@ -269,6 +273,13 @@ func TestGrokMediaLookupSlotLifecycle(t *testing.T) {
 	for _, scenario := range []string{"normal", "mismatch acquired", "mismatch wait", "full", "queue full", "cancel while waiting", "wait then acquired", "upstream error", "cancel", "panic"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, slots, bindings, upstream := newGrokMediaSlotHandler(t, false, strings.HasPrefix(scenario, "mismatch"))
+			// 模拟上线前已绑定账号、没有资金快照的历史视频，保留真实的查询鉴权与槽位路径。
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+			t.Cleanup(func() { _ = client.Close() })
+			h.billingCacheService = service.ProvideBillingCacheService(nil, nil, nil, nil, nil, nil, h.cfg, nil, client)
+			t.Cleanup(h.billingCacheService.Stop)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if scenario == "full" || scenario == "mismatch wait" || scenario == "queue full" || scenario == "cancel while waiting" {
@@ -298,6 +309,9 @@ func TestGrokMediaLookupSlotLifecycle(t *testing.T) {
 				return original(req, id)
 			}
 			for range 20 {
+				mock.ExpectQuery("SELECT f.source,f.hold_id,h.subscription_id,h.amount FROM universal_media_funding").
+					WithArgs("task", int64(10), int64(20)).
+					WillReturnRows(sqlmock.NewRows([]string{"source", "hold_id", "subscription_id", "amount"}))
 				c, w := grokMediaSlotContext(ctx, false)
 				h.GrokVideoStatus(c)
 				slots.assertReleased(t)

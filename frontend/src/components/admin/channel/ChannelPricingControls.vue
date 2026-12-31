@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import VideoTiers from '@/components/account/VideoTiers.vue'
 import AntAlert from 'ant-design-vue/es/alert'
 import AntButton from 'ant-design-vue/es/button'
 import AntInput from 'ant-design-vue/es/input'
 import AntSelect from 'ant-design-vue/es/select'
-import channelsAPI, { type ChannelPricingOptions, type ChannelVideoRateTier } from '@/api/admin/channels'
+import channelsAPI, { type ChannelPricingOptions } from '@/api/admin/channels'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { perTokenToMTok } from './types'
 import type { PricingFormEntry } from './types'
@@ -17,13 +17,9 @@ const { t } = useI18n()
 const options = computed(() => props.entry.pricing_options ?? {})
 const currency = computed(() => options.value.currency ?? 'USD')
 const video = computed(() => options.value.video)
-const units = computed(() => ['legacy', 'second', 'request'].map((value, i) => ({
-  value, label: t('admin.channels.form.' + ['videoLegacy', 'videoSecond', 'videoRequest'][i]),
+const units = computed(() => ['legacy', 'second', 'request','token'].map((value, i) => ({
+  value, label: value==='token'?'百万 Token':t('admin.channels.form.' + ['videoLegacy', 'videoSecond', 'videoRequest'][i]),
 })))
-const audio = computed(() => ['any','yes','no'].map((value, i) => ({
-  value, label: t('admin.channels.form.' + ['anyVideoAudio','videoWithAudio','videoWithoutAudio'][i]),
-})))
-const sizes = computed(() => [{ value: '', label: t('admin.channels.form.anyVideoSize') }, ...['480p','720p','1080p'].map(value => ({ value, label: value }))])
 const currencyChoices = [{ value: 'USD', label: 'USD ($)' }, { value: 'CNY', label: 'CNY (¥)' }]
 const converting = shallowRef(false)
 const error = shallowRef('')
@@ -58,21 +54,13 @@ function changeCurrency(value: unknown) {
   })
   next.pricing_options = {
     ...options.value, currency: value, cny_per_usd: rate,
-    video: video.value && { ...video.value, tiers: video.value.tiers?.map(tier => ({ ...tier, price: convertPrice(tier.price) as number })) },
+    video: video.value && { ...video.value, tiers: video.value.tiers?.map(tier => ({ ...tier, price: convertPrice(tier.price) as number, input_price: convertPrice(tier.input_price) as number | undefined, image_price: convertPrice(tier.image_price) as number | undefined })) },
   }
   emit('update', next)
 }
 function changeUnit(value: unknown) {
-  if (value === 'request' || value === 'second') change({ video: { unit: value, tiers: video.value?.tiers ?? [] } })
+  if (value === 'request' || value === 'second' || value==='token') change({ video: { unit: value, max_tokens: value === 'token' ? video.value?.max_tokens : undefined, tiers: video.value?.tiers ?? [] } })
   if (value === 'legacy') change({ video: undefined })
-}
-function tier(index: number, value?: Partial<ChannelVideoRateTier>) {
-  if (!video.value) return
-  const tiers = [...(video.value.tiers ?? [])]
-  if (index < 0) tiers.push({ price: 0 })
-  else if (!value) tiers.splice(index, 1)
-  else tiers[index] = { ...tiers[index], ...value }
-  change({ video: { ...video.value, tiers } })
 }
 function peak() {
   emit('update', { ...props.entry, time_pricing: {
@@ -126,29 +114,12 @@ async function convert() {
     </div>
     <AntAlert v-if="error" show-icon type="warning" :message="error" />
     <div v-if="entry.billing_mode === 'video' && video" class="space-y-2">
-      <div class="flex items-center justify-between gap-2 text-sm">
-        <span>{{ t('admin.channels.form.videoSpecific') }}</span>
-        <AntButton size="small" :disabled="(video.tiers?.length ?? 0) >= 48" @click="tier(-1)">
-          <template #icon><PlusOutlined /></template>{{ t('admin.channels.form.addVideoRate') }}
-        </AntButton>
-      </div>
-      <div v-for="(item, i) in video.tiers" :key="i" class="pricing-video-controls">
-        <label><span>{{ t('admin.channels.form.videoSize') }}</span>
-          <AntSelect :value="item.resolution || ''" :options="sizes" :aria-label="t('admin.channels.form.videoSize')" @update:value="tier(i, { resolution: String($event) })" />
-        </label>
-        <label><span>{{ t('admin.channels.form.videoTime') }}</span>
-          <AntInput :value="item.seconds || ''" type="number" inputmode="numeric" min="1" max="15" step="1"
-            :placeholder="t('admin.channels.form.anyVideoTime')" @update:value="tier(i, { seconds: Number($event) || undefined })" />
-        </label>
-        <label><span>{{ t('admin.channels.form.videoAudio') }}</span>
-          <AntSelect :value="item.audio == null ? 'any' : item.audio ? 'yes' : 'no'" :options="audio" :aria-label="t('admin.channels.form.videoAudio')"
-            @update:value="tier(i, { audio: $event === 'any' ? undefined : $event === 'yes' })" />
-        </label>
-        <label><span>{{ t('admin.channels.form.videoTierPrice') }} ({{ currency }})</span>
-          <AntInput :value="item.price" type="number" inputmode="decimal" min="0" step="any" @update:value="tier(i, { price: Number($event) })" />
-        </label>
-        <AntButton type="text" danger :aria-label="t('common.remove')" @click="tier(i)"><template #icon><DeleteOutlined /></template></AntButton>
-      </div>
+      <label v-if="video.unit === 'token'" class="flex flex-wrap items-center gap-2">
+        <span>预留 Token 上限</span>
+        <AntInput class="max-w-44" type="number" min="1" max="1000000000" step="1" :value="video.max_tokens" placeholder="可由分组指定"
+          @update:value="change({ video: { ...video!, max_tokens: Number($event) || undefined } })" />
+      </label>
+      <VideoTiers :unit="video.unit" :model="entry.models.length===1 ? entry.models[0] : undefined" :model-value="video.tiers || []" @update:model-value="change({video:{...video!,tiers:$event}})" />
     </div>
   </div>
 </template>

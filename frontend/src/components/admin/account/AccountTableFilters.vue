@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import AntButton from 'ant-design-vue/es/button'
 import AntInput from 'ant-design-vue/es/input'
 import AntSelect from 'ant-design-vue/es/select'
-import { SearchOutlined, UndoOutlined } from '@ant-design/icons-vue'
+import { FolderOpenOutlined, SearchOutlined, UndoOutlined } from '@ant-design/icons-vue'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import PlatformBrandIcon from '@/components/common/PlatformBrandIcon.vue'
 import { platformLabel } from '@/utils/platformColors'
@@ -23,6 +23,7 @@ const emit = defineEmits<{
   reset: []
 }>()
 const { t } = useI18n()
+const selectedGroup = computed(() => props.groups.find(group => String(group.id) === props.filters.group))
 const fields = computed(() => [
   { key: 'platform', label: t('admin.accounts.allPlatforms'), searchable: true, options: CONCRETE_PLATFORM_OPTIONS },
   { key: 'type', label: t('admin.accounts.allTypes'), options: [
@@ -48,7 +49,7 @@ const fields = computed(() => [
   ] },
   { key: 'group', label: t('admin.accounts.allGroups'), searchable: true, options: [
     { value: 'ungrouped', label: t('admin.accounts.ungroupedGroup') },
-    ...props.groups.map(group => ({ value: String(group.id), label: group.name })),
+    ...props.groups.map(group => ({ value: String(group.id), label: group.name, platform: group.platform })),
   ] },
 ])
 
@@ -67,11 +68,23 @@ function updateFilter(key: string, value: unknown) {
     <AntSelect v-for="field in fields" :key="field.key" :aria-label="field.label" :placeholder="field.label"
       :value="filters[field.key] || undefined" :options="field.options" allow-clear :show-search="field.searchable"
       option-filter-prop="label" :dropdown-match-select-width="false" @change="updateFilter(field.key, $event)">
-      <template v-if="field.key === 'platform'" #optionLabel>
-        <span class="filter-brand"><PlatformBrandIcon :platform="filters.platform" :size="16" />{{ platformLabel(filters.platform) }}</span>
+      <template v-if="field.key === 'platform' || field.key === 'group'" #optionLabel>
+        <span v-if="field.key === 'platform'" class="filter-brand">
+          <PlatformBrandIcon :platform="filters.platform" :size="16" /><span>{{ platformLabel(filters.platform) }}</span>
+        </span>
+        <span v-else-if="selectedGroup" class="filter-brand" :title="selectedGroup.name">
+          <PlatformBrandIcon :platform="selectedGroup.platform" :size="16" /><span>{{ selectedGroup.name }}</span>
+        </span>
+        <span v-else-if="filters.group === 'ungrouped'" class="filter-brand">
+          <FolderOpenOutlined /><span>{{ t('admin.accounts.ungroupedGroup') }}</span>
+        </span>
       </template>
-      <template v-if="field.key === 'platform'" #option="{ value, label }">
-        <span class="filter-brand"><PlatformBrandIcon :platform="value" :size="16" />{{ label }}</span>
+      <template v-if="field.key === 'platform' || field.key === 'group'" #option="{ value, label, platform }">
+        <span class="filter-brand">
+          <FolderOpenOutlined v-if="value === 'ungrouped'" />
+          <PlatformBrandIcon v-else :platform="field.key === 'platform' ? value : platform" :size="16" />
+          <span>{{ label }}</span>
+        </span>
       </template>
     </AntSelect>
     <AntButton :disabled="!canReset" @click="emit('reset')">
@@ -81,7 +94,9 @@ function updateFilter(key: string, value: unknown) {
 </template>
 
 <style scoped>
-.filter-brand { display: inline-flex; align-items: center; gap: 8px; }
+.filter-brand { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; vertical-align: middle; }
+.filter-brand > :last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.filter-brand > .anticon { flex: 0 0 16px; color: var(--ikun-muted); }
 .account-filters {
   display: grid;
   grid-template-columns: 1.65fr 1fr .96fr 1fr 1.14fr 1.25fr auto;

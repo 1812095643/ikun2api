@@ -89,7 +89,7 @@ func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 			c.Params = gin.Params{{Key: "request_id", Value: "task-ark"}}
 		}
 		before := upstream.calls
-		allowFundingLookup()
+		// 归属不匹配必须在读取资金快照之前返回。
 		if other == "provider" {
 			h.GrokVideoStatus(c)
 		} else {

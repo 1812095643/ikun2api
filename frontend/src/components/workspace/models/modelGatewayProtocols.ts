@@ -10,7 +10,9 @@ const endpoints = {
   geminiStream: { label: 'Gemini StreamGenerateContent', path: '/v1beta/models/{model}:streamGenerateContent' },
   images: { label: 'OpenAI Images', path: '/v1/images/generations' },
   embeddings: { label: 'OpenAI Embeddings', path: '/v1/embeddings' },
-  videos: { label: 'Videos API', path: '/v1/videos/generations' },
+  videos: { label: 'Videos API', path: '/v1/videos' },
+  arkVideo: { label: '火山方舟 Seedance', path: '/api/v3/contents/generations/tasks' },
+  miniMaxVideo: { label: 'MiniMax Video V2', path: '/v2/video_generation' },
   systemone: { label: 'System One', path: '/v1/systemone' },
 } as const
 type Endpoint = keyof typeof endpoints
@@ -47,14 +49,16 @@ export function modelGatewayProtocols({ group, model }: ModelOffer) {
   }
   let available: Endpoint[]
   if (platform === 'typesafe') available = ['systemone']
-  else if (video) available = !group.claude_code_only && platform === 'grok' ? ['videos'] : []
+  else if (video && platform === 'openai' && model.name.toLowerCase().includes('seedance')) available = group.claude_code_only ? [] : ['videos', 'arkVideo']
+  else if (video && platform === 'minimax') available = group.claude_code_only ? [] : ['videos', 'miniMaxVideo']
+  else if (video) available = !group.claude_code_only && ['openai','grok','composite'].includes(platform) ? ['videos'] : []
   else if (image) {
     available = !group.claude_code_only && group.allow_image_generation !== false && (platform === 'openai' || platform === 'grok') ? ['images'] : []
     if (group.allow_image_generation && (platform === 'gemini' || platform === 'antigravity')) available = ['gemini']
   } else if (embedding) available = !group.claude_code_only && platform === 'openai' ? ['embeddings'] : []
   else available = [...new Set(clients.flatMap(client => getCcSwitchFormats(client, groupOptions).flatMap(format => formatRoutes[format])))]
   const explicit = available.filter(key => declared.includes(key))
-  const matching = declared.length ? explicit : available
+  const matching = declared.length && !available.includes('arkVideo') && !(video && platform === 'minimax') ? explicit : available
   return matching.map(key => {
     const endpoint = endpoints[key]
     return platform === 'antigravity' && (key === 'gemini' || key === 'geminiStream' || key === 'anthropic')

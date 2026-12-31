@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VideoRecords from '@/components/usage/VideoRecords.vue'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -365,6 +366,7 @@ async function setSelfUse(ids: number[], selfUse: boolean) {
     <div class="business-report-page">
       <AntTabs :active-key="activeTab" @change="changeTab">
         <template #rightExtra>
+            <VideoRecords admin report/>
           <AntButton :loading="loading" @click="refresh">
             <template #icon><ReloadOutlined /></template>{{ t('common.refresh') }}
           </AntButton>

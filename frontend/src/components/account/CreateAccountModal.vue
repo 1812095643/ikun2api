@@ -4,7 +4,7 @@
     :busy="saving || currentOAuthLoading" :blocked="confirming || pendingErrorCode !== null" :page="step" @close="handleClose"
   >
     <template #extra>
-      <PlatformBrandIcon :platform="form.platform" :size="20" />
+      <PlatformBrandIcon :platform="videoBrand(video.connection.provider)?.icon ?? form.platform" :size="20" />
     </template>
     <form v-if="step === 1" id="create-account-form" class="account-editor" :inert="saving || confirming" @submit.prevent="handleSubmit">
       <div class="account-identity">
@@ -40,13 +40,14 @@
         <div class="account-platform-choices" role="group" aria-labelledby="create-platform-label" data-tour="account-form-platform">
           <div v-for="row in platformRows" :key="row.id" :data-testid="row.id">
             <AntButton v-for="option in row.options" :key="option.id"
-              :data-testid="option.testId" :aria-pressed="form.platform === option.id" @click="selectPlatform(option.id)">
+              :data-testid="option.testId" :aria-pressed="!video.connection.only && form.platform === option.id" @click="selectPlatform(option.id)">
               <PlatformBrandIcon :platform="option.id" :size="17" /><span>{{ option.label }}</span>
             </AntButton>
           </div>
         </div>
       </div>
-      <div v-if="accountTypes.length" class="account-type-field">
+      <VideoConnection v-model="video.connection" :base="apiKeyBaseUrl" :platform="form.platform" @select="selectVideo" />
+      <div v-if="accountTypes.length && !video.connection.only" class="account-type-field">
         <div class="account-label-row">
           <span id="account-type-label" class="input-label">{{ t('admin.accounts.accountType') }}</span>
           <AntButton v-if="form.platform === 'gemini'" type="link" size="small" @click="showGeminiHelpDialog = true">
@@ -116,7 +117,7 @@
       </div>
 
       <!-- 供应商账号模式 -->
-      <div v-if="isCNPlatform && !isOpenCodeGoPlatform">
+      <div v-if="!video.connection.only && isCNPlatform && !isOpenCodeGoPlatform">
         <label class="input-label">{{ t('admin.accounts.cnProviders.accountMode.title') }}</label>
         <div class="account-choices" data-tour="account-form-mode">
           <AntButton class="account-choice" :aria-pressed="accountMode === 'payg'" :title="t('admin.accounts.cnProviders.accountMode.paygDesc')" @click="accountMode = 'payg'">{{ t('admin.accounts.cnProviders.accountMode.payg') }}</AntButton>
@@ -125,7 +126,7 @@
       </div>
 
       <!-- API Protocol Selection (Kimi / Zhipu / DeepSeek / OpenCode) -->
-      <div v-if="isMultiProtocolPlatform" class="mt-4">
+      <div v-if="!video.connection.only && isMultiProtocolPlatform" class="mt-4">
         <label class="input-label">{{ t('admin.accounts.cnProviders.apiProtocol.title') }}</label>
         <div class="account-choices">
           <AntButton v-for="opt in cnProtocolOptions" :key="opt.value" class="account-choice" :aria-pressed="apiProtocol === opt.value" :title="t(`admin.accounts.cnProviders.apiProtocol.${opt.labelKey}Desc`)" @click="selectApiProtocol(opt.value)">{{ t(`admin.accounts.cnProviders.apiProtocol.${opt.labelKey}`) }}</AntButton>
@@ -397,11 +398,12 @@
           <label class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
           <AntInput v-model:value="apiKeyBaseUrl"
             data-testid="create-account-base-url"
+            :required="video.connection.provider === 'custom'"
             type="text"
             :placeholder="apiKeyBaseUrlPlaceholder" />
           <p v-if="baseUrlHint" class="input-hint">{{ baseUrlHint }}</p>
           <OpenAIRequestCompressionField
-            v-if="form.platform === 'openai' && supportsCustomRequestCompression(apiKeyBaseUrl)"
+            v-if="!video.connection.only && form.platform === 'openai' && supportsCustomRequestCompression(apiKeyBaseUrl)"
             v-model="openAIRequestCompression"
           />
           <GrokBaseUrlPresets
@@ -410,7 +412,7 @@
             @select="apiKeyBaseUrl = $event"
           />
           <CnBaseUrlPresets
-            v-if="isCNPlatform && !isOpenCodeGoPlatform"
+            v-if="!video.connection.only && isCNPlatform && !isOpenCodeGoPlatform"
             class="mt-2"
             :platform="cnPresetPlatform"
             :mode="cnPresetMode"
@@ -488,7 +490,8 @@
 
             <!-- Whitelist Mode -->
             <div v-if="modelRestrictionMode === 'whitelist'">
-              <ModelWhitelistSelector
+              <ModelWhitelistSelector :video-only="video.connection.only" :use-upstream-catalog="video.connection.only && video.connection.provider !== 'minimax'"
+                :mini-max-video="video.connection.provider === 'minimax'"
                 v-model="allowedModels"
                 :model-mappings="modelMappings"
                 :platform="form.platform"
@@ -1054,6 +1057,7 @@
           v-model:probe="upstreamBillingAutoProbeEnabled" v-model:rate-sync="upstreamBillingRateSyncEnabled"
           v-model:group-sync="upstreamGroupSyncEnabled" />
       </div>
+      <VideoRates v-if="video.connection.provider" v-model="video.rates" :provider="video.connection.provider" cost :multiplier="Number(form.rate_multiplier ?? 1)"/>
       <AccountExpiryField v-model="form.expires_at" v-model:auto-pause="autoPauseOnExpired"
         class="border-t border-gray-200 pt-4 dark:border-dark-600" />
 
@@ -1738,7 +1742,7 @@
 
       <!-- 透传统一放在高级设置，国产平台仍按账号白名单筛选。 -->
       <div
-        v-if="form.platform === 'openai' || hasCNRequestControls"
+        v-if="!video.connection.only && form.platform === 'openai' || hasCNRequestControls"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -1752,7 +1756,7 @@
             :aria-label="t('admin.accounts.cnProviders.passthrough')" />
           <AntSwitch v-else data-testid="create-openai-passthrough-toggle" v-model:checked="openaiPassthroughEnabled" />
         </div>
-        <label v-if="form.platform === 'openai' && openaiPassthroughEnabled" class="mt-3 flex items-start gap-2">
+        <label v-if="!video.connection.only && form.platform === 'openai' && openaiPassthroughEnabled" class="mt-3 flex items-start gap-2">
           <AntCheckbox v-model:checked="openaiPassthroughModelFilterEnabled"
             data-testid="create-openai-passthrough-model-filter" />
           <span class="text-sm">
@@ -1770,7 +1774,7 @@
 
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->
       <div
-        v-if="form.platform === 'openai' && form.type === 'oauth'"
+        v-if="!video.connection.only && form.platform === 'openai' && form.type === 'oauth'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between">
@@ -1786,7 +1790,7 @@
 
       <!-- OpenAI WS Mode 三态（off/ctx_pool/passthrough） -->
       <div
-        v-if="form.platform === 'openai' && (accountCategory === 'oauth-based' || accountCategory === 'apikey')"
+        v-if="!video.connection.only && form.platform === 'openai' && (accountCategory === 'oauth-based' || accountCategory === 'apikey')"
         data-testid="create-openai-ws-mode"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
@@ -1862,7 +1866,7 @@
 
       <!-- OpenAI API 长上下文计费开关 -->
       <div
-        v-if="form.platform === 'openai' && !hideAccountLongContextBilling && (accountCategory === 'oauth-based' || accountCategory === 'apikey')"
+        v-if="!video.connection.only && form.platform === 'openai' && !hideAccountLongContextBilling && (accountCategory === 'oauth-based' || accountCategory === 'apikey')"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -1876,7 +1880,7 @@
         </div>
       </div>
 
-      <div v-if="form.platform === 'openai' && accountCategory === 'oauth-based'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+      <div v-if="!video.connection.only && form.platform === 'openai' && accountCategory === 'oauth-based'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <label class="input-label" for="codex-ticket-create-policy">{{ t('admin.accounts.openai.codexTicketAccountPolicy') }}</label>
         <AntSelect id="codex-ticket-create-policy" v-model:value="codexTicketAccountPolicy" data-testid="codex-ticket-create-policy" class="w-full">
           <AntSelectOption value="inherit">{{ t('admin.accounts.openai.codexTicketPolicyInherit') }}</AntSelectOption>
@@ -1888,7 +1892,7 @@
 
       <!-- OpenAI API Key 忽略上游 default 档位降级开关 -->
       <div
-        v-if="form.platform === 'openai' && accountCategory === 'apikey'"
+        v-if="!video.connection.only && form.platform === 'openai' && accountCategory === 'apikey'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -1916,7 +1920,7 @@
         </p>
       </div>
       <div
-        v-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
+        v-if="!video.connection.only && form.platform === 'openai' && accountCategory === 'oauth-based'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between">
@@ -1943,7 +1947,7 @@
       </div>
 
       <div
-        v-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
+        v-if="!video.connection.only && form.platform === 'openai' && accountCategory === 'oauth-based'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between">
@@ -1957,7 +1961,7 @@
         </div>
       </div>
 
-      <div v-if="form.platform === 'openai' && (form.type === 'oauth' || form.type === 'apikey')" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+      <div v-if="!video.connection.only && form.platform === 'openai' && (form.type === 'oauth' || form.type === 'apikey')" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div class="min-w-0">
             <label class="input-label mb-0" for="create-codex-video-read-bridge">{{ t('admin.accounts.openai.codexVideoReadBridge') }}</label>
@@ -1970,7 +1974,7 @@
 
       <!-- Codex 指纹收敛模式（仅 OpenAI OAuth） -->
       <div
-        v-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
+        v-if="!video.connection.only && form.platform === 'openai' && accountCategory === 'oauth-based'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -1988,7 +1992,7 @@
 
       <!-- OpenAI Compact 能力配置 -->
       <div
-        v-if="form.platform === 'openai' && (accountCategory === 'oauth-based' || accountCategory === 'apikey')"
+        v-if="!video.connection.only && form.platform === 'openai' && (accountCategory === 'oauth-based' || accountCategory === 'apikey')"
         class="border-t border-gray-200 pt-4 dark:border-dark-600 space-y-4"
       >
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -2027,7 +2031,7 @@
 
       <!-- OpenAI APIKey Responses API support mode -->
       <div
-        v-if="form.platform === 'openai' && accountCategory === 'apikey'"
+        v-if="!video.connection.only && form.platform === 'openai' && accountCategory === 'apikey'"
         class="space-y-4 border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between gap-4">
@@ -2071,7 +2075,7 @@
 
       <!-- OpenAI APIKey images: backfill b64_json from url -->
       <div
-        v-if="form.platform === 'openai' && accountCategory === 'apikey'"
+        v-if="!video.connection.only && form.platform === 'openai' && accountCategory === 'apikey'"
         class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div>
@@ -2085,7 +2089,7 @@
 
       <!-- OpenAI images: size tier routing -->
       <div
-        v-if="form.platform === 'openai'"
+        v-if="!video.connection.only && form.platform === 'openai'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <OpenAIImageSizeTiersField v-model="openAIImageSizeTiers" />
@@ -2389,6 +2393,10 @@
 </template>
 
 <script setup lang="ts">
+import VideoConnection from './VideoConnection.vue'
+import VideoRates from './VideoRates.vue'
+import { miniMaxVideoModels, videoBrand, videoForm, videoExtra } from './videoSettings'
+import {nextTick as afterVideoSelection} from 'vue'
 import AntInput from 'ant-design-vue/es/input'
 import { Textarea as AntTextarea } from 'ant-design-vue/es/input'
 import AntSelect, { SelectOption as AntSelectOption, SelectOptGroup as AntSelectGroup } from 'ant-design-vue/es/select'
@@ -2623,6 +2631,7 @@ const withUpstreamRequestIdHeader = <T extends Record<string, unknown> | undefin
 }
 
 const baseUrlHint = computed(() => {
+  if (video.value.connection.provider) return ''
   if (isCNPlatform.value) return t('admin.accounts.cnProviders.baseUrlHint')
   if (form.platform === 'qwen') return t('admin.accounts.qwenBaseUrlHint')
   if (form.platform === 'openai') return t('admin.accounts.openai.baseUrlHint')
@@ -2632,6 +2641,7 @@ const baseUrlHint = computed(() => {
 })
 
 const apiKeyHint = computed(() => {
+  if (video.value.connection.provider) return ''
   if (form.platform === 'openai') return t('admin.accounts.openai.apiKeyHint')
   if (form.platform === 'gemini') return t('admin.accounts.gemini.apiKeyHint')
   if (form.platform === 'typesafe') return t('admin.accounts.upstream.apiKeyHint')
@@ -2641,6 +2651,7 @@ const apiKeyHint = computed(() => {
 
 // Base URL / API Key 占位符：国产供应商随账号类型变化。
 const apiKeyBaseUrlPlaceholder = computed(() => {
+  if (video.value.connection.provider) return videoBrand(video.value.connection.provider)?.url || 'https://api.example.com/v1'
   if (isMultiProtocolPlatform.value) {
     return defaultCNBaseUrl(form.platform, currentOpenCodeOrCNMode(), apiProtocol.value) || 'https://api.example.com'
   }
@@ -2839,7 +2850,7 @@ const adaptiveBaseUrls = ref<Record<CnNativeApiProtocol, string>>({
   responses: ''
 })
 const isCNPlatform = computed(() => isCNProviderPlatform(form.platform))
-const hasCNRequestControls = computed(() => form.type === 'apikey' && supportsCNRequestControls(form.platform))
+const hasCNRequestControls = computed(() => !video.value.connection.only && form.type === 'apikey' && supportsCNRequestControls(form.platform))
 const isOpenCodeGoPlatform = computed(() => form.platform === 'opencode_go')
 const isMultiProtocolPlatform = computed(() => isMultiProtocolApiKeyPlatform(form.platform))
 // 有专属界面的多协议供应商：国产厂商、OpenCode 与 Ollama Cloud（双额度模式 + 月度信用额度）。
@@ -2873,6 +2884,14 @@ const platformRows = computed<{ id: string; options: { id: string; label: string
 
 // 从筛选条件进入时与手动切换走同一个入口，确保平台专属的协议和类型一起初始化。
 function selectPlatform(platform: string) {
+  if(video.value.connection.provider){
+    apiKeyValue.value=''
+    apiKeyBaseUrl.value=platform==='grok'?'https://api.x.ai/v1':platform==='openai'?'https://api.openai.com':''
+    allowedModels.value=[]
+    modelMappings.value=[]
+    if(platform==='minimax' && form.platform==='minimax') selectCNPlatform('minimax')
+  }
+  video.value=videoForm()
   if (platform === form.platform) return
   if (platform === 'opencode_go') return selectOpenCodeGoPlatform()
   if (platform === 'ollama_cloud') return selectOllamaCloudPlatform()
@@ -3566,6 +3585,31 @@ const preparing = ref(false)
 const saving = computed(() => preparing.value || submitting.value)
 const confirming = computed(() => showMixedChannelWarning.value || showGeminiHelpDialog.value)
 
+const video = ref(videoForm())
+async function selectVideo(id:string){
+  const item = videoBrand(id)
+  if(!item || video.value.connection.provider===id) return
+  form.platform=id==='grok'?'grok':id==='minimax'?'minimax':'openai'
+  await afterVideoSelection()
+  chooseAccountType('apikey')
+  await afterVideoSelection()
+  if (id === 'minimax') {
+    accountMode.value = 'payg'
+    apiProtocol.value = 'chat_completions'
+    await afterVideoSelection()
+  }
+  apiKeyBaseUrl.value=item.url
+  apiKeyValue.value=''
+  allowedModels.value=[]
+  modelMappings.value=[]
+  if(id==='minimax') allowedModels.value=[...miniMaxVideoModels]
+  if(id==='muse') allowedModels.value=['muse-video-2.0']
+  if(id==='grok') allowedModels.value=['grok-imagine-video']
+  modelRestrictionMode.value='whitelist'
+  video.value=videoForm()
+  video.value.connection.only=true
+  Object.assign(video.value.connection,{provider:id,protocol:item.protocol})
+}
 const form = reactive({
   name: '',
   notes: '',
@@ -4122,6 +4166,7 @@ const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<v
 }
 
 const submitCreateAccount = async (payload: CreateAccountRequest) => {
+  if(video.value.connection.provider && (payload.platform==='openai'||payload.platform==='grok'||payload.platform==='minimax')) payload.extra={...payload.extra,...videoExtra(video.value)}
   submitting.value = true
   try {
     const account = await createWithPurchaseCandidate(withAntigravityConfirmFlag(payload))
@@ -4132,7 +4177,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       Object.values(modelMapping).some((target) =>
         typeof target === 'string' && target.trim() !== '' && !target.includes('*')
       )
-    if (upstreamModelsPreviewed.value || hasConcreteMappedTarget) {
+    if (!video.value.connection.only && (upstreamModelsPreviewed.value || hasConcreteMappedTarget)) {
       try {
         const result = await adminAPI.accounts.syncUpstreamModels(account.id)
         const warnings = result.warnings ?? []
@@ -4177,6 +4222,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
 
 // Methods
 const resetForm = () => {
+  video.value=videoForm()
   showGeminiHelpDialog.value = false
   mixedScheduling.value = false
   step.value = 1
@@ -4772,7 +4818,7 @@ const prepareSubmission = async () => {
 
   // Build credentials with optional model mapping
   const credentials: Record<string, unknown> = {
-    base_url: apiKeyBaseUrl.value.trim() || defaultBaseUrl,
+    base_url: apiKeyBaseUrl.value.trim() || (videoBrand(video.value.connection.provider)?.url ?? defaultBaseUrl),
     api_key: apiKeyValue.value.trim()
   }
   if (form.platform === 'gemini' && isOfficialGeminiBaseUrl(apiKeyBaseUrl.value)) {
@@ -4795,7 +4841,7 @@ const prepareSubmission = async () => {
     }
     credentials.api_protocol = apiProtocol.value
     if (isCNPlatform.value) {
-      credentials.base_url = apiKeyBaseUrl.value.trim()
+      credentials.base_url = apiKeyBaseUrl.value.trim() || videoBrand(video.value.connection.provider)?.url || ''
       if (apiProtocol.value === 'adaptive') {
         const urls = configuredCNBaseUrls(adaptiveBaseUrls.value, cnAdaptiveProtocolOptions.value.map(item => item.value))
         credentials.api_base_urls = urls
